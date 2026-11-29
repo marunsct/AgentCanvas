@@ -60,7 +60,8 @@ def auth_config(settings: Settings = Depends(get_settings_dep)) -> AuthConfig:
     matura = settings.auth_mode == "matura"
     return AuthConfig(
         mode=settings.auth_mode, issuer=settings.oidc_issuer, client_id=settings.oidc_client_id,
-        scopes=settings.oidc_scopes, audience=settings.oidc_audience,
+        scopes=matura_svc.sign_in_scopes(settings) if matura else settings.oidc_scopes,
+        audience=settings.oidc_audience,
         portal_url=matura_svc.portal_base(settings) if matura else None,
         tenant_param="matura_tenant" if matura else None,
     )  # fmt: skip

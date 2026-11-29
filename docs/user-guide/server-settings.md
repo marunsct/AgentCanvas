@@ -22,7 +22,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_OIDC_AUDIENCE` |  | the token's `aud` the API accepts |
 | `AGENTCANVAS_OIDC_CLIENT_ID` |  | public SPA client id, handed to the web app by /v1/auth/config |
 | `AGENTCANVAS_OIDC_JWKS_URL` |  | None = from the issuer's discovery document |
-| `AGENTCANVAS_OIDC_SCOPES` | `"openid profile email offline_access"` | offline_access: silent token refresh |
+| `AGENTCANVAS_OIDC_SCOPES` | `"openid profile email offline_access"` | offline_access: silent refresh (matura: left out) |
 | `AGENTCANVAS_OIDC_EMAIL_CLAIM` | `"email"` | the token claim that holds the person's email |
 | `AGENTCANVAS_OIDC_TRUST_EMAIL` | `False` | treat the email claim as verified when the provider sends no `email_verified` (e.g. a corporate IdP that owns the domain); leave off for providers where users choose their own email |
 | `AGENTCANVAS_OIDC_JWKS_CACHE_S` | `3600` | how long the provider's signing keys are kept before they are fetched again |

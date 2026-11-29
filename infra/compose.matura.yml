@@ -1,0 +1,61 @@
+# AgentCanvas with sign-in, organisations and roles from a Matura that runs in Docker on this computer. Used on top of
+# compose.local.yml. For trying it out only: for a server use compose.prod.yml (docs/user-guide/deploy.md).
+#
+#   cp infra/.env.matura.example infra/.env.matura     # then paste the app secret and webhook key into it
+#   make docker-matura                                 # steps: docs/user-guide/deploy.md, "Try it on your computer"
+#
+# It runs as its own Compose project, so the data of `make docker-up` is left alone.
+services:
+  postgres:
+    networks:
+      default:
+        aliases: [agentcanvas-db]    # Matura has a "postgres" too: the API must not confuse the two
+
+  # migrations as the owner, then the API's own role: no superuser, no BYPASSRLS, so row-level security applies
+  migrate:
+    image: ${API_IMAGE:-agentcanvas-api:latest}
+    pull_policy: never               # built by the api service; there is nothing to download
+    command: ["sh", "-c", "python -m agentcanvas.db.migrate && python -m agentcanvas.db.app_role"]
+    environment:
+      DATABASE_URL: postgresql://agentcanvas:${POSTGRES_PASSWORD:-agentcanvas-local}@agentcanvas-db:5432/agentcanvas
+      APP_DB_USER: agentcanvas_app
+      APP_DB_PASSWORD: ${POSTGRES_APP_PASSWORD:-agentcanvas-app-local}
+      AGENTCANVAS_ENV: dev
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  sandbox:
+    pull_policy: never
+
+  egress:
+    pull_policy: never
+
+  api:
+    environment:
+      DATABASE_URL: postgresql://agentcanvas_app:${POSTGRES_APP_PASSWORD:-agentcanvas-app-local}@agentcanvas-db:5432/agentcanvas
+      AGENTCANVAS_AUTO_MIGRATE: "false"
+      AGENTCANVAS_SEED_DEV_DATA: "false"
+      AGENTCANVAS_AUTH_MODE: matura
+      AGENTCANVAS_OIDC_ISSUER: ${MATURA_ISSUER:-http://localhost:6002/realms/matura}
+      # the same keys, at the address this container reaches the sign-in server by
+      AGENTCANVAS_OIDC_JWKS_URL: ${MATURA_JWKS_URL:-http://keycloak:6002/realms/matura/protocol/openid-connect/certs}
+      AGENTCANVAS_OIDC_AUDIENCE: agentcanvas
+      AGENTCANVAS_OIDC_CLIENT_ID: agentcanvas
+      AGENTCANVAS_MATURA_URL: ${MATURA_API_URL:-http://maturad:6001}
+      AGENTCANVAS_MATURA_PUBLIC_URL: ${MATURA_PUBLIC_URL:-http://localhost:6001}
+      AGENTCANVAS_MATURA_SYNC_INTERVAL_S: ${MATURA_SYNC_INTERVAL_S:-60}
+      AGENTCANVAS_MATURA_CLIENT_SECRET: ${MATURA_APP_SECRET:?set MATURA_APP_SECRET in infra/.env.matura}
+      AGENTCANVAS_MATURA_WEBHOOK_SECRET: ${MATURA_WEBHOOK_SECRET:-}
+    networks: [matura]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    environment:
+      OIDC_ISSUER: ${MATURA_ISSUER:-http://localhost:6002/realms/matura}    # lets the browser reach the sign-in server
+
+networks:
+  matura:
+    name: ${MATURA_NETWORK:-matura_default}
+    external: true

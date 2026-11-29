@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from test_evaluators import new
 from test_online import GREETS, call
@@ -15,6 +15,11 @@ from agentcanvas.services import system_record
 from agentcanvas.services.system_record import Evaluation, RecordFields, notes_for
 
 HIGH = {"risk_class": "high", "risk_rationale": "screens job applicants", "purpose": "Sort applications"}
+
+
+def today_utc() -> date:
+    """The day the server judges review dates by."""
+    return datetime.now(UTC).date()
 
 
 async def published(api) -> tuple[str, str, str]:
@@ -48,7 +53,7 @@ async def test_a_new_deployment_has_a_record_with_the_evidence_already_kept(api_
 async def test_people_fill_in_the_record_and_the_audit_log_keeps_the_changes(app, api_client):
     _, dep, _ = await published(api_client)
     url = f"/v1/deployments/{dep}/system-record"
-    review = (date.today() + timedelta(days=180)).isoformat()
+    review = (today_utc() + timedelta(days=180)).isoformat()
     body = {
         "purpose": "  Greets visitors  ", "owner_id": "usr_dev", "risk_class": "limited",
         "risk_rationale": "talks to the public", "data_categories": ["public information", "public information"],
@@ -113,14 +118,14 @@ async def test_the_owner_must_be_a_member_and_a_risk_class_needs_a_rationale(app
 async def test_a_high_risk_system_without_evidence_or_approval_gets_notes_not_errors(app, api_client):
     wf, dep, key = await published(api_client)
     url = f"/v1/deployments/{dep}/system-record"
-    r = await api_client.put(url, json={**HIGH, "review_date": (date.today() - timedelta(days=1)).isoformat()})
+    r = await api_client.put(url, json={**HIGH, "review_date": (today_utc() - timedelta(days=1)).isoformat()})
     assert r.status_code == 200, r.text
     notes = r.json()["notes"]
     assert [n.split(":")[0] for n in notes] == [
         "Marked high risk, but there is no evaluation evidence",
         "Marked high risk, but no step asks a person",
         "Marked high risk without an owner",
-        f"Its review date ({(date.today() - timedelta(days=1)).isoformat()}) has passed",
+        f"Its review date ({(today_utc() - timedelta(days=1)).isoformat()}) has passed",
     ]
     # an online evaluator scoring its runs is evidence
     ev = await new(api_client, wf, "greets", "regex", GREETS)

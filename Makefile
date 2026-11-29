@@ -38,6 +38,16 @@ docker-up:  ## the whole app in Docker on http://localhost:7777 (builds the imag
 	  docker compose -f infra/compose.local.yml $(if $(wildcard infra/.env.local),--env-file infra/.env.local) up -d --build --wait
 	@echo "AgentCanvas is running on http://localhost:$${WEB_PORT:-7777}"
 
+MATURA_COMPOSE = docker compose -p agentcanvas-matura -f infra/compose.local.yml -f infra/compose.matura.yml \
+  --env-file infra/.env.matura
+docker-matura: ## the app in Docker, signing in through a Matura on this computer (needs infra/.env.matura)
+	@test -f infra/.env.matura || { echo "copy infra/.env.matura.example to infra/.env.matura and fill it in"; exit 1; }
+	GIT_SHA="$$(git rev-parse HEAD 2>/dev/null)" $(MATURA_COMPOSE) up -d --build --wait
+	@echo "AgentCanvas is running on http://localhost:7777"
+
+docker-matura-down: ## stop it (your data stays)
+	$(MATURA_COMPOSE) down
+
 docker-down: ## stop the Docker app (your data stays; add -v to the compose command to delete it)
 	docker compose -f infra/compose.local.yml down
 

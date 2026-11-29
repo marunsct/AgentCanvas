@@ -50,6 +50,7 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import Conflict, Forbidden
 from agentcanvas.log import get_logger
+from agentcanvas.services import matura
 
 log = get_logger(__name__)
 
@@ -63,41 +64,57 @@ ERASED_NAME = "Erased person"
 
 @dataclass(frozen=True)
 class Closed:
-    """An organisation that refuses access: being deleted (`delete_after` in the future) or deleted."""
+    """An organisation that refuses access: being deleted (`delete_after` in the future) or deleted, or closed by
+    Matura (`by_matura`: "suspended" or "disabled", see `services/matura.py`)."""
 
     org_id: str
-    suspended_at: datetime
+    suspended_at: datetime | None
     delete_after: datetime | None
     deleted_at: datetime | None
+    by_matura: str | None = None
 
 
 async def closed(session: AsyncSession, org_id: str) -> Closed | None:
-    """The organisation's deletion state, or None when it is open."""
+    """Why the organisation refuses access, or None when it is open."""
     row = (
         await session.execute(
-            select(Organization.suspended_at, Organization.delete_after, Organization.deleted_at).where(
-                Organization.id == org_id
-            )
+            select(
+                Organization.suspended_at, Organization.delete_after, Organization.deleted_at, Organization.settings
+            ).where(Organization.id == org_id)
         )
     ).first()
-    if row is None or (row.suspended_at is None and row.deleted_at is None):
+    if row is None:
         return None
-    return Closed(org_id, row.suspended_at or row.deleted_at, row.delete_after, row.deleted_at)
+    by_matura = matura.closed_reason(row.settings)
+    if row.suspended_at is None and row.deleted_at is None and by_matura is None:
+        return None
+    return Closed(org_id, row.suspended_at or row.deleted_at, row.delete_after, row.deleted_at, by_matura)
 
 
 async def closed_among(session: AsyncSession, org_ids: list[str]) -> set[str]:
     """Which of `org_ids` refuse access."""
     if not org_ids:
         return set()
-    q = select(Organization.id).where(
-        Organization.id.in_(org_ids), or_(Organization.suspended_at.is_not(None), Organization.deleted_at.is_not(None))
+    q = select(Organization.id, Organization.suspended_at, Organization.deleted_at, Organization.settings).where(
+        Organization.id.in_(org_ids)
     )
-    return set((await session.scalars(q)).all())
+    return {
+        r.id
+        for r in (await session.execute(q)).all()
+        if r.suspended_at is not None or r.deleted_at is not None or matura.closed_reason(r.settings)
+    }
 
 
 def refusal(state: Closed) -> Forbidden:
     if state.deleted_at is not None:
         return Forbidden(f"organisation '{state.org_id}' was deleted", code="organisation_deleted")
+    if state.by_matura == "suspended":
+        return Forbidden(f"organisation '{state.org_id}' is suspended in Matura", code="organisation_suspended")
+    if state.by_matura == "disabled" and state.suspended_at is None:
+        return Forbidden(
+            f"organisation '{state.org_id}' has switched AgentCanvas off; its admin can enable it again in Matura",
+            code="app_disabled",
+        )
     when = state.delete_after.date().isoformat() if state.delete_after else "soon"
     return Forbidden(
         f"organisation '{state.org_id}' is suspended: it will be deleted on {when}. Until then an admin can take the "
