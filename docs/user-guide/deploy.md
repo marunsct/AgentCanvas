@@ -323,6 +323,30 @@ What changes for people:
 - **Members** and **Policies** link to the organisation's page in Matura's portal, where its admins manage members,
   roles, single sign-on and security settings.
 
+#### Try it on your computer
+
+With Matura already running locally through its own Compose file, with real sign-in:
+
+1. In Matura's portal, as an operator: **Apps → Register app**, paste `matura/manifest.json`, then create a **secret**
+   and a **webhook** to `http://api:8000/v1/matura/events`.
+2. `cp infra/.env.matura.example infra/.env.matura` and paste both values into it.
+3. Create an organisation in Matura and, as its owner, enable AgentCanvas under **App access**.
+4. `make docker-matura`, then open http://localhost:7777.
+
+`make docker-matura-down` stops it and keeps its data, which is separate from that of `make docker-up`.
+
+#### When access ends
+
+An organisation that is **suspended** or being deleted in Matura, or that **switched AgentCanvas off**, is refused
+here: sign-ins, API tokens, deployment keys, share links, webhooks and scheduled runs. Opening it again in Matura
+restores them. A **removed member** loses their personal API tokens, and a sign-in token made before a change to their
+membership or roles is refused, so the web app renews it. Deployment keys belong to the organisation, not to the
+person who made them: rotate those a leaving member has seen.
+
+AgentCanvas learns of these changes from Matura's webhook, or within `AGENTCANVAS_MATURA_SYNC_INTERVAL_S` without one.
+A sign-in token revoked in Matura for another reason stays valid until it expires (5 minutes). Organisations closed
+before AgentCanvas was upgraded to this version are picked up at their next change in Matura.
+
 #### Database isolation
 
 On Postgres, every table that holds an organisation's data has a row-level security policy (forced, so it also

@@ -106,7 +106,8 @@ async def current_user(
     state = await offboarding.closed(session, user.org_id)
     if state is not None:
         route = getattr(request.scope.get("route"), "path", request.url.path).removeprefix("/v1")
-        if state.deleted_at is not None or user.role != "admin" or (request.method, route) not in WHILE_DELETING:
+        deleting = state.deleted_at is None and state.by_matura is None  # what an admin may still do is only then
+        if not deleting or user.role != "admin" or (request.method, route) not in WHILE_DELETING:
             raise offboarding.refusal(state)
     return user
 

@@ -20,6 +20,7 @@ apps/api/.frameworks
 # filled-in production / local settings
 infra/.env.prod
 infra/.env.local
+infra/.env.matura
 site/
 .ci-tmp/
 .claude/worktrees/

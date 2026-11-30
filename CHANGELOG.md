@@ -8,6 +8,12 @@ The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
 ### Security
+- With Matura: an organisation that is suspended, being deleted or has switched AgentCanvas off kept answering on its
+  deployment keys, share links and webhooks and kept running its schedules (when suspended, its API tokens worked
+  too). All are refused now until Matura opens it again.
+- With Matura: the still-valid sign-in token of a removed member could give them their membership back, and with it
+  their personal API tokens, for good. Tokens made before a change of membership or roles are now refused (401), so the
+  web app renews them.
 - The API image no longer carries the unused pip of the Python 3.13 it downloads for CrewAI, which vendored msgpack,
   urllib3 and setuptools releases with known HIGH advisories.
 - The MCP answer tool no longer tells a person signed in with OAuth whether another person's conversation has a given
@@ -204,6 +210,9 @@ review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version h
   and metadata addresses are never reached, and a list naming one is refused (HARDENING S-1).
 
 ### Fixed
+- With Matura, switching organisation asked for the password again: the web app no longer asks Matura for
+  `offline_access` unless `AGENTCANVAS_OIDC_SCOPES` says so.
+- `make docker-matura` (with `infra/compose.matura.yml`) runs the app against a Matura on the same computer.
 - A run exported to Langfuse, Phoenix, Datadog or another OTLP endpoint starts a trace of its own; on a server that
   traces its own requests, its root span pointed at the request's span, which the destination never received.
 - Google ADK and LlamaIndex workflows run again in images built since the dependency update of 2026-11-10, which had

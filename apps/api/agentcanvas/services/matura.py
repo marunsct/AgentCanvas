@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from agentcanvas import observability
 from agentcanvas.db.models import AppUser, Membership, Organization
-from agentcanvas.errors import Forbidden, InvalidInput, Unavailable
+from agentcanvas.errors import Forbidden, InvalidInput, Unauthorized, Unavailable
 from agentcanvas.log import get_logger
 from agentcanvas.vendor.matura import Contract, MaturaAPI, Principal, Sync
 
@@ -42,6 +42,11 @@ log = get_logger(__name__)
 # weakest first, as in api/deps.ROLES
 PERMISSIONS = {"viewer": "canvas.read", "reviewer": "inbox.review", "builder": "workflow.build", "admin": "org.admin"}
 OWNER_ROLE = "admin"  # the manifest's owner_role: Matura gives it to the organisation's owners and admins
+
+# keys of Organization.settings: why Matura has closed an organisation here (read by `services/offboarding.py`)
+SUSPENDED = "matura_suspended"
+APP_STATE = "matura_app"  # {"enabled": bool, "version": int}: whether the organisation has this app switched on
+OPEN_STATUSES = ("active", "provisioning")
 
 
 def role_for(permissions: tuple[str, ...] | list[str] | set[str]) -> str | None:
@@ -173,12 +178,36 @@ def _payload(event: dict[str, Any]) -> dict[str, Any]:
     return data.get(data.get("object") or "") or {}
 
 
+def closed_reason(org_settings: dict[str, Any] | None) -> str | None:
+    """Why Matura has closed an organisation here: "suspended" (or being deleted there), "disabled" (it switched
+    AgentCanvas off), or None."""
+    own = org_settings or {}
+    if own.get(SUSPENDED):
+        return "suspended"
+    if (own.get(APP_STATE) or {}).get("enabled") is False:
+        return "disabled"
+    return None
+
+
+async def _set_org(conn: AsyncConnection, org_id: str, key: str, value: Any) -> None:
+    """Set (None: remove) one key of an organisation's settings; nothing to do for an organisation not here."""
+    row = (await conn.execute(select(Organization.settings).where(Organization.id == org_id).with_for_update())).first()
+    if row is None:
+        return
+    own = {k: v for k, v in (row[0] or {}).items() if k != key}
+    if value is not None:
+        own[key] = value
+    await conn.execute(update(Organization).where(Organization.id == org_id).values(settings=own or None))
+
+
 async def _on_tenant(conn: AsyncConnection, event: dict[str, Any]) -> None:
     p = _payload(event)
     tid = _id(conn, p["id"])
-    name = (await conn.execute(text("SELECT name FROM matura_tenant WHERE id = :t"), {"t": tid})).scalar()
-    if name:  # the stored one: an older event must not rename it back
-        await conn.execute(update(Organization).where(Organization.id == str(p["id"])).values(name=name))
+    row = (await conn.execute(text("SELECT name, status FROM matura_tenant WHERE id = :t"), {"t": tid})).first()
+    if row is None:  # the stored one decides: an older event must not rename or reopen it
+        return
+    await conn.execute(update(Organization).where(Organization.id == str(p["id"])).values(name=row[0]))
+    await _set_org(conn, str(p["id"]), SUSPENDED, None if row[1] in OPEN_STATUSES else True)
 
 
 async def _on_user(conn: AsyncConnection, event: dict[str, Any]) -> None:
@@ -215,11 +244,19 @@ async def _on_app_role(conn: AsyncConnection, event: dict[str, Any]) -> None:
 
 
 async def _on_tenant_app(conn: AsyncConnection, event: dict[str, Any]) -> None:
-    """The organisation turned AgentCanvas off (nobody keeps access; its data stays) or on again."""
-    tenant_id = _payload(event).get("tenant_id")
+    """The organisation turned AgentCanvas off (nothing of it runs or answers; its data stays) or on again."""
+    p = _payload(event)
+    tenant_id = p.get("tenant_id")
     if not tenant_id:
         return
-    if event.get("type", "").endswith(".disabled"):
+    disabled = event.get("type", "").endswith(".disabled")
+    version = int((event.get("data") or {}).get("version") or p.get("version") or 0)
+    row = (await conn.execute(select(Organization.settings).where(Organization.id == str(tenant_id)))).first()
+    if row is not None:
+        if version < int(((row[0] or {}).get(APP_STATE) or {}).get("version") or 0):
+            return  # an older change arriving late
+        await _set_org(conn, str(tenant_id), APP_STATE, {"enabled": not disabled, "version": version})
+    if disabled:
         await conn.execute(delete(Membership).where(Membership.org_id == str(tenant_id)))
     else:
         for t, u in await _members(conn, tenant_id=tenant_id):
@@ -248,6 +285,15 @@ async def check_workspace(session: AsyncSession, tenant_id: str, workspace_id: s
     """422 unless `workspace_id` is an active workspace of the organisation (as Matura last sent it)."""
     if workspace_id not in {w for w, _, _ in await workspaces(session, tenant_id)}:
         raise InvalidInput(f"'{workspace_id}' is not an active workspace of this organisation in Matura")
+
+
+def sign_in_scopes(settings: Any) -> str:
+    """The scopes the web app asks Matura for: the configured ones, and by default without `offline_access`. With it,
+    Matura's sign-in server keeps no browser session after the code is exchanged, so switching organisation (or
+    opening Matura's portal) asked for the password again. The ordinary refresh token renews silently without it."""
+    if "oidc_scopes" in settings.model_fields_set:
+        return settings.oidc_scopes
+    return " ".join(s for s in settings.oidc_scopes.split() if s != "offline_access")
 
 
 def portal_base(settings: Any) -> str | None:
@@ -299,10 +345,48 @@ async def sign_in(
         raise Forbidden(
             "your roles in this organisation give no access to AgentCanvas; ask its admin for one" + portal_hint(portal)
         )
+    await check_current(await session.connection(), p, claims.get("iat"))
     await provision(session, p, role)
     memberships = await _memberships(session, p.user_id)
     memberships[tid] = role  # the token is newer than any mirror
     return p.user_id, tid, role, p.email, memberships
+
+
+def _after(stored: Any, issued_at: float) -> bool:
+    """Whether a stored change time is later than a token's issue time (with room for the second `iat` drops)."""
+    if isinstance(stored, str):
+        stored = datetime.fromisoformat(stored.replace("Z", "+00:00"))
+    if stored.tzinfo is None:
+        stored = stored.replace(tzinfo=UTC)
+    return stored.timestamp() > issued_at + 2
+
+
+async def check_current(conn: AsyncConnection, p: Principal, issued_at: float | None) -> None:
+    """401 for a token issued before a change of the caller's account, membership or roles that Matura has told us
+    about. Such a token still verifies until it expires, and provisioning from it would give a removed member their
+    membership back, and with it their API tokens. The web app answers a 401 by renewing the token, which Matura
+    refuses to someone who no longer has access.
+
+    Versions come from Matura's one sequence: the token's `ver` says which membership (`m`) and account (`u`) it was
+    made from. It names no version of the role grants, so those are compared by time."""
+    tid, uid = _id(conn, p.tenant_id), _id(conn, p.user_id)
+    ids = {"t": tid, "u": uid}
+    stale = False
+    for key, sql in (
+        ("m", "SELECT version FROM matura_membership WHERE tenant_id = :t AND user_id = :u"),
+        ("u", "SELECT version FROM matura_user WHERE id = :u"),
+    ):
+        stored = (await conn.execute(text(sql), ids)).scalar()
+        stale = stale or (stored is not None and key in p.versions and int(stored) > p.versions[key])
+    if not stale and issued_at is not None:
+        rows = await conn.execute(
+            text("""SELECT updated_at FROM matura_role_grant
+                WHERE tenant_id = :t AND subject_id = :u AND version > 0"""),
+            ids,
+        )
+        stale = any(_after(at, issued_at) for (at,) in rows.all())
+    if stale:
+        raise Unauthorized("your access changed since you signed in: sign in again")
 
 
 async def provision(session: AsyncSession, p: Principal, role: str) -> None:

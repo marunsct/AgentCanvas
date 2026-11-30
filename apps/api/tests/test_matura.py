@@ -5,14 +5,16 @@ import itertools
 import json
 import pathlib
 import uuid
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from sqlalchemy import select
 
-from agentcanvas.db.models import AppUser, Membership, Organization
+from agentcanvas.db.models import AppUser, KnowledgeBase, Membership, Organization
 from agentcanvas.security.auth import Authenticator
 from agentcanvas.services import matura
+from agentcanvas.services.knowledge import CrawlJob
 from agentcanvas.services.matura import PERMISSIONS, MaturaFeed, role_for
 from agentcanvas.settings import Settings
 from agentcanvas.vendor.matura import MaturaAPI
@@ -52,6 +54,9 @@ async def client(app):
 
 def as_user(user=ANA, tenant=ACME, role="builder", **over) -> dict[str, str]:
     perms = over.pop("perms", ROLE_PERMS.get(role, []))
+    if "ver" not in over:  # as Matura: a token made now is newer than every change sent so far
+        now = next(_seq)
+        over["ver"] = {"u": now, "m": now, "t": now}
     t = ISSUER.token(user, tenant_id=tenant, tenant=over.pop("slug", tenant[:8]), roles=[role], perms=perms, **over)
     return {"Authorization": f"Bearer {t}"}
 
@@ -112,6 +117,13 @@ async def test_auth_config_names_matura_the_portal_and_the_tenant_parameter(clie
     cfg = (await client.get("/v1/auth/config")).json()
     assert cfg["mode"] == "matura" and cfg["client_id"] == "agentcanvas" and cfg["issuer"] == ISSUER.issuer
     assert cfg["portal_url"] == "https://portal.matura.test/" and cfg["tenant_param"] == "matura_tenant"
+    # offline_access would end the browser session Matura keeps, and with it silent switching of organisations
+    assert cfg["scopes"] == "openid profile email"
+
+
+def test_configured_scopes_are_asked_for_as_they_are(settings):
+    asked = Settings(**{**settings.model_dump(exclude_unset=True), "oidc_scopes": "openid offline_access"})
+    assert matura.sign_in_scopes(asked) == "openid offline_access"
 
 
 async def test_token_gives_organisation_and_role_and_data_stays_in_its_organisation(client):
@@ -306,3 +318,83 @@ async def test_change_feed_catches_up_what_webhooks_missed(app):
         u = (await s.scalars(select(AppUser).where(AppUser.id == BEN))).one()
         assert u.email == "ben@globex.test" and u.oidc_subject == f"matura:{BEN}"
     await api.aclose()
+
+
+async def _joined(client, headers, tenant_id=ACME, uid=ANA, version=10):
+    """Acme and Ana as Matura sends them, and Ana's first request."""
+    await roles_defined(client)
+    for obj, typ, payload in (
+        ("tenant", "tenant.created", tenant(tenant_id)),
+        ("user", "user.created", user(uid, "ana@acme.test")),
+        ("membership", "membership.created", member(uid, tenant_id)),
+        ("role_grant", "grant.created", grant(uid, "builder", tenant_id)),
+    ):
+        assert (await send(client, event(obj, typ, payload, version=version))).status_code == 204
+    assert (await client.get("/v1/projects", headers=headers)).status_code == 200
+
+
+async def test_a_removed_members_old_token_restores_nothing(client, app):
+    """The token still verifies until it expires. Provisioning from it gave the membership back, and with it the
+    member's personal API tokens, for good."""
+    old = as_user(ANA, ACME, "builder", ver={"m": 10, "t": 10, "u": 10})
+    await _joined(client, old)
+    made = await client.post("/v1/me/tokens", json={"name": "ci"}, headers=old)
+    assert made.status_code == 201, made.text
+    pat = {"Authorization": f"Bearer {made.json()['token']}"}
+
+    removed = event("membership", "membership.removed", member(ANA, status="removed"), version=20)
+    assert (await send(client, removed)).status_code == 204
+    matura.forget()  # as another replica, or this one after a restart
+    assert (await client.get("/v1/projects", headers=pat)).status_code == 401
+    assert (await client.get("/v1/projects", headers=old)).status_code == 401
+    assert (await client.get("/v1/projects", headers=pat)).status_code == 401
+    async with app.state.db.sessionmaker() as s:
+        assert (await s.execute(select(Membership).where(Membership.user_id == ANA))).first() is None
+
+    # added again: a token Matura made since then works, also before the webhook that says so arrives
+    new = as_user(ANA, ACME, "builder", ver={"m": 30, "t": 10, "u": 10})
+    assert (await client.get("/v1/projects", headers=new)).status_code == 200
+
+
+@pytest.mark.parametrize("closing", ["suspended", "disabled"])
+async def test_a_closed_organisation_refuses_tokens_keys_and_runs(client, app, closing):
+    own = as_user(ANA, ACME, "builder", ver={"m": 10, "t": 10, "u": 10})
+    await _joined(client, own)
+    project = (await client.post("/v1/projects", json={"name": "p"}, headers=own)).json()["id"]
+    made = await client.post(f"/v1/projects/{project}/workflows", json={"name": "w"}, headers=own)
+    assert made.status_code == 201, made.text
+    wf = made.json()["id"]
+    published = await client.post(f"/v1/workflows/{wf}/publish", json={"environment": "dev"}, headers=own)
+    assert published.status_code in (200, 201), published.text
+    dep, key = published.json()["deployment"]["id"], published.json()["api_key"]
+    pat = (await client.post("/v1/me/tokens", json={"name": "ci"}, headers=own)).json()["token"]
+
+    def run():
+        return client.post(
+            f"/v1/deployments/{dep}/runs/wait", json={"input": {}}, headers={"Authorization": f"Bearer {key}"}
+        )
+
+    assert (await run()).status_code == 200
+    made = await client.post(f"/v1/projects/{project}/knowledge", json={"name": "kb"}, headers=own)
+    assert made.status_code == 201, made.text
+    kb = made.json()["id"]
+    async with app.state.db.sessionmaker() as s:
+        (await s.get(KnowledgeBase, kb)).recrawl = {"every_hours": 1}
+        await s.commit()
+    crawl = CrawlJob(app.state.db, lambda *a, **k: None, lambda _project: {})
+
+    def change(closed: bool, version: int):
+        if closing == "suspended":
+            return event("tenant", "tenant.updated", tenant(status="suspended" if closed else "active"), version)
+        state = "disabled" if closed else "enabled"
+        return event("tenant_app", f"app.{state}", {"tenant_id": ACME, "status": state}, version)
+
+    assert (await send(client, change(True, 20))).status_code == 204
+    assert (await run()).status_code == 403
+    assert (await client.get("/v1/projects", headers={"Authorization": f"Bearer {pat}"})).status_code in (401, 403)
+    assert (await client.get("/v1/projects", headers=own)).status_code in (401, 403)
+    assert await crawl.tick(datetime.now(UTC)) == []  # scheduled re-crawls stop too
+
+    assert (await send(client, change(False, 30))).status_code == 204
+    assert (await run()).status_code == 200
+    assert await crawl.tick(datetime.now(UTC)) == [kb]

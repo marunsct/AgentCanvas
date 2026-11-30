@@ -43,11 +43,12 @@ from sqlalchemy.orm.attributes import set_committed_value
 from agentcanvas import knowledge_search as ks
 from agentcanvas import observability
 from agentcanvas.db.models import KnowledgeBase, KnowledgeChunk, KnowledgeDocument
+from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
 from agentcanvas.security.addresses import is_public
-from agentcanvas.services import ocr
+from agentcanvas.services import ocr, offboarding
 
 log = get_logger(__name__)
 
@@ -1323,6 +1324,9 @@ class CrawlJob:
             # one tick of slack: a crawl at 09:00:10 is due again at the 09:00 tick a day later
             due = now - timedelta(hours=every) + timedelta(seconds=self.interval_s)
             async with self.db.sessionmaker() as s:
+                org_id = await ScopeRepo(s).org_of("knowledge_base", kb_id)
+                if org_id and await offboarding.closed(s, org_id) is not None:
+                    continue  # nothing of a closed organisation runs: no fetching, no embedding spend
                 claimed = await s.execute(
                     sql_update(KnowledgeBase)
                     .where(
