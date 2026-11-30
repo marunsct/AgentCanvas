@@ -1,7 +1,9 @@
 # Production-style single host (M8-T2): Postgres, a one-shot migration, two API replicas behind nginx.
-#   docker build -f infra/Dockerfile.api --build-arg FRAMEWORKS=all --build-arg WITH_MASTRA=true -t agentcanvas-api apps/api
+#   TAG=$(git rev-parse --short HEAD)    # tag by commit or version, so a rollback has an image to go back to
+#   docker build -f infra/Dockerfile.api --build-arg FRAMEWORKS=all --build-arg WITH_MASTRA=true -t agentcanvas-api:$TAG apps/api
 #     (every framework, like the Docker app; fewer: FRAMEWORKS="crewai google_adk", see docs/user-guide/deploy.md)
-#   docker build -f infra/Dockerfile.web -t agentcanvas-web .
+#   docker build -f infra/Dockerfile.web -t agentcanvas-web:$TAG .
+#   then API_IMAGE=agentcanvas-api:$TAG and WEB_IMAGE=agentcanvas-web:$TAG in infra/.env.prod
 #   cp infra/.env.prod.example infra/.env.prod   # then fill it in
 #   docker compose -f infra/compose.prod.yml --env-file infra/.env.prod up -d
 # Put a TLS-terminating proxy in front of `web` and keep response buffering off for /api/ (Server-Sent Events).
@@ -123,6 +125,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: agentcanvas
     volumes: ["pgdata:/var/lib/postgresql/data"]
+    # no cap_drop: the image starts as root to fix the data directory's owner, then runs postgres as its own user
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${POSTGRES_MEM_LIMIT:-2g}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U agentcanvas"]
       interval: 5s
@@ -160,10 +165,27 @@ services:
       API_UPSTREAM: http://api:8000            # compose balances across the api replicas
       OIDC_ISSUER: ${AGENTCANVAS_OIDC_ISSUER:-} # its origin is allowed in the Content-Security-Policy
       CSP_CONNECT_SRC: ${CSP_CONNECT_SRC:-}     # other identity provider origins (e.g. a separate token host)
+      # The TLS proxy on this host reaches nginx from the `front` network's gateway (the first address of FRONT_SUBNET,
+      # 10.250.251.1 by default), so only X-Forwarded-For/-Proto from there is believed: without it every client shares
+      # one rate-limit bucket, the audit log and allowed networks see the gateway, and HSTS is never sent. Another
+      # FRONT_SUBNET, or a proxy on another machine (WEB_BIND=0.0.0.0): set TRUSTED_PROXIES (docs/user-guide/deploy.md).
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-10.250.251.1/32}
+      SECURITY_CONTACT: ${SECURITY_CONTACT:-}   # /.well-known/security.txt: empty = AgentCanvas's advisory form
+      SECURITY_POLICY: ${SECURITY_POLICY:-}
     # plain HTTP: only this host reaches it, for the TLS-terminating proxy in front; WEB_BIND=0.0.0.0 opens it to the
     # network (when that proxy runs on another machine)
     ports: ["${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"]
     networks: [front]                          # it reaches the API and nothing else
+    # nginx runs as uid 101 on port 8080: nothing but its temp files (/tmp) and the site file rendered at start-up
+    # (/etc/nginx/conf.d) is writable, and it needs no capability
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,uid=101,gid=101
+      - /etc/nginx/conf.d:size=1m,mode=0755,uid=101,gid=101
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${WEB_MEM_LIMIT:-256m}
+    pids_limit: 256
     depends_on:
       api: { condition: service_healthy }
     healthcheck:                               # `up --wait` returns only once nginx answers
