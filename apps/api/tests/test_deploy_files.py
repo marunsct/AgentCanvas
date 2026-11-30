@@ -572,6 +572,12 @@ def test_dependency_updates_wait_for_a_new_release_to_age_before_taking_it():
         if u.get("cooldown", {}).get("default-days", 0) < 7
     ]
     assert not late, f"no 7-day cooldown: {late}"
+    # semver-major-days is accepted by the language ecosystems only: GitHub rejects the whole file when docker,
+    # docker-compose or github-actions carry it
+    no_major = {"docker", "docker-compose", "github-actions"}
+    for u in updates:
+        has_major = "semver-major-days" in u["cooldown"]
+        assert has_major != (u["package-ecosystem"] in no_major), u["package-ecosystem"]
     pnpm = yaml.safe_load((ROOT / "apps" / "web" / "pnpm-workspace.yaml").read_text())
     assert pnpm.get("minimumReleaseAge", 0) >= 7 * 24 * 60  # minutes; resolving anew locally (pnpm add, pnpm update)
 

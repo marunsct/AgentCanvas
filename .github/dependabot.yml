@@ -19,15 +19,15 @@ updates:
   - package-ecosystem: docker
     directories: [/infra]
     schedule: { interval: weekly }
-    cooldown: { default-days: 7, semver-major-days: 14 }
+    cooldown: { default-days: 7 }   # these ecosystems take no semver-major-days
   - package-ecosystem: docker-compose   # the Postgres image digest in the compose files
     directories: [/infra]
     schedule: { interval: weekly }
-    cooldown: { default-days: 7, semver-major-days: 14 }
+    cooldown: { default-days: 7 }   # these ecosystems take no semver-major-days
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
-    cooldown: { default-days: 7, semver-major-days: 14 }
+    cooldown: { default-days: 7 }   # these ecosystems take no semver-major-days
     groups: { actions: { patterns: ["*"] } }
   # Agent frameworks: their pins live in our code (exports, CI, the image); this file mirrors them so Dependabot can
   # see new releases. One pull request per framework, so each is upgraded and tested on its own
@@ -44,5 +44,9 @@ updates:
         update-types: ["version-update:semver-major"]
   - package-ecosystem: npm            # Mastra, run by the server and written into Mastra exports
     directory: /apps/api/agentcanvas/adapters/mastra
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7, semver-major-days: 14 }
+  - package-ecosystem: npm            # the sandbox's browser tool (@playwright/mcp), installed into the image on request
+    directory: /apps/api/agentcanvas/sandbox/connectors
     schedule: { interval: weekly }
     cooldown: { default-days: 7, semver-major-days: 14 }
