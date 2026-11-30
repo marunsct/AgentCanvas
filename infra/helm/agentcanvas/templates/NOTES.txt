@@ -11,3 +11,13 @@ Register the redirect URI <app URL>/auth/callback with your identity provider (c
 The web pods believe X-Forwarded-For (client addresses for rate limits and the audit log) from {{ .Values.web.trustedProxies | default "127.0.0.1/32" }}
 (web.trustedProxies); narrow it to your ingress controller's pod range when you know it.
 The first admins are {{ .Values.config.bootstrapAdminEmails | join ", " | default "not set: set config.bootstrapAdminEmails" }}.
+
+{{- if .Values.networkPolicy.enabled }}
+{{- if .Values.sandbox.enabled }}
+
+The sandbox pods' isolation (no route out, none in but from the API) is NetworkPolicy, which only works on a CNI that
+enforces it. Check it once: this must FAIL (time out or be refused):
+  kubectl exec -n {{ .Release.Namespace }} deploy/{{ include "agentcanvas.fullname" . }}-sandbox -- python -c "import socket; socket.create_connection(('1.1.1.1', 80), 3)"
+If it connects, your cluster ignores NetworkPolicy: install one that enforces it before running untrusted workflows.
+{{- end }}
+{{- end }}

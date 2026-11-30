@@ -23,6 +23,11 @@ secrets:
   # A superuser or BYPASSRLS role is refused at startup in staging and prod when AUTH_MODE=matura.
   # Create it yourself, or with External Secrets from your cloud's secret manager.
   existingSecret: ""
+  # Optional: a second Secret that only the migrate Job mounts (after the one above, so it wins), holding the owner's
+  # credentials: MIGRATE_DATABASE_URL, APP_DB_USER, APP_DB_PASSWORD. The API pods then never see them, as in compose
+  # prod, where the API container has no owner password. Empty: put those keys in existingSecret, and the API pods
+  # get them too (they are not used there, but are readable by anyone who can exec into or read the pods' environment).
+  migrateExistingSecret: ""
 
 config:
   env: prod                       # AGENTCANVAS_ENV; staging and prod refuse AUTH_MODE=dev
@@ -140,6 +145,8 @@ web:
 
 migrations:
   enabled: true                   # migrations (`python -m agentcanvas.db.migrate`) as a pre-install / pre-upgrade hook Job
+  activeDeadlineSeconds: 600      # the Job fails after this long; raise it for a big database, with helm's --timeout above it
+  backoffLimit: 2                 # retries of a failed migration pod
 
 workspaces:
   # project workspaces (git repositories) are shared by every API replica: a ReadWriteMany volume
@@ -180,6 +187,12 @@ topologySpread:
   whenUnsatisfiable: ScheduleAnyway
 
 networkPolicy:
+  # REQUIRES A CNI THAT ENFORCES NetworkPolicy (Calico, Cilium, Antrea, the cloud providers' policy engines; GKE
+  # Dataplane V2, EKS with the VPC CNI network policy agent, AKS with Azure/Calico/Cilium policy). On a cluster whose
+  # CNI ignores them (e.g. plain flannel, a default minikube or kind) these objects exist but do nothing: the sandbox
+  # pods then have a route to the API, the database and the internet. Check once after installing:
+  #   kubectl exec deploy/<release>-agentcanvas-sandbox -- python -c "import socket; socket.create_connection(('1.1.1.1', 80), 3)"
+  # it must fail (time out or be refused).
   # only the web pods (and the ingress controller through them) reach the API; this is what makes
   # config.forwardedAllowIps "*" safe
   enabled: true

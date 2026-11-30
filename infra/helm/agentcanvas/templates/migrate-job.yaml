@@ -12,8 +12,8 @@ metadata:
     helm.sh/hook-weight: "0"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
-  backoffLimit: 2
-  activeDeadlineSeconds: 600
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
   template:
     metadata:
       labels:
@@ -42,6 +42,12 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ include "agentcanvas.secret" . }}
+            {{- with .Values.secrets.migrateExistingSecret }}
+            # the owner's credentials (MIGRATE_DATABASE_URL, APP_DB_USER, APP_DB_PASSWORD): read by this Job only, and
+            # listed last so they win over the same keys in the main Secret
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
           securityContext:
             {{- include "agentcanvas.containerSecurity" . | nindent 12 }}
             readOnlyRootFilesystem: true
