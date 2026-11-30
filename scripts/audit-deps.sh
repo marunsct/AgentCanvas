@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Known vulnerabilities in every dependency tree that ships: the API's production dependencies (uv.lock), each agent
-# framework environment the API image can include (apps/api/framework-locks), the Mastra runtime's npm tree and the
+# framework environment the API image can include (apps/api/framework-locks), the Mastra runtime's and the sandbox connectors' npm trees and the
 # web app's production dependencies. Dev tools never ship and are not audited. Run by `scripts/ci-local.sh audit`
 # and the GitHub workflow's `audit` job. Every tree is checked, then the script fails if any one had a finding.
 set -uo pipefail
@@ -26,6 +26,8 @@ for lock in apps/api/framework-locks/*.txt; do
 done
 echo "== Mastra runtime (npm, production dependencies)"
 ( cd apps/api/agentcanvas/adapters/mastra && npm audit --omit=dev --audit-level moderate ) || failed+=(mastra)
+echo "== sandbox connectors (npm, production dependencies: the browser tool the image installs with WITH_BROWSER)"
+( cd apps/api/agentcanvas/sandbox/connectors && npm audit --omit=dev --audit-level moderate ) || failed+=(connectors)
 echo "== web app (pnpm, production dependencies)"
 ( cd apps/web && pnpm audit --prod --audit-level moderate ) || failed+=(web)
 
