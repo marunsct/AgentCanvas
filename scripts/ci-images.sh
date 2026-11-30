@@ -90,6 +90,26 @@ check "the API image holds the cloud KMS clients" sh_ "docker compose -p ac-ci-p
 check "metrics are not served through nginx"   sh_ "test \"\$(curl -s -o /dev/null -w '%{http_code}' $B/api/metrics)\" = 404"
 check "metrics exist inside the API"           sh_ "docker compose -p ac-ci-prod -f infra/compose.prod.yml exec -T api python -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/metrics').read().decode())\" | grep -q agentcanvas_runs_active"
 echo "production stack: all probes passed"
+
+echo "== back up, wipe and restore the production stack (infra/scripts/backup.sh and restore.sh, as docs/user-guide/operations.md runs them)"
+# the scripts run `docker compose` themselves: give them the same project, ports and subnets as prod() above, and an
+# empty settings file (every setting is already in this shell's environment)
+roundtrip_env=$(mktemp); roundtrip_dir=$(mktemp -d)
+roundtrip() {
+  ENV_FILE=$roundtrip_env COMPOSE_PROJECT_NAME=ac-ci-prod WEB_PORT=$PROD_PORT \
+    SANDBOX_CONTROL_SUBNET=10.251.250.0/24 FRONT_SUBNET=10.251.251.0/24 "$@"
+}
+psql_() { prod exec -T postgres psql -U agentcanvas -d agentcanvas -tAc "$1"; }
+psql_ "CREATE TABLE ci_roundtrip (note text); INSERT INTO ci_roundtrip VALUES ('before the backup')" >/dev/null \
+  || fail "could not write the marker row for the backup round trip"
+roundtrip infra/scripts/backup.sh "$roundtrip_dir/ci.dump" >/dev/null || fail "backup.sh failed"
+psql_ "DROP TABLE ci_roundtrip" >/dev/null || fail "could not wipe the marker row"
+roundtrip infra/scripts/restore.sh "$roundtrip_dir/ci.dump" >/dev/null || fail "restore.sh failed"
+check "the restored database holds what the backup held" sh_ "docker compose -p ac-ci-prod -f infra/compose.prod.yml exec -T postgres psql -U agentcanvas -d agentcanvas -tAc \"SELECT note FROM ci_roundtrip\" | grep -qx 'before the backup'"
+for _ in $(seq 1 30); do curl -fsS "$B/api/readyz" 2>/dev/null | grep -q ready && break; sleep 2; done
+check "the API is ready again after the restore (/readyz)" sh_ "curl -fsS $B/api/readyz | grep -q ready"
+rm -rf "$roundtrip_env" "$roundtrip_dir"
+echo "backup and restore: the round trip passed"
 prod down -v >/dev/null
 
 echo "== start the local stack on port $LOCAL_PORT (same images, no sign-in, first-run setup)"

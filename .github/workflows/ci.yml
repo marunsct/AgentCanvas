@@ -180,6 +180,7 @@ jobs:
             WITH_MASTRA=true
             GIT_SHA=${{ github.sha }}
           load: true
+          no-cache-filters: runtime   # the runtime stage's `apt-get upgrade` layer is never taken from a cache older than the scan
           tags: agentcanvas-api:ci
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
@@ -190,6 +191,7 @@ jobs:
           file: infra/Dockerfile.web
           build-args: GIT_SHA=${{ github.sha }}
           load: true
+          no-cache-filters: runtime
           tags: agentcanvas-web:ci
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
@@ -246,6 +248,18 @@ jobs:
             "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'agentcanvas_app'" | grep -qx f
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/metrics)" = 404
           docker compose -f infra/compose.prod.yml exec -T api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/metrics').read().decode())" | grep -q agentcanvas_runs_active
+      - name: Back up, wipe and restore (infra/scripts/backup.sh and restore.sh, as the operations guide runs them)
+        run: |
+          set -eux
+          dir=$(mktemp -d); touch "$dir/env"   # every setting is in the job's environment already
+          psql_() { docker compose -f infra/compose.prod.yml exec -T postgres psql -U agentcanvas -d agentcanvas -tAc "$1"; }
+          psql_ "CREATE TABLE ci_roundtrip (note text); INSERT INTO ci_roundtrip VALUES ('before the backup')"
+          ENV_FILE="$dir/env" infra/scripts/backup.sh "$dir/ci.dump"
+          psql_ "DROP TABLE ci_roundtrip"
+          ENV_FILE="$dir/env" infra/scripts/restore.sh "$dir/ci.dump"
+          psql_ "SELECT note FROM ci_roundtrip" | grep -qx 'before the backup'
+          for _ in $(seq 1 30); do curl -fsS http://localhost:8080/api/readyz | grep -q ready && break; sleep 2; done
+          curl -fsS http://localhost:8080/api/readyz | grep -q ready
       - name: Logs
         if: failure()
         run: docker compose -f infra/compose.prod.yml logs --no-color
