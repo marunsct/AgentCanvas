@@ -343,6 +343,10 @@ What changes for people:
 
 - Each sign-in is for one organisation. People in several switch with the organisation picker on the home page,
   which signs in again for the one they pick.
+- An address can name the organisation: `https://<your app>/?matura_tenant=<address name or id>`, which is what
+  Matura's launch page opens (`launch.url` in the manifest). AgentCanvas signs in for that organisation, switching
+  when the tab is in another one, and takes the parameter out of the address. Any other value is ignored. If Matura
+  refuses (for example, the person is not a member), the page says it could not sign in.
 - What someone may do follows the strongest permission their Matura roles give: `canvas.read` (viewer),
   `inbox.review` (reviewer), `workflow.build` (builder), `org.admin` (admin). Someone whose roles give none of these
   cannot open AgentCanvas in that organisation.

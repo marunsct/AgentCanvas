@@ -1,8 +1,9 @@
 /** Sign-in (M7-T1): OIDC authorization code + PKCE with oidc-client-ts, or nothing in the API's dev mode.
  *
  * The API says which at `GET /v1/auth/config`. `matura` is OIDC against Matura (TS9a): the token names one
- * organisation, so switching organisation signs in again with Matura's tenant parameter, and members and roles are
- * managed in Matura's portal. oidc-client-ts is loaded only when sign-in is on, so the
+ * organisation, so switching organisation signs in again with Matura's tenant parameter (from the app's own switcher,
+ * or an address that names one: Matura's launch page), and members and roles are managed in Matura's portal.
+ * oidc-client-ts is loaded only when sign-in is on, so the
  * dev build's entry bundle does not grow. */
 import type { User, UserManager } from "oidc-client-ts";
 
@@ -32,12 +33,18 @@ export function portalUrl(): string | null {
   return maturaMode() ? config.portal_url ?? null : null;
 }
 
+const LAST_REDIRECT = "agentcanvas.signin.redirected_at";
+/** The organisation an address last sent this tab to sign in to, and when, until a sign-in succeeds. */
+const ASKED_ORG = "agentcanvas.signin.asked_organisation";
+
 /** Forget what the app kept in this tab for the person signed in (the Playground conversation, canvas views, the
  * tour), before the tab signs in as someone else or in another organisation: a same-tab redirect keeps
- * sessionStorage. The sign-in redirect guard stays, it stops a sign-in loop; oidc-client-ts manages its own keys. */
+ * sessionStorage. The sign-in redirect guards stay, they stop a sign-in loop; oidc-client-ts manages its own keys. */
 export function forgetSessionData(): void {
   try {
-    for (const k of Object.keys(sessionStorage)) if (k.startsWith("agentcanvas.") && k !== LAST_REDIRECT) sessionStorage.removeItem(k);
+    for (const k of Object.keys(sessionStorage)) {
+      if (k.startsWith("agentcanvas.") && k !== LAST_REDIRECT && k !== ASKED_ORG) sessionStorage.removeItem(k);
+    }
   } catch { /* storage blocked: nothing was kept */ }
 }
 
@@ -45,10 +52,61 @@ export function forgetSessionData(): void {
 export async function switchOrganisation(orgId: string): Promise<void> {
   if (!manager || !maturaMode()) return;
   forgetSessionData();
-  await manager.signinRedirect({
-    state: "/",
-    extraQueryParams: { ...(config.audience ? { audience: config.audience } : {}), [config.tenant_param ?? "matura_tenant"]: orgId },
+  await signInTo(manager, orgId, "/");
+}
+
+function tenantParam(): string {
+  return config.tenant_param ?? "matura_tenant";
+}
+
+/** Sign in for one organisation (Matura's tenant parameter takes its id or address name), coming back to `state`. */
+function signInTo(m: UserManager, org: string, state: string): Promise<void> {
+  // these replace the manager's own extra parameters, so the audience is named again
+  return m.signinRedirect({
+    state,
+    extraQueryParams: { ...(config.audience ? { audience: config.audience } : {}), [tenantParam()]: org },
   });
+}
+
+const ORG_NAME = /^[a-z0-9-]{1,63}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Take the organisation this page's address names (`?matura_tenant=`, as Matura's launch page opens the app) and
+ * drop the parameter from the address bar. Anyone can write such a link, so only an address name or a UUID counts;
+ * anything else is dropped and ignored. */
+function takeAddressedOrganisation(): string | null {
+  const url = new URL(location.href);
+  const value = url.searchParams.get(tenantParam());
+  if (value === null) return null;
+  url.searchParams.delete(tenantParam());
+  // one leading slash: "//host" would read as another site's address
+  history.replaceState(history.state, "", url.pathname.replace(/^\/+/, "/") + url.search + url.hash);
+  if (UUID.test(value)) return value.toLowerCase();
+  return ORG_NAME.test(value) ? value : null;
+}
+
+/** Whether a Matura access token is for the organisation named (`tid` its id, `tenant` its address name). The token
+ * is only read, to decide whether to sign in again; the API is what verifies it. */
+function tokenIsFor(token: string, org: string): boolean {
+  try {
+    const part = (token.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(part), (c) => c.charCodeAt(0));
+    const claims = JSON.parse(new TextDecoder().decode(bytes)) as { tid?: unknown; tenant?: unknown };
+    return (UUID.test(org) ? claims.tid : claims.tenant) === org; // as Matura reads the parameter
+  } catch {
+    return false;
+  }
+}
+
+/** Whether an address sent this tab to sign in to `org` moments ago and no sign-in has succeeded since (Matura
+ * refused, or the person came back): asking again at once could loop. Otherwise remember that we ask now. */
+function askedMomentsAgo(org: string): boolean {
+  try {
+    const [last, at] = (sessionStorage.getItem(ASKED_ORG) ?? "").split(" ");
+    if (last === org && Date.now() - Number(at) < 60_000) return true;
+    sessionStorage.setItem(ASKED_ORG, `${org} ${Date.now()}`);
+  } catch { /* storage blocked: the address we come back to no longer names the organisation, so no loop */ }
+  return false;
 }
 
 /** The bearer token for API calls, or null in dev mode / before sign-in. */
@@ -92,8 +150,6 @@ export function renew(): Promise<boolean> {
   })();
   return renewing;
 }
-
-const LAST_REDIRECT = "agentcanvas.signin.redirected_at";
 
 /** The API refused our token and renewing did not help: sign in again, unless we did so moments ago. A token the
  * identity provider just issued being refused means a configuration problem (audience, issuer, clock, keys), and
@@ -153,7 +209,8 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
 }
 
 /** Start sign-in for this page load. Resolves to where the app should be (the callback restores the page the
- * user was on); never resolves while the browser is being redirected to the identity provider. */
+ * user was on); never resolves while the browser is being redirected to the identity provider. In Matura mode an
+ * address naming another organisation than the session's signs in for that one. */
 export async function initAuth(cfg: AuthConfig): Promise<string | null> {
   config = cfg;
   if (config.mode === "dev") return null;
@@ -177,9 +234,23 @@ export async function initAuth(cfg: AuthConfig): Promise<string | null> {
     const signedIn = await manager.signinCallback();
     if (!signedIn) return new Promise<never>(() => {}); // silent renew: the parent window picks up the new token
     user = signedIn;
+    try { sessionStorage.removeItem(ASKED_ORG); } catch { /* storage blocked */ }
     return typeof user.state === "string" && user.state.startsWith("/") ? user.state : "/";
   }
+  const org = maturaMode() ? takeAddressedOrganisation() : null;
   user = await manager.getUser();
+  if (org) {
+    const same = !!user && tokenIsFor(user.access_token, org);
+    if (!(same && !user?.expired) && !askedMomentsAgo(org)) {
+      const state = location.pathname + location.search + location.hash; // without the parameter by now
+      if (!same) {
+        forgetSessionData();
+        await manager.removeUser();
+      }
+      await signInTo(manager, org, state);
+      return new Promise<never>(() => {}); // the page is navigating away
+    }
+  }
   if (!user || user.expired) {
     await signIn();
     return new Promise<never>(() => {}); // the page is navigating away
