@@ -33,10 +33,37 @@
   },
   "conformance": {
     "webhook_path": "/v1/matura/events",
+    "enforces_membership": true,
     "resources": [{
       "name": "projects",
       "create": {"method": "POST", "path": "/v1/projects", "body": {"name": "conformance {{marker}}"}, "permission": "workflow.build"},
-      "list": {"method": "GET", "path": "/v1/projects", "permission": "canvas.read"}
+      "list": {"method": "GET", "path": "/v1/projects", "permission": "canvas.read"},
+      "update": {"method": "PATCH", "path": "/v1/projects/{id}", "body": {"name": "conformance {{marker}}"}, "permission": "workflow.build"},
+      "delete": {"method": "DELETE", "path": "/v1/projects/{id}", "permission": "org.admin"}
+    }, {
+      "name": "workflows",
+      "parent": "projects",
+      "create": {"method": "POST", "path": "/v1/projects/{parent_id}/workflows", "body": {"name": "conformance {{marker}}"}, "permission": "workflow.build"},
+      "list": {"method": "GET", "path": "/v1/projects/{parent_id}/workflows", "permission": "canvas.read"},
+      "read": {"method": "GET", "path": "/v1/workflows/{id}", "permission": "canvas.read"},
+      "update": {"method": "PATCH", "path": "/v1/workflows/{id}", "body": {"name": "conformance {{marker}}"}, "permission": "workflow.build"},
+      "delete": {"method": "DELETE", "path": "/v1/workflows/{id}", "permission": "workflow.build"}
+    }, {
+      "name": "datasets",
+      "parent": "workflows",
+      "create": {"method": "POST", "path": "/v1/workflows/{parent_id}/datasets", "body": {"name": "conformance {{marker}}"}, "permission": "workflow.build"},
+      "list": {"method": "GET", "path": "/v1/workflows/{parent_id}/datasets", "permission": "canvas.read"},
+      "read": {"method": "GET", "path": "/v1/datasets/{id}", "permission": "canvas.read"},
+      "update": {"method": "PATCH", "path": "/v1/datasets/{id}", "body": {"name": "conformance {{marker}}"}, "permission": "workflow.build"},
+      "delete": {"method": "DELETE", "path": "/v1/datasets/{id}", "permission": "workflow.build"}
+    }, {
+      "name": "knowledge",
+      "parent": "projects",
+      "create": {"method": "POST", "path": "/v1/projects/{parent_id}/knowledge", "body": {"name": "{{marker}}"}, "permission": "workflow.build"},
+      "list": {"method": "GET", "path": "/v1/projects/{parent_id}/knowledge", "permission": "canvas.read"},
+      "read": {"method": "GET", "path": "/v1/knowledge/{id}", "permission": "canvas.read"},
+      "update": {"method": "PATCH", "path": "/v1/knowledge/{id}", "body": {"name": "{{marker}}"}, "permission": "workflow.build"},
+      "delete": {"method": "DELETE", "path": "/v1/knowledge/{id}", "permission": "workflow.build"}
     }]
   }
 }

@@ -20,6 +20,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.db import rls
 from agentcanvas.db.models import (
     Deployment,
     DeploymentKey,
@@ -292,7 +293,10 @@ class DeploymentService:
     async def pinned(self, dep: Deployment) -> Workflow:
         """The workflow a published deployment runs, once its caller is known (a key or a sign-in): refused while
         its organisation is being deleted."""
-        await offboarding.refuse_if_closed(self.s, await ScopeRepo(self.s).org_of("deployment", dep.id))
+        org_id = await ScopeRepo(self.s).org_of("deployment", dep.id)
+        await offboarding.refuse_if_closed(self.s, org_id)
+        if org_id:  # the credential is checked: from here the database shows this organisation's rows only (F3)
+            await rls.scope(self.s, org_id)
         version = await self.s.get(WorkflowVersion, dep.version_id)
         if version is None:
             raise InvalidInput("the deployment's version is missing")

@@ -8,6 +8,20 @@ The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
 ### Security
+- With Matura: deleting an organisation in Matura now deletes its data here. On `tenant.deleting` (never on `suspended`)
+  the offboarding job deletes everything it covers (conversations and their saved state, memories, projects with their
+  folders, tokens, policies, the audit log but for the proof of the deletion), then AgentCanvas confirms to Matura
+  (`placements/{tid}:deleted`) and removes the organisation's people from the `matura_*` contract tables. Until now
+  the organisation stayed `deleting` in Matura for ever. The job also missed the organisation's spend-cap alerts,
+  notification settings and queued notices, and its audit-chain anchors, and could not delete the audit log with the API's
+  own database role; it does now (migration `c5e1a9b3d7f4` adds `audit_purge_org`; run the role script again).
+- With Matura: ID tokens, refresh tokens and logout tokens signed by the same realm are refused (contract section 2.1);
+  they passed the signature, issuer and audience checks.
+- A refused thread id no longer returns the run id of another organisation's active run (409 became 422 for a thread
+  of another workflow).
+- A workflow with no known project no longer falls back to the default project's secrets and files in Matura mode.
+- Deployment keys, share links and webhooks narrow the database session to the deployment's organisation once the
+  credential is checked.
 - With Matura: an organisation that is suspended, being deleted or has switched AgentCanvas off kept answering on its
   deployment keys, share links and webhooks and kept running its schedules (when suspended, its API tokens worked
   too). All are refused now until Matura opens it again.

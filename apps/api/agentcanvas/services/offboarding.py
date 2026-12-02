@@ -9,6 +9,12 @@ policies, SCIM groups and the data key. People who belonged to no other organisa
 organisation's row stays as a tombstone with the audit entries of its deletion, so the deletion itself can be
 proven.
 
+A deletion can also come from Matura (`services/matura.py`): when it sends `tenant.deleting` (its grace period over;
+`suspended` is only a suspension and deletes nothing) the organisation is marked for deletion with no further grace
+period, the job deletes it as above, and afterwards the app tells Matura (`placements/{tid}:deleted`) and removes the
+organisation's people from the `matura_*` contract tables. Matura waits for that call before it destroys the
+organisation's keys.
+
 Every API replica runs the job. One replica at a time works on an organisation (a lease on its row, renewed while
 it works); the steps can be repeated, so a replica that stops half-way leaves the rest to the next one.
 """
@@ -22,14 +28,17 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import observability
 from agentcanvas.adapters.spi import MemoryAbility, supports
 from agentcanvas.db.models import (
+    ApprovalNotice,
     AppUser,
+    AuditAnchor,
     AuditLog,
+    DigestNotice,
     InterruptTask,
     Membership,
     OAuthClient,
@@ -38,12 +47,14 @@ from agentcanvas.db.models import (
     Organization,
     OrgDataKey,
     OrgExport,
+    OrgNotifier,
     OrgPolicy,
     PersonalToken,
     Project,
     Run,
     RunSearch,
     ScimGroup,
+    SpendCapAlert,
     Thread,
     WorkflowRow,
 )
@@ -192,6 +203,8 @@ class OffboardingJob:
         self.db, self.runner, self.projects = db, runner, projects
         self.exports = ExportBuilder(db, runner, workspaces_dir, export_keep_hours)
         self.workspaces_dir, self.interval_s = Path(workspaces_dir), interval_s
+        # in Matura mode (set at start-up): where the organisations Matura deletes are told it is done
+        self.matura_api: Any = None
         self._task: asyncio.Task | None = None
         self._wake = asyncio.Event()
 
@@ -225,6 +238,8 @@ class OffboardingJob:
         """Build the exports asked for (they come first: an admin may be exporting during the grace period), then
         delete the organisations due by `now`; returns the organisation ids this replica finished."""
         await self.exports.tick(now)
+        if self.matura_api is not None:
+            await self._matura_step("mark", lambda: matura.mark_deleting(self.db, now))
         async with self.db.sessionmaker() as s:
             due = list(
                 (
@@ -241,7 +256,16 @@ class OffboardingJob:
         for org_id in due:
             if await self.purge(org_id, now) is not None:
                 done.append(org_id)
+        if self.matura_api is not None:  # after the purge: Matura is told only about data that is gone
+            await self._matura_step("confirm", lambda: matura.confirm_deletions(self.db, self.matura_api))
         return done
+
+    async def _matura_step(self, what: str, step: Any) -> None:
+        """One part of following Matura's deletions; a failure is logged and tried again at the next round."""
+        try:
+            await step()
+        except Exception:
+            log.exception("offboarding.matura_failed", step=what)
 
     async def _claim(self, org_id: str, now: datetime) -> bool:
         """Hold the organisation for this replica (or renew the hold); False when another replica holds it."""
@@ -274,6 +298,7 @@ class OffboardingJob:
         if not await self._claim(org_id, now):
             return None
         log.info("offboarding.purge_started", org_id=org_id)
+        await self._record_request(org_id)
         from agentcanvas.services.kill_switch import stop_runs
 
         async with self.db.sessionmaker() as s:  # anything started before the suspension took effect everywhere
@@ -285,6 +310,26 @@ class OffboardingJob:
         await self._org_rows(org_id, counts)
         log.info("offboarding.purged", org_id=org_id, **counts)
         return counts
+
+    async def _record_request(self, org_id: str) -> None:
+        """A deletion Matura asked for has no admin's request in the audit log: add it (once; it is one of the
+        entries that stay), naming Matura as the source."""
+        async with self.db.sessionmaker() as s:
+            by = await s.scalar(select(Organization.deletion_requested_by).where(Organization.id == org_id))
+            if by != matura.REQUESTER:
+                return
+            have = await s.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.org_id == org_id, AuditLog.action == "delete_organization")
+            )
+            if not have:
+                await AuditRepo(s).add(
+                    AuditLog(
+                        org_id=org_id, actor_id=None, action="delete_organization", target=f"org_id={org_id}",
+                        detail={"source": "matura", "reason": "the organisation was deleted in Matura"},
+                    )
+                )  # fmt: skip
 
     async def _conversations(self, org_id: str) -> int:
         """Every conversation: its saved state first (the rows are the only index of it), then its rows."""
@@ -337,13 +382,16 @@ class OffboardingJob:
         """Pseudonymise the members who belong to no other organisation; returns (erased, members)."""
         async with self.db.sessionmaker() as s:
             members = list((await s.scalars(select(Membership.user_id).where(Membership.org_id == org_id))).all())
+            conn = await s.connection()
+            # people Matura still lists in the organisation, whose membership here is gone (the app was switched off)
+            members += [u for u in await matura.members_of(conn, org_id) if u not in members]
             elsewhere = set(
                 (
                     await s.scalars(
                         select(Membership.user_id).where(Membership.user_id.in_(members), Membership.org_id != org_id)
                     )
                 ).all()
-            )
+            ) | await matura.other_members_of(conn, org_id, members)
             erased = 0
             for user_id in members:
                 if user_id not in elsewhere and await erase_profile(s, user_id):
@@ -355,12 +403,8 @@ class OffboardingJob:
         """The organisation's own rows, its audit log but for the deletion's entries, and the tombstone."""
         async with self.db.sessionmaker() as s:
             for table in (PersonalToken, OAuthConnection, OAuthFlow, OAuthClient, OrgPolicy, ScimGroup, OrgDataKey,
-                          OrgExport, Membership):  # fmt: skip
+                          OrgExport, SpendCapAlert, OrgNotifier, ApprovalNotice, DigestNotice, Membership):  # fmt: skip
                 await s.execute(delete(table).where(table.org_id == org_id))
-            res = await s.execute(
-                delete(AuditLog).where(AuditLog.org_id == org_id, AuditLog.action.not_in(KEPT_ACTIONS))
-            )
-            counts["audit_entries"] = res.rowcount or 0  # type: ignore[attr-defined]
             now = datetime.now(UTC)
             await s.execute(
                 update(Organization)
@@ -371,6 +415,14 @@ class OffboardingJob:
                     purge_lease_until=None,
                 )
             )  # fmt: skip
+            if self.db.is_postgres:  # the API's role may not delete audit rows: the owner's function does
+                counts["audit_entries"] = await s.scalar(text("SELECT audit_purge_org(:org)"), {"org": org_id}) or 0
+            else:
+                res = await s.execute(
+                    delete(AuditLog).where(AuditLog.org_id == org_id, AuditLog.action.not_in(KEPT_ACTIONS))
+                )
+                counts["audit_entries"] = res.rowcount or 0  # type: ignore[attr-defined]
+                await s.execute(delete(AuditAnchor).where(AuditAnchor.org_id == org_id))
             await AuditRepo(s).add(
                 AuditLog(
                     org_id=org_id, actor_id=None, action="purge_organization", target=f"org_id={org_id}",

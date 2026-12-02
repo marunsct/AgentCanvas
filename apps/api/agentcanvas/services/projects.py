@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from agentcanvas.errors import Unavailable
 from agentcanvas.registry import Registry, default_registry
 from agentcanvas.settings import Settings
 from agentcanvas.workspace import Workspace
@@ -115,6 +116,17 @@ class ProjectRegistry:
             self._catalogs[project_id] = cached
         return cached
 
+    def project_of(self, workflow_id: str) -> str:
+        """The project a workflow belongs to, as `PROJECT_OF` has it. A workflow missing from the map used to get the
+        default project's secrets, files and workspace; with several organisations (Matura mode) that is another
+        organisation's, so there it fails closed (F6 of the isolation audit) and the caller loads the workflow
+        through the service first. Outside Matura mode the single default project is the fallback, as before."""
+        project = PROJECT_OF.get(workflow_id)
+        if project is not None:
+            return project
+        if self.settings.auth_mode == "matura":
+            raise Unavailable(f"workflow '{workflow_id}' has no project in this process: retry the request")
+        return DEFAULT_PROJECT
+
     def for_workflow(self, wf: Any) -> Any:
-        project = PROJECT_OF.get(wf.id, DEFAULT_PROJECT) if wf is not None else DEFAULT_PROJECT
-        return self.resources(project)
+        return self.resources(self.project_of(wf.id) if wf is not None else DEFAULT_PROJECT)
