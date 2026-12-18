@@ -109,5 +109,6 @@ def test_the_guide_states_the_licence_the_repository_publishes():
     for page in ("security.md", "licensing.md"):
         assert "Business Source License 1.1" in (GUIDE / page).read_text(), page
     # the page and the licence agree: production is free only for individuals and non-profits, never for a company
-    assert "Every company, whatever its size" in licence and "A company of any size" in (GUIDE / "licensing.md").read_text()
-    assert "250" not in (GUIDE / "licensing.md").read_text() and "fewer than 250" not in licence
+    page = (GUIDE / "licensing.md").read_text()
+    assert "Every company, whatever its size" in licence and "A company of any size" in page
+    assert "250" not in page and "fewer than 250" not in licence
