@@ -100,3 +100,20 @@ test("Runs fits a phone", async ({ page }) => {
   await expect(page.getByRole("region", { name: "add to a dataset" })).toBeVisible();
   await fitsTheScreen(page, "Runs with a selection");
 });
+
+test("Home and the Settings pages fit a phone, wide tables scrolling inside their card", async ({ page }) => {
+  for (const [path, what] of [["/", "Home"], ["/settings/members", "Members"], ["/settings/organisation", "Organisation"], ["/settings/audit", "Audit log"]]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 }).or(page.getByRole("heading", { level: 2 })).first()).toBeVisible();
+    await fitsTheScreen(page, what);
+  }
+});
+
+test.describe("on a laptop", () => {
+  test.use({ viewport: { width: 1300, height: 800 } });
+  test("the Playground does not make the page scroll sideways", async ({ page }) => {
+    await page.goto("/playground");
+    await expect(page.getByText("Write a message to try the model")).toBeVisible();
+    await fitsTheScreen(page, "Playground");
+  });
+});
