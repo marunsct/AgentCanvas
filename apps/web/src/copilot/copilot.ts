@@ -114,7 +114,9 @@ interface CopilotState {
   toggleNotes: () => void;
   request: { text: string; mode: Mode } | null; // "Ask the Copilot" from elsewhere in the editor (S15)
   askFor: (text: string, mode: Mode) => void;
-  load: (workflowId: string) => Promise<void>;
+  /** Fetch the conversation. A reload clears the last error, unless `keepError`: the reloads that follow a failed
+   * answer or a refused Accept must not wipe the error they have just reported. */
+  load: (workflowId: string, keepError?: boolean) => Promise<void>;
   send: (text: string, mode: Mode) => Promise<void>;
   stop: () => void;
   retry: () => Promise<void>;
@@ -220,10 +222,10 @@ export const useCopilot = create<CopilotState>((set, get) => ({
   },
   askFor: (text, mode) => set({ request: { text, mode } }),
 
-  load: async (workflowId) => {
+  load: async (workflowId, keepError = false) => {
     const open = useEditor.getState().workflowId;
     if (open && open !== workflowId) return; // a late answer about a workflow the editor has left
-    set({ workflowId, error: null, ...(get().workflowId !== workflowId ? { cost: null, realRuns: false, asking: null } : {}) });
+    set({ workflowId, ...(keepError ? {} : { error: null }), ...(get().workflowId !== workflowId ? { cost: null, realRuns: false, asking: null } : {}) });
     const conversation = await apiFetch<Conversation>(`/workflows/${workflowId}/copilot`);
     if (get().workflowId !== workflowId) return;
     const selection = allOf(conversation.pending);
@@ -275,7 +277,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
         // after Stop the server saves the part already said as the connection closes: give it a moment
         if (mine.signal.aborted) await new Promise((r) => setTimeout(r, 400));
         set({ busy: false, live: null });
-        await get().load(workflowId).catch(() => undefined);
+        await get().load(workflowId, true).catch(() => undefined);
       }
     }
   },
@@ -326,7 +328,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     } catch (e) {  // e.g. a file the workspace refuses: the proposal stays open
       set({ error: `Could not accept: ${(e as Error).message}` });
     }
-    await get().load(workflowId);
+    await get().load(workflowId, true);
   },
 
   reject: async () => {

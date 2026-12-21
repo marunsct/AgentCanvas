@@ -71,6 +71,24 @@ describe("Copilot store", () => {
     }
   });
 
+  it("keeps the error of a failed answer on screen after the conversation reloads", async () => {
+    vi.mocked(postStream).mockReset();
+    vi.mocked(apiFetch).mockResolvedValue(conversation(null));
+    await useCopilot.getState().load("wf_1");
+    vi.mocked(postStream).mockRejectedValueOnce(new Error("The model server did not answer."));
+    await useCopilot.getState().send("build it", "build");
+    expect(useCopilot.getState().error).toBe("The model server did not answer."); // it was wiped by the reload
+    expect(useCopilot.getState().last).toEqual({ text: "build it", mode: "build" }); // so "Try again" can resend it
+
+    vi.mocked(postStream).mockImplementationOnce(async (_p, _b, onEvent) => { onEvent({ type: "error", message: "Out of credit." } as never); });
+    await useCopilot.getState().send("build it", "build");
+    expect(useCopilot.getState().error).toBe("Out of credit."); // an error the model's stream reports, too
+
+    vi.mocked(postStream).mockResolvedValueOnce(undefined);
+    await useCopilot.getState().send("again", "build");
+    expect(useCopilot.getState().error).toBeNull(); // the next answer starts clean
+  });
+
   it("names tools in plain words", () => {
     expect(toolLabel("propose_changes")).toBe("Proposed changes");
     expect(toolLabel("export_plan")).toBe("Checked what an export needs");
