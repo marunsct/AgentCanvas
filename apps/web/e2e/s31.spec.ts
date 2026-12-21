@@ -44,6 +44,9 @@ test("the playground chats with a model and becomes a workflow", async ({ page }
 });
 
 test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a token", async ({ page }) => {
+  // the choice is kept in this browser only: saving it with the shared test person would open every journey that runs
+  // beside this one in Simple mode, without its Code and Tests tabs
+  await page.route("**/api/v1/me/preferences", (route) => route.request().method() === "PUT" ? route.fulfill({ json: {} }) : route.continue());
   const wf = await (await page.request.post("/api/v1/projects/prj_default/workflows", {
     data: { name: `Simple ${Date.now()}`, template: "ticket_triage" },
   })).json();
