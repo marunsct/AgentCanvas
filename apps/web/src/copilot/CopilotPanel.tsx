@@ -28,14 +28,20 @@ function BriefCard({ brief }: { brief: Brief }) {
     ["Inputs", brief.inputs], ["Outputs", brief.outputs], ["Steps", brief.steps], ["Tools", brief.tools],
     ["Works when", brief.success_criteria], ["Open questions", brief.open_questions],
   ];
+  const questions = brief.open_questions?.length ?? 0;
+  // closed until asked for: it stays above the conversation, and a full brief is taller than the panel
   return (
-    <section className="copilot-brief" data-testid="copilot-brief" aria-label="Brief">
-      <h4>Brief</h4>
+    <details className="copilot-brief" data-testid="copilot-brief" aria-label="Brief">
+      <summary>
+        <strong>Brief</strong>
+        <span className="brief-goal muted">{brief.goal}</span>
+        {questions > 0 && <span className="badge small">{questions} open question{questions > 1 ? "s" : ""}</span>}
+      </summary>
       <p>{brief.goal}</p>
       {rows.filter(([, v]) => v?.length).map(([k, v]) => (
         <div key={k}><span className="muted small">{k}</span><ul>{v!.map((x) => <li key={x}>{x}</li>)}</ul></div>
       ))}
-    </section>
+    </details>
   );
 }
 
@@ -159,7 +165,7 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
         <label className="row small"><input type="checkbox" checked={sel.notes} disabled={busy} onChange={toggleNotes} />
           Add to project notes: {pending.notes!.join("; ")}</label>
       )}
-      <div className="row gap">
+      <div className="row gap proposal-actions">
         <button type="button" className="primary" disabled={busy || pending.stale || !canBuild || kept === 0}
           onClick={() => void useCopilot.getState().accept()}>{partial ? "Accept the ticked changes" : "Accept"}</button>
         <button type="button" disabled={busy} onClick={() => void useCopilot.getState().reject()}>Reject</button>

@@ -224,6 +224,8 @@ review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version h
   and metadata addresses are never reached, and a list naming one is refused (HARDENING S-1).
 
 ### Fixed
+- Copilot panel: a long Brief no longer covers the conversation and pushes the message box and Accept button off
+  screen. The Brief opens on click and scrolls, and a long proposal scrolls with Accept and Reject kept in view.
 - With Matura, switching organisation asked for the password again: the web app no longer asks Matura for
   `offline_access` unless `AGENTCANVAS_OIDC_SCOPES` says so.
 - `make docker-matura` (with `infra/compose.matura.yml`) runs the app against a Matura on the same computer.

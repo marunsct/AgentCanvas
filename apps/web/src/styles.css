@@ -813,9 +813,18 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .copilot-brief, .copilot-proposal {
   border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--panel-2); box-shadow: var(--shadow-sm);
 }
-.copilot-brief h4 { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
-.copilot-brief h4::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gradient); }
-.copilot-brief p { margin: 0 0 6px; }
+/* the cards around the conversation give way to it: each is capped and scrolls, so none can cover the panel */
+.copilot > .copilot-brief { flex: none; max-height: 35%; overflow-y: auto; padding-block: 8px; }
+.copilot > .copilot-proposal { flex: 0 1 auto; min-height: 120px; max-height: 45%; overflow-y: auto; padding-bottom: 0; }
+.copilot-proposal .proposal-actions { position: sticky; bottom: 0; background: var(--panel-2); padding: 8px 0; }
+.copilot-proposal > p:last-child { margin-top: 0; padding-bottom: 6px; }
+.copilot-brief summary { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.copilot-brief summary::before { content: "▸"; color: var(--accent); }
+.copilot-brief[open] summary::before { content: "▾"; }
+.brief-goal { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-brief summary .badge { flex: none; }
+.copilot-brief[open] .brief-goal { visibility: hidden; }
+.copilot-brief p { margin: 6px 0; }
 .copilot-brief ul { margin: 2px 0 6px 18px; padding: 0; }
 .copilot-proposal { border-color: color-mix(in srgb, var(--ok) 50%, var(--border)); box-shadow: inset 3px 0 0 var(--ok), var(--shadow-sm); }
 .copilot-proposal p { margin: 6px 0; }
