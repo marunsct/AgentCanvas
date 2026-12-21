@@ -10,14 +10,19 @@ PIP_AUDIT=pip-audit==2.10.1
 #   chromadb (in CrewAI's environment, for CrewAI's memory; no fixed release): PYSEC-2026-311, -3813, -3814 and -3815
 #   are in chromadb's HTTP server and its RBAC provider. CrewAI uses chromadb embedded, in the worker process; no
 #   chromadb server runs anywhere in AgentCanvas.
+#   orjson (the API: langgraph-checkpoint-postgres, langgraph-sdk and langsmith require it; CrewAI's environment):
+#   PYSEC-2026-4403, -4404, -4405 and -4406 have no fixed release (3.13.0 is the newest, and affected). Waiting for
+#   orjson's fix; take it, and remove these four, as soon as it is out. Looked at 2026-12-21.
 IGNORE=(--ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 --ignore-vuln PYSEC-2026-3814
-        --ignore-vuln PYSEC-2026-3815)
+        --ignore-vuln PYSEC-2026-3815
+        --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405
+        --ignore-vuln PYSEC-2026-4406)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 failed=()
 
 echo "== API (uv.lock, production dependencies, and the cloud KMS clients and model providers the image installs)"
 ( cd apps/api && uv export --frozen --no-dev --all-extras --no-emit-project --no-hashes -q -o "$tmp/api.txt" ) \
-  && uvx "$PIP_AUDIT" -r "$tmp/api.txt" --disable-pip --no-deps || failed+=(api)
+  && uvx "$PIP_AUDIT" -r "$tmp/api.txt" --disable-pip --no-deps "${IGNORE[@]}" || failed+=(api)
 for lock in apps/api/framework-locks/*.txt; do
   case $lock in *.overrides.txt) continue ;; esac
   name=$(basename "$lock" .txt)
