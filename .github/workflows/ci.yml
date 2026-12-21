@@ -17,7 +17,7 @@ concurrency:  # a newer push to the same branch or PR replaces the run in progre
 jobs:
   api:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60  # the test suite alone ran past 38 minutes on main on 2026-12-18
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -183,6 +183,7 @@ jobs:
           tags: agentcanvas-api:ci
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
+          no-cache-filters: runtime  # its apt-get upgrade must not come from a cache older than the scan (as scripts/ci-images.sh)
       - name: Build the web image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
@@ -193,6 +194,7 @@ jobs:
           tags: agentcanvas-web:ci
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
+          no-cache-filters: runtime
       - name: Scan the images (Trivy)
         # high and critical OS and library vulnerabilities that have a fix; accepted ones go in infra/.trivyignore
         # with a reason. The scanner runs from an image pinned by digest, not a mutable action tag.
