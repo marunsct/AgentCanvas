@@ -362,7 +362,9 @@ async def test_the_confirmation_is_the_placement_call_with_the_apps_credentials(
     )
     assert request.headers["authorization"].startswith("Basic ") and request.headers["idempotency-key"]
     conflict = httpx.MockTransport(lambda r: httpx.Response(409))
-    failing = AppAPI("https://matura.test", "agentcanvas", "agentcanvas", "s3cret", client=httpx.AsyncClient(transport=conflict))
+    failing = AppAPI(
+        "https://matura.test", "agentcanvas", "agentcanvas", "s3cret", client=httpx.AsyncClient(transport=conflict)
+    )
     with pytest.raises(httpx.HTTPStatusError):
         await failing.placement_deleted(ACME)
 
