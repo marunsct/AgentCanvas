@@ -226,6 +226,16 @@ review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version h
 ### Fixed
 - Copilot panel: a long Brief no longer covers the conversation and pushes the message box and Accept button off
   screen. The Brief opens on click and scrolls, and a long proposal scrolls with Accept and Reject kept in view.
+- Copilot panel: when an answer failed (the model's server errored or ran out of credit), the error and "Try again"
+  were cleared by the reload that follows every answer, so the person saw nothing. They now stay until the next try.
+  The same went for "Could not accept".
+- The Playground no longer makes the page scroll sideways on a laptop; Home, Members, Organisation and the audit log
+  no longer do on a phone (wide tables scroll inside their card).
+- Presence avatars (the others who have a workflow open) now meet the 4.5:1 contrast of WCAG AA in the colours that
+  failed it; the accessibility check had been failing for some people's colours.
+- A test (price routing by region) failed once GPT-5 mini passed its retirement date (2026-12-11); it no longer
+  depends on the date. The Simple-mode journey no longer saves its choice with the shared test person, which opened
+  a journey that ran beside it in Simple mode, without its Code tab.
 - With Matura, switching organisation asked for the password again: the web app no longer asks Matura for
   `offline_access` unless `AGENTCANVAS_OIDC_SCOPES` says so.
 - `make docker-matura` (with `infra/compose.matura.yml`) runs the app against a Matura on the same computer.

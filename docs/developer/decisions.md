@@ -10,6 +10,33 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-22 (an end-to-end pass, hands off)
+
+You asked for every feature to be tested end to end, bugs fixed and improvements made, and gave me the permissions.
+What ran: the whole API suite (3,420 tests), the web unit tests, the type and lint gates, the whole browser suite
+(120 journeys, 3 workers: the machine's memory is mostly held by the local model server), a sweep of every page on a
+laptop, a phone and in the dark theme (console errors, failed requests, blank pages, sideways scrolling), and the
+Copilot panel with the cards it can show.
+
+### The Copilot's Brief is a summary line that opens on click
+It was the report that started this (a card covering the conversation). A brief is saved with the conversation and
+can be taller than the panel, so it is closed by default, shows the goal and the number of open questions, and
+scrolls when open; the proposal card is capped and keeps Accept and Reject in view. *Reverse:* revert the commit
+"Copilot panel: a long Brief or proposal no longer covers the conversation".
+
+### A failed Copilot answer keeps its error (store change, not a styling one)
+`load()` cleared `error` as it started, and every answer ends with a `load()`, so the error card never showed.
+`load(id, keepError)` keeps it for the reloads that follow an answer or a refused Accept. Not changed: opening a thread
+or another workflow still clears it.
+
+### Presence colours darkened rather than the initials changed to dark
+White initials on eight colours, five of them under 4.5:1. Darkening the five keeps the same eight hues, so a person
+is still recognisable as before; the colour is only a shade deeper.
+
+### Left alone
+The editor on a phone (palette, canvas and dock stack) is not a supported layout (PLAN section 5 lists the Inbox,
+share pages and Runs), so it is not changed. The 9 skipped browser journeys are the screenshot and demo recorders.
+
 ## 2026-11-12 (developer adoption)
 
 You asked how to make AgentCanvas spread among developers, then said "resume" without picking a licence direction.
