@@ -44,9 +44,19 @@ test("the playground chats with a model and becomes a workflow", async ({ page }
 });
 
 test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a token", async ({ page }) => {
-  // the choice is kept in this browser only: saving it with the shared test person would open every journey that runs
-  // beside this one in Simple mode, without its Code and Tests tabs
-  await page.route("**/api/v1/me/preferences", (route) => route.request().method() === "PUT" ? route.fulfill({ json: {} }) : route.continue());
+  // this person's saved choice is kept in this page only: saving it for the shared test person would open every journey
+  // that runs beside this one in Simple mode, without its Code and Tests tabs (and what others saved would reach here)
+  let saved: boolean | null = null;
+  await page.route("**/api/v1/me/preferences", (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    saved = (route.request().postDataJSON() as { simple_mode?: boolean }).simple_mode ?? saved;
+    return route.fulfill({ json: {} });
+  });
+  await page.route(/\/api\/v1\/me$/, async (route) => {
+    const res = await route.fetch();
+    const me = await res.json();
+    await route.fulfill({ response: res, json: { ...me, preferences: { ...me.preferences, simple_mode: saved ?? false } } });
+  });
   const wf = await (await page.request.post("/api/v1/projects/prj_default/workflows", {
     data: { name: `Simple ${Date.now()}`, template: "ticket_triage" },
   })).json();
