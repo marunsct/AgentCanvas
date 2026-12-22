@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import httpx
 import pytest
@@ -156,6 +157,25 @@ async def test_a_crash_is_counted_logged_with_its_request_id_and_masked(app, api
     crashed = [e for e in logs if e["event"] == "http.unhandled"]
     assert len(crashed) == 1 and crashed[0]["request_id"] == "req_crash_1" and crashed[0]["route"] == route
     assert "RuntimeError" in crashed[0]["exception"] and "sk-crash-secret-value" not in crashed[0]["exception"]
+
+
+def test_readable_tracebacks_leave_out_local_variables(capsys):
+    """The console renderer printed every frame's locals: rendering a frame that held the app took over a minute with
+    the event loop held (CI's browser suite, 2026-12-22), and it printed values the secret masking never sees."""
+    from agentcanvas.log import configure_logging, get_logger
+
+    def failing() -> None:
+        held = "-".join(["a", "local", "value", "x" * 2000])  # its value appears in no source line the traceback shows
+        raise RuntimeError(f"failed after {len(held)} characters")
+
+    configure_logging()
+    try:
+        failing()
+    except RuntimeError:
+        get_logger("test").exception("http.unhandled")
+    out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)  # without the colours
+    assert "RuntimeError: failed after 2014 characters" in out and "failing" in out
+    assert "a-local-value-" not in out and "xxxxxxxx" not in out
 
 
 def test_library_and_server_logs_are_json_lines_too(capsys, monkeypatch):

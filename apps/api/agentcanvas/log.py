@@ -27,7 +27,12 @@ def configure_logging(json: bool = False, level: int = logging.INFO) -> None:
     if json:  # JSON lines carry the traceback as text (the console renderer formats it itself)
         processors.append(structlog.processors.format_exc_info)
     processors.append(hide_secret_values)
-    processors.append(structlog.processors.JSONRenderer() if json else structlog.dev.ConsoleRenderer())
+    # readable lines carry the standard library's plain traceback, not rich's: rich renders each frame's local
+    # variables and highlights its source with the event loop held, and a failing background job or request kept the
+    # API from answering for over a minute (CI's browser suite, 2026-12-22); the locals also printed values the
+    # masking above never sees
+    readable = structlog.dev.ConsoleRenderer(exception_formatter=structlog.dev.plain_traceback)
+    processors.append(structlog.processors.JSONRenderer() if json else readable)
     structlog.configure(
         processors=processors,
         wrapper_class=structlog.make_filtering_bound_logger(level),
