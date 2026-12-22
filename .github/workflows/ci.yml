@@ -180,7 +180,6 @@ jobs:
             WITH_MASTRA=true
             GIT_SHA=${{ github.sha }}
           load: true
-          no-cache-filters: runtime   # the runtime stage's `apt-get upgrade` layer is never taken from a cache older than the scan
           tags: agentcanvas-api:ci
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
@@ -192,7 +191,6 @@ jobs:
           file: infra/Dockerfile.web
           build-args: GIT_SHA=${{ github.sha }}
           load: true
-          no-cache-filters: runtime
           tags: agentcanvas-web:ci
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
