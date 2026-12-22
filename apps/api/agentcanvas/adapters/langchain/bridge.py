@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from langchain_core.exceptions import ModelInvalidRequestError
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
 MAX_BODY = 32 * 1024 * 1024
@@ -120,7 +121,14 @@ class ModelBridge:
 
             return AIMessage(content=json.dumps(demo_answer(schema, _last_human(messages))))
         if schema is not None and not tools and not _scripted(model):
-            out = await model.with_structured_output(schema, include_raw=True).ainvoke(messages, config=entry.config)
+            try:
+                typed = model.with_structured_output(schema, include_raw=True)
+                out = await typed.ainvoke(messages, config=entry.config)
+            except ModelInvalidRequestError:
+                # some OpenAI-compatible servers refuse `response_format` ("only text output is supported") but call
+                # tools: ask for the typed answer as a tool call instead, rather than failing the agent's step
+                typed = model.with_structured_output(schema, include_raw=True, method="function_calling")
+                out = await typed.ainvoke(messages, config=entry.config)
             raw = out.get("raw") if isinstance(out, dict) else None
             parsed = out.get("parsed") if isinstance(out, dict) else out
             dump = getattr(parsed, "model_dump", None)
