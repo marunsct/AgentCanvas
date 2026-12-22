@@ -318,12 +318,13 @@ async def test_a_run_that_starts_itself_through_its_events_stops(app, api_client
     node = {"id": "n_t", "type": "core.script", "name": "tick", "config": {"import_path": "scripts.tick:run"}}
     wf = await make_wf(api_client, linear("Echoer", [node], ["out"]))
     await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={})
-    for _ in range(100):  # without a limit this goes on for ever: look at the first 20 runs at most
+    # wait for each run's task, not its `done`: a run is done before its events reach handlers (in the same task), so
+    # every run could look done while the next one was about to start; a slow runner then counted 4 (main, 2026-12-22)
+    for _ in range(400):  # without a limit this goes on for ever: look at the first 20 runs, or 20 seconds, at most
         await asyncio.sleep(0.05)
         handles = [h for h in app.state.runner.handles.values() if h.workflow_id == wf]
-        if len(handles) > 20 or (all(h.done.is_set() for h in handles) and len(handles) > 1):
+        if len(handles) > 20 or (len(handles) > 1 and all(h.task is None or h.task.done() for h in handles)):
             break
-    await asyncio.sleep(0.3)
     handles = [h for h in app.state.runner.handles.values() if h.workflow_id == wf]
     assert len(handles) == 6  # the first run + 5 levels of runs started by its events
     ticks = [e for e in (await api_client.get(f"{P}/events")).json() if e["type"] == "echo.tick"]
