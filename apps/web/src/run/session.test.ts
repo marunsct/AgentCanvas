@@ -103,6 +103,18 @@ describe("fork", () => {
   });
 });
 
+describe("approve and continue", () => {
+  it("take the paused run's Output away at once, not when the server's first event arrives", async () => {
+    for (const act of [() => resumeRun({ approved: true }, "i1"), () => continueRun()]) {
+      useRun.setState({ threadId: "t1", running: false, starting: false, finalOutput: { messages: ["paused here"] } });
+      let shown: unknown = "unset";
+      vi.mocked(postStream).mockImplementationOnce(async () => { shown = useRun.getState().finalOutput; });
+      await act();
+      expect(shown).toBeNull(); // a real model works for seconds before the first event: it looked finished
+    }
+  });
+});
+
 describe("approve, continue and fork", () => {
   it("send one request on a double-click", async () => {
     useRun.setState({ threadId: "t1", running: false, starting: false });
