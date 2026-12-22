@@ -23,6 +23,8 @@
      "config": {"values": {"summary": "ESCALATED: {{ state.ticket }}"}}},
     {"id": "n_ok",   "type": "core.approval", "name": "manager_approval",
      "config": {"show": "summary", "output": "approved"}},
+    {"id": "n_msg",  "type": "core.set", "name": "pass_ticket", "label": "Pass the ticket on",
+     "config": {"values": {"messages": "{{ state.ticket }}"}}},
     {"id": "n_ag",   "type": "core.agent", "name": "reply_drafter", "label": "Reply drafter",
      "config": {"system_prompt": "Draft a short reply and send it with send_reply.", "approve_tools": ["send_reply"]}}
   ],
@@ -30,10 +32,11 @@
     {"id": "e1", "kind": "flow", "source": {"node": "START"}, "target": {"node": "n_cls"}},
     {"id": "e2", "kind": "flow", "source": {"node": "n_cls"}, "target": {"node": "n_rt"}},
     {"id": "e3", "kind": "flow", "source": {"node": "n_rt", "port": "route:high"},   "target": {"node": "n_esc"}},
-    {"id": "e4", "kind": "flow", "source": {"node": "n_rt", "port": "route:normal"}, "target": {"node": "n_ag"}},
+    {"id": "e4", "kind": "flow", "source": {"node": "n_rt", "port": "route:normal"}, "target": {"node": "n_msg"}},
     {"id": "e5", "kind": "flow", "source": {"node": "n_esc"}, "target": {"node": "n_ok"}},
     {"id": "e6", "kind": "flow", "source": {"node": "n_ok"},  "target": {"node": "END"}},
     {"id": "e7", "kind": "flow", "source": {"node": "n_ag"},  "target": {"node": "END"}},
+    {"id": "e8", "kind": "flow", "source": {"node": "n_msg"}, "target": {"node": "n_ag"}},
     {"id": "w1", "kind": "wiring", "source": {"node": "r_fast"},  "target": {"node": "n_cls", "port": "model"}},
     {"id": "w2", "kind": "wiring", "source": {"node": "r_smart"}, "target": {"node": "n_ag",  "port": "model"}},
     {"id": "w3", "kind": "wiring", "source": {"node": "r_send"},  "target": {"node": "n_ag",  "port": "tools"}}

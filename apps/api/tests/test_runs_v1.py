@@ -74,7 +74,7 @@ async def test_run_pauses_for_tool_approval_and_inbox_resumes(triage_api):
     r = await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"ticket": "Invoice?"}, "thread_id": "th_low"})
     evs = events(r.text)
     assert r.headers["x-thread-id"] == "th_low" and evs[0]["type"] == "RUN_STARTED"
-    assert [e["canvas_node_id"] for e in evs if e["type"] == "STEP_STARTED"] == ["n_cls", "n_rt", "n_ag"]
+    assert [e["canvas_node_id"] for e in evs if e["type"] == "STEP_STARTED"] == ["n_cls", "n_rt", "n_msg", "n_ag"]
     assert [e["seq"] for e in evs] == list(range(1, len(evs) + 1))
     fin = evs[-1]
     assert fin["type"] == "RUN_FINISHED" and fin["outcome"] == "interrupt" and fin["status"] == "interrupted"
@@ -99,6 +99,10 @@ async def test_run_pauses_for_tool_approval_and_inbox_resumes(triage_api):
     assert decided[0]["decision"] == {"decisions": [{"type": "approve"}]}
     thread = (await api.get("/v1/threads/th_low")).json()
     assert thread["status"] == "idle" and thread["values"]["messages"][-1]["content"] == "Reply sent."
+    # the reply drafter is handed the ticket as the person's message: with nothing in the conversation a real model
+    # had no ticket to answer (it asked for one, or sent a reply to nothing)
+    first = thread["values"]["messages"][0]
+    assert first["type"] == "human" and first["content"] == "Invoice?"
     runs = (await api.get("/v1/threads/th_low/runs")).json()
     assert [x["status"] for x in runs] == ["interrupted", "success"]
 
