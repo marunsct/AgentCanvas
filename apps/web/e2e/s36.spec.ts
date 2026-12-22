@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { agentAnswered, expect, test } from "./fixtures";
 
 // Sprint 36: a workflow designed for Mastra becomes a TypeScript flow with Mastra's own agents (read in the Code tab)
 // and runs on Node.js, a tool call waiting for a person's approval (Mastra's requireApproval) included.
@@ -24,6 +24,6 @@ test("switch a template to Mastra, read its TypeScript flow, run it through a to
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("group", { name: "Approval needed" })).toContainText("send_reply");
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByTestId("run-output")).toContainText("the tool call finished (demo model)", { timeout: 30_000 });
+  await agentAnswered(page);
   await expect(page.getByTestId("node-reply_drafter")).toHaveClass(/status-ok/);
 });

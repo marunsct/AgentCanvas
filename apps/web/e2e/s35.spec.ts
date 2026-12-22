@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { agentAnswered, expect, test } from "./fixtures";
 
 // Sprint 35: a workflow designed for Strands Agents or LlamaIndex becomes a flow of async Python with the framework's
 // own agents (read in the Code tab) and runs, a tool call waiting for a person's approval included.
@@ -30,7 +30,7 @@ for (const fw of FRAMEWORKS) {
     await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("group", { name: "Approval needed" })).toContainText("send_reply");
     await page.getByRole("button", { name: "Approve" }).click();
-    await expect(page.getByTestId("run-output")).toContainText("the tool call finished (demo model)", { timeout: 30_000 });
+    await agentAnswered(page);
     await expect(page.getByTestId("node-reply_drafter")).toHaveClass(/status-ok/);
   });
 }

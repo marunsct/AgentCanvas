@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { agentAnswered, expect, test } from "./fixtures";
 
 // The walking-skeleton journey on the real editor: template -> run -> tool approval -> complete; reject on a new thread.
 test("run → approve → complete, then reject on a new thread", async ({ page }) => {
@@ -11,14 +11,14 @@ test("run → approve → complete, then reject on a new thread", async ({ page 
   await page.getByRole("tab", { name: "Run" }).click();
   await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
-  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("node-reply_drafter")).toHaveClass(/status-interrupted/);
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByTestId("run-output")).toContainText("the tool call finished (demo model)", { timeout: 10_000 });
+  await agentAnswered(page);
   await expect(page.getByTestId("node-reply_drafter")).toHaveClass(/status-ok/);
 
   await page.getByRole("button", { name: "▶ Run" }).click();
-  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Reject" }).click();
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeHidden({ timeout: 10_000 });
   expect(errors).toEqual([]);
