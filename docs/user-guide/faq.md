@@ -22,8 +22,8 @@ your workspace code, pinned dependencies) with a service that answers the same A
 for where you run it, and guides; see [Export and deploy](export.md). Your workflows, prompts, data and the parts of
 the export that only express them are yours. The export also carries AgentCanvas's own runtime modules and code
 templates, which stay under AgentCanvas's licence (the Business Source License 1.1, included as
-`LICENSE-AgentCanvas.txt`): running the export in production is free for individuals, small and medium organisations,
-non-profits and education, and needs a commercial licence otherwise. See [Licensing](licensing.md).
+`LICENSE-AgentCanvas.txt`): running the export in production is free for individuals and for
+non-profits and education, and every company needs a commercial licence. See [Licensing](licensing.md).
 
 **What happens if the server restarts during a run?**
 Runs are durable. Paused runs (approvals, human input) wait indefinitely; running runs are resumed from their

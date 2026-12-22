@@ -113,8 +113,8 @@ If AgentCanvas is useful to you, a ⭐ helps other developers find it.
 AgentCanvas is source-available under the [Business Source License 1.1](LICENSE):
 
 - **Free for everyone** to develop, test, evaluate and learn.
-- **Free in production** for individuals, organizations with fewer than 250 people and under US$50M revenue, and non-profit or educational non-commercial work, as long as you do not offer AgentCanvas itself as a hosted service.
-- **Everyone else** needs a commercial license.
+- **Free in production** for individuals working for themselves, and for non-profit or educational non-commercial work, as long as you do not offer AgentCanvas itself as a hosted service.
+- **Every company**, whatever its size, needs a commercial license for production use.
 - **Your workflows, prompts and data are yours.**
 - **Each version** becomes Apache-2.0 four years after its release.
 

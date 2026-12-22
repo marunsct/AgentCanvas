@@ -9,19 +9,18 @@ words. Where they differ, the LICENSE file governs.
 | You are | Develop, test, evaluate, learn | Run it in production |
 |---|---|---|
 | Anyone, including large companies | Free | See the rows below |
-| An individual, working for yourself | Free | **Free** |
-| A small or medium organisation: fewer than 250 people (employees and individual contractors, counted with its affiliates), under US$50 million revenue in its last fiscal year, and under US$50 million external funding raised | Free | **Free** |
+| An individual, working for yourself and not for a business | Free | **Free** |
 | A non-profit, school, college or university, for its non-commercial work | Free | **Free** |
-| A larger organisation, or work for one | Free | **Needs a commercial licence** |
+| A company of any size, including your own business as a sole proprietor, or work for one | Free | **Needs a commercial licence** |
 | Anyone offering AgentCanvas itself to others as a hosted service | Free | **Needs a commercial licence** |
 
 - **Developing, testing, evaluating, prototyping, demonstrating and learning are free for everyone,** however large.
 - **Production use** is anything else. It includes:
   - running workflows for real users or on live data;
   - internal tools and pilots, whatever the environment is called.
-- **Working for a client:** if you are a freelancer or a small company building or running workflows for a client's production use, the client needs to qualify or hold a licence.
+- **Working for a client:** if you are a freelancer building or running workflows for a client's production use, the client needs to qualify or hold a licence.
 - **Your own customers don't count:** customers of your own product don't need anything just because your product uses AgentCanvas.
-- **Growing past the limits:** if you grow beyond them, you have 90 days to get a commercial licence or stop production use.
+- **No longer qualifying:** if you stop qualifying (for example, a personal project becomes a business), you have 90 days to get a commercial licence or stop production use.
 
 ## Hosted services
 

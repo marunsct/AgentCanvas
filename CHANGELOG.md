@@ -7,6 +7,12 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### Licence
+- Production use is now free only for individuals working for themselves and for non-profit or educational
+  non-commercial work. Every company, whatever its size, needs a commercial licence for production use; the free
+  grant for small and medium organisations is removed. Development, testing and evaluation stay free for everyone.
+  Versions already published keep the terms they were published under.
+
 ### Security
 - With Matura: deleting an organisation in Matura now deletes its data here. On `tenant.deleting` (never on `suspended`)
   the offboarding job deletes everything it covers (conversations and their saved state, memories, projects with their

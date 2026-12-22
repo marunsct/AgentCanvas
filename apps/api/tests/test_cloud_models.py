@@ -346,14 +346,14 @@ def test_price_routing_keeps_prompts_in_the_blocks_region(monkeypatch):
     from agentcanvas.services import routing
 
     # this test is about regions, not retirement dates (it failed the day GPT-5 mini retired)
-    for model in ("openai:gpt-5-mini", "google_vertexai:gemini-3.8-flash"):
+    for model in ("openai:gpt-6-luna", "google_vertexai:gemini-3.8-flash"):
         monkeypatch.setattr(default_registry().model(model), "retires", None)
     eu, world = "bedrock_converse:eu.anthropic.claude-haiku-5-5", "bedrock_converse:global.anthropic.claude-haiku-5-5"
     wf = _workflow({"model": "bedrock_converse:eu.anthropic.claude-opus-5-5", "region": "eu-central-1",
-                    "cheapest_of": ["openai:gpt-5-mini", "google_vertexai:gemini-3.8-flash", world, eu]})  # fmt: skip
+                    "cheapest_of": ["openai:gpt-6-luna", "google_vertexai:gemini-3.8-flash", world, eu]})  # fmt: skip
     out, (note,) = routing.route(wf, default_registry(), {**AWS_KEYS, "OPENAI_API_KEY": "k"}, [])
     reasons = {c["model"]: c.get("reason") for c in note["considered"]}
-    assert "keeps its prompts in its AWS Bedrock region" in reasons["openai:gpt-5-mini"]
+    assert "keeps its prompts in its AWS Bedrock region" in reasons["openai:gpt-6-luna"]
     assert "keeps its prompts in its AWS Bedrock region" in reasons["google_vertexai:gemini-3.8-flash"]
     assert "more places than the block's own model" in reasons[world]  # global routing would leave the EU
     assert out.resources[0].config["model"] == eu  # same cloud and geography, the block's region: the cheapest
