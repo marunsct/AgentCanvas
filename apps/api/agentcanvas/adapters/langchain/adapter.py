@@ -190,8 +190,8 @@ class LangChainAdapter:
                 "namespace": list(i.namespace),
                 "key": i.key,
                 "value": jsonable(i.value),
-                "created_at": i.created_at.isoformat() if i.created_at else None,
-                "updated_at": i.updated_at.isoformat() if i.updated_at else None,
+                "created_at": _utc_iso(i.created_at),
+                "updated_at": _utc_iso(i.updated_at),
             }
             for i in items
         ]
@@ -509,3 +509,11 @@ def _registry(resources: Any) -> Any:
 def _outputs(wf: Workflow, values: dict[str, Any]) -> dict[str, Any]:
     keep = set(output_names(wf))
     return {k: v for k, v in values.items() if k in keep}
+
+
+def _utc_iso(at: datetime | None) -> str | None:
+    """A store time as ISO 8601 with its zone. The SQLite store gives back naive UTC times, which a browser reads as
+    its own local time: the Memory page said "9 hours ago" in Tokyo for an item saved a minute before."""
+    if at is None:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
