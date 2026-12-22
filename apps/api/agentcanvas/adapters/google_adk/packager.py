@@ -203,22 +203,22 @@ def adk_tool(found: Any) -> Any:
 
 
 class ScriptedLlm(BaseLlm):
-    """Scripted replies, as the canvas's mock mode gives them: each model call gets the next reply (the last one
-    repeats). A reply is text, or {{"content": ..., "tool_calls": [{{"name": ..., "args": {{...}}}}]}}."""
+    """Scripted replies, as the canvas's mock mode gives them: the n-th model turn of the conversation gets reply n
+    (the last one repeats), so a run continued in a new process goes on with the script instead of starting it
+    again. A reply is text, or {{"content": ..., "tool_calls": [{{"name": ..., "args": {{...}}}}]}}."""
 
     replies: list[Any] = []
-    calls: int = 0
 
     async def generate_content_async(
         self, llm_request: LlmRequest, stream: bool = False
     ) -> AsyncGenerator[LlmResponse, None]:
         replies = self.replies or [""]
-        reply = replies[min(self.calls, len(replies) - 1)]
-        self.calls += 1
+        turn = sum(1 for c in llm_request.contents or [] if c.role == "model")
+        reply = replies[min(turn, len(replies) - 1)]
         parts: list[types.Part] = []
         if isinstance(reply, dict) and reply.get("tool_calls"):
             parts = [types.Part(function_call=types.FunctionCall(name=c["name"], args=c.get("args") or {{}},
-                                                                 id=f"mock_{{self.calls}}_{{i}}"))
+                                                                 id=f"mock_{{turn}}_{{i}}"))
                      for i, c in enumerate(reply["tool_calls"])]
         text = reply.get("content", "") if isinstance(reply, dict) else str(reply)
         if text or not parts:
