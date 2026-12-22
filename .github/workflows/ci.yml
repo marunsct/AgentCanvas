@@ -382,7 +382,14 @@ jobs:
       - run: make framework FW=strands && make framework FW=llamaindex  # S35: the Strands and LlamaIndex journeys
       - run: make mastra  # S36: the Mastra journey runs a TypeScript flow on Node.js
       - run: cd apps/web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
-      - run: cd apps/web && pnpm e2e
+      - run: uv tool install py-spy==0.4.4  # scripts/e2e-watchdog.sh reads the API's stacks with it
+      - name: Browser suite (scripts/e2e-watchdog.sh writes down why, if the API stops answering)
+        run: |
+          PATH="$(uv tool dir --bin):$PATH" scripts/e2e-watchdog.sh "$RUNNER_TEMP/e2e-watchdog.txt" &
+          cd apps/web && pnpm e2e
+      - name: What the watchdog saw
+        if: always()
+        run: cat "$RUNNER_TEMP/e2e-watchdog.txt" 2>/dev/null || true
       - name: Print the page state of failed tests
         if: failure()
         run: for f in apps/web/test-results/*/error-context.md; do [ -f "$f" ] && { echo "::group::$f"; cat "$f"; echo "::endgroup::"; }; done; true
