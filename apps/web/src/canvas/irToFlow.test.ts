@@ -5,7 +5,7 @@ import { irToFlow, sameData } from "./irToFlow";
 describe("irToFlow", () => {
   it("creates START/END, one node per IR node and resource, with typed handles", () => {
     const { nodes, edges } = irToFlow(triage(), {}, manifests);
-    expect(nodes).toHaveLength(2 + 5 + 3);
+    expect(nodes).toHaveLength(2 + 6 + 3);
     expect(nodes.find((n) => n.id === "n_rt")?.data.routes).toEqual(["high", "normal"]);
     const route = edges.find((e) => e.id === "e3")!;
     expect([route.sourceHandle, route.targetHandle, route.label]).toEqual(["route:high", "in", "high"]);
