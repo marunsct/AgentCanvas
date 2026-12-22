@@ -10,6 +10,22 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-22 (CI on pull request #152)
+
+- **Merging `main` left `ci.yml` with a duplicate `no-cache-filters` in each image build**, so GitHub refused the whole
+  workflow (a run named after the file, with no jobs). `main`'s lines are kept.
+- **Pillow's CVE-2026-137940 is accepted in `scripts/audit-deps.sh`**, as `main` accepts orjson's: published the same
+  day with no fixed release (13.0.0, the newest, is affected). It is a crash in `ImageMath` expressions; AgentCanvas
+  opens images for OCR and never evaluates one. Remove it when Pillow ships the fix.
+- **The browser suite's API stopped answering for about 3 minutes, then recovered**, in the first two CI runs (6 and
+  9 journeys failed, every page stuck on "Signing in…"), at a different point in each. It happened once in eight
+  CI-style runs on this machine, and not in the next two CI runs. Ruled out: requests cut off mid-write by a page
+  reload (1,600 of them did not stall it), Node 22 against 24 (CI's proxy runs on 22), memory (the suite peaks at
+  3.5 GB) and two cores. Not found yet. **`scripts/e2e-watchdog.sh` now runs beside the suite in CI**: after 6 s
+  without an answer it records whether the API or the proxy stopped, the API's thread stacks (py-spy) and asyncio
+  tasks (`python -m asyncio pstree`), and the machine's load and memory; the job prints it after the suite. The next
+  stall comes with its cause. To drop it: remove the two steps from the `e2e` job.
+
 ## 2026-12-22 (the browser suite on a real local model)
 
 You asked for the whole browser suite to run against your running app with the local model on :2001. The suite
