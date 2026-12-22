@@ -224,6 +224,23 @@ review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version h
   and metadata addresses are never reached, and a list naming one is refused (HARDENING S-1).
 
 ### Fixed
+- The Support triage template (the getting-started one): its reply drafter never saw the ticket, because the run's
+  input is `{"ticket": ...}` and the agent reads the conversation. With a real model it asked for the message, or
+  sent a reply to nothing. A "Pass the ticket on" step now puts the ticket in the conversation. The demo model hid it.
+- Google ADK: with a real model, a tool call that needs approval asked again after every approval, for ever (each
+  time the turn ran again, the model drafted new arguments that no approval matched). The model's answers are now
+  replayed, so the call the person approved is the one made. The exported project's scripted model follows each
+  conversation, as the canvas's mock mode does.
+- Agents of other frameworks with a typed answer (a CrewAI writer, for example) failed on model servers that refuse
+  `response_format` but call tools ("only text output is supported"); the model bridge now asks for the typed answer
+  as a tool call instead.
+- Memory page: on the default SQLite database, saved times were sent without their zone, so a browser outside UTC
+  showed them hours off ("9 hours ago" in Tokyo for an item saved a minute before).
+- Run panel: after an approval or Continue, the paused run's Output stayed until the continued run's first event, so
+  with a real model the panel looked finished in between. It is cleared at once.
+- Browser journeys that waited for the demo model's words, or for a demo model's speed, could not pass on a real
+  model: seven now check that the run finished with the agent's answer, approvals after model calls get 30 s, the
+  research run 2 minutes, and the inbox journey sends a real question.
 - Copilot panel: a long Brief no longer covers the conversation and pushes the message box and Accept button off
   screen. The Brief opens on click and scrolls, and a long proposal scrolls with Accept and Reject kept in view.
 - Copilot panel: when an answer failed (the model's server errored or ran out of credit), the error and "Try again"

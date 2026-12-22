@@ -10,6 +10,50 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-22 (the browser suite on a real local model)
+
+You asked for the whole browser suite to run against your running app with the local model on :2001. The suite
+signs in the development way and uses its seed data (`prj_default`), and it changes members, policies and server
+settings; your app on :7777 signs in through Matura and holds your real organisation. So it ran instead on the same
+production build (`E2E_PROD=1`, production Content-Security-Policy) with the real API, its own throwaway database,
+and every model (the Copilot's included) sent to the local model: a scratch module, not in the repo, that overrides
+`Resources.model` the way `dev/fake_server.py` does. First run: 87 passed, 30 failed (3 workers); last full run
+after the fixes: 103 passed, 14 failed (2 workers), and 3 of those 14 pass since. The 11 left are the Copilot journeys,
+which test the demo Copilot's scripted proposals by their words; the demo-model suite passes in full (117, 9 skipped).
+What the failures showed:
+
+### The Support triage template gets a step, not the agent a new input
+Its reply drafter reads the conversation; the template's input is a ticket field. Rather than teach every framework's
+Agent block to read other fields when the conversation is empty (a behaviour change everywhere), a Set step writes
+`{{ state.ticket }}` into `messages` on the normal path; every adapter's reducer turns a string into a person's
+message. *Reverse:* revert "Support triage template: the reply drafter is handed the ticket".
+
+### Google ADK replays the model's answers instead of matching approvals more loosely
+The ADK runtime runs an agent's turn again after each answer and matched the answer to a call by its arguments. A
+looser match (same tool, other arguments) would have sent something the person did not see, which the existing test
+forbids on purpose. Replaying the recorded model answers makes the agent repeat the very call that was approved, and
+a call after it is still asked about. Pauses saved before this have no recorded answers and behave as before.
+`test_an_answer_only_counts_for_the_call_the_person_saw` now expects "hi" (the approved call) to be sent when the
+model would say "bye"; "bye" is never sent without its own approval. The export's `ScriptedLlm` counted calls per
+process, unlike the canvas's mock mode; it now follows the conversation, and the export test gives its second model
+step its own block.
+
+### The model bridge falls back to a tool call only on a refused request
+`with_structured_output` is tried as before; only when the provider refuses the request
+(`ModelInvalidRequestError`, a 400) is it asked again with `method="function_calling"`. A genuine bad request costs
+one more refused call.
+
+### The memory API gives its times a zone where the store has none
+Other endpoints type their times as `datetime` and are serialised with a `Z`; the memory items were built as strings
+in the adapter from the store's naive SQLite times. The adapter now writes them as UTC with the zone; the API shape
+(strings) is unchanged.
+
+### Journeys: shape, not words, and more time
+Per `fixtures.ts`, journeys assert on what a run did, not what a model said; seven did not. Approval waits after model
+calls went from 10-15 s to 30 s: free with the demo model, room for a local one. The Copilot journeys still expect
+the demo Copilot's words (its scripted proposals are what they test); with a real model the Copilot built, accepted
+and answered correctly when driven by hand.
+
 ## 2026-12-22 (an end-to-end pass, hands off)
 
 You asked for every feature to be tested end to end, bugs fixed and improvements made, and gave me the permissions.
