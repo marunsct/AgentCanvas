@@ -66,7 +66,7 @@ test("chat mode keeps a multi-turn conversation on one thread", async ({ page })
 
 test("inbox shows pending approvals across workflows and resumes the run", async ({ page }) => {
   await openTriage(page);
-  await run(page, "Inbox please");
+  await run(page, "Inbox please: where is my invoice?"); // a real question: a real model may skip the tool
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   // the inbox is shared with tests running in parallel: follow this run's thread, never a count
   const thread = (await page.locator("label.row code").first().textContent())!.trim();
