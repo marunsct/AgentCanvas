@@ -43,7 +43,7 @@ os.environ.setdefault("LITELLM_LOG", "ERROR")
 
 from google.adk import Agent, Context, Event, Runner, Workflow
 from google.adk.events import RequestInput
-from google.adk.models import BaseLlm, LlmRequest
+from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.adk.sessions import InMemorySessionService
 from google.adk.workflow import node as adk_node
 from google.genai import types
@@ -112,6 +112,9 @@ class Paused:
     interrupt_id: str
     answers: list[Any] = field(default_factory=list)  # earlier answers to the asking step
     calls: list[list[Any]] = field(default_factory=list)  # [tool, args, result] of the asking step's answered calls
+    # the asking step's model answers so far (ADK `LlmResponse`s as JSON), given again in order when its turn runs
+    # again: a real model drafts a new reply each time, so the call a person approved would never come back
+    replies: list[Any] = field(default_factory=list)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), default=str)
@@ -175,8 +178,10 @@ class _Execution:
         # the asking step's tool calls: the one the person was asked about with their answer ([tool, args, answer]),
         # and the calls answered before ([tool, args, result], replayed instead of run again)
         self.calls: tuple[list[Any] | None, list[list[Any]]] = (None, [])
-        # node id, occurrence, payload, interrupt id, the step's answers so far, its answered tool calls
-        self.asked: tuple[str, int, dict[str, Any], str, list[Any], list[list[Any]]] | None = None
+        self.replies: list[Any] = []  # the asking step's recorded model answers, replayed before it asks the model
+        # node id, occurrence, payload, interrupt id, the step's answers so far, its answered tool calls, its model
+        # answers
+        self.asked: tuple[str, int, dict[str, Any], str, list[Any], list[list[Any]], list[Any]] | None = None
         if resume is not None:
             paused, answer = resume
             self.done = [list(d) for d in paused.done]
@@ -185,6 +190,7 @@ class _Execution:
             request = (paused.payload.get("action_requests") or [None])[0]
             pending = [request.get("name"), request.get("args") or {}, answer] if isinstance(request, dict) else None
             self.calls = (pending, [list(c) for c in paused.calls])
+            self.replies = list(paused.replies)
 
     def emit(self, event: dict[str, Any]) -> None:
         self.events.put_nowait(event)
@@ -204,7 +210,8 @@ class _Execution:
         self.emit({"type": "STEP_STARTED", "stepName": name, "canvas_node_id": node_id, "task_id": f"{node_id}#{n}"})
         mine = self.answers is not None and self.answers[:2] == (node_id, n)
         answers = self.answers[2] if self.answers and mine else []
-        run = Run(self, ctx, node_id, name, answers, calls=self.calls if mine else None)
+        run = Run(self, ctx, node_id, name, answers, calls=self.calls if mine else None,
+                  replies=self.replies if mine else None)  # fmt: skip
         try:
             try:
                 out = None if disabled else await fn(run)
@@ -213,7 +220,8 @@ class _Execution:
         except Interrupted as intr:
             interrupt_id = f"{self.run_id}:{node_id}"
             if self.asked is None:  # one question at a time: the first step that asks is the one continued
-                self.asked = (node_id, n, intr.payload, interrupt_id, list(answers), run.answered_calls())
+                self.asked = (node_id, n, intr.payload, interrupt_id, list(answers), run.answered_calls(),
+                              run.model_replies())  # fmt: skip
             self.emit({
                 "type": "STEP_FINISHED", "stepName": name, "canvas_node_id": node_id, "status": "interrupted",
                 "task_id": f"{node_id}#{n}", "duration_ms": _ms(started),
@@ -335,10 +343,10 @@ async def run(
     if "error" in outcome:
         yield outcome["error"]
     elif ex.asked is not None:
-        node_id, occurrence, payload, interrupt_id, answers, calls = ex.asked
+        node_id, occurrence, payload, interrupt_id, answers, calls, replies = ex.asked
         paused = Paused(values=_copy(ex.values), node_id=node_id, occurrence=occurrence, done=list(ex.done),
                         payload=payload, interrupt_id=interrupt_id, answers=_copy(answers),
-                        calls=_copy(calls))  # fmt: skip
+                        calls=_copy(calls), replies=_copy(replies))  # fmt: skip
         info = {"id": interrupt_id, "kind": interrupt_kind(payload), "canvas_node_id": node_id, "payload": payload}
         yield {
             "type": "RUN_FINISHED", "outcome": "interrupt", "breakpoint": False, "interrupts": [info],
@@ -375,6 +383,32 @@ def outputs(canvas: Canvas, values: dict[str, Any]) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ steps ----
+class _Replayed(BaseLlm):
+    """A step's model that records its answers and, when the step's turn runs again after a person answered, gives
+    the recorded ones again before it asks the model: the agent then makes the very tool call the person approved
+    (a real model would draft new arguments, and the person would be asked again and again)."""
+
+    inner: BaseLlm
+    turn: Any  # the `Run` of the step
+
+    async def generate_content_async(self, llm_request: LlmRequest, stream: bool = False) -> AsyncIterator[LlmResponse]:
+        turn: Run = self.turn
+        if turn._replay:
+            recorded = turn._replay.pop(0)
+            turn._replies.append(recorded)
+            for answer in recorded:
+                yield LlmResponse.model_validate(answer)
+            return
+        given: list[Any] = []
+        try:
+            async for answer in self.inner.generate_content_async(llm_request, stream=stream):
+                given.append(answer.model_dump(mode="json", exclude_none=True))
+                yield answer
+        finally:
+            if given:
+                turn._replies.append(given)
+
+
 class Run:
     """What one step can do: call models and agents, pick a path, ask a person, search, run code."""
 
@@ -387,6 +421,7 @@ class Run:
         answers: list[Any] | None = None,
         *,
         calls: tuple[list[Any] | None, list[list[Any]]] | None = None,
+        replies: list[Any] | None = None,
     ):
         self._ex, self.ctx, self.node_id, self.name = ex, ctx, node_id, name
         self._answers = list(answers or [])  # a person's answers to this step, oldest first
@@ -395,6 +430,8 @@ class Run:
         self._pending = pending  # [tool, args, answer]: the call a person was asked about, and their answer
         self._earlier = [list(c) for c in earlier]  # [tool, args, result] of calls answered before, not replayed yet
         self._answered: list[list[Any]] = []  # [tool, args, result] of the calls answered so far in this run
+        self._replay = list(replies or [])  # model answers recorded before the pause, given again first
+        self._replies: list[Any] = []  # every model answer of this turn, recorded and replayed
 
     def answered_calls(self) -> list[list[Any]]:
         """The step's tool calls a person answered (approved, edited or rejected), with their results."""
@@ -406,8 +443,13 @@ class Run:
         return self._ex.values
 
     # ---- models and tools ----
+    def model_replies(self) -> list[Any]:
+        """The step's model answers so far, oldest first (saved with a pause, replayed when the turn runs again)."""
+        return list(self._replies)
+
     def llm(self, resource: str, **settings: Any) -> BaseLlm:
-        return self._ex.host.llm(resource, self.name, **settings)
+        inner = self._ex.host.llm(resource, self.name, **settings)
+        return _Replayed(model=inner.model, inner=inner, turn=self)  # ADK puts `model` in the request: the same name
 
     def tools(self, resources: list[str], *, approve: list[str] | None = None) -> list[Any]:
         """ADK tools for the canvas tool blocks `resources`; the calls of the tools named in `approve` wait for a

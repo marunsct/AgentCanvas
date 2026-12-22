@@ -18,10 +18,12 @@ the images and the chart contain, metrics, retention, restore, and a runbook for
 ## Option 1: Docker Compose on one host
 
 ```bash
+TAG=$(git rev-parse --short HEAD)               # or the release version: a tag per build, so a rollback has one to go back to
 docker build -f infra/Dockerfile.api --build-arg FRAMEWORKS=all --build-arg WITH_MASTRA=true \
-  --build-arg GIT_SHA=$(git rev-parse HEAD) -t agentcanvas-api apps/api
-docker build -f infra/Dockerfile.web --build-arg GIT_SHA=$(git rev-parse HEAD) -t agentcanvas-web .
-cp infra/.env.prod.example infra/.env.prod      # fill it in (never commit it)
+  --build-arg GIT_SHA=$(git rev-parse HEAD) -t agentcanvas-api:$TAG apps/api
+docker build -f infra/Dockerfile.web --build-arg GIT_SHA=$(git rev-parse HEAD) -t agentcanvas-web:$TAG .
+cp infra/.env.prod.example infra/.env.prod      # fill it in (never commit it); set API_IMAGE=agentcanvas-api:$TAG
+                                                # and WEB_IMAGE=agentcanvas-web:$TAG in it
 docker compose -f infra/compose.prod.yml --env-file infra/.env.prod up -d --wait
 ```
 
@@ -33,7 +35,21 @@ nginx needs `http2 on;` next to `listen 443 ssl;`): over HTTP/1.1 a browser open
 for all its tabs, and each open editor, run or Copilot answer holds one, so with several tabs open other requests
 wait. The API containers run with a read-only root (writable: the workspaces volume, `/tmp` and the
 app user's home, both in memory), no capabilities and a 2 GB memory limit (`API_MEM_LIMIT`); `API_READ_ONLY=false`
-turns the read-only root off should a framework need to write elsewhere.
+turns the read-only root off should a framework need to write elsewhere. The web container is read-only too (only
+`/tmp` and nginx's site file are in memory), drops every capability and has a 256 MB limit (`WEB_MEM_LIMIT`); Postgres
+runs with `no-new-privileges` and a 2 GB limit (`POSTGRES_MEM_LIMIT`).
+
+**The proxy in front and `TRUSTED_PROXIES`.** A TLS-terminating proxy on the same host reaches nginx through Docker's
+`front` network, so nginx sees every request as coming from that network's gateway, `10.250.251.1` (the first address
+of `FRONT_SUBNET`). Only an address in `TRUSTED_PROXIES` is believed when it says who the client is
+(`X-Forwarded-For`) and whether they used https (`X-Forwarded-Proto`), so the compose file sets it to
+`10.250.251.1/32`. Without that, all clients would share one rate-limit bucket, the audit log and organisations'
+allowed networks would see the gateway, and no HSTS header would be sent. Set `TRUSTED_PROXIES` in `infra/.env.prod`
+when you change `FRONT_SUBNET` (use its first address) or when the proxy runs on another machine
+(`WEB_BIND=0.0.0.0`: use that machine's address). Have the proxy send `X-Forwarded-For` and `X-Forwarded-Proto`; check
+Settings › You › About or the audit log shows your own address, not `10.250.251.1`. `SECURITY_CONTACT` and
+`SECURITY_POLICY` (see below) go in the same file. Also set `AGENTCANVAS_PUBLIC_URL` there: production needs it for
+OAuth sign-in to deployments' endpoints.
 
 **Which frameworks the image runs.** Like the Docker app, these commands build every framework into the API image
 (about 4.5 GB instead of 1.1 GB), so workflows designed for CrewAI, Google ADK, Pydantic AI, Agno, the Microsoft Agent
@@ -84,6 +100,22 @@ docker build -f infra/Dockerfile.web --build-arg GIT_SHA=$(git rev-parse HEAD) -
 docker push $REGISTRY/agentcanvas-api:$TAG && docker push $REGISTRY/agentcanvas-web:$TAG
 ```
 
+**Network isolation needs a CNI that enforces NetworkPolicy.** The sandbox pods have no route out and none in but
+from the API only because of the chart's NetworkPolicies (`networkPolicy.enabled`, on by default). Calico, Cilium,
+Antrea and the managed engines (GKE Dataplane V2, the EKS VPC CNI network policy agent, AKS with Azure, Calico or Cilium
+policy) enforce them; a cluster whose CNI does not (plain flannel, a default kind or minikube) accepts the objects and
+ignores them, and workspace code could then reach the API, the database and the internet. After installing, check
+that a sandbox pod cannot connect out; this must fail:
+
+```bash
+kubectl exec deploy/agentcanvas-agentcanvas-sandbox -- python -c "import socket; socket.create_connection(('1.1.1.1', 80), 3)"
+```
+
+(The deployment is named `<release>-agentcanvas-sandbox`; `helm install` prints this check too.) The chart does not
+set `AGENTCANVAS_REFUSE_CLIENTS` (compose does, for the network the API shares with the sandbox): pod addresses are not
+known in advance, so the NetworkPolicy is the one barrier; if your sandbox pods run in a known range, add it with
+`config.extraEnv.AGENTCANVAS_REFUSE_CLIENTS: '["10.1.2.0/24"]'` as a second barrier.
+
 Create the Secret the API reads its keys from. Every key becomes an environment variable of the API and the
 migration Job; the sandbox and egress pods get only their own key.
 
@@ -94,7 +126,7 @@ migration Job; the sandbox and egress pods get only their own key.
 | `LANGGRAPH_AES_KEY` | yes | 16, 24 or 32 characters: encrypts conversation checkpoints (`openssl rand -hex 16`) |
 | `AGENTCANVAS_SANDBOX_TOKEN` | with `sandbox.enabled` (default) | 32+ random characters |
 | `AGENTCANVAS_EGRESS_SECRET` | with `sandbox.egress.enabled` (default) | 32+ random characters |
-| `MIGRATE_DATABASE_URL`, `APP_DB_USER`, `APP_DB_PASSWORD` | for Matura's row-level security | the owner's URL for migrations, and the ordinary role the migration Job creates for the API |
+| `MIGRATE_DATABASE_URL`, `APP_DB_USER`, `APP_DB_PASSWORD` | for Matura's row-level security | the owner's URL for migrations, and the ordinary role the migration Job creates for the API. Put them in a second Secret named in `secrets.migrateExistingSecret`: only the migration Job mounts it, so the API pods never hold the owner's password (as in compose prod). Left in the main Secret, the API pods get them too |
 | `AGENTCANVAS_KMS_KEY`, provider keys (`ANTHROPIC_API_KEY`...), `LANGSMITH_API_KEY`, `AGENTCANVAS_MATURA_CLIENT_SECRET`, `AGENTCANVAS_MATURA_WEBHOOK_SECRET` | no | see the settings below |
 
 ```bash
@@ -112,7 +144,9 @@ helm install agentcanvas infra/helm/agentcanvas -f my-values.yaml \
 `my-values.yaml` names the Secret (`secrets.existingSecret`) and sets `config.oidc.*`; `values.yaml` in the chart
 lists everything else. The chart refuses to render without the image repositories, the Secret's name or the OIDC
 issuer and audience, and `helm install` / `helm upgrade` fail when the Secret lacks a required key. Migrations run as
-a Helm hook Job before the API starts.
+a Helm hook Job before the API starts; it fails after `migrations.activeDeadlineSeconds` (600) and retries
+`migrations.backoffLimit` (2) times, so for a large database raise the first and give `helm upgrade` a `--timeout`
+above it (the commands below use `--timeout 15m`).
 
 **A cloud identity instead of keys.** AWS Bedrock and Google Vertex AI models (and a KMS master key) can use the API
 pods' own cloud identity, so no access key is stored anywhere. Set `api.serviceAccount.create: true` and give the
@@ -309,6 +343,10 @@ What changes for people:
 
 - Each sign-in is for one organisation. People in several switch with the organisation picker on the home page,
   which signs in again for the one they pick.
+- An address can name the organisation: `https://<your app>/?matura_tenant=<address name or id>`, which is what
+  Matura's launch page opens (`launch.url` in the manifest). AgentCanvas signs in for that organisation, switching
+  when the tab is in another one, and takes the parameter out of the address. Any other value is ignored. If Matura
+  refuses (for example, the person is not a member), the page says it could not sign in.
 - What someone may do follows the strongest permission their Matura roles give: `canvas.read` (viewer),
   `inbox.review` (reviewer), `workflow.build` (builder), `org.admin` (admin). Someone whose roles give none of these
   cannot open AgentCanvas in that organisation.
@@ -466,10 +504,11 @@ Build (or pull) the new images and roll the API. On shutdown each replica stops 
 a step boundary and hands them to another replica, which resumes them. Conversations move to a newly published
 workflow version only when it is resume-compatible. Take a backup first.
 
-- **Helm:** push the new images and `helm upgrade agentcanvas infra/helm/agentcanvas -f my-values.yaml --set
-  image.api.tag=<new> --set image.web.tag=<new>`. The migration Job runs first; the API rolls one pod at a time and
+- **Helm:** push the new images and `helm upgrade agentcanvas infra/helm/agentcanvas -f my-values.yaml --timeout 15m
+  --set image.api.tag=<new> --set image.web.tag=<new>`. The migration Job runs first; the API rolls one pod at a time and
   never drops below its replica count, so there is no downtime.
-- **Compose:** build the new images (the commands under Option 1, or set `API_IMAGE` / `WEB_IMAGE` to new tags), then
+- **Compose:** build the new images under a new tag (the commands under Option 1), set `API_IMAGE` / `WEB_IMAGE` in
+  `infra/.env.prod` to it (keep the old tag's images: they are what a rollback uses), then
   `docker compose -f infra/compose.prod.yml --env-file infra/.env.prod up -d --wait`. The `migrate` service runs again
   before the API starts. Compose recreates **every API replica at once**: open streams end and requests fail for the
   half minute or so until the new replicas are ready, and runs that were going resume on them (each replica takes over
@@ -488,7 +527,8 @@ the schema stays where it is: the migration step of the older image sees a datab
 - **Helm:** `helm rollback agentcanvas` returns to the previous revision (`helm history agentcanvas` lists them;
   `helm rollback agentcanvas <revision>` picks one), or `helm upgrade` with the previous `image.api.tag` and
   `image.web.tag`.
-- **Compose:** set `API_IMAGE` and `WEB_IMAGE` to the previous tags (or build the previous commit), then
+- **Compose:** set `API_IMAGE` and `WEB_IMAGE` to the previous tags (`docker images agentcanvas-api` lists them; or
+  build the previous commit under its own tag), then
   `docker compose -f infra/compose.prod.yml --env-file infra/.env.prod up -d --wait`. Images older than the release
   that added this section run a bare `alembic upgrade head` as their migration step, which fails on the newer
   database; start those with `up -d --wait --no-deps api web`, which skips it. (`helm rollback` runs no migration Job.)

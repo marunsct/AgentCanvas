@@ -35,7 +35,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import observability
+from agentcanvas.db import rls
 from agentcanvas.db.models import Deployment, EventDedup, Project, Trigger, WorkflowRow, WorkflowVersion
+from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unauthorized
 from agentcanvas.expr import render_template
 from agentcanvas.ids import new_id
@@ -284,6 +286,9 @@ class TriggerService:
             secret = self.keys.legacy.decrypt(stored.encode()).decode()
         if age > TOLERANCE_S or not hmac.compare_digest(sign(secret, body, timestamp), signature.strip()):
             raise refused
+        org_id = await ScopeRepo(self.s).org_of("workflow", trig.workflow_id)
+        if org_id:  # the signature is checked: from here the database shows this organisation's rows only (F3)
+            await rls.scope(self.s, org_id)
         return trig
 
     async def claim_delivery(self, trig: Trigger, signature: str) -> str:

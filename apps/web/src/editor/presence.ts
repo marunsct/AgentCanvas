@@ -21,7 +21,8 @@ export interface Peer {
 }
 
 export const HEARTBEAT_MS = 10_000;
-const COLORS = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d"];
+// each at least 4.5:1 against the white initials on it (WCAG AA)
+const COLORS = ["#2563eb", "#15803d", "#b45309", "#9333ea", "#dc2626", "#0e7490", "#be185d", "#4d7c0f"];
 
 export const usePresence = create<{ session: string; peers: Peer[] }>(() => ({ session: "", peers: [] }));
 

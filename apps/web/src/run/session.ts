@@ -130,6 +130,9 @@ export async function resumeRun(value: unknown, interruptId?: string) {
   if (!threadId) return;
   await once(async () => {
     useRun.getState().setInput(null);
+    // the Output shown is the paused run's, not a result: with a real model the run goes on for seconds before its
+    // first event, and the panel looked finished in between
+    useRun.setState({ finalOutput: null });
     await stream(`/threads/${threadId}/resume`, { value, interrupt_id: interruptId, ...debugAids() });
   });
 }
@@ -139,6 +142,7 @@ export async function continueRun() {
   if (!threadId) return;
   await once(async () => {
     useRun.getState().setInput(null);
+    useRun.setState({ finalOutput: null }); // as for an answer: the paused run's Output is not this run's
     await stream(`/threads/${threadId}/continue`, debugAids());
   });
 }

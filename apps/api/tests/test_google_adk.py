@@ -170,8 +170,50 @@ async def test_an_approved_call_runs_once_when_the_turn_runs_again(adapter):
 
 
 @needs_adk
+async def test_an_approved_call_runs_when_a_real_model_would_draft_it_again(adapter):
+    """A real model drafts new arguments each time it is asked: the turn that runs again after the approval gives
+    the recorded model answers first, so the call the person approved is the one made (it used to ask again and
+    again: every approval met a new draft)."""
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    def draft(i: int) -> AIMessage:
+        return AIMessage(content="", tool_calls=[{"name": "send_reply", "args": {"text": f"draft {i}"}, "id": f"c{i}"}])
+
+    drafts = (draft(i) for i in range(1, 10))
+
+    class Drafter(GenericFakeChatModel):  # a new draft whenever it has not seen the tool's result yet
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            from langchain_core.outputs import ChatGeneration, ChatResult
+
+            done = any(m.type == "tool" for m in messages)
+            reply = AIMessage(content="Done.") if done else next(drafts)
+            return ChatResult(generations=[ChatGeneration(message=reply)])
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    wf, thread = _agent_wf(approve_tools=["send"]), new_id("th")
+    resources = adapter.new_resources(overrides={"model": Drafter(messages=iter([]))})
+
+    async def go(**how: Any) -> list[dict]:
+        spec = RunSpec(workflow=wf, thread_id=thread, run_id=new_id("run"), **how)
+        return [ev async for ev in adapter.execute(spec, resources)]
+
+    first = await go(input={"messages": [ASK]})
+    assert first[-1]["outcome"] == "interrupt", first[-1]
+    assert first[-1]["interrupts"][0]["payload"]["action_requests"][0]["args"] == {"text": "draft 1"}
+    after = await go(resume=ResumeSpec(value={"approved": True}))
+    assert after[-1]["outcome"] == "success", after[-1]
+    assert [io["output"] for io in _tool_io([first, after])] == ["sent: draft 1"]  # what the person approved
+    assert _said(after) == ["Done."]
+
+
+@needs_adk
 async def test_an_answer_only_counts_for_the_call_the_person_saw(adapter):
-    """When the turn runs again and the agent now calls the tool with other arguments, the person is asked again."""
+    """A "yes" is for the call the person saw: when the turn runs again and the model would now call the tool with
+    other arguments, the agent still makes the recorded call ("hi" is sent, never "bye"); a call the model makes
+    after it is asked about on its own."""
     wf, thread = _agent_wf(approve_tools=["send"]), new_id("th")
     resources = adapter.default_resources()
 
@@ -182,13 +224,13 @@ async def test_an_answer_only_counts_for_the_call_the_person_saw(adapter):
     first = await go({"model": [_call("hi"), "Done."]}, input={"messages": [ASK]})
     assert first[-1]["outcome"] == "interrupt", first[-1]
     yes = ResumeSpec(value={"approved": True})
-    changed = await go({"model": [_call("bye"), "Done."]}, resume=yes)
+    changed = await go({"model": [_call("bye"), _call("bye"), "Done."]}, resume=yes)
     assert changed[-1]["outcome"] == "interrupt", changed[-1]
-    assert changed[-1]["interrupts"][0]["payload"]["action_requests"][0]["args"] == {"text": "bye"}
-    assert _tool_io([changed]) == []  # the "yes" was for "hi"
-    last = await go({"model": [_call("bye"), "Done."]}, resume=yes)
+    assert [io["output"] for io in _tool_io([changed])] == ["sent: hi"]  # the "yes" was for "hi"
+    assert changed[-1]["interrupts"][0]["payload"]["action_requests"][0]["args"] == {"text": "bye"}  # asked anew
+    last = await go({"model": [_call("bye"), _call("bye"), "Done."]}, resume=yes)
     assert last[-1]["outcome"] == "success", last[-1]
-    assert [io["output"] for io in _tool_io([first, changed, last])] == ["sent: bye"]
+    assert [io["output"] for io in _tool_io([first, changed, last])] == ["sent: hi", "sent: bye"]
 
 
 @needs_adk
@@ -384,6 +426,8 @@ def _export_wf() -> Workflow:
     data["resources"][1]["config"]["import_path"] = "tools.orders:lookup_order"
     data["resources"][1]["name"] = "lookup_order"
     data["state"]["channels"] += [{"name": "draft"}, {"name": "ok", "type": {"type": "boolean"}}]
+    # the draft has a model block of its own: scripted replies follow each conversation (as on the canvas)
+    data["resources"].append({**MODEL, "id": "r_writer", "name": "writer"})
     data["nodes"] += [
         {"id": "n_draft", "type": "core.llm", "name": "draft_reply",
          "config": {"prompt": "Reply to: hi", "output": "draft"}},
@@ -391,7 +435,7 @@ def _export_wf() -> Workflow:
     ]  # fmt: skip
     data["edges"] = [e for e in data["edges"] if not (e["kind"] == "flow" and e["source"]["node"] == "n_agent")]
     data["edges"] += [_flow("n_agent", "n_draft"), _flow("n_draft", "n_ok"), _flow("n_ok", "END"),
-                      _wire("r_model", "n_draft")]  # fmt: skip
+                      _wire("r_writer", "n_draft")]  # fmt: skip
     return Workflow.model_validate(data)
 
 
@@ -405,7 +449,8 @@ def test_export_is_an_adk_project(tmp_path):
         'def lookup_order(order_id: str) -> str:\n    """Look up an order."""\n'
         '    return f"order {order_id}: shipped"\n'
     )
-    cases = [{"name": "drafts and asks", "input": {"messages": [ASK]}, "mocks": {"model": ["It shipped."]},
+    scripted = {"model": ["Done."], "writer": ["It shipped."]}
+    cases = [{"name": "drafts and asks", "input": {"messages": [ASK]}, "mocks": scripted,
               "expect": {"status": "interrupted", "channels": {"draft": "It shipped."}}}]  # fmt: skip
     name, data = create_adapter("google_adk").package(_export_wf(), workspace=ws, test_cases=cases, version="1.2.0")
     assert name == "support-google-adk-1.2.0.zip"
@@ -428,7 +473,7 @@ def test_export_is_an_adk_project(tmp_path):
     run = [python, "-c", "import sys; sys.path.insert(0, 'src'); from support.__main__ import main; main(sys.argv[1])"]
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "RUNS_DIR": str(tmp_path / "runs")}
     mocks = {"model": [{"content": "", "tool_calls": [{"name": "lookup_order", "args": {"order_id": "A1"}}]},
-                       "It shipped."]}  # fmt: skip
+                       "Done."], "writer": ["It shipped."]}  # fmt: skip
 
     def step(req: dict) -> dict:
         out = subprocess.run([*run, json.dumps({"thread_id": "t9", "mocks": mocks, **req})], cwd=project, env=env,

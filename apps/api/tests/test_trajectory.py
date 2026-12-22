@@ -157,8 +157,8 @@ async def test_the_endpoint_shows_a_finished_conversation(app, triage_api):  # n
     assert body["thread_id"] == "th_low" and body["workflow_id"] == wf and len(body["runs"]) == 2
     first, second = body["runs"]
     assert first["label"] == "Run 1" and first["status"] == "interrupted" and first["started_at"]
-    assert [c["label"] for c in first["children"] if c["kind"] == "step"] == ["Classify ticket", "Route urgency",
-                                                                              "Reply drafter"]  # fmt: skip
+    steps = [c["label"] for c in first["children"] if c["kind"] == "step"]
+    assert steps == ["Classify ticket", "Route urgency", "Pass the ticket on", "Reply drafter"]
     assert first["children"][-1]["kind"] == "interrupt" and first["children"][-1]["canvas_node_id"] == "n_ag"
     assert second["status"] == "success" and second["detail"]["output"]
     drafter = next(c for c in second["children"] if c["kind"] == "step")

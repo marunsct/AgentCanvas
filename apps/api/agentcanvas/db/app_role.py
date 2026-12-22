@@ -45,6 +45,8 @@ def statements(role: str) -> list[str]:
         "REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM {role}",
         "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON audit_anchor FROM {role}",
         "GRANT EXECUTE ON FUNCTION audit_expire(text, timestamptz) TO {role}",
+        # deleting an organisation removes its log through the owner's function too (it refuses a live organisation)
+        "GRANT EXECUTE ON FUNCTION audit_purge_org(text) TO {role}",
         # every connection starts in all-tenants mode (db/rls.py) even when a pooler such as PgBouncer refuses or
         # drops the startup option that also asks for it; a Matura request narrows its own transactions
         f"ALTER ROLE {{role}} SET {ALL_TENANTS} = 'on'",
@@ -55,6 +57,7 @@ def statements(role: str) -> list[str]:
 AUDIT_READY = (
     "SELECT to_regclass('public.audit_log') IS NOT NULL AND to_regclass('public.audit_anchor') IS NOT NULL"
     " AND to_regprocedure('public.audit_expire(text, timestamptz)') IS NOT NULL"
+    " AND to_regprocedure('public.audit_purge_org(text)') IS NOT NULL"
 )
 NOT_MIGRATED = (
     "app_role: the audit log's tables are not there yet (an empty database): its privileges for '{role}' are set when "

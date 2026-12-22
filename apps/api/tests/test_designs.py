@@ -198,6 +198,36 @@ async def test_the_bridge_serves_a_canvas_model_over_both_apis():
         assert (await c.post("/v1/messages", headers={"x-api-key": key}, json={})).status_code == 401
 
 
+async def test_a_typed_answer_falls_back_to_a_tool_call_when_the_server_refuses_response_format():
+    """Some OpenAI-compatible servers refuse `response_format` (one local server: "only text output is supported")
+    but call tools: the bridge asks for the typed answer as a tool call, so a CrewAI or Agno agent's step works."""
+    from langchain_core.exceptions import ModelInvalidRequestError
+    from langchain_core.runnables import RunnableLambda
+
+    methods: list[str | None] = []
+
+    class TextOnlyServer:  # stands in for ChatOpenAI on such a server
+        def with_structured_output(self, schema, *, include_raw=False, method=None):
+            methods.append(method)
+            if method != "function_calling":
+                raise ModelInvalidRequestError("Error code: 400 - only text output is supported")
+            raw = AIMessage(content="", usage_metadata={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10})
+            answer = {"raw": raw, "parsed": {"reply": "On its way"}, "parsing_error": None}
+            return RunnableLambda(lambda _messages: answer)
+
+    bridge = ModelBridge()
+    await bridge.start()
+    schema = {"title": "Answer", "type": "object", "properties": {"reply": {"type": "string"}}, "required": ["reply"]}
+    fmt = {"type": "json_schema", "json_schema": {"name": "Answer", "schema": schema}}
+    body = {"model": "x", "messages": [{"role": "user", "content": "Where is my order?"}], "response_format": fmt}
+    with bridge.serving(TextOnlyServer()) as key:
+        async with httpx.AsyncClient(base_url=bridge.root) as c:
+            r = await c.post("/v1/chat/completions", headers={"authorization": f"Bearer {key}"}, json=body)
+    assert r.status_code == 200, r.text
+    assert json.loads(r.json()["choices"][0]["message"]["content"]) == {"reply": "On its way"}
+    assert r.json()["usage"]["total_tokens"] == 10 and methods == [None, "function_calling"]
+
+
 # ------------------------------------------------------------------ mixed flows ----
 STAND_IN = '''
 import httpx

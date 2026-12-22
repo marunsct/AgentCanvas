@@ -345,6 +345,9 @@ def test_the_editor_checks_the_region_and_the_address(monkeypatch):
 def test_price_routing_keeps_prompts_in_the_blocks_region(monkeypatch):
     from agentcanvas.services import routing
 
+    # this test is about regions, not retirement dates (it failed the day GPT-5 mini retired)
+    for model in ("openai:gpt-6-luna", "google_vertexai:gemini-3.8-flash"):
+        monkeypatch.setattr(default_registry().model(model), "retires", None)
     eu, world = "bedrock_converse:eu.anthropic.claude-haiku-5-5", "bedrock_converse:global.anthropic.claude-haiku-5-5"
     wf = _workflow({"model": "bedrock_converse:eu.anthropic.claude-opus-5-5", "region": "eu-central-1",
                     "cheapest_of": ["openai:gpt-6-luna", "google_vertexai:gemini-3.8-flash", world, eu]})  # fmt: skip

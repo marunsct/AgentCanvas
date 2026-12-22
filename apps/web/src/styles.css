@@ -813,9 +813,18 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .copilot-brief, .copilot-proposal {
   border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; background: var(--panel-2); box-shadow: var(--shadow-sm);
 }
-.copilot-brief h4 { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
-.copilot-brief h4::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--gradient); }
-.copilot-brief p { margin: 0 0 6px; }
+/* the cards around the conversation give way to it: each is capped and scrolls, so none can cover the panel */
+.copilot > .copilot-brief { flex: none; max-height: 35%; overflow-y: auto; padding-block: 8px; }
+.copilot > .copilot-proposal { flex: 0 1 auto; min-height: 120px; max-height: 45%; overflow-y: auto; padding-bottom: 0; }
+.copilot-proposal .proposal-actions { position: sticky; bottom: 0; background: var(--panel-2); padding: 8px 0; }
+.copilot-proposal > p:last-child { margin-top: 0; padding-bottom: 6px; }
+.copilot-brief summary { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.copilot-brief summary::before { content: "▸"; color: var(--accent); }
+.copilot-brief[open] summary::before { content: "▾"; }
+.brief-goal { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-brief summary .badge { flex: none; }
+.copilot-brief[open] .brief-goal { visibility: hidden; }
+.copilot-brief p { margin: 6px 0; }
 .copilot-brief ul { margin: 2px 0 6px 18px; padding: 0; }
 .copilot-proposal { border-color: color-mix(in srgb, var(--ok) 50%, var(--border)); box-shadow: inset 3px 0 0 var(--ok), var(--shadow-sm); }
 .copilot-proposal p { margin: 6px 0; }
@@ -982,7 +991,7 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .playground-grid .chat { display: flex; flex-direction: column; gap: 10px; background: var(--panel); border: 1px solid var(--border);
   border-radius: var(--radius-lg); padding: 14px; box-shadow: var(--shadow-sm); }
 .playground-grid .chat-log { max-height: 60vh; min-height: 360px; }
-.playground-grid .chat-log > .empty-hint { align-self: center; text-align: center; margin: 150px 0 0; }
+.playground-grid .chat-log > .empty-hint { position: static; width: auto; align-self: center; text-align: center; margin: 150px 0 0; } /* not the canvas's absolute hint: it stuck out of the page */
 .playground-grid .chat form input { flex: 1; }
 .playground #pg-temperature { flex: 1; min-width: 0; }
 .pg-tools { border: 1px solid var(--border); border-radius: 8px; margin: 6px 0; padding: 4px 10px 8px; }
@@ -1060,9 +1069,9 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 /* page header (ui/PageHeader.tsx) */
 .page-header { margin: 24px 0 16px; }
 .page-header h1 { margin: 0; font-size: 22px; letter-spacing: -0.015em; }
-.page-header-row { display: flex; align-items: flex-start; gap: 16px; justify-content: space-between; }
+.page-header-row { display: flex; align-items: flex-start; gap: 8px 16px; justify-content: space-between; flex-wrap: wrap; }
 .page-description { margin: 4px 0 0; max-width: 75ch; }
-.page-actions { display: flex; gap: 8px; flex: none; }
+.page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12.5px; margin-bottom: 6px; }
 .crumbs span { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
 .crumbs a { color: var(--muted); }
@@ -1097,7 +1106,10 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 @media (max-width: 760px) {
   .nav-link.active > .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+.settings-card form.row { flex-wrap: wrap; }
 .settings-card form.row > input, .settings-card form.row > select { flex: 1 1 200px; width: auto; margin: 0; }
+/* a wide table (limits, the audit log) scrolls inside its card on a phone instead of widening the page */
+@media (max-width: 640px) { .settings-card { overflow-x: auto; } }
 .settings-card form.row > button { flex: none; width: auto; }
 .settings-card .callout { border: 1px solid var(--accent, #2563eb); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .settings-card .callout code { word-break: break-all; }

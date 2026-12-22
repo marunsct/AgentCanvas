@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.memory import InMemoryStore
@@ -122,6 +124,10 @@ async def test_memory_inspector_api(app, api_client):
     found = (await api_client.get("/v1/memory/items", params={"namespace": ns, "q": "tea"})).json()
     assert [i["key"] for i in found] == ["about:drinks"]
     assert found[0]["namespace"] == ["prefs", "user", "usr_dev"]  # shown without the organisation root
+    # its times carry their zone: the SQLite store gives naive UTC, which a browser read as its own local time (the
+    # Memory page said "9 hours ago" in Tokyo for an item saved a minute before)
+    saved = datetime.fromisoformat(found[0]["updated_at"])
+    assert saved.tzinfo is not None and abs((datetime.now(UTC) - saved).total_seconds()) < 300
     r = await api_client.delete("/v1/memory/items", params={"namespace": ns, "key": "about:drinks"})
     assert r.status_code == 204
     left = (await api_client.get("/v1/memory/items", params={"namespace": ns})).json()

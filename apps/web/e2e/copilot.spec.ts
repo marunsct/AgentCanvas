@@ -167,3 +167,60 @@ test("the Copilot can write workspace code, saved only when accepted and credite
   const saved = await (await page.request.get("/api/v1/projects/prj_default/files/scripts/demo_trim.py")).json();
   expect(saved.content).toContain("written by the demo Copilot");
 });
+
+test("a failed answer says why and offers Try again, and the next try works", async ({ page }) => {
+  await page.request.put("/api/v1/projects/prj_default/copilot-settings", { data: { source: "separate", model: "anthropic:claude-haiku-4-5" } });
+  const wf = await (await page.request.post("/api/v1/projects/prj_default/workflows", { data: { name: `Copilot error ${Date.now()}` } })).json();
+  let fail = true;
+  await page.route(/\/copilot\/messages$/, (route) => fail
+    ? route.fulfill({ status: 200, contentType: "text/event-stream", body: 'data: {"type":"error","message":"The model ran out of credit."}\n\n' })
+    : route.continue());
+  await page.goto(`/workflows/${wf.id}`);
+  await page.getByTestId("copilot-button").click();
+  await page.getByLabel("Message the Copilot").fill("Build a workflow that greets people");
+  await page.getByRole("button", { name: "Send" }).click();
+  // the reload that follows an answer used to wipe its error: the person saw nothing, and no way to try again
+  const error = page.getByTestId("copilot-error");
+  await expect(error).toContainText("The model ran out of credit.");
+  fail = false;
+  await error.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("copilot-proposal")).toContainText("Add a Greet step");
+  await expect(error).toHaveCount(0);
+});
+
+test("a long brief and a proposal leave room for the conversation and the message box", async ({ page }) => {
+  await page.request.put("/api/v1/projects/prj_default/copilot-settings", { data: { source: "separate", model: "anthropic:claude-haiku-4-5" } });
+  const wf = await (await page.request.post("/api/v1/projects/prj_default/workflows", { data: { name: `Copilot room ${Date.now()}` } })).json();
+  const lines = (n: number, what: string) => Array.from({ length: n }, (_, i) => `${what} number ${i + 1}, said at some length so that it wraps in a narrow panel`);
+  const brief = { goal: "Take an incoming support email, classify it, and draft a reply that fits what it is about.",
+    inputs: lines(2, "An input"), outputs: lines(3, "An output"), steps: lines(8, "A step"), success_criteria: lines(4, "A check"), open_questions: lines(3, "A question") };
+  await page.route(new RegExp(`/workflows/${wf.id}/copilot$`), async (route) => {
+    const res = await route.fetch();
+    const conversation = await res.json();
+    await route.fulfill({ response: res, json: conversation.messages.length ? { ...conversation, brief } : conversation });
+  });
+  await page.goto(`/workflows/${wf.id}`);
+  await page.getByTestId("copilot-button").click();
+  await page.getByLabel("Message the Copilot").fill("Build a workflow that greets people");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByTestId("copilot-proposal")).toBeVisible();
+  await page.reload(); // the brief is saved with the conversation, so it is there when the panel opens
+  await page.getByTestId("copilot-button").click();
+  await expect(page.getByTestId("copilot-proposal")).toBeVisible();
+
+  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+  const viewport = page.viewportSize()!;
+  const room = async () => {
+    const log = await box(".copilot-log"), input = await box(".copilot-input"), accept = await box(".copilot-proposal .proposal-actions");
+    expect(log.height, "the conversation keeps room").toBeGreaterThanOrEqual(130);
+    expect(input.y + input.height, "the message box is on screen").toBeLessThanOrEqual(viewport.height);
+    expect(accept.y + accept.height, "Accept stays in view").toBeLessThanOrEqual(input.y);
+  };
+  await expect(page.getByTestId("copilot-brief")).not.toHaveAttribute("open", ""); // a summary line until asked for
+  await room();
+  await page.getByTestId("copilot-brief").locator("summary").click(); // opened, it scrolls instead of growing
+  await expect(page.getByTestId("copilot-brief")).toHaveAttribute("open", "");
+  await room();
+  await page.setViewportSize({ width: 1300, height: 640 });
+  await room();
+});

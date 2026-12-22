@@ -106,7 +106,7 @@ async def test_saved_test_cases_turn_red_when_the_router_changes(app, api_client
         "name": "calm ticket gets a reply",
         "input": {"ticket": "How do I reset my password?"},
         "mocks": {"fast_model": ["low"], "smart_model": ["Use the reset link."]},
-        "expect": {"status": "success", "route": ["n_cls", "n_rt", "n_ag"]},
+        "expect": {"status": "success", "route": ["n_cls", "n_rt", "n_msg", "n_ag"]},
     }
     await api_client.post(base, json=low)
     run = (await api_client.post(f"{base}/run", json={})).json()
@@ -124,7 +124,7 @@ async def test_saved_test_cases_turn_red_when_the_router_changes(app, api_client
     assert (run["passed"], run["failed"]) == (1, 1)
     red = next(r for r in run["results"] if r["id"] == case["id"])
     assert "status: expected interrupted, got success" in red["failures"]
-    assert "route: did not run n_esc, n_ok; also ran n_ag" in red["failures"]
+    assert "route: did not run n_esc, n_ok; also ran n_msg, n_ag" in red["failures"]
     assert any(f.startswith("channel 'summary'") for f in red["failures"])
 
     old = (await api_client.post(f"{base}/run", json={"version": "1.0.0"})).json()  # the version is still green

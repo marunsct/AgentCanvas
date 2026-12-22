@@ -22,6 +22,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.db import rls
 from agentcanvas.db.models import Deployment, DeploymentShare, ShareThread, WorkflowVersion
 from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import InvalidInput, NotFound
@@ -308,8 +309,11 @@ class ShareService:
             or not hmac.compare_digest(share.token, token)
         ):
             raise NotFound("this link does not work any more; ask its owner for a new one")
-        if await offboarding.closed(self.s, await ScopeRepo(self.s).org_of("deployment", dep.id) or ""):
+        org_id = await ScopeRepo(self.s).org_of("deployment", dep.id)
+        if await offboarding.closed(self.s, org_id or ""):
             raise NotFound("this link does not work any more; ask its owner for a new one")  # E-7: being deleted
+        if org_id:  # the link is checked: from here the database shows this organisation's rows only (F3)
+            await rls.scope(self.s, org_id)
         version = await self.s.get(WorkflowVersion, dep.version_id)
         if version is None:
             raise NotFound("this link does not work any more; ask its owner for a new one")

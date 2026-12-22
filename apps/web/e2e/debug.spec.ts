@@ -25,13 +25,13 @@ test("breakpoint pauses before the router; continue proceeds to the tool approva
   await run(page, "Where is my invoice?");
   await expect(page.getByText("Paused at a breakpoint before route_urgency")).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: "⏵ Continue" }).click();
-  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
 });
 
 test("timeline: edit a past checkpoint and fork into the other branch; explain narrates it", async ({ page }) => {
   await openTriage(page);
   await run(page, "Where is my invoice?");
-  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole("tab", { name: "Explain" }).click();
   await expect(page.getByTestId("explain")).toContainText(/chose route '\w+' → \w+/); // whichever way the classifier went
@@ -66,8 +66,8 @@ test("chat mode keeps a multi-turn conversation on one thread", async ({ page })
 
 test("inbox shows pending approvals across workflows and resumes the run", async ({ page }) => {
   await openTriage(page);
-  await run(page, "Inbox please");
-  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 10_000 });
+  await run(page, "Inbox please: where is my invoice?"); // a real question: a real model may skip the tool
+  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   // the inbox is shared with tests running in parallel: follow this run's thread, never a count
   const thread = (await page.locator("label.row code").first().textContent())!.trim();
   expect(thread).toMatch(/^th_/);
@@ -111,7 +111,7 @@ test("tidy, live code diff, copy/paste and command palette", async ({ page }) =>
 test("pinned output skips the model; mock replies steer a debug run", async ({ page }) => {
   await openTriage(page);
   await run(page, "Where is my invoice?");
-  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("metrics-classify")).toContainText("tok");
 
   // pin the classifier's last output: debug runs replay it and never call its model
@@ -121,7 +121,7 @@ test("pinned output skips the model; mock replies steer a debug run", async ({ p
   await expect(page.getByTestId("pinned-classify")).toBeVisible();
   await run(page, "Where is my invoice?");
   await expect(page.getByTestId("debug-badge")).toContainText("1 pinned");
-  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   // a pinned step has no tokens; its metrics badge may be absent altogether when it took under 1 ms
   await expect(page.getByTestId("node-classify")).not.toContainText("tok");
 

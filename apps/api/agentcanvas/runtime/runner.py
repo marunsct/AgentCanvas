@@ -35,7 +35,7 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.db.repositories import AuditRepo, ScopeRepo
 from agentcanvas.db.session import Database
-from agentcanvas.errors import Conflict, NotFound, Unavailable
+from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unavailable
 from agentcanvas.ids import new_id
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Budget, Workflow
@@ -478,6 +478,23 @@ class Runner:
         return self.resources_factory(thread_id, wf)
 
     # --------------------------------------------------------------- start ----
+    def _busy(self, thread_id: str, workflow_id: str) -> Exception:
+        """The refusal for a thread that already has a run. `active_by_thread` is one map for every organisation, and
+        thread ids are one namespace (F2 of the isolation audit): the run's id goes to the caller only when the run
+        is of this workflow, so of the caller's own organisation. For a thread of any other workflow the answer is the
+        one the runs route gives, which says nothing of who holds the id."""
+        run_id = self.active_by_thread.get(thread_id)
+        h = self.handles.get(run_id or "")
+        if h is not None and h.workflow_id != workflow_id:
+            return InvalidInput(
+                f"thread id '{thread_id}' cannot be used here: continue a conversation of this workflow, or "
+                "leave thread_id out (or choose another id) to start a new one"
+            )
+        # the run of this workflow; or one just reserved, whose handle is not made yet: no id is given for that
+        return Conflict(
+            f"thread '{thread_id}' already has an active run", **({"run_id": run_id} if h is not None else {})
+        )
+
     async def start(
         self,
         wf: Workflow,
@@ -531,7 +548,7 @@ class Runner:
             raise Conflict(f"{adapter.manifest.label} does not support breakpoints; run without them")
         thread_id = thread_id or new_id("th")
         if thread_id in self.active_by_thread:  # double-texting policy "reject" (FR-RUN-11 later adds others)
-            raise Conflict(f"thread '{thread_id}' already has an active run", run_id=self.active_by_thread[thread_id])
+            raise self._busy(thread_id, wf.id)
         run_id = new_id("run")
         self.active_by_thread[thread_id] = run_id  # reserved before any await: a concurrent start is refused
         routed, routing = wf, []  # the workflow as this run executes it, and why each routed block got its model

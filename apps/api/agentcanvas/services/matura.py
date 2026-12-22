@@ -23,11 +23,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+import uuid
 from collections import OrderedDict
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
-from sqlalchemy import delete, insert, select, text, update
+import httpx
+from sqlalchemy import bindparam, delete, insert, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
@@ -46,7 +50,10 @@ OWNER_ROLE = "admin"  # the manifest's owner_role: Matura gives it to the organi
 # keys of Organization.settings: why Matura has closed an organisation here (read by `services/offboarding.py`)
 SUSPENDED = "matura_suspended"
 APP_STATE = "matura_app"  # {"enabled": bool, "version": int}: whether the organisation has this app switched on
+DATA_DELETED = "matura_data_deleted"  # on a deleted organisation: Matura was told, and its rows here were removed
 OPEN_STATUSES = ("active", "provisioning")
+DELETING_STATUSES = ("deleting", "deleted")  # Matura's final states: the data must go (never for `suspended`)
+REQUESTER = "matura"  # `Organization.deletion_requested_by` of a deletion that came from Matura
 
 
 def role_for(permissions: tuple[str, ...] | list[str] | set[str]) -> str | None:
@@ -206,8 +213,46 @@ async def _on_tenant(conn: AsyncConnection, event: dict[str, Any]) -> None:
     row = (await conn.execute(text("SELECT name, status FROM matura_tenant WHERE id = :t"), {"t": tid})).first()
     if row is None:  # the stored one decides: an older event must not rename or reopen it
         return
-    await conn.execute(update(Organization).where(Organization.id == str(p["id"])).values(name=row[0]))
-    await _set_org(conn, str(p["id"]), SUSPENDED, None if row[1] in OPEN_STATUSES else True)
+    org_id = str(p["id"])
+    if row[1] in DELETING_STATUSES:  # not `suspended`: a deletion that is only requested can be taken back
+        if await mark_for_deletion(conn, org_id):
+            return
+    gone = (await conn.execute(select(Organization.deleted_at).where(Organization.id == org_id))).first()
+    if gone is not None and gone[0] is not None:
+        return  # a deleted organisation keeps its tombstone name and never opens again
+    await conn.execute(update(Organization).where(Organization.id == org_id).values(name=row[0]))
+    await _set_org(conn, org_id, SUSPENDED, None if row[1] in OPEN_STATUSES else True)
+
+
+async def mark_for_deletion(conn: AsyncConnection, org_id: str, now: datetime | None = None) -> bool:
+    """Matura is deleting the organisation: have `OffboardingJob` take it now (no grace period here: the grace
+    period was Matura's, and ended when it sent `deleting`). Closes it at once as `suspended` does, and keeps an
+    earlier request's requester. False when there is nothing to do (no such organisation here, or already deleted);
+    repeating it changes nothing."""
+    now = now or datetime.now(UTC)
+    row = (
+        await conn.execute(
+            select(Organization.suspended_at, Organization.delete_after, Organization.deleted_at,
+                   Organization.deletion_requested_by, Organization.settings)
+            .where(Organization.id == org_id)
+            .with_for_update()
+        )
+    ).first()  # fmt: skip
+    if row is None or row.deleted_at is not None:
+        return False
+    values: dict[str, Any] = {}
+    if row.suspended_at is None:
+        values["suspended_at"] = now
+    if row.delete_after is None or row.delete_after > now:
+        values["delete_after"] = now
+    if row.deletion_requested_by is None:
+        values["deletion_requested_by"] = REQUESTER
+    if not (row.settings or {}).get(SUSPENDED):
+        values["settings"] = {**(row.settings or {}), SUSPENDED: True}
+    if values:
+        await conn.execute(update(Organization).where(Organization.id == org_id).values(**values))
+        log.info("matura.deletion_requested", org_id=org_id)
+    return True
 
 
 async def _on_user(conn: AsyncConnection, event: dict[str, Any]) -> None:
@@ -261,6 +306,165 @@ async def _on_tenant_app(conn: AsyncConnection, event: dict[str, Any]) -> None:
     else:
         for t, u in await _members(conn, tenant_id=tenant_id):
             await recompute(conn, t, u)
+
+
+# --- deleting an organisation (Matura's `deleting`: the contract asks the app to delete, then confirm) ---------------
+
+
+class AppAPI(MaturaAPI):
+    """The app's calls to maturad: the vendored client reads (`changes`, `snapshot`); this one also confirms, with the
+    same HTTP Basic credentials. (The vendored copy is a verbatim copy of Matura's SDK, so the call lives here.)"""
+
+    async def placement_deleted(self, tenant: str) -> dict[str, Any]:
+        """`POST /v1/apps/{app}/placements/{tid}:deleted`: the organisation's data is deleted (the app manages its
+        storage, so Matura drops nothing; it marks the binding deleted and, once every binding is, the organisation).
+        Repeating it is harmless. Raises `httpx.HTTPStatusError` for any answer but 2xx."""
+        r = await self._client.post(
+            f"{self.base}/v1/apps/{quote(self.app, safe='')}/placements/{quote(tenant, safe='')}:deleted",
+            auth=self._auth,
+            headers={"Idempotency-Key": uuid.uuid4().hex},
+        )
+        r.raise_for_status()
+        return r.json() if r.content else {}
+
+
+_CONFIRMED_EVERY_S = 3600.0  # an organisation not held here is told about at most this often (nothing marks it)
+_RETRY_AFTER_S = 300.0  # after a failed confirmation
+_NEXT_CALL: dict[str, float] = {}  # tenant id -> monotonic time before which it is not told again
+
+
+async def mark_deleting(db: Any, now: datetime | None = None) -> list[str]:
+    """Catch up: every organisation here that Matura is deleting (or has deleted) and the job has not been given.
+    The `tenant` hook does this on the event; this repeats it for an event the hook missed. Returns the ids seen."""
+    now = now or datetime.now(UTC)
+    async with db.engine.begin() as conn:
+        due = (
+            await conn.execute(
+                text("""SELECT o.id FROM organization o JOIN matura_tenant t ON CAST(t.id AS TEXT) = o.id
+                    WHERE t.status IN ('deleting', 'deleted') AND o.deleted_at IS NULL""")
+            )
+        ).scalars().all()  # fmt: skip
+        return [org_id for org_id in due if await mark_for_deletion(conn, org_id, now)]
+
+
+async def _left_in_contract(conn: AsyncConnection, tid: Any) -> bool:
+    """Whether the contract tables still hold anything of the tenant but its own row."""
+    q = text("""SELECT 1 WHERE EXISTS (SELECT 1 FROM matura_membership WHERE tenant_id = :t)
+        OR EXISTS (SELECT 1 FROM matura_role_grant WHERE tenant_id = :t)
+        OR EXISTS (SELECT 1 FROM matura_workspace WHERE tenant_id = :t)""")
+    return (await conn.execute(q, {"t": tid})).first() is not None
+
+
+async def _has_contract(conn: AsyncConnection) -> bool:
+    return await conn.run_sync(lambda c: inspect(c).has_table("matura_membership"))
+
+
+async def members_of(conn: AsyncConnection, org_id: str) -> list[str]:
+    """The people Matura last sent as members of the organisation, in the contract tables (they stay there when
+    AgentCanvas's own `membership` rows were already removed, as when the organisation switched the app off)."""
+    if not await _has_contract(conn):
+        return []
+    try:
+        tid = _id(conn, org_id)
+    except ValueError:  # not a Matura id (an organisation from before Matura)
+        return []
+    rows = await conn.execute(text("SELECT user_id FROM matura_membership WHERE tenant_id = :t"), {"t": tid})
+    return [str(u) for (u,) in rows.all()]
+
+
+async def other_members_of(conn: AsyncConnection, org_id: str, user_ids: list[str]) -> set[str]:
+    """Of `user_ids`, those with an active membership in another Matura organisation (their account stays)."""
+    if not user_ids or not await _has_contract(conn):
+        return set()
+    try:
+        ids, tid = [_id(conn, u) for u in user_ids], _id(conn, org_id)
+    except ValueError:
+        return set()
+    q = text("""SELECT DISTINCT user_id FROM matura_membership
+        WHERE user_id IN :ids AND tenant_id <> :t AND status = 'active'""").bindparams(bindparam("ids", expanding=True))
+    return {str(u) for (u,) in (await conn.execute(q, {"ids": ids, "t": tid})).all()}
+
+
+async def scrub_contract(conn: AsyncConnection, tenant_id: str) -> dict[str, int]:
+    """Remove what the contract tables hold of a deleted tenant's people: its memberships, role grants and workspaces,
+    and the profiles (name, email) of members who belong to no other tenant. The tenant's own row stays, as it does
+    in Matura (its name is never used again, and it is what says the tenant is deleted). Returns the counts."""
+    tid = _id(conn, tenant_id)
+    members = [r[0] for r in (await conn.execute(text("SELECT user_id FROM matura_membership WHERE tenant_id = :t"),
+                                                  {"t": tid})).all()]  # fmt: skip
+    counts: dict[str, int] = {}
+    for table in ("matura_role_grant", "matura_membership", "matura_workspace"):  # grants point at workspaces
+        res = await conn.execute(text(f"DELETE FROM {table} WHERE tenant_id = :t"), {"t": tid})
+        counts[table] = res.rowcount or 0  # type: ignore[attr-defined]
+    people = 0
+    if members:
+        q = text("""DELETE FROM matura_user WHERE id IN :ids
+            AND NOT EXISTS (SELECT 1 FROM matura_membership m WHERE m.user_id = matura_user.id)""").bindparams(
+            bindparam("ids", expanding=True)
+        )
+        people = (await conn.execute(q, {"ids": members})).rowcount or 0  # type: ignore[attr-defined]
+    counts["matura_user"] = people
+    return counts
+
+
+async def confirm_deletions(db: Any, api: Any, now: float | None = None) -> list[str]:
+    """For each tenant Matura is deleting whose data here is gone (`OffboardingJob` purged the organisation, or the
+    app never held it): tell Matura (`placement_deleted`) and remove the tenant's rows in the contract tables, which
+    hold names and email addresses. Matura marks nothing deleted until it is told, so a failed call changes nothing
+    here and is made again; a tenant already `deleted` in Matura only has its leftover rows removed. Returns the ids
+    confirmed. An organisation that was not purged yet is never confirmed."""
+    now = time.monotonic() if now is None else now
+    done: list[str] = []
+    async with db.engine.connect() as conn:
+        candidates = (
+            await conn.execute(
+                text("""SELECT CAST(t.id AS TEXT), t.status FROM matura_tenant t WHERE t.status = 'deleting'
+                    OR (t.status = 'deleted' AND (EXISTS (SELECT 1 FROM matura_membership m WHERE m.tenant_id = t.id)
+                        OR EXISTS (SELECT 1 FROM matura_role_grant g WHERE g.tenant_id = t.id)
+                        OR EXISTS (SELECT 1 FROM matura_workspace w WHERE w.tenant_id = t.id)))""")
+            )
+        ).all()
+    for tenant_id, status in candidates:
+        async with db.engine.connect() as conn:
+            org = (
+                await conn.execute(
+                    select(Organization.deleted_at, Organization.settings).where(Organization.id == tenant_id)
+                )
+            ).first()
+            if org is not None and org.deleted_at is None:
+                continue  # not purged yet: the job is on it (or will be)
+            marked = org is not None and bool((org.settings or {}).get(DATA_DELETED))
+            leftover = await _left_in_contract(conn, _id(conn, tenant_id))
+        if status == "deleting" and ((marked and not leftover) or _NEXT_CALL.get(tenant_id, 0.0) > now):
+            continue  # told already (the marker), or told or failed a moment ago
+        if status == "deleting":
+            try:
+                await api.placement_deleted(tenant_id)
+            except httpx.HTTPStatusError as exc:
+                if (
+                    exc.response.status_code != 404
+                ):  # 404: Matura holds no placement of it for this app: nothing to wait for
+                    _NEXT_CALL[tenant_id] = now + _RETRY_AFTER_S
+                    log.warning("matura.deletion_confirm_failed", tenant_id=tenant_id, status=exc.response.status_code)
+                    continue
+            except Exception as exc:  # noqa: BLE001 - Matura unreachable: the next round tries again
+                _NEXT_CALL[tenant_id] = now + _RETRY_AFTER_S
+                log.warning("matura.deletion_confirm_failed", tenant_id=tenant_id, error=str(exc))
+                continue
+            _NEXT_CALL[tenant_id] = now + _CONFIRMED_EVERY_S
+        elif marked and not leftover:
+            continue
+        async with db.engine.begin() as conn:
+            counts = await scrub_contract(conn, tenant_id)
+            if org is not None:
+                await conn.execute(
+                    update(Organization)
+                    .where(Organization.id == tenant_id, Organization.deleted_at.is_not(None))
+                    .values(settings={**(org.settings or {}), DATA_DELETED: True})
+                )
+        log.info("matura.deletion_confirmed", tenant_id=tenant_id, status=status, **counts)
+        done.append(tenant_id)
+    return done
 
 
 # --- workspaces and the portal (TS26) --------------------------------------------------------------------------------
@@ -461,7 +665,7 @@ class MaturaFeed:
     def __init__(self, db: Any, settings: Any, api: MaturaAPI | None = None):
         self.db = db
         self.interval_s = settings.matura_sync_interval_s
-        self.api = api or MaturaAPI(
+        self.api = api or AppAPI(
             settings.matura_url, settings.matura_app,
             settings.oidc_client_id or settings.oidc_audience or settings.matura_app,
             settings.matura_client_secret or "",

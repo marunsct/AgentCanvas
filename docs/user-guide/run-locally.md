@@ -189,7 +189,7 @@ build* button, a *New workflow* box and the template gallery (search, category a
 
 ### 6. Smoke test (two minutes)
 
-1. On Home, click the **Support triage (demo tools)** card. The editor opens with five steps on the canvas.
+1. On Home, click the **Support triage (demo tools)** card. The editor opens with six steps on the canvas.
 2. In the right-hand panel, open the **Run** tab.
 3. Replace the input with `{"ticket": "Where is my invoice?"}` and click **▶ Run**.
 4. The steps light up in turn. *Reply drafter* stops with an **Approval needed** box for the `send_reply` tool.

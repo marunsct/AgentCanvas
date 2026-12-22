@@ -14,6 +14,20 @@ review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version h
   Versions already published keep the terms they were published under.
 
 ### Security
+- With Matura: deleting an organisation in Matura now deletes its data here. On `tenant.deleting` (never on `suspended`)
+  the offboarding job deletes everything it covers (conversations and their saved state, memories, projects with their
+  folders, tokens, policies, the audit log but for the proof of the deletion), then AgentCanvas confirms to Matura
+  (`placements/{tid}:deleted`) and removes the organisation's people from the `matura_*` contract tables. Until now
+  the organisation stayed `deleting` in Matura for ever. The job also missed the organisation's spend-cap alerts,
+  notification settings and queued notices, and its audit-chain anchors, and could not delete the audit log with the API's
+  own database role; it does now (migration `c5e1a9b3d7f4` adds `audit_purge_org`; run the role script again).
+- With Matura: ID tokens, refresh tokens and logout tokens signed by the same realm are refused (contract section 2.1);
+  they passed the signature, issuer and audience checks.
+- A refused thread id no longer returns the run id of another organisation's active run (409 became 422 for a thread
+  of another workflow).
+- A workflow with no known project no longer falls back to the default project's secrets and files in Matura mode.
+- Deployment keys, share links and webhooks narrow the database session to the deployment's organisation once the
+  credential is checked.
 - With Matura: an organisation that is suspended, being deleted or has switched AgentCanvas off kept answering on its
   deployment keys, share links and webhooks and kept running its schedules (when suspended, its API tokens worked
   too). All are refused now until Matura opens it again.
@@ -216,6 +230,35 @@ review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version h
   and metadata addresses are never reached, and a list naming one is refused (HARDENING S-1).
 
 ### Fixed
+- The Support triage template (the getting-started one): its reply drafter never saw the ticket, because the run's
+  input is `{"ticket": ...}` and the agent reads the conversation. With a real model it asked for the message, or
+  sent a reply to nothing. A "Pass the ticket on" step now puts the ticket in the conversation. The demo model hid it.
+- Google ADK: with a real model, a tool call that needs approval asked again after every approval, for ever (each
+  time the turn ran again, the model drafted new arguments that no approval matched). The model's answers are now
+  replayed, so the call the person approved is the one made. The exported project's scripted model follows each
+  conversation, as the canvas's mock mode does.
+- Agents of other frameworks with a typed answer (a CrewAI writer, for example) failed on model servers that refuse
+  `response_format` but call tools ("only text output is supported"); the model bridge now asks for the typed answer
+  as a tool call instead.
+- Memory page: on the default SQLite database, saved times were sent without their zone, so a browser outside UTC
+  showed them hours off ("9 hours ago" in Tokyo for an item saved a minute before).
+- Run panel: after an approval or Continue, the paused run's Output stayed until the continued run's first event, so
+  with a real model the panel looked finished in between. It is cleared at once.
+- Browser journeys that waited for the demo model's words, or for a demo model's speed, could not pass on a real
+  model: seven now check that the run finished with the agent's answer, approvals after model calls get 30 s, the
+  research run 2 minutes, and the inbox journey sends a real question.
+- Copilot panel: a long Brief no longer covers the conversation and pushes the message box and Accept button off
+  screen. The Brief opens on click and scrolls, and a long proposal scrolls with Accept and Reject kept in view.
+- Copilot panel: when an answer failed (the model's server errored or ran out of credit), the error and "Try again"
+  were cleared by the reload that follows every answer, so the person saw nothing. They now stay until the next try.
+  The same went for "Could not accept".
+- The Playground no longer makes the page scroll sideways on a laptop; Home, Members, Organisation and the audit log
+  no longer do on a phone (wide tables scroll inside their card).
+- Presence avatars (the others who have a workflow open) now meet the 4.5:1 contrast of WCAG AA in the colours that
+  failed it; the accessibility check had been failing for some people's colours.
+- A test (price routing by region) failed once GPT-5 mini passed its retirement date (2026-12-11); it no longer
+  depends on the date. The Simple-mode journey no longer saves its choice with the shared test person, which opened
+  a journey that ran beside it in Simple mode, without its Code tab.
 - With Matura, switching organisation asked for the password again: the web app no longer asks Matura for
   `offline_access` unless `AGENTCANVAS_OIDC_SCOPES` says so.
 - `make docker-matura` (with `infra/compose.matura.yml`) runs the app against a Matura on the same computer.

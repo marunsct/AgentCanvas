@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { agentAnswered, expect, test } from "./fixtures";
 
 // Sprints 33–34: a workflow designed for the Microsoft Agent Framework becomes a flow of async Python with Agent
 // Framework agents (read in the Code tab) and runs, a tool call waiting for a person's approval included.
@@ -26,6 +26,6 @@ test("switch a template to the Microsoft Agent Framework, read its flow, run it 
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("group", { name: "Approval needed" })).toContainText("send_reply");
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByTestId("run-output")).toContainText("the tool call finished (demo model)", { timeout: 30_000 });
+  await agentAnswered(page);
   await expect(page.getByTestId("node-reply_drafter")).toHaveClass(/status-ok/);
 });

@@ -19,7 +19,8 @@ test("research template: map fans out per topic and the Deep Agent saves finding
   await expect(page.getByLabel("run input")).toHaveValue(/"topics": \[\]/);
   await page.getByLabel("run input").fill(JSON.stringify({ question: "Hot drinks", topics: ["tea", "coffee", "cocoa"] }));
   await page.getByRole("button", { name: "▶ Run" }).click();
-  await expect(page.getByTestId("node-writer")).toHaveClass(/status-ok/, { timeout: 15_000 });
+  // three map workers and a Deep Agent: a real model takes a while
+  await expect(page.getByTestId("node-writer")).toHaveClass(/status-ok/, { timeout: 120_000 });
   await expect(page.getByTestId("node-research")).toHaveClass(/status-ok/);
   await expect(page.getByTestId("run-output")).toContainText("/memories/findings.md");
   // cost & latency (M4-T11): the three map workers' tokens add up on the worker node; run totals in the panel
@@ -36,7 +37,7 @@ test("research template: map fans out per topic and the Deep Agent saves finding
   await page.getByRole("button", { name: "memories/user/usr_dev" }).click();
   await page.getByLabel("search memories").fill("cocoa");
   const item = page.getByTestId("memory-item").filter({ hasText: "/findings.md" });
-  await expect(item).toContainText("Hot drinks");
+  await expect(item).toContainText(/hot drinks/i); // the question, in whatever case the model wrote it
   await item.getByRole("button", { name: "delete /findings.md" }).click();
   await answerDialog(page);
   await expect(page.getByTestId("memory-item").filter({ hasText: "/findings.md" })).toHaveCount(0);

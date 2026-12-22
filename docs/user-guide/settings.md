@@ -144,8 +144,15 @@ steps, so a mistake can be undone:
 
 During the grace period an admin can still sign in, see when it happens (`GET /v1/org/deletion`), export the
 organisation (above) and click **Take the deletion back** (`DELETE /v1/org/deletion`); everyone else is refused.
-Taken back, the organisation opens again as it was, but the runs that were stopped stay stopped. Once the job has started, the deletion can no longer be taken back. With Matura, organisations are removed in
-Matura instead. Copies of the database in your backups keep the data until those backups expire
+Taken back, the organisation opens again as it was, but the runs that were stopped stay stopped. Once the job has started, the deletion can no longer be taken back.
+
+With Matura, organisations are removed in Matura instead, and the button answers 409. When Matura's grace period is
+over it sends `tenant.deleting`; AgentCanvas then closes the organisation and the same job deletes everything above
+at its next round (about a minute), with no second grace period. Afterwards AgentCanvas tells Matura the data is gone
+(`placements/{tid}:deleted`), and removes the organisation's members from its copy of Matura's tables
+(`matura_membership`, `matura_role_grant`, `matura_workspace`, and the name and email of anyone who belongs to no other
+organisation). Matura waits for that call before it destroys the organisation's keys; if it fails, the job tries again
+every few minutes. A suspension, and a deletion that is only requested and can still be taken back, delete nothing. Copies of the database in your backups keep the data until those backups expire
 ([Backups and recovery](security.md#backups-and-recovery)).
 
 ## Approval notifications

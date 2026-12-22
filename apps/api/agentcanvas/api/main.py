@@ -64,7 +64,7 @@ from agentcanvas.services.offboarding import OffboardingJob
 from agentcanvas.services.online import OnlineScorer
 from agentcanvas.services.org_settings import OrgSettingsCache
 from agentcanvas.services.presence import PresenceHub
-from agentcanvas.services.projects import DEFAULT_PROJECT, ProjectRegistry
+from agentcanvas.services.projects import ProjectRegistry
 from agentcanvas.services.ratelimit import RateLimiter
 from agentcanvas.services.redeploy import HandoverJob
 from agentcanvas.services.retention import RetentionJob
@@ -247,9 +247,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.router = lambda session, wf, project_id: routing.route_run(app, session, wf, project_id)
             runner.max_file_bytes = int(settings.max_upload_mb * 1024 * 1024)
             runner.max_project_file_bytes = int(settings.max_project_files_mb * 1024 * 1024)
-            runner.prepare_hooks.append(
-                lambda wf: app.state.secrets.refresh(projects_module.PROJECT_OF.get(wf.id, DEFAULT_PROJECT))
-            )
+            runner.prepare_hooks.append(lambda wf: app.state.secrets.refresh(app.state.projects.project_of(wf.id)))
             # every run, whatever started it (triggers, events, hand-over), passes the security rules first
             app.state.org_settings = OrgSettingsCache(db)
 
@@ -265,13 +263,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.prepare_hooks.append(
                 RunGate(
                     settings,
-                    lambda wf: app.state.projects.registry(projects_module.PROJECT_OF.get(wf.id, DEFAULT_PROJECT)),
-                    lambda wf: app.state.org_settings.for_project(
-                        settings, projects_module.PROJECT_OF.get(wf.id, DEFAULT_PROJECT)
-                    ),
-                    lambda wf: app.state.projects.workspace(
-                        projects_module.PROJECT_OF.get(wf.id, DEFAULT_PROJECT)
-                    ).revision(),
+                    lambda wf: app.state.projects.registry(app.state.projects.project_of(wf.id)),
+                    lambda wf: app.state.org_settings.for_project(settings, app.state.projects.project_of(wf.id)),
+                    lambda wf: app.state.projects.workspace(app.state.projects.project_of(wf.id)).revision(),
                 )
             )
             app.state.events = EventService(db, runner, app.state.projects)
@@ -350,6 +344,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.matura_feed = None
             if settings.auth_mode == "matura" and settings.matura_url:
                 app.state.matura_feed = MaturaFeed(db, settings)
+                app.state.offboarding.matura_api = app.state.matura_feed.api  # deletions Matura asked for: tell it
                 if settings.env != "test":
                     app.state.matura_feed.start()
             # security-relevant entries (or all) also leave the server, through the outbox (services/audit_sink.py)

@@ -149,6 +149,8 @@ class Authenticator:
             raise Unauthorized("token expired") from None
         except jwt.PyJWTError as exc:
             raise Unauthorized(f"invalid token: {exc}") from None
+        if s.auth_mode == "matura":
+            check_access_token(jwt.get_unverified_header(token), claims)
         if not str(claims["sub"]).strip():  # identities are keyed by subject: a blank one would be everybody's account
             raise Unauthorized("invalid token: the subject is empty")
         email = claims.get(s.oidc_email_claim) or claims.get("email") or ""
@@ -159,6 +161,25 @@ class Authenticator:
             email_verified=_verified(claims.get("email_verified"), trust_absent=s.oidc_trust_email),
             claims=claims,
         )
+
+
+def check_access_token(header: dict[str, Any], claims: dict[str, Any]) -> None:
+    """Matura mode: refuse the other tokens the realm signs with the same keys (Matura's contract, section 2.1). An ID
+    token names the app's client as its audience too, so signature, issuer, audience and expiry do not tell it apart:
+    401 for a JWT header `typ` other than `JWT`, `at+jwt` or `application/at+jwt`; a `typ` claim other than `Bearer`
+    (`ID`, `Refresh`, `Offline`, `Logout`, `DPoP`); or, with no `typ` claim, a `nonce`, `at_hash`, `c_hash` or
+    `events` claim. A token with none of these is accepted: test issuers may omit `typ`."""
+    if "typ" in header:
+        h = header["typ"]
+        if not isinstance(h, str) or h.lower() not in ("jwt", "at+jwt", "application/at+jwt"):
+            raise Unauthorized(f"invalid token: not an access token (header typ {h})")
+    if "typ" in claims:
+        if claims["typ"] != "Bearer":
+            raise Unauthorized(f"invalid token: not an access token (typ {claims['typ']})")
+        return
+    for marker in ("nonce", "at_hash", "c_hash", "events"):
+        if marker in claims:
+            raise Unauthorized(f'invalid token: not an access token (it has the "{marker}" claim)')
 
 
 def _verified(claim: Any, *, trust_absent: bool) -> bool:

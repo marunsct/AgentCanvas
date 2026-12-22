@@ -4,8 +4,11 @@
 **/*.pyc
 .pytest_cache
 .ruff_cache
-*.db
-*.db-*
+**/*.db
+**/*.db-*
+.e2e
+.hypothesis
+.import_linter_cache
 workspaces
 tests
 .env
