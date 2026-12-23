@@ -64,8 +64,8 @@ make dev-web      # web app on http://localhost:5173 (in another terminal)
 Step-by-step version with prerequisites, a smoke test and troubleshooting:
 [Run AgentCanvas on your computer](docs/user-guide/run-locally.md).
 
-Open the web app and click **Start the guided build** for a six-step tour, or pick a template, press **▶ Run**,
-approve the tool call and watch the nodes light up.
+Open the web app and click **Start the guided build** for a four-step tour that runs a workflow in its first step,
+or pick a template, press **▶ Run**, approve the tool call and watch the nodes light up.
 
 Use real models with `make dev-api`, then choose the model and enter its key under **Model** in the web app (or export
 provider keys such as `OPENAI_API_KEY` before starting it).

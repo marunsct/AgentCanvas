@@ -3,19 +3,28 @@
 ## The top bar
 
 Every page has the same bar: the project you are working in (click it to switch to another project or, if you
-build, make a new one), the pages (**Workflows**, **Runs**, **Playground**, **Inbox** with the number of decisions waiting,
+build, make a new one), the pages (**Workflows**, **Playground**, **Live**, **Runs**, **Inbox** with the number of decisions waiting,
 **Knowledge**, **Memory**, **Workspace**, **Events**), **Settings**, and your initial. Your initial opens a menu with
 your email and role, the organisation (and, with Matura, a switch to your other organisations), the colour theme,
 **User guide** (this guide, inside the app) and **Sign out**. The workflow editor keeps its own bar of canvas tools and has the same menu at its right.
 
 Links your role cannot use are not shown: viewers see no Playground, for example.
 
-## Your workflows and the Runs page
+## Your workflows, Live and the Runs page
 
-**Workflows** (Home) lists your workflows five to a page, newest change first: search by name, filter by when they
-changed (last 7 days, last 30 days, older) and sort; each row's **⋯** menu renames, duplicates or deletes it (deleting
-asks first). Deleting a workflow, or its project, stops its running conversations and deletes them with their saved
-state, so a new conversation that reuses one of their ids starts empty. Below the list is the template gallery.
+**Workflows** (Home) lists your workflows 25 to a page, newest change first: search by name, filter by when they
+changed (last 7 days, last 30 days, older) and sort. Each row shows its **status** (*Draft*, *Live 1.2.0* — with
+*· edited* when the draft has changes not yet published — or *Switched off*), its **last run** (outcome and when;
+tests and experiments do not count) and its **triggers** (*Schedule*, *Webhook*; hover for the next run). Each row's
+**⋯** menu renames, duplicates or deletes it (deleting asks first). Deleting a workflow, or its project, stops its
+running conversations and deletes them with their saved state, so a new conversation that reuses one of their ids
+starts empty. Below the list are the Copilot box and the template gallery; a project with fewer than three workflows
+shows them first.
+
+**Live** lists everything the project has [published](publish.md), scheduled or listening for webhooks, per
+workflow: each deployment's version and its API, MCP and A2A addresses (with **Copy**) and its share link (builders
+only), each schedule with its next and last run, each webhook's address, and the workflow's last run. **Open** goes to
+the workflow, where the Versions tab changes them.
 
 **Runs** lists the project's conversations, newest first: status (done, running, waiting for a person, failed),
 which workflow, where the run came from (the editor, a deployment, a schedule, an event), how long it took and what

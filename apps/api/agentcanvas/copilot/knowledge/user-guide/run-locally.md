@@ -182,8 +182,9 @@ make dev-web
 Same as `cd apps/web && pnpm dev`. Open <http://localhost:5173>. The web dev server forwards `/api/*` to the API on
 port 8000, so no extra configuration is needed.
 
-You land on **Home**: your workflows (five to a page, with search and a *Changed* filter), a *Start the guided
-build* button, a *New workflow* box and the template gallery (search, category and level). Your initial at the right of the top bar opens a menu that says you are an admin.
+You land on **Home**: a *What do you want to build?* box for the Copilot, a *Start the guided build* button, the
+template gallery (search, category and level) and your workflows (25 to a page, with search, a *Changed* filter and
+whether each is live). Your initial at the right of the top bar opens a menu that says you are an admin.
 
 ![Home page](img/home.png)
 

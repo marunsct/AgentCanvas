@@ -4,8 +4,11 @@ On **Home**, under **…or start from a template**, the gallery holds 38 ready-t
 three levels: **beginner**, **intermediate** and **advanced**. Search by name, description or tag (for example
 `email`, `sql` or `approval`), pick a level, or click a category chip to narrow the list. Each card shows the
 category, a short description, tags, how many blocks the workflow has, its level and what else it adds to your
-project (below). Clicking a card (or focusing it and pressing **Enter**) creates the workflow, named after the
-template unless you typed a name, and opens it in the editor.
+project (below). Clicking a card (or focusing it and pressing **Enter**) opens a preview: the steps in the order a
+run meets them (the ones that wait for a person are marked) and what the template needs — the model (your project's
+model replaces the template's own), tools, app connectors, a knowledge base or memory, approvals and secrets.
+**Use this template** creates the workflow, named after the template unless you typed a name, and opens it in the
+editor. Without a project model the preview first asks you to set one up.
 
 Every block in the palette, and every feature that lives outside the canvas, is shown by at least one template, so
 when you want to see how something is used, there is a template that uses it.
