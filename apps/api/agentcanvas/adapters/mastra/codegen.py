@@ -15,6 +15,7 @@ import re
 from typing import Any
 
 from agentcanvas import designs
+from agentcanvas.adapters.checked import require_valid
 from agentcanvas.adapters.flowgen import RESOURCE_TYPES, STEP_TYPES  # noqa: F401 - what a Mastra flow can run
 from agentcanvas.adapters.langchain.codegen import one_line, ts_doc_line
 from agentcanvas.adapters.openai_agents.codegen import model_settings
@@ -89,7 +90,9 @@ class _Names:
         return name
 
 
-def generate(wf: Workflow) -> str:
+def generate(wf: Workflow, *, validated: bool = False) -> str:
+    if not validated:  # a workflow with errors is refused, not half-generated
+        require_valid(wf)
     names = _Names()
     fns = {n.id: names.take(n.name) for n in wf.nodes if n.type not in ("core.router", "core.join")}
     blocks = [code for n in wf.nodes if (code := _step(wf, n, fns.get(n.id, ""), names))]

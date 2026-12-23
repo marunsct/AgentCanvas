@@ -280,7 +280,7 @@ async def test_without_the_framework_a_run_says_how_to_install_it(framework, mon
 # ------------------------------------------------------------------ code ----
 def test_generated_pydantic_ai_flow_is_native_code():
     schema = {"type": "object", "properties": {"category": {"type": "string"}}, "required": ["category"]}
-    source = pai_codegen.generate(_agent_wf("pydantic_ai", approve_tools=["send_reply"], run_limit=3,
+    source = pai_codegen.generate(validated=True, wf=_agent_wf("pydantic_ai", approve_tools=["send_reply"], run_limit=3,
                                             response_format=schema))  # fmt: skip
     ast.parse(source)
     assert "from pydantic_ai import Agent, NativeOutput" in source
@@ -292,7 +292,7 @@ def test_generated_pydantic_ai_flow_is_native_code():
 
 
 def test_generated_agno_flow_is_native_code():
-    source = agno_codegen.generate(_agent_wf("agno", approve_tools=["send_reply"], run_limit=3))
+    source = agno_codegen.generate(validated=True, wf=_agent_wf("agno", approve_tools=["send_reply"], run_limit=3))
     ast.parse(source)
     assert "from agno.agent import Agent" in source
     assert 'name="support",' in source and 'model=run.model("model"),' in source
@@ -304,8 +304,8 @@ def test_generated_agno_flow_is_native_code():
 
 def test_generated_agent_framework_flow_is_native_code():
     schema = {"type": "object", "properties": {"category": {"type": "string"}}, "required": ["category"]}
-    source = maf_codegen.generate(_agent_wf("microsoft_agent_framework", approve_tools=["send_reply"], run_limit=3,
-                                            response_format=schema))  # fmt: skip
+    wf = _agent_wf("microsoft_agent_framework", approve_tools=["send_reply"], run_limit=3, response_format=schema)
+    source = maf_codegen.generate(validated=True, wf=wf)
     ast.parse(source)
     assert "from agent_framework import Agent" in source
     assert 'run.model("model"),' in source and "instructions=SUPPORT_INSTRUCTIONS," in source
@@ -345,7 +345,7 @@ async def test_agent_framework_asks_only_about_the_tools_that_wait():
 
 def test_generated_strands_flow_is_native_code():
     schema = {"type": "object", "properties": {"category": {"type": "string"}}, "required": ["category"]}
-    source = strands_codegen.generate(_agent_wf("strands", approve_tools=["send_reply"], run_limit=3,
+    source = strands_codegen.generate(validated=True, wf=_agent_wf("strands", approve_tools=["send_reply"], run_limit=3,
                                                 response_format=schema))  # fmt: skip
     ast.parse(source)
     assert "from strands import Agent" in source
@@ -357,8 +357,8 @@ def test_generated_strands_flow_is_native_code():
 
 def test_generated_llamaindex_flow_is_native_code():
     schema = {"type": "object", "properties": {"category": {"type": "string"}}, "required": ["category"]}
-    source = llama_codegen.generate(_agent_wf("llamaindex", approve_tools=["send_reply"], run_limit=3,
-                                              response_format=schema))  # fmt: skip
+    wf = _agent_wf("llamaindex", approve_tools=["send_reply"], run_limit=3, response_format=schema)
+    source = llama_codegen.generate(validated=True, wf=wf)
     ast.parse(source)
     assert "from llama_index.core.agent.workflow import FunctionAgent" in source
     assert "def support_agent(run: rt.Run) -> FunctionAgent:" in source
@@ -373,7 +373,9 @@ def test_paths_joins_and_loops_become_the_flow(framework):
 
     def source(case_id: str) -> str:
         case = next(c for c in CASES if c.id == case_id)
-        return CODEGEN[framework].generate(Workflow.model_validate({**case.workflow, "framework": framework}))
+        return CODEGEN[framework].generate(
+            validated=True, wf=Workflow.model_validate({**case.workflow, "framework": framework})
+        )
 
     parallel = source("flow/parallel")
     assert 'start=["n_left", "n_right"],' in parallel and '"n_join": rt.Step("join", "core.join"),' in parallel
@@ -390,7 +392,7 @@ def test_step_names_stay_unique_and_valid(framework):
                   {"id": "n_3", "type": "core.set", "name": "run", "config": {"values": {"x": "3"}}}],
         "edges": [_flow("START", "n_1"), _flow("n_1", "n_2"), _flow("n_2", "n_3"), _flow("n_3", "END")],
     })  # fmt: skip
-    source = CODEGEN[framework].generate(wf)
+    source = CODEGEN[framework].generate(validated=True, wf=wf)
     ast.parse(source)
     assert "async def run_step(" in source and "async def list_step(" in source and "async def run_step2(" in source
 
@@ -414,7 +416,7 @@ TEMPLATE_CASES = [(f, name) for f in FRAMEWORKS for name in _supported(f)]
 @pytest.mark.parametrize(("framework", "name"), TEMPLATE_CASES)
 def test_supported_templates_generate_valid_python(framework, name):
     wf = Workflow.model_validate({**json.loads((TEMPLATES / f"{name}.ir.json").read_text()), "framework": framework})
-    compile(CODEGEN[framework].generate(wf), name, "exec")
+    compile(CODEGEN[framework].generate(validated=True, wf=wf), name, "exec")
 
 
 @pytest.mark.parametrize("framework", FRAMEWORKS)
@@ -550,3 +552,27 @@ async def test_a_blank_ask_ai_prompt_names_the_step_on_strands():
         [events] = await _run(a, wf, {"question": "   "}, {"model": ["never asked"]})
     end = events[-1]
     assert end["type"] == "RUN_ERROR" and "ask_it" in end["message"] and "prompt is empty" in end["message"], end
+
+
+@pytest.mark.parametrize(
+    "framework",
+    ["langchain", "openai_agents", "crewai", "google_adk", "pydantic_ai", "agno", "microsoft_agent_framework",
+     "strands", "llamaindex", "mastra"],
+)  # fmt: skip
+def test_every_generator_refuses_a_workflow_with_errors(framework):
+    """A6: a direct call of a framework's generator on a step with no prompt ended in a KeyError (flowgen's
+    `c['prompt']`) or a ValueError, and a step with no model gave OpenAI Agents code that could never run."""
+    import importlib
+
+    from agentcanvas.errors import WorkflowHasErrors
+
+    codegen = importlib.import_module(f"agentcanvas.adapters.{framework}.codegen")
+    edges = [{"id": "e1", "kind": "flow", "source": {"node": "START"}, "target": {"node": "n"}},
+             {"id": "e2", "kind": "flow", "source": {"node": "n"}, "target": {"node": "END"}}]  # fmt: skip
+    for config in ({"output": "out"}, {"prompt": "hi", "output": "out"}):  # no prompt; no model
+        wf = Workflow.model_validate({
+            "id": "wf_bad", "name": "bad", "framework": framework, "state": {"channels": [{"name": "out"}]},
+            "nodes": [{"id": "n", "type": "core.llm", "name": "a", "config": config}], "edges": edges,
+        })  # fmt: skip
+        with pytest.raises(WorkflowHasErrors):
+            codegen.generate(wf)
