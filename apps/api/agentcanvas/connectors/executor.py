@@ -329,9 +329,11 @@ class Calls:
                 secret, renewed = await cred.renew(secret), True
                 cred.secret = secret
                 continue
-            if r.status_code == 429 or (r.status_code == 503 and retry_503):
-                wait = _retry_after(r.headers.get("retry-after"))
-                if waited >= RETRIES or (wait is not None and wait > MAX_WAIT_S):
+            wait = _retry_after(r.headers.get("retry-after"))
+            again = waited < RETRIES and (wait is None or wait <= MAX_WAIT_S)
+            # a 503 that stays (or comes for a write, which may have been done) is the provider's error, given below
+            if r.status_code == 429 or (r.status_code == 503 and retry_503 and again):
+                if not again:
                     raise RateLimited(
                         f"{self.manifest.title} is limiting requests ({r.status_code}); try again"
                         + (f" in {int(wait)} seconds" if wait else " later"),

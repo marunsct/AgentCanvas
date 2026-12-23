@@ -28,7 +28,9 @@ def subset(want, got) -> bool:
     if isinstance(want, dict):
         return isinstance(got, dict) and all(k in got and subset(v, got[k]) for k, v in want.items())
     if isinstance(want, list):
-        return isinstance(got, list) and len(want) == len(got) and all(subset(a, b) for a, b in zip(want, got))
+        if not isinstance(got, list) or len(want) != len(got):
+            return False
+        return all(subset(a, b) for a, b in zip(want, got, strict=True))
     return want == got
 
 
