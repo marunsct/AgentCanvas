@@ -80,21 +80,42 @@ def _allowed(host: str, domains: list[str]) -> bool:
     return any(host == d.lower() or host.endswith("." + d.lower()) for d in domains)
 
 
-async def _private(host: str) -> bool:
-    """Whether `host` resolves to a private, local or cloud-metadata address (as the canvas refuses them too)."""
-    import asyncio
+_METADATA = ("fd00:ec2::254", "100.100.100.200")  # cloud metadata addresses that are not link-local
+
+
+def _refusal(address: str, allow_private: bool) -> str | None:
+    """Why an address may not be called (as the canvas refuses it), or None. An IPv6 form of an IPv4 address
+    (mapped, NAT64, 6to4, Teredo) counts as that address too."""
     import ipaddress
+
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    seen = [ip]
+    if isinstance(ip, ipaddress.IPv6Address):
+        nat64 = ip in ipaddress.ip_network("64:ff9b::/96") or ip in ipaddress.ip_network("64:ff9b:1::/48")
+        inner = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
+        inner = inner or (ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF) if nat64 else None)
+        seen += [inner] if inner else []
+    for a in seen:
+        if a.is_link_local or a.is_unspecified or str(a) in _METADATA:
+            return "a link-local or cloud metadata address"
+        if not allow_private and (not a.is_global or a.is_multicast):
+            return "a private or local address"
+    return None
+
+
+async def _address(host: str, port: int, allow_private: bool) -> str:
+    """The address to connect to: `host` resolved once, every answer checked, the first one used. The request then
+    goes to that address, so a second lookup cannot answer another one (DNS rebinding)."""
     import socket
 
-    try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except OSError:
-        return False  # the request itself will fail with a clear error
-    for info in infos:
-        ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
-        if not ip.is_global:
-            return True
-    return False
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    answers = [str(info[4][0]) for info in infos]
+    if not answers:
+        raise OSError(f"'{host}' does not resolve")
+    for a in answers:
+        if why := _refusal(a, allow_private):
+            raise PermissionError(f"'{host}' is {why}")
+    return answers[0]
 
 
 def http_tool(name: str, config: dict[str, Any]) -> Callable:
@@ -112,12 +133,30 @@ def http_tool(name: str, config: dict[str, Any]) -> Callable:
         host = urlsplit(url).hostname or ""
         if not _allowed(host, list(config.get("allowed_domains") or [])):
             return f"Error: '{host}' is not an allowed domain for {name}"
-        if not config.get("allow_private_network") and await _private(host):
-            return f"Error: '{host}' is a private or local address; {name} may not call it"
-        headers = {k: secret(v) for k, v in (config.get("headers") or {}).items()}
-        async with httpx.AsyncClient(timeout=float(config.get("timeout", 30))) as client:
-            r = await client.request(method, url, headers=headers, params=args if send == "query" else None,
-                                     json=args if send == "json" else None)  # fmt: skip
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https"):
+            return f"Error: {name} calls http(s) addresses only"
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        try:
+            ip = await _address(host, port, bool(config.get("allow_private_network")))
+        except PermissionError as exc:
+            return f"Error: {exc}; {name} may not call it"
+        except OSError:
+            return f"Error: cannot resolve '{host}'"
+        headers = {
+            "Host": parts.netloc.rsplit("@", 1)[-1],
+            **{k: secret(v) for k, v in (config.get("headers") or {}).items()},
+        }
+        pinned = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
+        async with httpx.AsyncClient(timeout=float(config.get("timeout", 30))) as client:  # no redirects followed
+            r = await client.request(
+                method,
+                pinned,
+                headers=headers,
+                params=args if send == "query" else None,
+                json=args if send == "json" else None,
+                extensions={"sni_hostname": host},
+            )  # TLS still checks the certificate against the name
         if r.status_code >= 400:
             return f"Error: HTTP {r.status_code}: {r.text[:500]}"
         return r.text[:limit]

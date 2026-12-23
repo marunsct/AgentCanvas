@@ -6,6 +6,7 @@ checked against golden files, and the host side (bridge, tools, approvals, typed
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -444,3 +445,43 @@ def test_an_export_writes_the_same_test_tools_wherever_it_is_made(tmp_path, monk
 
     monkeypatch.setattr(metadata, "version", without_dev_packages)
     assert dev_line() == here == 'dev = ["pytest>=8"]'
+
+
+async def test_the_kits_web_tool_connects_to_the_address_it_checked(monkeypatch):
+    """An exported web API tool checked the host's address and then let the client resolve it again: a DNS answer
+    that changes in between (rebinding) reached the cloud metadata address. It connects to the address it checked,
+    and never to a metadata one, even where private addresses are allowed."""
+    import http.server
+    import socket
+    import threading
+
+    from agentcanvas.designs.kit import canvas_tools
+
+    class Hello(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.headers["Host"].encode())
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hello)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    answers = {"meta.example.com": "169.254.169.254", "box.example.com": "127.0.0.1"}
+
+    async def getaddrinfo(host, port, *a, **k):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (answers[host], port))]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", getaddrinfo)
+    domains = ["example.com"]
+    try:
+        public = canvas_tools.http_tool("t", {"url": "http://box.example.com/x", "allowed_domains": domains})
+        assert "private or local address" in await public(args={})
+        private = {"allowed_domains": domains, "allow_private_network": True}
+        meta = canvas_tools.http_tool("t", {"url": "http://meta.example.com/latest/meta-data/", **private})
+        assert "link-local or cloud metadata address" in await meta(args={})
+        box = canvas_tools.http_tool("t", {"url": f"http://box.example.com:{server.server_port}/x", **private})
+        assert await box(args={}) == f"box.example.com:{server.server_port}"  # reached by its checked address
+    finally:
+        server.shutdown()
