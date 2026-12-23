@@ -16,7 +16,7 @@ from agentcanvas.api.v1.runs import _context
 from agentcanvas.api.v1.workflows import WorkflowOut, _out, service
 from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.db.models import Run, TestCase, Thread, WorkflowVersion
-from agentcanvas.db.repositories import WorkflowRepo
+from agentcanvas.db.repositories import RECORDED_RUN, WorkflowRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, WorkflowHasErrors
 from agentcanvas.ir.contract import Contract, ContractChange, breaking_changes, contract
 from agentcanvas.ir.diff import WorkflowDiff
@@ -101,8 +101,14 @@ async def create_version(
 
 
 @router.get("/workflows/{wf_id}/versions", response_model=list[VersionOut])
-async def list_versions(wf_id: str, session: AsyncSession = Depends(get_session)) -> list[VersionOut]:
-    return [_version(v) for v in await VersionService(session).list(wf_id)]
+async def list_versions(
+    wf_id: str,
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: every version)"),
+    before: str | None = Query(None, description="the id of the last version of the previous page"),
+    session: AsyncSession = Depends(get_session),
+) -> list[VersionOut]:
+    """The workflow's versions, newest first; a page at a time with `limit` and `before`."""
+    return [_version(v) for v in await VersionService(session).list(wf_id, limit, before)]
 
 
 @router.get("/workflows/{wf_id}/versions/{ref}", response_model=VersionDetail)
@@ -399,7 +405,7 @@ async def test_case_from_run(
     user: CurrentUser = Depends(current_user),
 ) -> TestCaseOut:
     """Record/replay (FR-X-13): a run (e.g. from production) becomes a regression test replaying its model replies."""
-    run = await session.get(Run, run_id)
+    run = await session.get(Run, run_id, options=RECORDED_RUN)
     if run is None:
         raise NotFound(f"run '{run_id}' not found")
     rec = run.recording

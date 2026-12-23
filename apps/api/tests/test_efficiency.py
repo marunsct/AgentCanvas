@@ -242,6 +242,68 @@ async def test_run_lists_do_not_read_recordings_and_the_inbox_reads_each_workflo
     assert len([st for st in seen if "draft_ir" in st]) == 1
 
 
+def reads_of(seen: list[str], table: str) -> list[str]:
+    return [st for st in touching(seen, table) if st.lstrip().upper().startswith("SELECT")]
+
+
+async def test_the_version_list_reads_no_documents_and_comes_a_page_at_a_time(app, api_client):
+    """The Versions panel read every version's workflow document and layout, with no limit, to show its semver."""
+    from test_publish import make_greeter, set_greeting
+
+    wf = await make_greeter(api_client)
+    made = []
+    for greeting in ("Hi", "Hey", "Yo"):
+        await set_greeting(api_client, wf, greeting)
+        made.append((await api_client.post(f"/v1/workflows/{wf}/versions", json={})).json())
+    with statements(app) as seen:
+        listed = (await api_client.get(f"/v1/workflows/{wf}/versions")).json()
+    assert listed == made[::-1]  # the same answer as before, newest first
+    [read] = reads_of(seen, "workflow_version")
+    assert "workflow_version.ir," not in read and "workflow_version.layout" not in read, read
+    page = (await api_client.get(f"/v1/workflows/{wf}/versions", params={"limit": 2})).json()
+    assert [v["semver"] for v in page] == ["1.2.0", "1.1.0"]
+    rest = (await api_client.get(f"/v1/workflows/{wf}/versions", params={"before": page[-1]["id"]})).json()
+    assert [v["semver"] for v in rest] == ["1.0.0"]
+    assert (await api_client.get(f"/v1/workflows/{wf}/versions", params={"limit": 501})).status_code == 422
+    one = (await api_client.get(f"/v1/workflows/{wf}/versions/1.0.0")).json()
+    assert one["ir"]["nodes"] and one["semver"] == "1.0.0"  # a single version still has its document
+
+
+async def test_the_workflow_list_reads_no_documents(app, api_client):
+    from test_publish import make_greeter
+
+    for _ in range(3):
+        await make_greeter(api_client)
+    with statements(app) as seen:
+        page = (await api_client.get(f"{P}/workflows", params={"limit": 2})).json()
+    assert len(page["items"]) == 2 and page["next_cursor"] == page["items"][-1]["id"]
+    assert set(page["items"][0]) == {"id", "name", "version", "updated_at"}
+    [read] = [st for st in reads_of(seen, "workflow") if "workflow.project_id =" in st]
+    assert "draft_ir" not in read and "workflow.layout" not in read, read
+
+
+async def test_reading_a_run_skips_its_events_and_recording(app, api_client):
+    """GET /runs/{id} (polled by deployments' callers) read the run's whole event stream and recording."""
+    from test_runs_v1 import triage_resources
+    from test_versions import new_triage
+
+    app.state.resources_factory = triage_resources()
+    wf = await new_triage(api_client)
+    await api_client.post(f"/v1/workflows/{wf['id']}/runs/stream",
+                          json={"input": {"ticket": "Invoice?"}, "thread_id": "th_light"})  # fmt: skip
+    [run] = (await api_client.get("/v1/threads/th_light/runs")).json()
+    with statements(app) as seen:
+        got = await api_client.get(f"/v1/runs/{run['id']}")
+    assert got.status_code == 200 and got.json()["status"] == run["status"] and got.json()["id"] == run["id"]
+    reads = [st for st in reads_of(seen, "run") if "run.status" in st]
+    assert reads and not [st for st in reads if "run.recording" in st or "run.events" in st], reads
+    with statements(app) as seen:
+        case = await api_client.post(f"/v1/runs/{run['id']}/test-case", json={"name": "from a run"})
+    assert case.status_code == 201, case.text  # a replay still reads the recording, not the events
+    reads = [st for st in reads_of(seen, "run") if "run.recording" in st]
+    assert reads and not [st for st in reads if "run.events" in st], reads
+
+
 # ------------------------------------------------------------------------------------------------- F-5 ----
 async def test_a_composites_parts_score_side_by_side():
     """F-5: a composite awaited its parts one after another, so three AI judges took three times one judge."""

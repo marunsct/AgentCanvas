@@ -45771,6 +45771,7 @@
     },
     "/v1/workflows/{wf_id}/versions": {
       "get": {
+        "description": "The workflow's versions, newest first; a page at a time with `limit` and `before`.",
         "operationId": "list_versions_v1_workflows__wf_id__versions_get",
         "parameters": [
           {
@@ -45780,6 +45781,44 @@
             "schema": {
               "title": "Wf Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "at most this many (default: every version)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: every version)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "the id of the last version of the previous page",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the id of the last version of the previous page",
+              "title": "Before"
             }
           },
           {
