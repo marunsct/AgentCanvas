@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import weakref
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -54,17 +55,22 @@ def display_name(user: AppUser | None, user_id: str) -> str:
 class PresenceHub:
     def __init__(self, db: Any, ttl_s: float = TTL_S, poll_s: float = POLL_S):
         self.db, self.ttl_s, self.poll_s = db, ttl_s, poll_s
-        self._wake: dict[str, asyncio.Event] = {}
+        # workflow -> the event its streams wait on; dropped once no stream waits (weak values): one per workflow ever
+        # opened grew without end
+        self._wake: weakref.WeakValueDictionary[str, asyncio.Event] = weakref.WeakValueDictionary()
         self.closed = False
 
     def close(self) -> None:
         """The server is stopping: every stream ends now (the editor reconnects, to another replica)."""
         self.closed = True
-        for wake in self._wake.values():
+        for wake in list(self._wake.values()):
             wake.set()
 
     def _event(self, wf_id: str) -> asyncio.Event:
-        return self._wake.setdefault(wf_id, asyncio.Event())
+        wake = self._wake.get(wf_id)
+        if wake is None:
+            wake = self._wake[wf_id] = asyncio.Event()
+        return wake
 
     async def beat(self, wf_id: str, user_id: str, body: Beat, now: datetime | None = None) -> list[Peer]:
         """Record a tab's heartbeat; returns everyone here now (the tab included)."""

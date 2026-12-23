@@ -138,7 +138,8 @@ class WorkflowService:
     ) -> list[Diagnostic]:
         """Validation diagnostics, with the organisation's policies for `environment` (None: as the editor sees
         them)."""
-        registry = self.registry(project_id) if project_id else None
+        # the registry reads the project's workspace (a walk of its folders, its node code): off the event loop
+        registry = await asyncio.to_thread(self.registry, project_id) if project_id else None
         if project_id and project_id not in self._org:
             self._org[project_id] = await org_settings.of_project(self.repo.s, self.settings, project_id)
         settings = self._org.get(project_id or "", self.settings)

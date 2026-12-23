@@ -239,7 +239,8 @@ async def get_code(wf_id: str, framework: str | None = None, svc: WorkflowServic
     wf = view.workflow
     if framework and framework != wf.framework:
         wf = wf.model_copy(update={"framework": framework})
-    return framework_adapter(wf.framework).generate(wf, svc.registry(view.row.project_id))
+    project_id = view.row.project_id  # code generation reads the workspace and runs ruff: off the event loop
+    return await asyncio.to_thread(lambda: framework_adapter(wf.framework).generate(wf, svc.registry(project_id)))
 
 
 class PortabilityOut(BaseModel):

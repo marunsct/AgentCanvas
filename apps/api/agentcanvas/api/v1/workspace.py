@@ -28,7 +28,7 @@ from agentcanvas.sandbox.policy import (
     load_policy,
     parse_policy,
 )
-from agentcanvas.workspace import Workspace, WorkspaceError
+from agentcanvas.workspace import Workspace, WorkspaceError, locks
 from agentcanvas.workspace.store import workflow_key
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["workspace"])
@@ -86,14 +86,13 @@ async def workspace(project_id: str, request: Request, session: AsyncSession = D
     return request.app.state.projects.workspace(project_id)
 
 
-_LOCKS: dict[str, asyncio.Lock] = {}
-
-
 async def _off_loop(ws: Workspace, fn: Any) -> Any:
-    """A workspace change (git add and commit) in a worker thread, one at a time per workspace: it used to run on
-    the event loop and stall every stream and request of this server while git and ruff ran."""
-    lock = _LOCKS.setdefault(str(ws.root), asyncio.Lock())
-    async with lock:
+    """A workspace change (git add and commit) in a worker thread, one at a time per workspace, across replicas
+    too (`workspace.locks`): it used to run on the event loop and stall every stream and request of this server
+    while git and ruff ran."""
+    from agentcanvas.services import projects
+
+    async with locks.held(ws.root, getattr(projects.CURRENT, "db", None)):
         return await asyncio.to_thread(_guard, fn)
 
 

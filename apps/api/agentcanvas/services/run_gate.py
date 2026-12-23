@@ -8,6 +8,7 @@ launch its command. This gate runs the security rules before every run starts, a
 
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -55,12 +56,14 @@ class RunGate:
         return [d.model_dump() for d in found if d.severity == "error" and d.code in SECURITY_CODES]
 
     async def __call__(self, wf: Workflow) -> None:
-        registry = self.registry(wf) if self.registry else None
+        # the registry and the revision read the project's workspace (a walk of its folders, `git init` the first
+        # time, importing its node code): every run start asks, so off the event loop
+        registry = await asyncio.to_thread(self.registry, wf) if self.registry else None
         settings = await self.settings_for(wf) if self.settings_for else self.settings
         # the project's registry is rebuilt when its workspace code changes, and some rules read that code (E080
         # imports from outside the workspace): a passed check holds for this code only (R-11). The code's revision
         # names it; without one the registry object does (CPython reuses a freed object's id, so the entry holds it)
-        code = self.revision(wf) if self.revision else str(id(registry))
+        code = await asyncio.to_thread(self.revision, wf) if self.revision else str(id(registry))
         switches = f"{settings.allow_local_mcp}:{settings.sandbox_mcp}:{settings.isolates_workspace_code}"
         key = f"{settings.edition}:{switches}:{ir_hash(wf)}:{code}"
         if key in self._passed and (self.revision or self._passed[key] is registry):

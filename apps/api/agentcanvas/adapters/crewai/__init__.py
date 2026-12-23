@@ -36,6 +36,7 @@ from agentcanvas.adapters.langchain import nodes as ac
 from agentcanvas.adapters.langchain.bridge import model_bridge
 from agentcanvas.adapters.langchain.events import UsageTracker, node_index
 from agentcanvas.adapters.langchain.parts import WORKER_ENV as WORKER_ENV  # one allowlist for every worker
+from agentcanvas.adapters.langchain.parts import PipeWriter
 from agentcanvas.adapters.langchain.parts import worker_env as worker_env
 from agentcanvas.adapters.setup import setup_hint
 from agentcanvas.errors import WorkflowHasErrors
@@ -338,7 +339,7 @@ class CrewWorker:
         self.proc = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self._dir, env=env
         )
-        self._lock = threading.Lock()
+        self._writer = PipeWriter(self.proc.stdin, name=f"{self.package}-worker-in")
         self._runs: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]] = {}
         self.version: str | None = None
         self.stderr: list[str] = []
@@ -400,6 +401,7 @@ class CrewWorker:
                 self.version = msg.get("crewai") or msg.get("version")
             elif "run" in msg:
                 self._deliver(msg["run"], msg)
+        self._writer.close()
         tail = "; ".join(self.stderr[-3:])
         for run_id in list(self._runs):  # the worker died
             self._deliver(run_id, {"dead": True, "message": f"the {self.label} worker stopped: {tail}"[:600]})
@@ -413,15 +415,14 @@ class CrewWorker:
                 log.debug("%s worker: %s", self.package, line)
 
     def send(self, msg: dict[str, Any]) -> None:
-        assert self.proc.stdin is not None
-        data = (json.dumps(msg, default=str) + "\n").encode()
-        with self._lock:
-            self.proc.stdin.write(data)
-            self.proc.stdin.flush()
+        """Queue `msg` for the worker: written on the worker's own thread (`PipeWriter`), so a large message to a busy
+        worker never blocks the event loop; OSError once the worker stopped."""
+        if not self.alive:
+            raise BrokenPipeError(32, f"the {self.label} worker stopped")
+        self._writer.put((json.dumps(msg, default=str) + "\n").encode())
 
     async def asend(self, msg: dict[str, Any]) -> None:
-        """`send` from async code: a large message to a busy worker fills the pipe and would block the event loop."""
-        await asyncio.to_thread(self.send, msg)
+        self.send(msg)
 
     async def run(
         self, run_id: str, request: dict[str, Any], handle: Callable[[str, dict[str, Any]], Any]

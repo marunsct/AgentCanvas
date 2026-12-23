@@ -20579,6 +20579,42 @@
         ]
       }
     },
+    "/livez": {
+      "get": {
+        "description": "Liveness probe answered on the event loop itself, with no dependency: `/healthz` is a plain function,\nanswered from the thread pool, so it cannot tell a blocked event loop from a full thread pool.",
+        "operationId": "livez_livez_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Livez Livez Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Livez",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
     "/readyz": {
       "get": {
         "description": "Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s.",

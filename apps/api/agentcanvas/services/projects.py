@@ -35,6 +35,7 @@ class ProjectRegistry:
         # project id -> its answer cache; set at startup to the database's, so replicas share it (G-8)
         self.answer_cache: Callable[[str], Any] | None = None
         self.files: Any = None  # services.files.FileStore (G-5), set at startup
+        self.db: Any = None  # the server's Database, set at startup (workspace changes lock through it)
 
     def workspace(self, project_id: str) -> Workspace:
         if not _SAFE.match(project_id):

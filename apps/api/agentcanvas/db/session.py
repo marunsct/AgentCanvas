@@ -42,7 +42,8 @@ class Database:
             self.url, pool_pre_ping=True, connect_args=connect_options(self.url), **pool
         )
         if self.engine.dialect.name == "sqlite":
-            event.listen(self.engine.sync_engine, "connect", _sqlite_foreign_keys)
+            hook = _sqlite_foreign_keys if _sqlite_in_memory(self.url) else _sqlite_file_connection
+            event.listen(self.engine.sync_engine, "connect", hook)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False, sync_session_class=TenantSession)
 
     @property
@@ -122,6 +123,24 @@ def _sqlite_foreign_keys(dbapi_connection, _record) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()
+
+
+def _sqlite_in_memory(url: str) -> bool:
+    path = url.split("://", 1)[1].lstrip("/") if "://" in url else url
+    return not path or path.startswith(":memory:") or "mode=memory" in url
+
+
+def _sqlite_file_connection(dbapi_connection, record) -> None:
+    """A file database also waits up to 15 s for another writer instead of failing at once (the default is 5 s, and a
+    dozen background loops write), and keeps a write-ahead log so readers never wait for a writer: without it a long
+    write (a run's save, a knowledge import) stalled every request that reads. `synchronous=NORMAL` is the setting the
+    SQLite documentation recommends with WAL: a power cut can lose the last commits, never corrupt the file."""
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA busy_timeout=15000")  # first, so switching to WAL waits for a writer too
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA synchronous=NORMAL")
+    cursor.close()
+    _sqlite_foreign_keys(dbapi_connection, record)
 
 
 def run_alembic(url: str, action: str, revision: str) -> None:
