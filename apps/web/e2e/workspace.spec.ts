@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { answerDialog, expect, test } from "./fixtures";
+import { answerDialog, expect, runInput, test } from "./fixtures";
 
 // Sprint 7 acceptance (J3 part 1): a Script node backed by a workspace file, edited in the browser, runs.
 
@@ -60,7 +60,7 @@ test("script node: scaffold its file, edit it with ruff feedback, run the new co
 
   await page.goto(editorUrl);
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"text": "hello"}');
+  await (await runInput(page)).fill('{"text": "hello"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("HELLO!", { timeout: 10_000 });
 });
@@ -101,7 +101,7 @@ test("custom node from the workspace appears in the palette and runs", async ({ 
   await connect(page, handle(page, nodeName, "next"), handle(page, "END", "in"));
   await expect(page.getByText("No problems — the workflow can run.")).toBeVisible({ timeout: 10_000 });
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"text": "Ada"}');
+  await (await runInput(page)).fill('{"text": "Ada"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("Hi, Ada!", { timeout: 10_000 });
 });

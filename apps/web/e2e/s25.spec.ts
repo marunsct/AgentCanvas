@@ -1,4 +1,4 @@
-import { agentAnswered, expect, test } from "./fixtures";
+import { agentAnswered, expect, runInput, test } from "./fixtures";
 
 // Sprint 25: a workflow designed for the OpenAI Agents SDK runs as SDK code (tool approvals included), and an
 // experiment runs the same workflow on LangGraph and on the SDK side by side.
@@ -18,7 +18,7 @@ test("switch a template to the OpenAI Agents SDK, read its code, run it through 
   await expect(page.locator(".code-view")).toContainText("def reply_drafter_agent(run: rt.Run) -> Agent:");
 
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
+  await (await runInput(page)).fill('{"ticket": "Where is my invoice?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("group", { name: "Approval needed" })).toContainText("send_reply");

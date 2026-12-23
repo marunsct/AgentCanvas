@@ -499,6 +499,13 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 
 /* ---------- run, problems, code ---------- */
 .run-panel .primary { width: 100%; padding: 9px; margin: 8px 0; }
+.run-form .run-field { margin: 10px 0; }
+.run-form .run-field > label { margin: 0 0 4px; }
+.run-form .run-field > textarea, .run-form .run-field > input:not([type="checkbox"]) { width: 100%; }
+.run-form .field-help { display: block; margin-top: 2px; font-size: 12px; }
+.run-form-more summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
+.run-error.compact { margin: 4px 0 8px; }
+.run-error.compact .error-text { margin: 0; }
 .interrupt-card { margin: 10px 0; padding: 12px; border-radius: var(--radius); background: var(--tint-warn); color: var(--text); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
 .json { background: var(--code-bg); color: var(--code-fg); padding: 10px 12px; border-radius: var(--radius-sm); overflow: auto; max-height: 260px; border: 1px solid var(--border); }
 .stream { margin: 4px 0; }

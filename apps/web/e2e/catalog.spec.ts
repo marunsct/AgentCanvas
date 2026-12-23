@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { answerDialog, expect, test } from "./fixtures";
+import { answerDialog, expect, runInput, test } from "./fixtures";
 
 // Sprint 5 acceptance: map-reduce research with a Deep Agent, and the structured-output designer.
 
@@ -16,8 +16,8 @@ test("research template: map fans out per topic and the Deep Agent saves finding
   await expect(page.locator(".problems")).not.toContainText("E0");
 
   await page.getByRole("tab", { name: "Run" }).click();
-  await expect(page.getByLabel("run input")).toHaveValue(/"topics": \[\]/);
-  await page.getByLabel("run input").fill(JSON.stringify({ question: "Hot drinks", topics: ["tea", "coffee", "cocoa"] }));
+  await expect(await runInput(page)).toHaveValue(/"topics": \[\s*"solar"/); // the template's sample input
+  await (await runInput(page)).fill(JSON.stringify({ question: "Hot drinks", topics: ["tea", "coffee", "cocoa"] }));
   await page.getByRole("button", { name: "▶ Run" }).click();
   // three map workers and a Deep Agent: a real model takes a while
   await expect(page.getByTestId("node-writer")).toHaveClass(/status-ok/, { timeout: 120_000 });

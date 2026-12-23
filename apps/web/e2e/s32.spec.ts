@@ -1,4 +1,4 @@
-import { agentAnswered, expect, test } from "./fixtures";
+import { agentAnswered, expect, runInput, test } from "./fixtures";
 
 // Sprint 32: a workflow designed for Pydantic AI or Agno becomes a flow of async Python with the framework's own
 // agents (read in the Code tab) and runs, a tool call waiting for a person's approval included.
@@ -25,7 +25,7 @@ for (const fw of FRAMEWORKS) {
     await expect(page.locator(".code-view")).toContainText('approve=["send_reply"]');
 
     await page.getByRole("tab", { name: "Run" }).click();
-    await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
+    await (await runInput(page)).fill('{"ticket": "Where is my invoice?"}');
     await page.getByRole("button", { name: "▶ Run" }).click();
     await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("group", { name: "Approval needed" })).toContainText("send_reply");

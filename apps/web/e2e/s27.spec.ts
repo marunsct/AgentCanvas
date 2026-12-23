@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, runInput, test } from "./fixtures";
 
 // Sprint 27: a workflow designed for CrewAI becomes a native CrewAI flow (read in the Code tab) and runs; a Crew
 // block (CrewAI only) runs a team of agents as one step.
@@ -18,7 +18,7 @@ test("switch a template to CrewAI, read its flow, run it", async ({ page }) => {
   await expect(page.locator(".code-view")).toContainText("@router(classify)");
 
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"request": "Where is my order?"}');
+  await (await runInput(page)).fill('{"request": "Where is my order?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("reply", { timeout: 30_000 });
   await expect(page.getByTestId("node-classify")).toHaveClass(/status-ok/);
@@ -53,7 +53,7 @@ test("a Crew block runs a team of agents as one step", async ({ page }) => {
   await expect(page.locator("#cfg_n_crew_tasks_0__title")).toContainText("Task");
 
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"topic": "bees"}');
+  await (await runInput(page)).fill('{"topic": "bees"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("node-research")).toHaveClass(/status-ok/, { timeout: 30_000 });
   await expect(page.getByTestId("run-output")).toContainText("report");

@@ -1,4 +1,4 @@
-import { agentAnswered, expect, test } from "./fixtures";
+import { agentAnswered, expect, runInput, test } from "./fixtures";
 
 // The walking-skeleton journey on the real editor: template -> run -> tool approval -> complete; reject on a new thread.
 test("run → approve → complete, then reject on a new thread", async ({ page }) => {
@@ -9,7 +9,7 @@ test("run → approve → complete, then reject on a new thread", async ({ page 
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
 
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
+  await (await runInput(page)).fill('{"ticket": "Where is my invoice?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("node-reply_drafter")).toHaveClass(/status-interrupted/);

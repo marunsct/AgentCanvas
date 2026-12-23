@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { normalize, type Channel, type WF } from "../ir/model";
+import { buildInput, draftsFrom, fromDraft, initialDrafts, inputFields } from "./inputForm";
+
+const brief = (metadata: Record<string, unknown> = {}, extra: Channel[] = []): WF => normalize({
+  id: "w", name: "brief", metadata,
+  state: { channels: [
+    { name: "question", type: { type: "string" }, io: "in", description: "What the brief should answer" },
+    { name: "topics", type: { type: "array" }, io: "in" },
+    { name: "depth", type: { type: "integer" }, io: "in" },
+    { name: "strict", type: { type: "boolean" }, io: "in" },
+    { name: "lead", type: { type: "object", properties: { name: {}, email: {} } }, io: "in" },
+    { name: "notes", type: { type: "array" }, io: "private" },
+    { name: "answer", io: "out" },
+    { name: "draft" }, // read and written by the steps: behind "More fields"
+    ...extra,
+  ] },
+});
+
+describe("run input form", () => {
+  it("has a field per input, typed by its schema, with the state field's description", () => {
+    const fields = inputFields(brief());
+    expect(fields.map((f) => [f.name, f.kind, f.primary])).toEqual([
+      ["question", "string", true], ["topics", "lines", true], ["depth", "integer", true], ["strict", "boolean", true],
+      ["lead", "object", true], ["draft", "string", false],
+    ]);
+    expect(fields[0].description).toBe("What the brief should answer");
+    expect(fields[4].properties).toEqual(["name", "email"]);
+  });
+
+  it("starts from the workflow's sample input (a template's), not empty fields", () => {
+    const wf = brief({ sample_input: { question: "Which energy grows fastest?", topics: ["solar", "wind"], lead: { name: "Ada" } } });
+    const fields = inputFields(wf);
+    expect(initialDrafts(wf, fields)).toMatchObject({ question: "Which energy grows fastest?", topics: "solar\nwind", depth: "", strict: false });
+    expect(buildInput(fields, initialDrafts(wf, fields), {}).input).toEqual({
+      question: "Which energy grows fastest?", topics: ["solar", "wind"], strict: false, lead: { name: "Ada" },
+    });
+  });
+
+  it("follows the workflow's state: a field added later shows, edits of a removed one are not sent", () => {
+    const edited = { question: "mine", gone: "old" };
+    const later = brief({ sample_input: { question: "q" } }, [{ name: "audience", io: "in" }]);
+    const fields = inputFields(later);
+    expect(fields.map((f) => f.name)).toContain("audience");
+    const { input } = buildInput(fields, initialDrafts(later, fields), edited);
+    expect(input).toMatchObject({ question: "mine", audience: "" });
+    expect(input).not.toHaveProperty("gone");
+  });
+
+  it("sends the other fields only once they are filled in", () => {
+    const wf = brief();
+    const fields = inputFields(wf);
+    expect(buildInput(fields, initialDrafts(wf, fields), {}).input).not.toHaveProperty("draft");
+    expect(buildInput(fields, initialDrafts(wf, fields), { draft: "v1" }).input).toHaveProperty("draft", "v1");
+  });
+
+  it("says which fields cannot be read", () => {
+    const wf = brief();
+    const fields = inputFields(wf);
+    const { errors } = buildInput(fields, initialDrafts(wf, fields), { depth: "2.5", lead: "{ name: Ada" });
+    expect(errors).toEqual({ depth: "a whole number", lead: "valid JSON" });
+    expect(fromDraft(fields[4], "[1]")).toEqual({ error: "a JSON object: { … }" });
+    expect(fromDraft(fields[2], "3")).toEqual({ value: 3 });
+  });
+
+  it("takes a conversation's first message as text", () => {
+    const wf = normalize({ id: "w", name: "c", metadata: { sample_input: { messages: [{ role: "user", content: "Hi there" }] } },
+      state: { channels: [{ name: "messages", reducer: "add_messages" }, { name: "lang", io: "in" }] } });
+    const fields = inputFields(wf);
+    expect(initialDrafts(wf, fields).messages).toBe("Hi there");
+    expect(buildInput(fields, initialDrafts(wf, fields), {}).input).toEqual({ messages: [{ role: "user", content: "Hi there" }], lang: "" });
+  });
+
+  it("reads JSON back into the form", () => {
+    const fields = inputFields(brief());
+    expect(draftsFrom(fields, { question: "q", topics: ["a", "b"], depth: 2, unknown: 1 })).toEqual({ question: "q", topics: "a\nb", depth: "2" });
+  });
+});

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, runInput, test } from "./fixtures";
 
 // Sprint 4 acceptance: debug & run UX on the support-triage template. The key-less server answers with a demo model;
 // these journeys assert on the run's structure (which steps ran, the route taken, what is waiting), not on what a model
@@ -13,7 +13,7 @@ async function openTriage(page: Page) {
 
 async function run(page: Page, ticket: string) {
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill(JSON.stringify({ ticket }));
+  await (await runInput(page)).fill(JSON.stringify({ ticket }));
   await page.getByRole("button", { name: "▶ Run" }).click();
 }
 

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, runOutput, test } from "./fixtures";
+import { expect, runInput, runOutput, test } from "./fixtures";
 
 // Sprint 3 acceptance: build a workflow from an empty canvas with the mouse, see validation, run it, reload it.
 
@@ -69,7 +69,7 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
 
   // run it: the step finishes and its answer lands in the output (what the model says is not asserted)
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"question": "What is 2+2?"}');
+  await (await runInput(page)).fill('{"question": "What is 2+2?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   const out = await runOutput(page);
   expect(out.question).toBe("What is 2+2?");

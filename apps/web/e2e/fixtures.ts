@@ -32,6 +32,12 @@ export async function answerDialog(page: import("@playwright/test").Page, text?:
 /** Every section of the Settings page (settings/SettingsPage.tsx), for sweeps that visit every page. */
 export const SETTINGS = ["general", "models", "copilot", "secrets", "sandbox", "observability", "organisation", "members", "policies", "audit", "server", "appearance", "shortcuts"].map((s) => `/settings/${s}`);
 
+/** The Run tab's input as JSON (the "run input" box): the tab shows a form by default, JSON one click away. */
+export async function runInput(page: import("@playwright/test").Page): Promise<import("@playwright/test").Locator> {
+  await page.getByRole("radiogroup", { name: "input mode" }).getByRole("radio", { name: "JSON" }).click();
+  return page.getByLabel("run input");
+}
+
 /** The finished run's output (the Run panel's Output block) as an object, once the run has finished. Tests assert on its
  * shape (which fields are there, that a step answered at all), never on what a model said: that changes with the
  * model, and the same journeys must pass against a real one. */

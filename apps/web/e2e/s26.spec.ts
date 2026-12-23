@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, runInput, test } from "./fixtures";
 
 // Sprint 26: a model block reuses answers to repeated requests, and the workflow settings show what its runs spent
 // today and this month against a day budget.
@@ -14,7 +14,7 @@ test("cache a model's answers, run twice, and see the spending against a day bud
 
   await page.getByRole("tab", { name: "Run" }).click();
   for (const expected of [/tok/, /2 cached/]) {
-    await page.getByLabel("run input").fill(JSON.stringify({ request }));
+    await (await runInput(page)).fill(JSON.stringify({ request }));
     await page.getByRole("button", { name: "▶ Run" }).click();
     await expect(page.getByTestId("run-usage")).toContainText(expected, { timeout: 15_000 });
   }

@@ -1,4 +1,4 @@
-import { answerDialog, expect, test } from "./fixtures";
+import { answerDialog, expect, runInput, test } from "./fixtures";
 
 // Sprint 8 (M6-T1, M6-T9): save a run as a test case, version the workflow, break it, see red + the diff.
 
@@ -17,7 +17,7 @@ test("saved test case turns red after an edit; the diff shows the edited step", 
 
   await page.goto(`/workflows/${wf.id}`);
   await page.getByRole("tab", { name: "Run" }).click();
-  await page.getByLabel("run input").fill('{"who": "Ada"}');
+  await (await runInput(page)).fill('{"who": "Ada"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("Hi Ada");
   await page.getByRole("button", { name: "Save as test case" }).click();
