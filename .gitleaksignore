@@ -1,0 +1,13 @@
+# gitleaks: past findings reviewed as not secrets (test fixtures, a list of column names). One fingerprint a line:
+# <commit>:<file>:<rule>:<line>. Add one only after checking the value is not real; rotate it otherwise.
+7fafc6abc77b902dd0d058fc0a0d3c3486126be6:apps/api/tests/test_matura.py:generic-api-key:22
+b585926c671ff4fdbd86e569b3358376909683f6:apps/api/tests/test_checkpoint_encryption.py:generic-api-key:11
+b8d1e4a73392d2d96e97c5b8de875dbc8873c17a:apps/api/tests/test_copilot_evals.py:generic-api-key:170
+bf0b1974a2bd8ae9c9e79898cb61ba6333e7af74:apps/api/agentcanvas/services/digest.py:generic-api-key:248
+bf0b1974a2bd8ae9c9e79898cb61ba6333e7af74:docs/user-guide/settings.md:generic-api-key:190
+d82a2c0e3545f2f558b6f22e321a6543b09163af:apps/api/agentcanvas/copilot/knowledge/user-guide/settings.md:generic-api-key:194
+d8822359276cc888ef49b5fc934fab69d9b2d74b:apps/api/tests/test_run_search.py:generic-api-key:139
+f92e04b3294fca4da7fc72fb885b66205047b907:apps/api/tests/test_sandbox_egress.py:generic-api-key:15
+f92e04b3294fca4da7fc72fb885b66205047b907:apps/api/tests/test_sandbox_egress_runs.py:generic-api-key:24
+ffe4332090c9d912100fe34272495783fcf48c49:apps/api/tests/test_digest.py:generic-api-key:117
+ffe4332090c9d912100fe34272495783fcf48c49:apps/api/tests/test_run_find.py:generic-api-key:139

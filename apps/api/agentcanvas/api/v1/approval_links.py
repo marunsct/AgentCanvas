@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.deps import RANK, CurrentUser, get_session, get_settings_dep
 from agentcanvas.api.v1.runs import _not_your_own, _thread, _thread_target, runner
+from agentcanvas.db import rls
 from agentcanvas.db.models import (
     AppUser,
     InterruptTask,
@@ -90,6 +91,7 @@ async def _resolve(request: Request, session: AsyncSession, settings: Settings, 
         raise NotFound("this item no longer exists: its conversation was deleted")
     out = Resolved(link, *found)
     org_id = out.project.org_id
+    await rls.scope(session, org_id)  # the link is checked: from here the database shows this organisation only
     own = await session.scalar(select(Organization.settings).where(Organization.id == org_id))
     networks.check(request, org_id, own, "approval link")
     on = await session.scalar(select(OrgNotifier.actions).where(OrgNotifier.org_id == org_id))

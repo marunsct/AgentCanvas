@@ -17,10 +17,10 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
-{{/* No image is published: build both, push them to your registry and name them in image.*.repository (and tag). */}}
+{{/* The released images by default (values.yaml); your own builds or a mirror in image.*.repository (and tag). */}}
 {{- define "agentcanvas.image" -}}
 {{- $img := index .root.Values.image .component -}}
-{{- $repo := required (printf "image.%s.repository is required: build the %s image, push it to your registry and set its repository (and image.%s.tag, default the chart's appVersion %s); see docs/user-guide/deploy.md" .component .component .component .root.Chart.AppVersion) $img.repository -}}
+{{- $repo := required (printf "image.%s.repository is required: the released image (ghcr.io/marunsct/agentcanvas-%s, the default) or your own build or mirror (and image.%s.tag, default the chart's appVersion %s); see docs/user-guide/deploy.md" .component .component .component .root.Chart.AppVersion) $img.repository -}}
 {{ $repo }}:{{ $img.tag | default .root.Chart.AppVersion }}
 {{- end -}}
 

@@ -63,7 +63,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.contract import breaking_changes, contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.services import system_record
+from agentcanvas.services import outbound, system_record
 from agentcanvas.services.deployments import Check, DeploymentService
 from agentcanvas.services.system_record import ExperimentEvidence
 from agentcanvas.services.triggers import sign
@@ -140,6 +140,7 @@ class Checked:
     checks: list[Check]
     overridden: dict[str, Any] | None = None  # an admin released over a failed release gate: the audit's details
     evaluated: bool = False  # the release gate ran (it held no database connection meanwhile)
+    gate_id: str | None = None  # the release gate that ran
 
     @property
     def ok(self) -> bool:
@@ -245,7 +246,7 @@ async def check(
             evaluation.detail = f"overridden by {user_id}: {override_reason} ({evaluation.detail})"
             out.overridden = {"gate_override": override_reason, "gate_failures": evaluation.items}
         checks.append(evaluation)
-        out.evaluated = True
+        out.evaluated, out.gate_id = True, gate.id
     return out
 
 
@@ -540,6 +541,7 @@ class ReleaseService:
                 await self.s.flush()
         except IntegrityError:  # another request for the same environment, at the same moment
             raise Conflict(f"a release to {environment} is already waiting for approval") from None
+        await outbound.emit_for_workflow(self.s, row.id, "release.requested", _ids(req))
         await self.s.commit()
         await self.s.refresh(req)
         return req
@@ -616,6 +618,7 @@ class ReleaseService:
             message=req.message,
         )  # fmt: skip
         req.deployment_id = dep.id
+        await outbound.emit_for_workflow(self.s, req.workflow_id, "release.approved", _ids(req))
         await self.s.commit()
         await self.s.refresh(req)
         return req, dep, key
@@ -896,6 +899,15 @@ class ReleaseAnnouncer:
             await notifier.post(
                 channels.webhook_url, raw, headers, notifier.private_allowed(job.settings), job.transport
             )
+
+
+def _ids(req: ReleaseRequest) -> dict[str, Any]:
+    """A release request's event data (DEV-4): its ids, never its evidence."""
+    return {
+        "release_request_id": req.id, "workflow_id": req.workflow_id, "version_id": req.version_id,
+        "environment": req.environment, "action": req.action, "from_environment": req.from_environment,
+        "requested_by": req.requested_by, "decided_by": req.decided_by, "deployment_id": req.deployment_id,
+    }  # fmt: skip
 
 
 def _rule_text(req: ReleaseRequest) -> str:

@@ -25,6 +25,7 @@ import hashlib
 import hmac
 import random
 import secrets
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -396,6 +397,8 @@ class CronScheduler:
         self._task: asyncio.Task | None = None
         # trigger -> (schedule and zone, the last minute this replica looked at): a tick checks the minutes since
         self._seen: dict[str, tuple[str, datetime]] = {}
+        # called with (trigger id, why) when a run could not start for good (run_notify: "could not start" alerts)
+        self.start_failed_hooks: list[Callable[[str, str], Awaitable[None]]] = []
 
     def start(self) -> None:
         observability.job_started("cron")
@@ -479,7 +482,12 @@ class CronScheduler:
                 try:
                     wf, kw = await TriggerService(s, self.keyring).target(trig)
                     h = await self.runner.start(  # the schedule's input is a builder's: any of the project's files
-                        wf, input=dict(trig.config.get("input") or {}), origin="trigger", project_files=True, **kw
+                        wf,
+                        input=dict(trig.config.get("input") or {}),
+                        origin="trigger",
+                        project_files=True,
+                        trigger_id=trig.id,
+                        **kw,
                     )
                 except asyncio.CancelledError:  # stopped between the claim and the start (a shutdown)
                     await asyncio.shield(self._release(trig.id, minute, previous, seen))
@@ -493,6 +501,9 @@ class CronScheduler:
                         "last_error": str(exc)[:500] or type(exc).__name__, "failures": Trigger.failures + 1,
                     }  # fmt: skip
                     await self._outcome(trig.id, outcome)
+                    if not passing:  # a refusal, not a restart: tell who asked to hear of it
+                        for hook in self.start_failed_hooks:
+                            await hook(trig.id, str(exc)[:500] or type(exc).__name__)
                     return None
         log.info("cron.fired", trigger=trig.id, run=h.run_id, minute=minute)
         await self._outcome(trig.id, {"last_run_id": h.run_id, "last_error": None, "failures": 0})

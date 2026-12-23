@@ -8,7 +8,7 @@ workflow and environment (a partial unique index). The three tables have the row
 tenant tables (see `agentcanvas/db/rls.py`). Only new tables: nothing existing changes.
 
 Revision ID: d7e3a1c9b5f2
-Revises: 95517734b484
+Revises: 17093146c0a8
 Create Date: 2026-12-24 10:00:00
 """
 
@@ -21,7 +21,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision: str = "d7e3a1c9b5f2"
-down_revision: str | None = "95517734b484"
+down_revision: str | None = "17093146c0a8"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

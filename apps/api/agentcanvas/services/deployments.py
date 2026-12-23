@@ -34,11 +34,16 @@ from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unauthorized
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import offboarding
+from agentcanvas.services import offboarding, outbound
 
 KEY_PREFIX = "ac_"
 MAX_KEYS = 20  # keys that work at once, per deployment
-USED_EVERY = timedelta(minutes=1)  # how often a key's last use is written down
+USED_EVERY = timedelta(minutes=1)
+EVENTS = {
+    "publish": "deployment.published",
+    "promote": "deployment.promoted",
+    "rollback": "deployment.rolled_back",
+}  # how often a key's last use is written down
 
 
 class Check(BaseModel):
@@ -186,13 +191,20 @@ class DeploymentService:
                 _, key = self._add_key(dep.id, "default", created_by, None)
             dep.version_id, dep.active = version.id, True
             dep.tool_drift = None  # the new version pins the tools as they were browsed for it
+        release_id = new_id("rel")
         self.s.add(
             DeploymentRelease(
-                id=new_id("rel"), deployment_id=dep.id, version_id=version.id, semver=version.semver,
+                id=release_id, deployment_id=dep.id, version_id=version.id, semver=version.semver,
                 previous_version_id=previous, action=action, from_environment=from_environment,
                 released_by=created_by, approved_by=list(approved_by or []), request_id=request_id,
                 message=message[:500], created_at=datetime.now(UTC),  # to the microsecond: the history's order
             )
+        )  # fmt: skip
+        event = EVENTS.get(action, "deployment.published")
+        await outbound.emit_for_workflow(
+            self.s, row.id, event,
+            {"deployment_id": dep.id, "version_id": version.id, "environment": environment, "semver": version.semver,
+             "release_id": release_id, "from_environment": from_environment, "request_id": request_id},
         )  # fmt: skip
         await self.s.commit()
         await self.s.refresh(dep)
@@ -311,6 +323,10 @@ class DeploymentService:
             .values(enabled=False, token=new_token())
         )
         await self.s.execute(delete(ShareThread).where(ShareThread.deployment_id == dep_id))
+        await outbound.emit_for_workflow(
+            self.s, dep.workflow_id, "deployment.unpublished",
+            {"deployment_id": dep.id, "version_id": dep.version_id, "environment": dep.environment},
+        )  # fmt: skip
         await self.s.commit()
 
     async def authenticate(self, dep_id: str, authorization: str | None) -> tuple[Deployment, Workflow]:

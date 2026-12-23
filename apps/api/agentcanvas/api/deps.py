@@ -92,7 +92,8 @@ async def current_user(
     `auth_mode = dev` (local work, tests): the seeded development admin. `oidc`: the bearer token's
     subject, provisioned on first sign-in; 401 without a valid token, 403 without a membership. `matura`: the
     token's organisation (`tid`) and the role its permissions give (`services/matura.py`). In every mode, a personal
-    API token (`act_…`, `services/tokens.py`) acts as its owner in its own organisation.
+    API token (`act_…`, `services/tokens.py`) acts as its owner in its own organisation, and the request's database
+    sessions see only the organisation it acts in (Postgres row-level security, `db/rls.py`).
 
     An organisation being deleted refuses everyone (E-7), but for what its admins may still do then
     (`WHILE_DELETING`).
@@ -144,13 +145,21 @@ WHILE_DELETING = {
 async def _signed_in(
     request: Request, credentials: HTTPAuthorizationCredentials | None, org: str | None, session: AsyncSession
 ) -> CurrentUser:
+    """Who is calling and in which organisation; from here the request's database sessions see that organisation's
+    rows only (Postgres row-level security, `db/rls.py`), in every sign-in mode."""
+    user = await _caller(request, credentials, org, session)
+    await rls.scope(session, user.org_id)
+    return user
+
+
+async def _caller(
+    request: Request, credentials: HTTPAuthorizationCredentials | None, org: str | None, session: AsyncSession
+) -> CurrentUser:
     settings: Settings = request.app.state.settings
     if credentials is not None and tokens.is_personal(credentials.credentials):
         caller = await _token_caller(request, session, credentials.credentials)
         if org and org != caller.org_id:
             raise Forbidden(f"this API token acts in organisation '{caller.org_id}' only")
-        if settings.auth_mode == "matura":
-            await rls.scope(session, caller.org_id)
         return CurrentUser(
             id=caller.user_id, org_id=caller.org_id, role=caller.role, email=caller.email,
             memberships={caller.org_id: caller.role}, token_id=caller.token_id,
@@ -166,7 +175,6 @@ async def _signed_in(
         uid, org_id, role, email, memberships = await matura.sign_in(
             session, identity.claims, org, matura.portal_base(settings)
         )
-        await rls.scope(session, org_id)  # Postgres: this request's queries see only this organisation's rows
         return CurrentUser(
             id=uid, org_id=org_id, role=role, email=email, memberships=memberships, claims=identity.claims
         )
@@ -367,11 +375,11 @@ ROLE_EXCEPTIONS = {
 def required_role(method: str, path: str) -> str:
     """The weakest role allowed `method` on the route template `path` (with or without the /v1 prefix)."""
     path = path.removeprefix("/v1")
-    # the log, spending, everyone's tokens, the SCIM token, where notifications go, the organisation's deletion and
-    # its export: admins only
+    # the log, spending, everyone's tokens, the SCIM token, where notifications and event webhooks go, the
+    # organisation's deletion and its export: admins only
     if path.startswith((
         "/org/audit", "/org/spending", "/org/tokens", "/org/scim", "/org/notifications", "/org/deletion",
-        "/org/export", "/server/",
+        "/org/export", "/org/webhooks", "/server/",
     )):  # fmt: skip
         return "admin"
     if path.startswith("/org/") and path.endswith("/export"):  # someone else's data (E-7)

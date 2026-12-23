@@ -54,6 +54,9 @@ nav:
           - Deploy and operate: user-guide/deploy.md
           - Operations reference: user-guide/operations.md
           - Server settings: user-guide/server-settings.md
+          - Releases and verifying them: user-guide/releases.md
+          - Upgrade notes: user-guide/upgrade-notes/index.md
+          - Support policy: user-guide/support-policy.md
       - FAQ: user-guide/faq.md
   - Developer:
       - Start here: developer/README.md

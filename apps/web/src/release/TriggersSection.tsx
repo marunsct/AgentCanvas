@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { API_BASE, apiFetch } from "../api/client";
 import type { DeploymentOut, TriggerCreated, TriggerOut } from "../api/generated";
 import { confirmDialog } from "../ui/dialog";
+import { TriggerNotify } from "./NotifySection";
 import { DAYS, describeCron, type Every, formatRun, fromCron, MINUTE_STEPS, nextRuns, parseCron, toCron } from "./cron";
 
 export function TriggersSection({ wfId }: { wfId: string }) {
@@ -153,6 +154,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
                 ⚠ {(t.failures ?? 1) > 1 ? `The last ${t.failures} scheduled runs` : "The last scheduled run"} could not start: {t.last_error}
               </p>
             )}
+            <TriggerNotify wfId={wfId} trigger={t} />
           </li>
         ))}
       </ul>

@@ -11,6 +11,11 @@ Register the redirect URI <app URL>/auth/callback with your identity provider (c
 The web pods believe X-Forwarded-For (client addresses for rate limits and the audit log) from {{ .Values.web.trustedProxies | default "127.0.0.1/32" }}
 (web.trustedProxies); narrow it to your ingress controller's pod range when you know it.
 The first admins are {{ .Values.config.bootstrapAdminEmails | join ", " | default "not set: set config.bootstrapAdminEmails" }}.
+{{- if .Values.tests.doctor.enabled }}
+
+Check the installation (database, workspaces volume, sandbox, identity provider) with the preflight:
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --logs
+{{- end }}
 
 {{- if .Values.networkPolicy.enabled }}
 {{- if .Values.sandbox.enabled }}

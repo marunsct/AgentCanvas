@@ -441,3 +441,30 @@ def budget_not_exported(ctx: ValidationContext) -> Iterator[Diagnostic]:
             path="settings.budget",
             hint="set a spending cap at the model provider before running the export elsewhere (GAPS.md lists it)",
         )
+
+
+@rule
+def local_model_without_time_limit(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """W097 (publishing): a deployment on a local model (Ollama, LM Studio, vLLM on your own machine...) with no time
+    limit of its own. A busy or hung local server never answers, and each run then holds its conversation and a slot
+    of the run queue until the server's longest run (AGENTCANVAS_MAX_RUN_SECONDS, 6 hours by default) stops it."""
+    if not ctx.publishing:
+        return
+    budget = ctx.wf.settings.budget
+    if budget is not None and budget.max_seconds:
+        return
+    for r in ctx.wf.resources:
+        model = r.config.get("model")
+        if r.type != "model.chat" or not isinstance(model, str):
+            continue
+        provider = ctx.registry.provider(model.partition(":")[0])
+        if provider is not None and provider.local:
+            yield warning(
+                "W097",
+                f"'{r.name}' uses a local model and the workflow sets no time limit: if the model server stops "
+                "answering, each run waits until the server's longest run stops it (6 hours by default)",
+                node_id=r.id,
+                path="settings.budget.max_seconds",
+                hint="set Seconds per run in the workflow's budget",
+            )
+            return  # once: the limit is the workflow's

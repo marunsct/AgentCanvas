@@ -36,6 +36,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.runner import price, usage_cost
+from agentcanvas.services import outbound
 
 log = get_logger(__name__)
 
@@ -416,6 +417,9 @@ class OnlineScorer:
                     continue
                 observability.EVAL_ALERTS.labels(kind=kind).inc()
                 log.warning("online.alert", deployment_id=online.deployment_id, evaluator=evaluator, kind=kind)
+                data = {"alert_id": alert.id, "deployment_id": online.deployment_id, "evaluator": evaluator,
+                        "kind": kind, "value": alert.value, "baseline": alert.baseline}  # fmt: skip
+                await outbound.emit_for_workflow(s, workflow_id, "eval.alert", data)
             elif not broken and current is not None:
                 current.resolved_at = now
                 log.info("online.alert_resolved", deployment_id=online.deployment_id, evaluator=evaluator, kind=kind)

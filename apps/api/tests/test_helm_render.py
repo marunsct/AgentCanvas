@@ -1,0 +1,192 @@
+"""The Helm chart checks itself (OPS-8): every ci/<feature>-values.yaml renders, values.schema.json refuses a misspelt
+key, the API's liveness probe is the one answered on the event loop, no pod gets the <SERVICE>_PORT variables that a
+release named agentcanvas would turn into misspelt AGENTCANVAS_* settings, and `helm test` runs the doctor.
+Static checks with `helm template` (skipped when helm is not installed): nothing is started."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from agentcanvas.settings import unknown_env
+from tests.test_deploy_files import CHART, CI_VALUES, HELM, ROOT, find, needs_helm
+
+FEATURES = sorted((CHART / "ci").glob("*-values.yaml"))
+POD_KINDS = ("Deployment", "Job", "CronJob", "Pod")
+
+
+def template(
+    *files: Path, sets: tuple[str, ...] = (), release: str = "agentcanvas"
+) -> subprocess.CompletedProcess[str]:
+    args = [str(HELM), "template", release, str(CHART)]
+    for f in files:
+        args += ["-f", str(f)]
+    for s in sets:
+        args += ["--set", s]
+    return subprocess.run(args, capture_output=True, text=True, timeout=60, check=False)
+
+
+def docs_of(*files: Path, sets: tuple[str, ...] = (), release: str = "agentcanvas") -> list[dict[str, Any]]:
+    done = template(*files, sets=sets, release=release)
+    assert done.returncode == 0, done.stderr
+    return [d for d in yaml.safe_load_all(done.stdout) if d]
+
+
+def pods(docs: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """(kind/name, pod spec) of everything that starts a pod."""
+    out = []
+    for d in docs:
+        if d["kind"] not in POD_KINDS:
+            continue
+        spec = d["spec"]
+        if d["kind"] == "CronJob":
+            spec = spec["jobTemplate"]["spec"]
+        if d["kind"] != "Pod":
+            spec = spec["template"]["spec"]
+        out.append((f"{d['kind']}/{d['metadata']['name']}", spec))
+    return out
+
+
+def service_link_names(docs: list[dict[str, Any]]) -> set[str]:
+    """The variables the kubelet gives a pod for each Service of its namespace unless enableServiceLinks is false."""
+    names = set()
+    for d in docs:
+        if d["kind"] != "Service":
+            continue
+        prefix = re.sub(r"[^A-Z0-9]", "_", d["metadata"]["name"].upper())
+        names |= {f"{prefix}_SERVICE_HOST", f"{prefix}_SERVICE_PORT", f"{prefix}_PORT"}
+        for port in d["spec"]["ports"]:
+            proto = port.get("protocol", "TCP")
+            base = f"{prefix}_PORT_{port['port']}_{proto}"
+            names |= {base, f"{base}_PROTO", f"{base}_PORT", f"{base}_ADDR"}
+            if port.get("name"):
+                names.add(f"{prefix}_SERVICE_PORT_{port['name'].upper().replace('-', '_')}")
+    return names
+
+
+def test_ci_values_cover_each_optional_feature_and_the_gates_render_them_all():
+    """Each optional feature has a values file CI renders (lint, template, kubeconform); CI and local CI run the same
+    script, which loops over every file, so a new feature file is checked without editing the workflow."""
+    names = {f.name for f in FEATURES}
+    for needed in ["test-values.yaml", "hpa-values.yaml", "monitoring-values.yaml", "backup-values.yaml",
+                   "no-networkpolicy-values.yaml", "existing-secret-values.yaml", "minimal-values.yaml"]:  # fmt: skip
+        assert needed in names, needed
+    script = (ROOT / "scripts" / "helm-check.sh").read_text()
+    assert '"$CHART"/ci/*-values.yaml' in script and "kubeconform" in script and "--strict" in script
+    assert "scripts/helm-check.sh" in (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert "scripts/helm-check.sh" in (ROOT / "scripts" / "ci-local.sh").read_text()
+
+
+@needs_helm
+@pytest.mark.parametrize("values", FEATURES, ids=lambda p: p.name)
+def test_every_ci_values_file_renders_and_no_pod_gets_service_links(values):
+    docs = docs_of(CI_VALUES, values)
+    found = pods(docs)
+    assert found
+    for name, spec in found:
+        assert spec.get("enableServiceLinks") is False, name
+        assert spec.get("automountServiceAccountToken") is False, name
+
+
+@needs_helm
+def test_the_api_is_live_while_its_event_loop_answers_and_ready_while_its_dependencies_do():
+    """/healthz is answered from the thread pool, so a blocked event loop (every request waits) passed the liveness
+    probe for ever; /livez is answered on the loop itself."""
+    api = find(docs_of(CI_VALUES), "Deployment", "-api")
+    assert api
+    (container,) = api["spec"]["template"]["spec"]["containers"]
+    assert container["livenessProbe"]["httpGet"]["path"] == "/livez"
+    assert container["readinessProbe"]["httpGet"]["path"] == "/readyz"
+    assert container["startupProbe"]["httpGet"]["path"] == "/healthz"
+    # a minute of a blocked loop, not one slow answer, restarts the pod
+    probe = container["livenessProbe"]
+    assert probe["periodSeconds"] * probe.get("failureThreshold", 3) >= 60
+
+
+@needs_helm
+@pytest.mark.parametrize("values", FEATURES, ids=lambda p: p.name)
+def test_a_release_named_agentcanvas_gives_the_api_no_setting_it_does_not_know(values):
+    """With service links on, a release named agentcanvas gave every pod AGENTCANVAS_API_PORT,
+    AGENTCANVAS_SANDBOX_SERVICE_HOST... (one set per Service), and the API and the doctor warned that each was a
+    misspelt setting. The variables the chart sets itself must all be known too."""
+    docs = docs_of(CI_VALUES, values)
+    links = service_link_names(docs)
+    assert any(n.startswith("AGENTCANVAS_") for n in links)  # the release name does make them look like settings
+    for name, spec in pods(docs):
+        if spec.get("enableServiceLinks") is not False:
+            environ = dict.fromkeys(links, "x")
+        else:
+            environ = {}
+        for c in spec["containers"]:
+            environ |= {e["name"]: "x" for e in c.get("env", [])}
+        assert unknown_env(environ) == [], name
+
+
+@needs_helm
+def test_helm_test_runs_the_doctor_with_the_apis_settings_and_may_reach_the_sandbox():
+    docs = docs_of(CI_VALUES)
+    doctor = find(docs, "Pod", "-doctor")
+    assert doctor and doctor["metadata"]["annotations"]["helm.sh/hook"] == "test"
+    (container,) = doctor["spec"]["containers"]
+    assert container["command"] == ["python", "-m", "agentcanvas.doctor"]
+    api = find(docs, "Deployment", "-api")
+    assert api
+    api_container = api["spec"]["template"]["spec"]["containers"][0]
+    assert container["env"] == api_container["env"] and container["envFrom"] == api_container["envFrom"]
+    assert container["image"] == api_container["image"]
+    assert container["securityContext"]["readOnlyRootFilesystem"] is True
+    assert doctor["spec"]["restartPolicy"] == "Never"
+    mounts = {m["mountPath"] for m in container["volumeMounts"]}
+    assert "/data/workspaces" in mounts  # its writability is one of the checks
+    for policy_name, port in [("-sandbox", 8090), ("-egress", 3128)]:
+        policy = find(docs, "NetworkPolicy", policy_name)
+        assert policy
+        (rule,) = policy["spec"]["ingress"]
+        components = {p["podSelector"]["matchLabels"]["app.kubernetes.io/component"] for p in rule["from"]}
+        assert "doctor" in components and rule["ports"] == [{"port": port}]
+    off = docs_of(CI_VALUES, sets=("tests.doctor.enabled=false",))
+    assert not find(off, "Pod", "-doctor")
+    policy = find(off, "NetworkPolicy", "-sandbox")
+    assert policy
+    sources = policy["spec"]["ingress"][0]["from"]
+    assert [p["podSelector"]["matchLabels"]["app.kubernetes.io/component"] for p in sources] == ["api"]
+
+
+@needs_helm
+@pytest.mark.parametrize(
+    ("sets", "message"),
+    [
+        (("api.replica=3",), "replica"),  # a misspelt key was ignored: the default stayed
+        (("api.replicas=two",), "api.replicas"),
+        (("backup.enabeld=true",), "enabeld"),
+        (("config.edition=shared",), "config.edition"),
+        (("config.scriptExecution=sandbox",), "config.scriptExecution"),
+        (("topologySpread.whenUnsatisfiable=Maybe",), "whenUnsatisfiable"),
+        (("unknownTopLevel=1",), "unknownTopLevel"),
+    ],
+)
+def test_the_values_schema_refuses_a_misspelt_or_wrong_value(sets, message):
+    done = template(CI_VALUES, sets=sets)
+    assert done.returncode != 0 and message in done.stderr, done.stderr
+
+
+def test_the_values_schema_describes_every_key_of_values_yaml():
+    """A key added to values.yaml without the schema would make every install fail (additionalProperties: false)."""
+    import json
+
+    schema = json.loads((CHART / "values.schema.json").read_text())
+    values = yaml.safe_load((CHART / "values.yaml").read_text())
+
+    def walk(value: Any, node: dict[str, Any], path: str) -> None:
+        if not isinstance(value, dict) or "properties" not in node:
+            return
+        for key, child in value.items():
+            assert key in node["properties"], f"{path}{key} is not in values.schema.json"
+            walk(child, node["properties"][key], f"{path}{key}.")
+
+    walk(values, schema, "")

@@ -2,6 +2,7 @@ import json
 import os
 import pathlib
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 import pytest
@@ -67,6 +68,30 @@ RUNTIME_TABLES = [
 ]  # LangGraph persistence data
 
 
+# Postgres: the API connects as this ordinary role (no superuser, no BYPASSRLS) instead of the owner, so row-level
+# security applies to every test as it does in production (SEC-1), e.g. TEST_DATABASE_ROLE=agentcanvas_test_app.
+# The owner (TEST_DATABASE_URL) still migrates the database and empties it between tests.
+APP_ROLE = os.getenv("TEST_DATABASE_ROLE") if SHARED_DATABASE_URL else None
+_ROLE_READY: set[str] = set()
+
+
+async def _ordinary_role(owner_url: str) -> str:
+    """The database URL of APP_ROLE, made (once per database) after migrating as the owner."""
+    import asyncio
+
+    from sqlalchemy.engine import make_url
+
+    from agentcanvas.db.app_role import ensure
+    from agentcanvas.db.session import run_alembic
+
+    assert APP_ROLE
+    if owner_url not in _ROLE_READY:
+        await asyncio.to_thread(run_alembic, async_url(owner_url), "upgrade", "head")
+        await asyncio.to_thread(ensure, owner_url, APP_ROLE, APP_ROLE)
+        _ROLE_READY.add(owner_url)
+    return make_url(owner_url).set(username=APP_ROLE, password=APP_ROLE).render_as_string(hide_password=False)
+
+
 def pytest_configure(config):
     if SHARED_DATABASE_URL and TEST_DATABASE_URL and TEST_DATABASE_URL != SHARED_DATABASE_URL:
         recreate(SHARED_DATABASE_URL, TEST_DATABASE_URL)
@@ -99,15 +124,20 @@ async def _truncate(url: str) -> None:
 
 @pytest.fixture
 async def settings(tmp_path) -> Settings:
+    extra: dict[str, Any] = {}
     if TEST_DATABASE_URL:
         await _truncate(TEST_DATABASE_URL)
         url = TEST_DATABASE_URL
+        if APP_ROLE:
+            url, extra = await _ordinary_role(TEST_DATABASE_URL), {"auto_migrate": False}
     else:
         url = f"sqlite+aiosqlite:///{tmp_path / 'test.db'}"
     # no runs-at-once limit (the server's default is 50): the suites start runs freely, and a test that stops a
     # server's queue (a drain) and plays the next server with the same app would wait for it; test_run_queue.py
     # covers limits
-    return Settings(env="test", database_url=url, workspaces_dir=str(tmp_path / "workspaces"), max_concurrent_runs=0)
+    return Settings(
+        env="test", database_url=url, workspaces_dir=str(tmp_path / "workspaces"), max_concurrent_runs=0, **extra
+    )
 
 
 @pytest.fixture

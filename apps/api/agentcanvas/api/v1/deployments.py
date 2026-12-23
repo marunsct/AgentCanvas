@@ -46,7 +46,16 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import nesting
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import annotation, approvers, callbacks, deployment_oauth, gates, networks, releases
+from agentcanvas.services import (
+    annotation,
+    approvers,
+    callbacks,
+    deployment_oauth,
+    gates,
+    networks,
+    outbound,
+    releases,
+)
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentService
 from agentcanvas.services.disclosure import AI_HEADER, GeneratedBy, marked
@@ -188,6 +197,17 @@ def pending_response(req: Any, out: releases.ReleaseRequestOut, checks: list[Che
     return JSONResponse(status_code=202, content=body.model_dump(mode="json"))
 
 
+async def gate_failed(
+    request: Request, checked: releases.Checked, wf_id: str, project_id: str, environment: str, user: CurrentUser
+) -> None:
+    """`gate.failed` when the release gate stopped this release (committed on its own: the release is refused)."""
+    gate = checked.gate
+    if gate is None or gate.ok or checked.gate_id is None:
+        return
+    data = {"workflow_id": wf_id, "environment": environment, "gate_id": checked.gate_id, "requested_by": user.id}
+    await outbound.emit_detached(request.app.state.db, user.org_id, project_id, "gate.failed", data)
+
+
 PENDING = {202: {"model": releases.ReleasePendingOut, "description": "the environment needs approval: it waits"}}
 
 
@@ -227,6 +247,7 @@ async def publish(
             raise Conflict("the workflow changed while it was being evaluated; publish again")
     if checked.overridden:
         note(request, **checked.overridden)
+    await gate_failed(request, checked, wf_id, project_id, body.environment, user)
     checked.refuse_if_failed("publish")
     checks = checked.checks
     version, _ = await VersionService(session).create(

@@ -100,6 +100,16 @@ groups:
         annotations:
           summary: Runs wait more than 2 minutes for a slot in the run queue, or give up waiting
           runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasRunStuck
+        # a run still going more than a minute past its time limit plus the close timeout: the time limit stops runs
+        # (their budget's, else AGENTCANVAS_MAX_RUN_SECONDS), so this one is stuck saving or in a framework call that
+        # ignores cancellation, and holds its conversation and a slot of the run queue
+        expr: max by (instance) (agentcanvas_runs_overdue) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "A run is still going well past its time limit on {{ $labels.instance }} (agentcanvas_oldest_run_seconds says how long)"
+          runbook: docs/user-guide/operations.md#runbooks
       - alert: AgentCanvasAuditForwardingFailing
         # a SIEM destination (webhook, Splunk, Matura) refuses or does not answer: entries wait in the outbox and are
         # retried with a growing delay, and given up on (dead) after AGENTCANVAS_AUDIT_FORWARD_MAX_ATTEMPTS

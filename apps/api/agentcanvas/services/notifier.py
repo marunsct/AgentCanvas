@@ -66,7 +66,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
 from agentcanvas.security.addresses import is_metadata, is_public
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import approval_links, project_access
+from agentcanvas.services import approval_links, outbound, project_access
 from agentcanvas.services.approvers import ROLES, Approvers
 from agentcanvas.services.triggers import sign
 from agentcanvas.settings import Settings
@@ -549,6 +549,10 @@ class NotifierJob:
                     Thread.deployment_id,
                     Run.origin,
                     Project.org_id,
+                    Project.id.label("project_id"),
+                    InterruptTask.kind,
+                    InterruptTask.thread_id,
+                    InterruptTask.run_id,
                 )
                 .join(Thread, Thread.id == InterruptTask.thread_id)
                 .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
@@ -573,8 +577,14 @@ class NotifierJob:
                     .where(InterruptTask.id == r.id, InterruptTask.noticed.is_(None))
                     .values(noticed=state)
                 )
-                if claimed.rowcount != 1 or state != "waiting":  # type: ignore[attr-defined]
+                if claimed.rowcount != 1:  # type: ignore[attr-defined]
                     continue  # another server announced it
+                if r.kind != "timer" and r.origin not in ("test", "eval"):  # the organisation's event webhooks
+                    data = {"interrupt_id": r.id, "kind": r.kind, "thread_id": r.thread_id, "run_id": r.run_id,
+                            "deployment_id": r.deployment_id}  # fmt: skip
+                    await outbound.emit(s, r.org_id, r.project_id, "approval.requested", data)
+                if state != "waiting":
+                    continue
                 queued += self._queue(s, r.org_id, r.id, "waiting", channels, now)
             await s.commit()
         return queued

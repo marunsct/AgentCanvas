@@ -9,9 +9,9 @@ vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }))
 vi.mock("../api/session", () => ({ can: () => admin.is, canOrg: () => admin.is, useCan: () => admin.is, useCanOrg: () => admin.is, ME: { role: "admin" } }));
 
 const none = { allow_local_mcp: null, approve_own_runs: null, rate_limit_per_deployment: null, rate_limit_per_webhook: null, rate_limit_per_project: null,
-  rate_limit_per_share_client: null, max_concurrent_runs: null, max_token_days: null, audit_retention_days: null, memory_retention_days: null };
+  rate_limit_per_share_client: null, max_concurrent_runs: null, max_run_seconds: null, max_token_days: null, audit_retention_days: null, memory_retention_days: null };
 const server = { allow_local_mcp: true, approve_own_runs: true, rate_limit_per_deployment: 120, rate_limit_per_webhook: 120, rate_limit_per_project: 600,
-  rate_limit_per_share_client: 30, max_concurrent_runs: 0, max_token_days: 0, audit_retention_days: 400, memory_retention_days: 0 };
+  rate_limit_per_share_client: 30, max_concurrent_runs: 0, max_run_seconds: 21600, max_token_days: 0, audit_retention_days: 400, memory_retention_days: 0 };
 apiFetch.mockImplementation(async (_path: string, init?: { method?: string; json?: { limits: Record<string, unknown> } }) => {
   const own = { ...none, ...(init?.json?.limits ?? {}) };
   return { limits: { own, server, effective: { ...server, ...Object.fromEntries(Object.entries(own).filter(([, v]) => v !== null)) } } };
@@ -48,6 +48,17 @@ describe("Settings › Organisation › Limits", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
     expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { max_concurrent_runs: 4 } } });
     await waitFor(() => expect(screen.getByTestId("applies-max_concurrent_runs").textContent).toBe("4 at once"));
+  });
+
+  it("lowers the longest a run may take, never above the server's", async () => {
+    renderIt();
+    expect((await screen.findByTestId("applies-max_run_seconds")).textContent).toBe("21600 seconds a run");
+    const longest = screen.getByLabelText("Longest run") as HTMLInputElement;
+    expect(longest.max).toBe("21600");
+    fireEvent.change(longest, { target: { value: "900" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { max_run_seconds: 900 } } });
+    await waitFor(() => expect(screen.getByTestId("applies-max_run_seconds").textContent).toBe("900 seconds a run"));
   });
 
   it("can forbid approving your own runs", async () => {

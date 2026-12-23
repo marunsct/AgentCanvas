@@ -70,6 +70,7 @@ async def check_database(settings: Settings) -> Check:
     from sqlalchemy import text
     from sqlalchemy.engine import make_url
 
+    from agentcanvas.db.rls import bypasses_policies
     from agentcanvas.db.session import Database, _newer_than_code
 
     where = make_url(settings.database_url).render_as_string(hide_password=True)
@@ -79,11 +80,18 @@ async def check_database(settings: Settings) -> Check:
             async with db.engine.connect() as conn:  # revisions() reads a refused connection as "never migrated"
                 await conn.execute(text("SELECT 1"))
             current, heads = await db.revisions()
+            bypasses = await bypasses_policies(db.engine)
     except Exception as exc:  # noqa: BLE001 - not reachable, wrong password, no such database: all the answer
         return Check("database", "error", f"{where}: {_short(exc)}")
     finally:
         await db.dispose()
     at, need = ", ".join(sorted(current)) or "none", ", ".join(sorted(heads))
+    if bypasses:  # in every sign-in mode: row-level security keeps organisations apart (db/rls.py)
+        return Check(
+            "database", "warn",
+            f"{where} is migrated to {at}, but its role is a superuser or has BYPASSRLS, so row-level security does "
+            "not keep organisations apart: connect the API as an ordinary role (python -m agentcanvas.db.app_role)",
+        )  # fmt: skip
     if current == heads:
         return Check("database", "ok", f"{where}, migrated ({at})")
     if _newer_than_code(current, heads):

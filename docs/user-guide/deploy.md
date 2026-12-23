@@ -88,8 +88,18 @@ API. The sandbox and egress containers do not read it (they get only their own t
 
 ## Option 2: Kubernetes with Helm
 
-The chart is in `infra/helm/agentcanvas`. No AgentCanvas image is published: build both images and push them to a
-registry your cluster can pull from.
+The chart is in `infra/helm/agentcanvas`, and each tagged release publishes it to
+`oci://ghcr.io/marunsct/charts/agentcanvas` with its images (`ghcr.io/marunsct/agentcanvas-api` and `-web`, for
+linux/amd64 and linux/arm64), all signed, with build provenance and a bill of materials
+([Releases](releases.md) says how to verify them, and how to install without internet access). The chart's image
+defaults are those released images:
+
+```bash
+helm install agentcanvas oci://ghcr.io/marunsct/charts/agentcanvas --version 1.2.3 -f my-values.yaml
+```
+
+To run a commit that is not released, or your own changes, build both images and push them to a registry your
+cluster can pull from:
 
 ```bash
 REGISTRY=registry.example.com/acme   # yours
@@ -126,7 +136,7 @@ migration Job; the sandbox and egress pods get only their own key.
 | `LANGGRAPH_AES_KEY` | yes | 16, 24 or 32 characters: encrypts conversation checkpoints (`openssl rand -hex 16`) |
 | `AGENTCANVAS_SANDBOX_TOKEN` | with `sandbox.enabled` (default) | 32+ random characters |
 | `AGENTCANVAS_EGRESS_SECRET` | with `sandbox.egress.enabled` (default) | 32+ random characters |
-| `MIGRATE_DATABASE_URL`, `APP_DB_USER`, `APP_DB_PASSWORD` | for Matura's row-level security | the owner's URL for migrations, and the ordinary role the migration Job creates for the API. Put them in a second Secret named in `secrets.migrateExistingSecret`: only the migration Job mounts it, so the API pods never hold the owner's password (as in compose prod). Left in the main Secret, the API pods get them too |
+| `MIGRATE_DATABASE_URL`, `APP_DB_USER`, `APP_DB_PASSWORD` | for row-level security | the owner's URL for migrations, and the ordinary role the migration Job creates for the API. Put them in a second Secret named in `secrets.migrateExistingSecret`: only the migration Job mounts it, so the API pods never hold the owner's password (as in compose prod). Left in the main Secret, the API pods get them too |
 | `AGENTCANVAS_KMS_KEY`, provider keys (`ANTHROPIC_API_KEY`...), `LANGSMITH_API_KEY`, `AGENTCANVAS_MATURA_CLIENT_SECRET`, `AGENTCANVAS_MATURA_WEBHOOK_SECRET` | no | see the settings below |
 
 ```bash
@@ -147,6 +157,20 @@ issuer and audience, and `helm install` / `helm upgrade` fail when the Secret la
 a Helm hook Job before the API starts; it fails after `migrations.activeDeadlineSeconds` (600) and retries
 `migrations.backoffLimit` (2) times, so for a large database raise the first and give `helm upgrade` a `--timeout`
 above it (the commands below use `--timeout 15m`).
+
+The chart carries a schema (`values.schema.json`): a misspelt or misplaced key (`api.replica`, `backup.enabeld`) or a
+value of the wrong kind fails `helm install`, `helm upgrade` and `helm template` with its name, instead of being
+ignored. After every install and upgrade, run the preflight in the cluster:
+
+```bash
+helm test agentcanvas --logs
+```
+
+It starts a pod with the API's image, settings and Secret and runs `python -m agentcanvas.doctor`: the settings
+(refused combinations, misspelt `AGENTCANVAS_*` names), the database (reachable, migrated), the workspaces volume
+(writable), the sandbox service and its token, the egress proxy, the identity provider and the mail server. The test
+fails when any check fails; `--logs` prints the table. It changes nothing. `tests.doctor.enabled: false` leaves the
+test pod out (and the sandbox's NetworkPolicy then admits only the API pods).
 
 **A cloud identity instead of keys.** AWS Bedrock and Google Vertex AI models (and a KMS master key) can use the API
 pods' own cloud identity, so no access key is stored anywhere. Set `api.serviceAccount.create: true` and give the
@@ -389,15 +413,17 @@ before AgentCanvas was upgraded to this version are picked up at their next chan
 #### Database isolation
 
 On Postgres, every table that holds an organisation's data has a row-level security policy (forced, so it also
-applies to the tables' owner). In Matura mode each signed-in request tells the database which organisation it acts
-for (`matura.tenant_id`, per transaction), so a query that forgot to filter by organisation still returns nothing
-of another. Background work (runs handed over, schedules, retention, the public run API by deployment key) connects
-in all-tenants mode, as do the `dev` and `oidc` modes, which therefore work as before. A connection that sets
-neither sees no rows.
+applies to the tables' owner). Every request tells the database which organisation it acts for
+(`matura.tenant_id`, per transaction) as soon as its caller is known, in every sign-in mode (`dev`, `oidc`,
+`matura`), and for personal API tokens, the SCIM token, deployment keys, share links and signed webhooks too. So a
+query that forgot to filter by organisation still returns nothing of another. Background work (runs handed over,
+schedules, retention, notifications and the other jobs listed in `db/rls.py`) connects in all-tenants mode. A
+connection that sets neither sees no rows.
 
 - Connect the API as an ordinary role: Postgres superusers and roles with `BYPASSRLS` skip the policies, and the
-  official Postgres image makes its `POSTGRES_USER` a superuser. In Matura mode the API refuses to start in staging
-  and prod on such a role (and warns elsewhere). `infra/compose.prod.yml` runs migrations as the owner and then
+  official Postgres image makes its `POSTGRES_USER` a superuser. The API warns at startup on such a role
+  (`rls.bypassed`), and so does `python -m agentcanvas.doctor`, in every sign-in mode; in Matura mode it refuses to
+  start in staging and prod. `infra/compose.prod.yml` runs migrations as the owner and then
   `python -m agentcanvas.db.app_role`, which creates `agentcanvas_app` (no superuser, no `BYPASSRLS`, password
   `POSTGRES_APP_PASSWORD`); the API connects as that role. The Helm migrate Job does the same when the secret has
   `MIGRATE_DATABASE_URL` (the owner), `APP_DB_USER` and `APP_DB_PASSWORD`. Elsewhere, run migrations as the owner

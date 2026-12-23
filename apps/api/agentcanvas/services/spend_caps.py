@@ -55,7 +55,7 @@ from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import InvalidInput, SpendingCapReached
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.services import org_settings
+from agentcanvas.services import org_settings, outbound
 from agentcanvas.settings import Settings
 
 log = get_logger(__name__)
@@ -401,6 +401,12 @@ class SpendCaps:
             try:
                 async with self.db.sessionmaker() as s:
                     s.add(alert)
+                    if share >= 1:  # with the alert: a webhook hears of a cap once, however many runs crossed it
+                        data = {
+                            "alert_id": alert.id, "scope": "project" if cap.scope else "organisation",
+                            "period": cap.period, "period_start": label, "limit_usd": cap.limit, "run_id": run_id,
+                        }  # fmt: skip
+                        await outbound.emit(s, conf.org_id, cap.scope or None, "spend_cap.reached", data)
                     row = AuditLog(org_id=conf.org_id, actor_id=None, action=action, target=target, detail=detail)
                     await AuditRepo(s).add(row)  # with the alert; the outbox takes it to the SIEM
             except IntegrityError:

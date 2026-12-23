@@ -6,9 +6,9 @@ server later tightens every organisation too):
 - `allow_local_mcp`: an organisation may switch local (stdio) MCP servers off, never on when the server forbids them;
 - `approve_own_runs`: likewise, an organisation may forbid approving a run you started, never allow it when the
   server forbids it;
-- the four rate limits, the concurrent-run limit, the longest API token lifetime and the two spending caps: an
-  organisation may lower them, never raise them above the server's (when the server's is 0, unlimited, any limit is
-  lower);
+- the four rate limits, the concurrent-run limit, the longest a run may take, the longest API token lifetime and the
+  two spending caps: an organisation may lower them, never raise them above the server's (when the server's is 0,
+  unlimited, any limit is lower);
 - `cost_warn_percent`: where a spending cap's alert is raised, any share the organisation likes;
 - `audit_retention_days`: an organisation may keep its audit log longer than the server does (0, forever, included),
   never shorter: the log is how the operator and the organisation answer for changes;
@@ -38,13 +38,13 @@ RATE_LIMITS = (
 )
 # the organisation's may be lower than the server's, not higher
 SPENDING_CAPS = ("max_cost_usd_day", "max_cost_usd_month")
-CEILINGS = (*RATE_LIMITS, "max_concurrent_runs", "max_token_days", *SPENDING_CAPS)
+CEILINGS = (*RATE_LIMITS, "max_concurrent_runs", "max_run_seconds", "max_token_days", *SPENDING_CAPS)
 RETENTIONS = ("audit_retention_days", "memory_retention_days")
 SWITCHES = ("allow_local_mcp", "approve_own_runs")  # the organisation may switch them off, never on
 CHOICES = ("cost_warn_percent",)  # any value: the server's is only the default
 FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES)
-UNITS = {"max_concurrent_runs": " runs at once", "max_token_days": " days", "max_cost_usd_day": " USD a day",
-         "max_cost_usd_month": " USD a month"}  # fmt: skip
+UNITS = {"max_concurrent_runs": " runs at once", "max_run_seconds": " seconds a run", "max_token_days": " days",
+         "max_cost_usd_day": " USD a day", "max_cost_usd_month": " USD a month"}  # fmt: skip
 
 
 class OrgLimits(BaseModel):
@@ -65,6 +65,10 @@ class OrgLimits(BaseModel):
     max_concurrent_runs: int | None = Field(
         None, ge=1, le=100_000, description="runs in flight at once; past it runs wait in a queue by priority"
     )
+    max_run_seconds: int | None = Field(
+        None, ge=60, le=30 * 86400,
+        description="the longest a run may take, in seconds, when its workflow's budget sets no time limit",
+    )  # fmt: skip
     max_token_days: int | None = Field(
         None, ge=1, le=3650, description="the longest an API token may live, in days; none may never expire"
     )

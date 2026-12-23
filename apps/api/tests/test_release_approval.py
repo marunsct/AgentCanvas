@@ -7,7 +7,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from test_approvers import _member
 from test_gates import gated
 from test_notifier import HOOK, Wire, _configure, smtp  # noqa: F401 - fixture
@@ -16,7 +16,7 @@ from test_publish import make_greeter, set_greeting
 from test_roles import act_as
 
 from agentcanvas.api.deps import CurrentUser, current_user
-from agentcanvas.db.models import ReleaseRequest
+from agentcanvas.db.models import EventDelivery, ReleaseRequest
 from agentcanvas.services.triggers import sign
 
 
@@ -197,3 +197,30 @@ async def test_the_approvers_are_told_once(app, api_client, smtp):  # noqa: F811
     assert sent["type"] == "release.waiting" and sent["id"] == req["id"] and sent["version"] == "1.0.0"
     await job.tick(now + timedelta(minutes=5))
     assert len(wire.mails) == 1 and len(wire.to(HOOK)) == 1  # once
+
+
+async def test_releases_are_events_for_the_organisations_webhooks(app, api_client, as_user):
+    r = await api_client.post("/v1/org/webhooks", json={"url": "https://hooks.example.com/ev", "types": ["*"]})
+    assert r.status_code == 201, r.text
+    await _rule(api_client, "prod", required_approvals=1)
+    wf = await make_greeter(api_client)
+    staging = (await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": "staging"})).json()
+    req = await api_client.post(f"/v1/workflows/{wf}/promote", json={"from_environment": "staging",
+                                                                      "to_environment": "prod"})  # fmt: skip
+    assert req.status_code == 202, req.text
+    as_user("admin", "usr_ann")
+    approved = await api_client.post(f"/v1/release-requests/{req.json()['request']['id']}/approve", json={})
+    assert approved.status_code == 200, approved.text
+    await set_greeting(api_client, wf, "Howdy")
+    as_user("admin")
+    await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": "staging"})
+    back = await api_client.post(f"/v1/deployments/{staging['deployment']['id']}/rollback", json={})
+    assert back.status_code == 200, back.text
+    async with app.state.db.sessionmaker() as s:
+        rows = (await s.scalars(select(EventDelivery).order_by(EventDelivery.id))).all()
+    types = [d.type for d in rows if d.type.startswith(("deployment.", "release."))]
+    assert types == ["deployment.published", "release.requested", "deployment.promoted", "release.approved",
+                     "deployment.published", "deployment.rolled_back"]  # fmt: skip
+    promoted = next(d.payload["data"] for d in rows if d.type == "deployment.promoted")
+    assert promoted["from_environment"] == "staging" and promoted["request_id"] == req.json()["request"]["id"]
+    assert "evidence" not in json.dumps([d.payload for d in rows])
