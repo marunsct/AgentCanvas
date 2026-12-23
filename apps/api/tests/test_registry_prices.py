@@ -121,9 +121,10 @@ def test_models_that_refuse_sampling_settings_are_not_sent_them():
     from agentcanvas.registry import without_sampling
     from agentcanvas.services.workflows import with_default_model
 
-    _, args = chat_model_args("anthropic:claude-sonnet-5-5", {"temperature": 0, "max_tokens": 900}, {})
+    keys = {"ANTHROPIC_API_KEY": "a-key", "OPENAI_API_KEY": "o-key"}
+    _, args = chat_model_args("anthropic:claude-sonnet-5-5", {"temperature": 0, "max_tokens": 900}, keys)
     assert "temperature" not in args and args["max_tokens"] == 900
-    _, args = chat_model_args("openai:gpt-4.1", {"temperature": 0}, {})
+    _, args = chat_model_args("openai:gpt-4.1", {"temperature": 0}, keys)
     assert args["temperature"] == 0  # a model that takes it keeps it
     _, args = chat_model_args("ollama:llama3.3", {"temperature": 0.3}, {})
     assert args["temperature"] == 0.3
@@ -155,7 +156,7 @@ def test_every_claude_model_refuses_sampling_settings(model):
 
     assert refuses(model)
     assert without_sampling(model, {"temperature": 0, "top_k": 3}) == ({}, ["temperature", "top_k"])
-    _, args = chat_model_args(model, {"temperature": 0.2, "max_tokens": 9}, {})
+    _, args = chat_model_args(model, {"temperature": 0.2, "max_tokens": 9}, {"ANTHROPIC_API_KEY": "a-key"})
     assert "temperature" not in args and args["max_tokens"] == 9
     res = {"id": "r", "type": "model.chat", "name": "m", "config": {"model": model, "temperature": 0}}
     wf = Workflow.model_validate({"id": "wf_s", "name": "s", **GREETER, "resources": [res]})

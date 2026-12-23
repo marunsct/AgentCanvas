@@ -367,6 +367,30 @@ def _local(url: str) -> str:
     return url.replace("localhost", host, 1) if host else url
 
 
+# Other places a provider's SDK finds its key or identity: the variable it also reads, or a config setting that
+# stands in for the key (Azure's Entra ID token, Gemini through Vertex AI's cloud identity).
+OTHER_KEYS: dict[str, tuple[str, ...]] = {"google_genai": ("GEMINI_API_KEY",)}
+KEY_STAND_INS = ("azure_ad_token", "azure_ad_token_provider", "vertexai", "credentials")
+
+
+def has_provider_key(provider: str, params: dict[str, Any], secrets: dict[str, str]) -> bool:
+    """Whether a keyed provider's model has a key: in its config, a project secret or a server variable (its own
+    name or one its SDK also reads), or a setting that replaces the key. True for providers that take no key."""
+    key = PROVIDER_KEYS.get(provider)
+    if key is None or params.get("api_key") or any(params.get(k) for k in KEY_STAND_INS):
+        return True
+    return any(secrets.get(n) or os.environ.get(n) for n in (key, *OTHER_KEYS.get(provider, ())))
+
+
+class MissingKey(ValueError):
+    """A keyed provider's model with no key anywhere (W033 says so before a run)."""
+
+
+def missing_key_message(model: str, key: str) -> str:
+    """The error for a model whose provider's key is nowhere (run errors' help matches its wording)."""
+    return f"model '{model}' needs {key}: add it in Settings > Secrets (or choose a model that is set up here)"
+
+
 def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str]) -> tuple[str, dict[str, Any]]:
     """The `init_chat_model` id and keyword arguments for a model id and its resolved config."""
     provider, _, name = model.partition(":")
@@ -402,6 +426,10 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
         )
     if key and "api_key" not in params and key in secrets:
         params["api_key"] = secrets[key]
+    if key and "api_key" not in params and not has_provider_key(provider, params, secrets):
+        # the SDK would start without a key and fail at the first call with a misleading error (Anthropic's is
+        # "Connection error.", not "no key"), after the run had already begun
+        raise MissingKey(missing_key_message(model, key))
     if provider in ("openai", "azure_openai"):  # the same, for OpenAI at an address of its own (and Azure)
         params.setdefault("stream_usage", True)
     return model, params
@@ -565,12 +593,17 @@ class Resources:
         self, config: dict[str, Any], model: BaseChatModel, backup: Callable[[str], BaseChatModel]
     ) -> BaseChatModel:
         """The model with its block's backup models and answer cache (S26), or the model itself if it has neither."""
-        backups = [str(b) for b in config.get("fallbacks") or [] if b]
+        backups, built = [str(b) for b in config.get("fallbacks") or [] if b], []
+        for b in list(backups):
+            try:
+                built.append(tag_model(backup(b), b))
+            except MissingKey:  # a backup with no key would only fail later, in an outage: left out (W033 says so)
+                backups.remove(b)
         ttl = config.get("cache_ttl")
         if not backups and not ttl:
             return model
         return GatewayModel(
-            models=[model, *(tag_model(backup(b), b) for b in backups)],
+            models=[model, *built],
             names=[str(config["model"]), *backups],
             settings=_config_key(config),
             cache_ttl=ttl,

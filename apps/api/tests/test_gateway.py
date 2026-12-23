@@ -273,7 +273,7 @@ def demo_backups(monkeypatch):
 @pytest.mark.parametrize("framework", ["langchain", "openai_agents"])
 async def test_a_provider_outage_fails_over(app, api_client, demo_backups, framework):
     """S26 exit: a provider outage fails over (on the canvas's own framework and on the SDK)."""
-    res = Resources(secrets={"OPENAI_API_KEY": "k"})
+    res = Resources(secrets={"OPENAI_API_KEY": "k", "ANTHROPIC_API_KEY": "k"})
     app.state.resources_factory = lambda thread_id, wf: res
     config = {"model": "openai:gpt-5-mini", "base_url": DOWN, "api_key": {"$secret": "OPENAI_API_KEY"}, "timeout": 5,
               "fallbacks": ["anthropic:claude-haiku-4-5"]}  # fmt: skip

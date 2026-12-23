@@ -8,6 +8,7 @@ from agentcanvas.adapters.langchain.nodes import (
     OPENAI_COMPATIBLE,
     OPTIONAL_KEYS,
     PROVIDER_KEYS,
+    MissingKey,
     Resources,
     chat_model_args,
 )
@@ -61,6 +62,46 @@ def test_project_secret_named_after_the_provider_is_the_key():
         "api_key": "mine", "stream_usage": True,  # a streamed answer reports its tokens only when asked
     }  # fmt: skip
     assert chat_model_args("ollama:llama3.3", {}, {"OPENAI_API_KEY": "x"}) == ("ollama:llama3.3", {})
+
+
+@pytest.mark.parametrize("model", ["anthropic:claude-haiku-5-5", "openai:gpt-5.5", "groq:llama-3.3-70b-versatile"])
+def test_a_model_without_its_providers_key_says_which_key_and_where(monkeypatch, model):
+    """An Anthropic block with no ANTHROPIC_API_KEY used to start and fail at its first call with
+    "AnthropicConnectionError: Connection error." and a hint about local servers."""
+    key = PROVIDER_KEYS[model.partition(":")[0]]
+    monkeypatch.delenv(key, raising=False)
+    with pytest.raises(MissingKey, match=f"model '{model}' needs {key}: add it in Settings > Secrets"):
+        chat_model_args(model, {}, {})
+    with pytest.raises(MissingKey):
+        Resources().model("m", {"model": model})
+    assert chat_model_args(model, {}, {key: "k"})[1]["api_key"] == "k"  # a project secret
+    monkeypatch.setenv(key, "from-env")
+    assert "api_key" not in chat_model_args(model, {}, {})[1]  # a server variable: the SDK reads it
+
+
+def test_stand_ins_for_a_key_are_accepted(monkeypatch):
+    for var in ("GOOGLE_API_KEY", "GEMINI_API_KEY", "AZURE_OPENAI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    assert chat_model_args("google_genai:gemini-2.5-flash", {}, {"GEMINI_API_KEY": "g"})
+    assert chat_model_args("google_genai:gemini-2.5-flash", {"vertexai": True}, {})
+    assert chat_model_args("azure_openai:gpt-5.5", {"azure_ad_token": "t"}, {})
+    with pytest.raises(MissingKey, match="needs AZURE_OPENAI_API_KEY"):
+        chat_model_args("azure_openai:gpt-5.5", {}, {})
+
+
+def test_an_embedding_model_without_its_key_says_so(monkeypatch):
+    from agentcanvas.adapters.langchain.nodes import knowledge_embedder
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(MissingKey, match="'openai:text-embedding-3-small' needs OPENAI_API_KEY"):
+        knowledge_embedder({"model": "openai:text-embedding-3-small"}, {})
+
+
+def test_a_backup_model_without_its_key_is_left_out(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    res = Resources(secrets={"OPENAI_API_KEY": "k"})
+    model = res.model("m", {"model": "openai:gpt-5.5", "fallbacks": ["anthropic:claude-haiku-5-5"]})
+    assert type(model).__name__ == "ChatOpenAI"  # no gateway: its only backup could never answer
 
 
 def test_openai_compatible_local_servers():
