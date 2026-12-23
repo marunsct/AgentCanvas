@@ -29,12 +29,12 @@ from agentcanvas.services import oauth
 router = APIRouter(tags=["connectors"])
 
 
-class ConnectionState(BaseModel):
+class ConnectorConnectionState(BaseModel):
     you: str | None = Field(None, description="your connection: 'active', 'reconnect', or null (none)")
     service: str | None = Field(None, description="the organisation's service connection, likewise")
 
 
-class OrgState(BaseModel):
+class ConnectorOrgState(BaseModel):
     enabled: bool = Field(description="an admin switched it on for this organisation")
     params: dict[str, str] = Field(description="the organisation's settings for it (a subdomain, say)")
     has_client: bool = Field(description="OAuth: an admin entered the client id and secret of the provider's app")
@@ -51,16 +51,16 @@ class ConnectorSummary(BaseModel):
     actions: list[dict[str, Any]] = Field(description="name, title, effect (read or write)")
     triggers: list[dict[str, Any]]
     knowledge: bool
-    org: OrgState
-    connection: ConnectionState
+    org: ConnectorOrgState
+    connection: ConnectorConnectionState
 
 
-class CatalogueOut(BaseModel):
+class ConnectorCatalogueOut(BaseModel):
     enabled: bool = Field(description="false: business connectors are switched off on this server")
     connectors: list[ConnectorSummary]
 
 
-class ParamOut(BaseModel):
+class ConnectorParamOut(BaseModel):
     name: str
     title: str
     description: str
@@ -69,7 +69,7 @@ class ParamOut(BaseModel):
 
 
 class ConnectorDetail(ConnectorSummary):
-    params: list[ParamOut]
+    params: list[ConnectorParamOut]
     scopes: list[str] = Field(description="OAuth: what it asks for at sign-in")
     auth_help: str = Field(description="where to make the OAuth app or the key")
     redirect_uri: str | None = Field(description="OAuth: the redirect address to register at the provider")
@@ -87,34 +87,34 @@ class OrgConnectorIn(BaseModel):
     )
 
 
-class ConnectIn(BaseModel):
+class ConnectorConnectIn(BaseModel):
     service: bool = Field(False, description="connect the organisation's service identity (admins) instead of you")
     return_to: str = Field("/", max_length=500, description="the page of this app to come back to")
 
 
-class CredentialsIn(BaseModel):
+class ConnectorCredentialsIn(BaseModel):
     service: bool = Field(False, description="the organisation's service identity (admins) instead of you")
     api_key: str | None = Field(None, max_length=4000, description="for a connector that takes a key")
     username: str | None = Field(None, max_length=500, description="for a connector that takes a user name")
     password: str | None = Field(None, max_length=4000)
 
 
-class TestIn(BaseModel):
+class ConnectorTestIn(BaseModel):
     service: bool = False
 
 
-class TestOut(BaseModel):
+class ConnectorTestOut(BaseModel):
     ok: bool
     detail: str
 
 
-class TryIn(BaseModel):
+class ConnectorTryIn(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
     service: bool = Field(False, description="sign with the service connection (admins) instead of yours")
     send: bool = Field(False, description="false: show the request without sending it; true: send it")
 
 
-class TryOut(BaseModel):
+class ConnectorTryOut(BaseModel):
     request: dict[str, Any] = Field(description="what is (or would be) sent, the credential left out")
     result: dict[str, Any] | None = Field(None, description="the action's result, when it was sent")
 
@@ -135,7 +135,7 @@ async def _rows(session: AsyncSession, org_id: str) -> dict[str, OrgConnector]:
 
 async def _org_state(
     request: Request, session: AsyncSession, org_id: str, m: Manifest, row: OrgConnector | None
-) -> OrgState:
+) -> ConnectorOrgState:
     params = dict(row.params or {}) if row else {}
     has_client = False
     if isinstance(m.auth, OAuth2):
@@ -143,7 +143,7 @@ async def _org_state(
             has_client = await auth.client_row(request.app.state.oauth, session, org_id, m, params) is not None
         except Exception:  # noqa: BLE001 - a template needing a setting not given yet: no client either
             has_client = False
-    return OrgState(enabled=bool(row and row.enabled), params=params, has_client=has_client)
+    return ConnectorOrgState(enabled=bool(row and row.enabled), params=params, has_client=has_client)
 
 
 async def _summary(
@@ -152,21 +152,21 @@ async def _summary(
 ) -> dict[str, Any]:  # fmt: skip
     return {
         **m.summary(), "org": await _org_state(request, session, user.org_id, m, row),
-        "connection": ConnectionState(**states.get(m.id, {})),
+        "connection": ConnectorConnectionState(**states.get(m.id, {})),
     }  # fmt: skip
 
 
-@router.get("/connectors", response_model=CatalogueOut)
+@router.get("/connectors", response_model=ConnectorCatalogueOut)
 async def list_connectors(
     request: Request, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
-) -> CatalogueOut:
+) -> ConnectorCatalogueOut:
     """The business connectors this server ships, with this organisation's set-up and your connection to each."""
     if not request.app.state.settings.connectors_enabled:
-        return CatalogueOut(enabled=False, connectors=[])
+        return ConnectorCatalogueOut(enabled=False, connectors=[])
     rows = await _rows(session, user.org_id)
     states = await auth.states(session, user.org_id, user.id)
     out = [await _summary(request, session, user, m, rows.get(m.id), states) for m in connectors.catalogue()]
-    return CatalogueOut(enabled=True, connectors=[ConnectorSummary(**c) for c in out])
+    return ConnectorCatalogueOut(enabled=True, connectors=[ConnectorSummary(**c) for c in out])
 
 
 async def _detail(request: Request, session: AsyncSession, user: CurrentUser, connector_id: str) -> ConnectorDetail:
@@ -176,7 +176,7 @@ async def _detail(request: Request, session: AsyncSession, user: CurrentUser, co
     oauth2 = isinstance(m.auth, OAuth2)
     return ConnectorDetail(
         **await _summary(request, session, user, m, row, states),
-        params=[ParamOut(name=p.name, title=p.title, description=p.description, example=p.example,
+        params=[ConnectorParamOut(name=p.name, title=p.title, description=p.description, example=p.example,
                          required=p.required) for p in m.params],
         scopes=m.scopes(), auth_help=m.auth.help,
         redirect_uri=request.app.state.oauth.redirect_uri if oauth2 else None, allowed_hosts=m.allowed_hosts,
@@ -245,7 +245,7 @@ def _service(user: CurrentUser, service: bool) -> None:
 @router.post("/connectors/{connector_id}/authorize", response_model=AuthorizeOut)
 async def authorize_connector(
     connector_id: str,
-    body: ConnectIn,
+    body: ConnectorConnectIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
@@ -268,14 +268,14 @@ async def authorize_connector(
     )  # fmt: skip
 
 
-@router.put("/connectors/{connector_id}/credentials", response_model=ConnectionState)
+@router.put("/connectors/{connector_id}/credentials", response_model=ConnectorConnectionState)
 async def put_credentials(
     connector_id: str,
-    body: CredentialsIn,
+    body: ConnectorCredentialsIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
-) -> ConnectionState:
+) -> ConnectorConnectionState:
     """Connect a connector that takes a key (or a user name and password): yours, or (admins) the organisation's
     service connection. Kept encrypted; never shown again."""
     _settings_on(request)
@@ -299,31 +299,32 @@ async def put_credentials(
     note(request, target=f"connector={connector_id}", service=body.service)
     await connectors.after_connect(row)
     states = await auth.states(session, user.org_id, user.id)
-    return ConnectionState(**states.get(connector_id, {}))
+    return ConnectorConnectionState(**states.get(connector_id, {}))
 
 
-@router.post("/connectors/{connector_id}/test", response_model=TestOut)
+@router.post("/connectors/{connector_id}/test", response_model=ConnectorTestOut)
 async def test_connector(
     connector_id: str,
-    body: TestIn,
+    body: ConnectorTestIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
-) -> TestOut:
+) -> ConnectorTestOut:
     """Check a connection works, with the connector's own read-only test call: yours, or (admins) the service's."""
     _settings_on(request)
     _service(user, body.service)
     with connectors.acting_as(user.org_id, user.id, service_ok=user.role == "admin"):
-        return TestOut(**await connectors.test_connection(connector_id, "service" if body.service else "starter"))
+        found = await connectors.test_connection(connector_id, "service" if body.service else "starter")
+    return ConnectorTestOut(**found)
 
 
-@router.post("/connectors/{connector_id}/actions/{action}/try", response_model=TryOut)
+@router.post("/connectors/{connector_id}/actions/{action}/try", response_model=ConnectorTryOut)
 async def try_action(
     connector_id: str,
     action: str,
-    body: TryIn,
+    body: ConnectorTryIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
-) -> TryOut:
+) -> ConnectorTryOut:
     """Try an action while building: the request it would send, and with `send` its result. A write action is
     really carried out when sent."""
     _settings_on(request)
@@ -331,9 +332,9 @@ async def try_action(
     with connectors.acting_as(user.org_id, user.id, service_ok=user.role == "admin"):
         shown = await connectors.preview(connector_id, action, body.args)
         if not body.send:
-            return TryOut(request=shown, result=None)
+            return ConnectorTryOut(request=shown, result=None)
         result = await connectors.execute(
             connector_id, action, body.args, "service" if body.service else "starter", max_items=50
         )
     note(request, target=f"connector={connector_id}", action=action, service=body.service)
-    return TryOut(request=shown, result=result)
+    return ConnectorTryOut(request=shown, result=result)
