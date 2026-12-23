@@ -54,6 +54,28 @@ END
 $$;
 
 --
+-- Name: audit_purge_org(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_purge_org(p_org text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    v_rows integer;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.organization WHERE id = p_org AND deleted_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'audit_purge_org: organisation % is not deleted', p_org;
+    END IF;
+    DELETE FROM public.audit_log
+        WHERE org_id = p_org AND action NOT IN ('delete_organization', 'purge_organization');
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    DELETE FROM public.audit_anchor WHERE org_id = p_org;
+    RETURN v_rows;
+END
+$$;
+
+--
 -- Name: a2a_reply; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -891,6 +913,7 @@ CREATE TABLE public.oauth_connection (
     created_by text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    meta jsonb,
     CONSTRAINT oauth_connection_status CHECK ((status = ANY (ARRAY['active'::text, 'reconnect'::text])))
 );
 
@@ -914,7 +937,9 @@ CREATE TABLE public.oauth_flow (
     iss_in_response boolean DEFAULT false NOT NULL,
     verifier_enc bytea NOT NULL,
     return_to text DEFAULT '/'::text NOT NULL,
-    expires_at timestamp with time zone NOT NULL
+    expires_at timestamp with time zone NOT NULL,
+    send_resource boolean DEFAULT true NOT NULL,
+    meta jsonb
 );
 
 ALTER TABLE ONLY public.oauth_flow FORCE ROW LEVEL SECURITY;
@@ -938,6 +963,23 @@ CREATE TABLE public.online_evaluator (
 );
 
 ALTER TABLE ONLY public.online_evaluator FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: org_connector; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.org_connector (
+    org_id character varying NOT NULL,
+    connector_id text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    params jsonb DEFAULT '{}'::jsonb NOT NULL,
+    manifest jsonb,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.org_connector FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: org_data_key; Type: TABLE; Schema: public; Owner: -
@@ -1957,6 +1999,13 @@ ALTER TABLE ONLY public.online_evaluator
     ADD CONSTRAINT online_evaluator_pkey PRIMARY KEY (id);
 
 --
+-- Name: org_connector org_connector_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_connector
+    ADD CONSTRAINT org_connector_pkey PRIMARY KEY (org_id, connector_id);
+
+--
 -- Name: org_data_key org_data_key_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2144,7 +2193,6 @@ ALTER TABLE ONLY public.run_search
 
 ALTER TABLE ONLY public.run_search
     ADD CONSTRAINT run_search_run_id_key UNIQUE (run_id);
-
 --
 -- Name: scim_group_member scim_group_member_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
@@ -2634,6 +2682,12 @@ CREATE INDEX knowledge_chunk_tsv ON public.knowledge_chunk USING gin (tsv);
 --
 
 CREATE INDEX matura_role_grant_subject ON public.matura_role_grant USING btree (tenant_id, subject_id) WHERE (status = 'active'::text);
+
+--
+-- Name: membership_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX membership_user_idx ON public.membership USING btree (user_id);
 
 --
 -- Name: model_spend_hour_idx; Type: INDEX; Schema: public; Owner: -
@@ -3236,6 +3290,13 @@ ALTER TABLE ONLY public.online_evaluator
 
 ALTER TABLE ONLY public.online_evaluator
     ADD CONSTRAINT online_evaluator_evaluator_id_fkey FOREIGN KEY (evaluator_id) REFERENCES public.evaluator(id) ON DELETE CASCADE;
+
+--
+-- Name: org_connector org_connector_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_connector
+    ADD CONSTRAINT org_connector_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
 
 --
 -- Name: org_data_key org_data_key_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -3857,6 +3918,12 @@ CREATE POLICY agentcanvas_tenant ON public.online_evaluator USING (((current_set
   WHERE ((p.id)::text = (online_evaluator.deployment_id)::text)))));
 
 --
+-- Name: org_connector agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.org_connector USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: org_data_key agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4253,6 +4320,12 @@ ALTER TABLE public.oauth_flow ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.online_evaluator ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: org_connector; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.org_connector ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: org_data_key; Type: ROW SECURITY; Schema: public; Owner: -
