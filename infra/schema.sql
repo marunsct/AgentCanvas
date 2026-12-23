@@ -382,6 +382,37 @@ CREATE TABLE public.cost_alert (
 ALTER TABLE ONLY public.cost_alert FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: data_row; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.data_row (
+    id character varying NOT NULL,
+    table_id character varying NOT NULL,
+    "values" jsonb NOT NULL,
+    run_id text,
+    step text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.data_row FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: data_table; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.data_table (
+    id character varying NOT NULL,
+    project_id character varying NOT NULL,
+    name text NOT NULL,
+    columns jsonb NOT NULL,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.data_table FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: dataset; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1929,6 +1960,27 @@ ALTER TABLE ONLY public.cost_alert
     ADD CONSTRAINT cost_alert_pkey PRIMARY KEY (id);
 
 --
+-- Name: data_row data_row_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.data_row
+    ADD CONSTRAINT data_row_pkey PRIMARY KEY (id);
+
+--
+-- Name: data_table data_table_name; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.data_table
+    ADD CONSTRAINT data_table_name UNIQUE (project_id, name);
+
+--
+-- Name: data_table data_table_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.data_table
+    ADD CONSTRAINT data_table_pkey PRIMARY KEY (id);
+
+--
 -- Name: dataset dataset_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2703,6 +2755,12 @@ CREATE UNIQUE INDEX copilot_conversation_open_once ON public.copilot_conversatio
 CREATE INDEX cost_alert_workflow_idx ON public.cost_alert USING btree (workflow_id, created_at);
 
 --
+-- Name: data_row_table_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX data_row_table_idx ON public.data_row USING btree (table_id, created_at);
+
+--
 -- Name: deployment_key_deployment_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3392,6 +3450,27 @@ ALTER TABLE ONLY public.copilot_conversation
 
 ALTER TABLE ONLY public.cost_alert
     ADD CONSTRAINT cost_alert_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.workflow(id) ON DELETE CASCADE;
+
+--
+-- Name: data_row data_row_table_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.data_row
+    ADD CONSTRAINT data_row_table_id_fkey FOREIGN KEY (table_id) REFERENCES public.data_table(id) ON DELETE CASCADE;
+
+--
+-- Name: data_table data_table_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.data_table
+    ADD CONSTRAINT data_table_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: data_table data_table_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.data_table
+    ADD CONSTRAINT data_table_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
 -- Name: dataset dataset_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4293,6 +4372,22 @@ CREATE POLICY agentcanvas_tenant ON public.cost_alert USING (((current_setting('
   WHERE ((p.id)::text = (cost_alert.workflow_id)::text)))));
 
 --
+-- Name: data_row agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.data_row USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.data_table p
+  WHERE ((p.id)::text = (data_row.table_id)::text)))));
+
+--
+-- Name: data_table agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.data_table USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.project p
+  WHERE ((p.id)::text = (data_table.project_id)::text)))));
+
+--
 -- Name: dataset agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4615,7 +4710,6 @@ CREATE POLICY agentcanvas_tenant ON public.run_notify_rule USING (((current_sett
 --
 -- Name: run_score agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
-
 CREATE POLICY agentcanvas_tenant ON public.run_score USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.workflow p
   WHERE ((p.id)::text = (run_score.workflow_id)::text)))));
@@ -4785,6 +4879,18 @@ ALTER TABLE public.copilot_conversation ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.cost_alert ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: data_row; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.data_row ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: data_table; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.data_table ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: dataset; Type: ROW SECURITY; Schema: public; Owner: -

@@ -1417,10 +1417,13 @@ def connector_tools(*, name: str, config: dict[str, Any]) -> list[BaseTool]:
 
 def connector_action_node(
     *, node_id: str, name: str, connector: str, action: str, arguments: dict[str, str] | None = None,
-    identity: str = "starter", output: str | None = None, approve: bool = False,
+    identity: str = "starter", output: str | None = None, approve: bool = False, resources: Any = None,
 ) -> Callable:  # fmt: skip
     """One action of a business app as a step: its fields rendered from the state, an optional approval card first,
-    and the app's answer (an object) saved in `output`."""
+    and the app's answer (an object) saved in `output`. An action that changes something goes through the flow-action
+    provider `connector` (actions.py): a test run previews it ({ok, status: "preview", summary, fields}), a retried run
+    does not repeat it ({ok, status: "duplicate", summary}), and it counts, stops and is audited like Send email."""
+    from agentcanvas.adapters.langchain import actions as acts
     from agentcanvas.connectors import blocks
 
     manifest = blocks.manifest_of(connector)
@@ -1431,23 +1434,38 @@ def connector_action_node(
         if manifest is None or act is None:
             raise RuntimeError(f"'{name}': this server has no business app action '{connector}.{action}'")
         args = blocks.coerce(act.input_schema, {k: render_template(v, state) for k, v in templates.items()})
-        if approve:
+        dry = getattr(resources, "dry_run", None) is not None
+        if approve and not dry:  # a dry run asks nobody (it records what the step would do)
             card = {"app": manifest.title, "action": act.title, "effect": act.effect, "fields": args}
             decision = interrupt({"kind": "approval", "canvas_node_id": node_id, "value": card})
             if isinstance(decision, dict):
                 decision = decision.get("approved")
             if not (decision.strip().lower() in YES_WORDS if isinstance(decision, str) else bool(decision)):
                 return {}  # rejected: the step is skipped
-        try:
-            result = await blocks.run_action(connector, action, args, identity)
-        except Exception as exc:
-            raise RuntimeError(f"'{name}': {manifest.title} ({act.title}) failed: {exc}") from exc
+        result: Any
+        if act.effect == "write":
+            ctx = acts.context(node_id, name, resources)
+            step = {"connector": connector, "action": action, "args": args, "identity": identity}
+            try:
+                done = await acts.perform(blocks.ConnectorAction.kind, step, state, ctx)
+            except acts.ActionRefused:
+                raise
+            except acts.ActionError as exc:
+                raise RuntimeError(f"'{name}': {manifest.title} ({act.title}) failed: {exc}") from exc
+            # sent: the app's answer, as before; a preview or a send not repeated: what happened instead
+            result = done["result"] if done.get("status") == "sent" else done
+        else:
+            try:
+                result = await blocks.run_action(connector, action, args, identity)
+            except Exception as exc:
+                raise RuntimeError(f"'{name}': {manifest.title} ({act.title}) failed: {exc}") from exc
         if not output:
             return {}
         if output == "messages":
             from langchain_core.messages import AIMessage
 
-            return {"messages": [AIMessage(content=blocks.result_text(result), name=name)]}
+            text = result.get("summary") if isinstance(result, dict) and "status" in result and "ok" in result else None
+            return {"messages": [AIMessage(content=text or blocks.result_text(result), name=name)]}
         return {output: result}
 
     run.__name__ = name

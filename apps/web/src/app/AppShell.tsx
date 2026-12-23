@@ -1,7 +1,7 @@
 /** The frame around every page except the editor (which has its own bar and borrows `PersonMenu`): one top bar with
  * the project, the product's pages, Settings and the person's menu, so moving between pages never goes through Home. */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, BookOpen, Brain, ChevronDown, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, Plus, Radio, Settings, Sparkles, User } from "lucide-react";
+import { Activity, BookOpen, Brain, ChevronDown, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, Plus, Radio, Settings, Sparkles, Table2, User } from "lucide-react";
 import { Suspense } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { maturaMode, signInEnabled, signOut, switchOrganisation } from "../api/auth";
@@ -54,6 +54,7 @@ function TopBar() {
           <Inbox {...ICON} /><span className="nav-label">Inbox</span>{pending > 0 && <span className="badge warn" aria-label={`${pending} waiting`}>{pending}</span>}
         </NavLink>
         {link("/knowledge", "Knowledge", <BookOpen {...ICON} />, "knowledge-link")}
+        {link("/tables", "Tables", <Table2 {...ICON} />, "tables-link")}
         {link("/memory", "Memory", <Brain {...ICON} />, "memory-link")}
         {link("/workspace", "Workspace", <FolderCode {...ICON} />, "workspace-link")}
         {link("/events", "Events", <Radio {...ICON} />, "events-link")}

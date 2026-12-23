@@ -53,6 +53,7 @@ from agentcanvas.api.v1 import (
     setup,
     share,
     system_record,
+    tables,
     tokens,
     tools,
     traces,
@@ -88,6 +89,7 @@ signed_in.include_router(files.router)
 signed_in.include_router(workspace.router)
 signed_in.include_router(secrets.router)
 signed_in.include_router(action_connections.router)
+signed_in.include_router(tables.router)
 signed_in.include_router(setup.router)
 signed_in.include_router(playground.router)
 signed_in.include_router(events.router)

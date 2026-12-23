@@ -10,6 +10,7 @@ import { apiFetch } from "../api/client";
 import type { ActionConnectionOut } from "../api/generated";
 import { PROJECT_ID } from "../api/queries";
 import { useEditor } from "../editor/store";
+import { useTables } from "../tables/tables";
 
 export const ACTION_CONNECTIONS = ["action-connections", PROJECT_ID] as const;
 
@@ -24,6 +25,8 @@ export function useActionConnections() {
 const WITHOUT: Record<string, string> = {
   "action.email": "— the server's mail server —",
   "action.http": "— no sign-in —",
+  "action.message": "— choose where to post —",
+  "action.add_row": "— the table above —",
 };
 
 /** A step's connection: one of the project's that this kind of step can use (a name none has stays, marked). */
@@ -49,6 +52,26 @@ export function ActionConnectionWidget(props: WidgetProps) {
       {list.data && usable.length === 0 && (
         <p className="small muted">No connections yet: add one in <Link to="/settings/action-connections">Settings › Connections</Link>.</p>
       )}
+    </>
+  );
+}
+
+/** An Add row step's table: one of the project's, or a new name (made with the step's first row). */
+export function DataTableWidget(props: WidgetProps) {
+  const { id, value, onChange, disabled, readonly } = props;
+  const list = useTables();
+  const name = typeof value === "string" ? value : "";
+  const known = !name || !list.data || list.data.some((t) => t.name === name);
+  const listId = `${id}-tables`;
+  return (
+    <>
+      <input id={id} list={listId} value={name} disabled={disabled || readonly} placeholder="Leads"
+        onChange={(e) => onChange(e.target.value || undefined)} />
+      <datalist id={listId}>
+        {(list.data ?? []).map((t) => <option key={t.id} value={t.name}>{`${t.rows} rows`}</option>)}
+      </datalist>
+      {!known && <p className="small muted">A new table: the first row a live run adds makes it.</p>}
+      <p className="small muted">See the rows in <Link to="/tables">Tables</Link>.</p>
     </>
   );
 }

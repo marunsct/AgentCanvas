@@ -1,5 +1,7 @@
-"""Flow steps that act (HELP-1a): call a web API (`action.http`) and send an e-mail (`action.email`); later, through
-providers registered the same way, post a message and add a row (HELP-1b) and act in an app connector (COMP-3).
+"""Flow steps that act (HELP-1a, HELP-1b): call a web API (`action.http`), send an e-mail (`action.email`), post a
+message to Slack, Teams or a webhook (`action.message`) and add a row to a table (`action.add_row`); app connectors
+(COMP-3) register their own provider the same way (connectors/blocks.py), so a business app step gets the same
+guarantees.
 
 A step names its kind of action; the `ActionProvider` registered for that kind turns the step's settings and the
 run's data into what to send (`prepare`), and sends it (`send`). Everything around the send is the same for every
@@ -16,8 +18,9 @@ provider (`perform`):
 - **Audit.** Each live action (sent, refused or failed) is recorded by the gateway: the server's audit log.
 
 The `ActionGateway` is where a step finds its connections and claims its sends. The server's
-(`services/actions.py`) keeps them in the database, encrypted; `LocalActions`, used by an exported app, reads them
-from the environment (`AGENTCANVAS_CONNECTION_<NAME>`, JSON `{"kind", "config", "secret"}`).
+(`services/actions.py`) keeps them in the database, encrypted, and keeps the project's tables; `LocalActions`, used by
+an exported app, reads them from the environment (`AGENTCANVAS_CONNECTION_<NAME>`, JSON `{"kind", "config",
+"secret"}`) and keeps a table as a CSV file (`AGENTCANVAS_TABLES_DIR`, default `tables`).
 
 This module is shipped with exported apps: it imports nothing from the server.
 """
@@ -32,6 +35,7 @@ import re
 import smtplib
 import socket
 import ssl
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -55,7 +59,12 @@ EMAIL = re.compile(r"^[^@\s,;<>\"]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 WHOLE_FIELD = re.compile(r"^\s*\{\{\s*state\.([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*\}\}\s*$")
 
 # node type -> the provider kind it uses (COMP-3's connector actions register theirs with `register_type`)
-ACTION_TYPES: dict[str, str] = {"action.http": "http", "action.email": "email"}
+ACTION_TYPES: dict[str, str] = {
+    "action.http": "http",
+    "action.email": "email",
+    "action.message": "message",
+    "action.add_row": "row",
+}
 
 
 def is_action(node_type: str) -> bool:
@@ -207,6 +216,11 @@ class ActionGateway:
     async def record(self, entry: dict[str, Any]) -> None:
         """Keep what a live action did (the server: its audit log)."""
 
+    async def add_row(self, table: str, row: dict[str, str], ctx: ActionContext) -> dict[str, Any]:
+        """Add a row (column -> text) to the table named `table`, made on its first row; returns {table, row_id}.
+        Raise `ActionError` (nothing added) when it cannot."""
+        raise ActionError("this app keeps no tables: send the row to a webhook connection instead")
+
 
 class LocalActions(ActionGateway):
     """An exported app's gateway: connections from `AGENTCANVAS_CONNECTION_<NAME>` (JSON {"kind", "config",
@@ -250,6 +264,57 @@ class LocalActions(ActionGateway):
             "password": self.env.get("AGENTCANVAS_SMTP_PASSWORD"),
             "from": sender,
         }
+
+    async def add_row(self, table: str, row: dict[str, str], ctx: ActionContext) -> dict[str, Any]:
+        """An exported app keeps a table as a CSV file in AGENTCANVAS_TABLES_DIR (default `tables`)."""
+        from pathlib import Path
+
+        folder = Path(self.env.get("AGENTCANVAS_TABLES_DIR") or "tables")
+        path = folder / (re.sub(r"[^A-Za-z0-9_.-]", "_", table).strip("._") or "table")
+        path = path.with_name(path.name + ".csv")
+        row_id = hashlib.sha256(f"{table}\x1f{time.time_ns()}\x1f{id(row)}".encode()).hexdigest()[:20]
+        try:
+            await asyncio.to_thread(append_csv, path, row)
+        except OSError as exc:
+            raise ActionError(f"could not write the table '{table}' ({path}): {exc.strerror or exc}") from None
+        return {"table": table, "row_id": row_id}
+
+
+_CSV_LOCK = threading.Lock()
+
+
+def csv_safe(text: str) -> str:
+    """A cell as a spreadsheet opens it safely: text that a spreadsheet would run as a formula starts with '."""
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def append_csv(path: Any, row: dict[str, str]) -> None:
+    """Append `row` to the CSV file at `path`; a column it does not have yet widens the file (rewritten)."""
+    import csv
+
+    with _CSV_LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        header: list[str] = []
+        if path.exists():
+            with path.open(newline="", encoding="utf-8") as f:
+                header = next(csv.reader(f), [])
+        new = [c for c in row if c not in header]
+        if header and new:  # a wider table: write it again with the new columns
+            with path.open(newline="", encoding="utf-8") as f:
+                kept = list(csv.DictReader(f))
+            header += new
+            tmp = path.with_name(path.name + ".tmp")
+            with tmp.open("w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=header)
+                w.writeheader()
+                w.writerows(kept)
+            tmp.replace(path)
+        elif not header:
+            header = list(row)
+            with path.open("w", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerow(header)
+        with path.open("a", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, fieldnames=header).writerow({k: csv_safe(v) for k, v in row.items()})
 
 
 @dataclass
@@ -389,7 +454,7 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
     return {"ok": True, "status": "sent", "summary": prepared.summary[:1].upper() + prepared.summary[1:], **detail}
 
 
-AUDITED = ("status_code", "message_id", "recipients")
+AUDITED = ("status_code", "message_id", "recipients", "channel", "ts", "table", "row_id")
 
 
 def action_node(
@@ -402,19 +467,7 @@ def action_node(
     on_error: OnError = config.get("on_error") or "stop"
 
     async def run(state: Any) -> dict[str, Any]:
-        cfg = _run_config()
-        configurable = cfg.get("configurable") or {}
-        gateway = getattr(resources, "actions", None) or _local(resources)
-        ctx = ActionContext(
-            node_id=node_id,
-            name=name,
-            gateway=gateway,
-            mode=run_mode(resources, cfg),
-            run_id=(cfg.get("metadata") or {}).get("run_id"),
-            thread_id=configurable.get("thread_id"),
-            task=configurable.get("checkpoint_ns") or configurable.get("__pregel_task_id"),
-            files=getattr(resources, "files", None),
-        )
+        ctx = context(node_id, name, resources)
         try:
             result = await perform(kind, config, state, ctx)
         except ActionRefused:
@@ -427,6 +480,23 @@ def action_node(
 
     run.__name__ = name
     return run
+
+
+def context(node_id: str, name: str, resources: Any) -> ActionContext:
+    """The surroundings of one step that acts, inside a graph run: its gateway, mode, run and task."""
+    cfg = _run_config()
+    configurable = cfg.get("configurable") or {}
+    return ActionContext(
+        node_id=node_id,
+        name=name,
+        gateway=getattr(resources, "actions", None) or _local(resources),
+        mode=run_mode(resources, cfg),
+        # the server's run id; an exported app's ("ac_run"): a run's cap counts that run's actions, not the process's
+        run_id=(cfg.get("metadata") or {}).get("run_id") or (cfg.get("metadata") or {}).get("ac_run"),
+        thread_id=configurable.get("thread_id"),
+        task=configurable.get("checkpoint_ns") or configurable.get("__pregel_task_id"),
+        files=getattr(resources, "files", None),
+    )
 
 
 _LOCAL: dict[int, LocalActions] = {}
@@ -922,5 +992,339 @@ async def test_smtp(server: dict[str, Any], *, public_only: bool) -> None:
     await asyncio.to_thread(check)
 
 
+# ------------------------------------------------------------------------------------ requests to a service ----
+NOT_SENT = (400, 401, 403, 404, 405, 410, 413, 415, 422, 429)  # answers that say the request was not taken
+
+
+async def post_json(
+    ctx: ActionContext,
+    url: str,
+    body: Any,
+    *,
+    allowed: Sequence[str],
+    headers: dict[str, str] | None = None,
+    private_ok: bool = False,
+    timeout: float = 20.0,
+) -> Any:
+    """POST `body` as JSON through the flow's checked HTTP path (`nodes.http_request`: pinned address, no redirects,
+    capped answer). Errors name the host only: a webhook's address is its secret."""
+    import httpx
+
+    from agentcanvas.adapters.langchain.nodes import ToolException, http_request
+
+    host = urlsplit(url).hostname or "the service"
+    try:
+        answer = await http_request(
+            "POST",
+            url,
+            allowed=allowed,
+            who=f"'{ctx.name}'",
+            headers={"Content-Type": "application/json; charset=utf-8", **(headers or {})},
+            content=json.dumps(body, ensure_ascii=False, default=str).encode(),
+            private_ok=private_ok and not ctx.gateway.public_only,
+            timeout=timeout,
+            max_bytes=MAX_RESPONSE_CHARS,
+            transport=ctx.gateway.transport,
+        )
+    except ToolException as exc:  # refused before connecting
+        raise ActionError(str(exc), sent=False) from None
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        raise ActionError(f"could not reach {host}: {type(exc).__name__}", sent=False) from None
+    except httpx.HTTPError as exc:  # the request may have arrived
+        raise ActionError(
+            f"{host} did not answer in time or broke off ({type(exc).__name__}); it may have received it", sent=None
+        ) from None
+    if answer.status_code >= 400:
+        raise ActionError(
+            f"{host} answered HTTP {answer.status_code}: {answer.text(300)}",
+            sent=False if answer.status_code in NOT_SENT else None,
+        )
+    return answer
+
+
+def webhook_of(connection: Connection) -> tuple[str, str, dict[str, str]]:
+    """A webhook connection's address, host and sign-in header (its optional token, as a bearer token)."""
+    url = str(connection.secret.get("url") or "")
+    parts = urlsplit(url)
+    if parts.scheme not in ("https", "http") or not parts.hostname:
+        raise ActionError(f"the connection '{connection.name}' has no web address: enter it in Settings > Connections")
+    if parts.scheme == "http" and not connection.config.get("allow_private_network"):
+        raise ActionRefused(f"the connection '{connection.name}' has a plain http address: use its https address")
+    token = str(connection.secret.get("token") or "")
+    return url, parts.hostname, ({"Authorization": f"Bearer {token}"} if token else {})
+
+
+# ------------------------------------------------------------------------------------------- Post message ----
+# (the same hosts as services/notifier.py's; this module imports nothing from the server)
+SLACK_HOSTS = ("hooks.slack.com", "hooks.slack-gov.com")
+SLACK_API = "https://slack.com/api/chat.postMessage"
+# Teams "Workflows" webhooks (Power Automate), and the older Office 365 connector addresses
+TEAMS_HOSTS = ("logic.azure.com", "api.powerplatform.com", "webhook.office.com")
+MESSAGE_KINDS = ("slack_webhook", "slack_bot", "teams_webhook", "webhook")
+MAX_MESSAGE_CHARS = 25_000  # a Teams card is at most 28 KB
+MAX_DETAILS = 25
+SLACK_CHANNEL = re.compile(r"^[#@]?[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+SLACK_TS = re.compile(r"^\d{1,12}\.\d{1,9}$")
+SLACK_ERRORS = {
+    "not_in_channel": "the bot is not in that channel: invite it first (in Slack: /invite @your-bot)",
+    "channel_not_found": "Slack has no channel by that name that the bot can see: check it, or use its ID (C0…)",
+    "invalid_auth": "Slack did not accept the bot token: enter it again in Settings > Connections",
+    "not_authed": "Slack did not accept the bot token: enter it again in Settings > Connections",
+    "token_revoked": "the bot token was revoked: enter a new one in Settings > Connections",
+    "account_inactive": "the bot's Slack account is deactivated",
+    "missing_scope": "the Slack app needs the chat:write permission (scope): add it and reinstall the app",
+    "is_archived": "that channel is archived",
+    "msg_too_long": "the message is too long for Slack",
+    "ratelimited": "Slack asked to slow down: try again in a minute",
+}
+
+
+def slack_escape(text: str) -> str:
+    """Text from the run cannot mention @channel or make disguised links in Slack."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+class _SlackText(str):
+    """A text of the run's data, escaped for Slack; `.content` gives it too (a message's text, as in templates)."""
+
+    @property
+    def content(self) -> str:
+        return str(self)
+
+
+def _escaped(value: Any) -> Any:
+    if hasattr(value, "content") and hasattr(value, "type"):  # a message: its text
+        content = value.content
+        return _SlackText(slack_escape(content if isinstance(content, str) else json.dumps(content, default=str)))
+    if isinstance(value, str):
+        return _SlackText(slack_escape(value))
+    if isinstance(value, dict):
+        return {str(k): _escaped(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_escaped(v) for v in value]
+    if hasattr(value, "model_dump"):
+        return _escaped(value.model_dump())
+    return value
+
+
+def _as_text(value: Any) -> str:
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+class MessageAction(ActionProvider):
+    """Post a message (a title, text, details and a button) to Slack (an incoming webhook, or a bot in a channel),
+    Microsoft Teams (a Workflows webhook: an Adaptive Card) or any webhook (JSON)."""
+
+    kind, label = "message", "Post a message"
+    connection_kinds = MESSAGE_KINDS
+    connection_required = True
+
+    def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:
+        connection = str(config.get("connection") or "").strip()
+        if not connection:
+            raise ActionError(f"'{ctx.name}': choose where to post (a Slack, Teams or webhook connection)")
+
+        def render(data: Any) -> dict[str, Any]:
+            details = {k: _cut(_as_text(v), 2000) for k, v in _pairs(config, "fields", data).items()}
+            return {
+                "title": _cut(" ".join(text_of(config.get("title") or "", data).split()), 250),
+                "text": _cut(text_of(config.get("text") or "", data).strip(), MAX_MESSAGE_CHARS),
+                "fields": dict(list(details.items())[:MAX_DETAILS]),
+            }
+
+        plain = render(state)
+        if not plain["text"] and not plain["title"]:
+            raise ActionError(f"'{ctx.name}': nothing to post (the Message is empty)")
+        data = {str(k): _escaped(v) for k, v in state.items()} if hasattr(state, "items") else state
+        slack = render(data)  # what the run wrote cannot @mention everyone or hide a link in Slack
+        link = text_of(config.get("link_url") or "", state).strip()
+        if link:
+            parts = urlsplit(link)
+            if parts.scheme not in ("https", "http") or not parts.hostname:
+                raise ActionError(f"'{ctx.name}': the button's link '{link[:200]}' is not a web address (https://…)")
+        label = _cut(" ".join(str(config.get("link_label") or "Open").split()), 75) or "Open"
+        channel = text_of(config.get("channel") or "", state).strip()
+        if channel and not SLACK_CHANNEL.match(channel):
+            raise ActionError(f"'{ctx.name}': '{channel[:100]}' is not a Slack channel (#support, or its ID C0…)")
+        thread = text_of(config.get("thread") or "", state).strip()
+        if thread and not SLACK_TS.match(thread):
+            raise ActionError(f"'{ctx.name}': '{thread[:100]}' is not a Slack message's ts (e.g. 1712345678.000100)")
+        about = plain["title"] or plain["text"]
+        return Prepared(
+            params={"plain": plain, "slack": slack, "link": link, "label": label, "channel": channel, "thread": thread},
+            shown=shown(
+                {
+                    **plain,
+                    **({"button": {"label": label, "link": link}} if link else {}),
+                    **({"channel": channel} if channel else {}),
+                    **({"thread": thread} if thread else {}),
+                }
+            ),
+            summary=f"post a message to '{connection}'{f' ({channel})' if channel else ''}: “{_cut(about, 80)}”",
+            connection=connection,
+        )
+
+    def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
+        return {"channel": None, "ts": None, "message": prepared.shown}
+
+    async def send(self, prepared: Prepared, connection: Connection | None, ctx: ActionContext) -> dict[str, Any]:
+        if connection is None:  # pragma: no cover - `perform` refuses a missing connection first
+            raise ActionError(f"'{ctx.name}' has no connection to post through")
+        p = prepared.params
+        if connection.kind == "slack_webhook":
+            url = str(connection.secret.get("url") or "")
+            parts = urlsplit(url)
+            if parts.scheme != "https" or parts.hostname not in SLACK_HOSTS or not parts.path.startswith("/services/"):
+                raise ActionRefused(f"the connection '{connection.name}' is not a Slack incoming webhook address")
+            answer = await post_json(ctx, url, slack_payload(p), allowed=[parts.hostname])
+            return {"status_code": answer.status_code}
+        if connection.kind == "slack_bot":
+            token = str(connection.secret.get("token") or "")
+            if not token:
+                raise ActionError(f"the connection '{connection.name}' has no bot token: enter it in Settings")
+            channel = p["channel"] or str(connection.config.get("channel") or "")
+            if not channel:
+                raise ActionError(f"'{ctx.name}': say which Slack channel to post in (on the step or its connection)")
+            body = {**slack_payload(p), "channel": channel, "unfurl_links": False}
+            if p["thread"]:
+                body["thread_ts"] = p["thread"]
+            answer = await post_json(
+                ctx, SLACK_API, body, allowed=["slack.com"], headers={"Authorization": f"Bearer {token}"}
+            )
+            try:
+                got = json.loads(answer.text())
+            except ValueError:
+                raise ActionError("Slack's answer was not JSON; the message may have been posted", sent=None) from None
+            if not got.get("ok"):
+                why = str(got.get("error") or "unknown_error")
+                raise ActionError(f"Slack: {SLACK_ERRORS.get(why, why)}", sent=False)
+            return {"channel": got.get("channel"), "ts": got.get("ts")}
+        if connection.kind == "teams_webhook":
+            url = str(connection.secret.get("url") or "")
+            parts = urlsplit(url)
+            if parts.scheme != "https" or not _host_allowed(parts.hostname or "", TEAMS_HOSTS):
+                raise ActionRefused(f"the connection '{connection.name}' is not a Teams workflow webhook address")
+            answer = await post_json(ctx, url, teams_card(p), allowed=[parts.hostname or ""])
+            return {"status_code": answer.status_code}
+        url, host, headers = webhook_of(connection)
+        body = {
+            **p["plain"],
+            "link": {"url": p["link"], "label": p["label"]} if p["link"] else None,
+            "step": ctx.name,
+            "run_id": ctx.run_id,
+        }
+        answer = await post_json(
+            ctx, url, body, allowed=[host], headers=headers,
+            private_ok=bool(connection.config.get("allow_private_network")),
+        )  # fmt: skip
+        return {"status_code": answer.status_code}
+
+
+def slack_payload(p: dict[str, Any]) -> dict[str, Any]:
+    """A message as Slack's Block Kit: a header, the text in sections, the details as fields, a link button."""
+    m = p["slack"]
+    blocks: list[dict[str, Any]] = []
+    if p["plain"]["title"]:  # plain text: Slack shows it as it is
+        blocks.append({"type": "header", "text": {"type": "plain_text", "text": _cut(p["plain"]["title"], 150)}})
+    text = m["text"]
+    while text and len(blocks) < 40:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": text[:3000]}})
+        text = text[3000:]
+    fields = [{"type": "mrkdwn", "text": _cut(f"*{slack_escape(k)}*\n{v}", 2000)} for k, v in m["fields"].items()]
+    for i in range(0, len(fields), 10):
+        blocks.append({"type": "section", "fields": fields[i : i + 10]})
+    if p["link"]:
+        button = {"type": "button", "text": {"type": "plain_text", "text": p["label"]}, "url": p["link"]}
+        blocks.append({"type": "actions", "elements": [button]})
+    return {"text": _cut(m["title"] or m["text"], 3000), "blocks": blocks}
+
+
+def teams_card(p: dict[str, Any]) -> dict[str, Any]:
+    """A message as an Adaptive Card, the way a Teams "Workflows" webhook takes it."""
+    m = p["plain"]
+    body: list[dict[str, Any]] = []
+    if m["title"]:
+        body.append({"type": "TextBlock", "text": m["title"], "weight": "Bolder", "size": "Medium", "wrap": True})
+    if m["text"]:
+        body.append({"type": "TextBlock", "text": m["text"], "wrap": True})
+    if m["fields"]:
+        facts = [{"title": k, "value": _cut(v, 1000)} for k, v in m["fields"].items()]
+        body.append({"type": "FactSet", "facts": facts})
+    card: dict[str, Any] = {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "body": body,
+    }
+    if p["link"]:
+        card["actions"] = [{"type": "Action.OpenUrl", "title": p["label"], "url": p["link"]}]
+    kind = "application/vnd.microsoft.card.adaptive"
+    return {"type": "message", "attachments": [{"contentType": kind, "contentUrl": None, "content": card}]}
+
+
+# ------------------------------------------------------------------------------------------------ Add row ----
+TABLE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$")
+MAX_COLUMNS = 50
+MAX_CELL = 10_000
+
+
+def cell(value: Any) -> str:
+    """A value as a table keeps it: text (a list or an object as JSON), at most MAX_CELL characters."""
+    return _cut(_as_text(value), MAX_CELL)
+
+
+class RowAction(ActionProvider):
+    """Add a row: to a table of the project (the server keeps it; Tables page, CSV download), or to a webhook (e.g.
+    a Zapier, Make or Power Automate address that adds it to a spreadsheet), as one flat JSON object."""
+
+    kind, label = "row", "Add row"
+    connection_kinds = ("webhook",)
+
+    def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:
+        table = str(config.get("table") or "").strip()
+        connection = str(config.get("connection") or "").strip() or None
+        if bool(table) == bool(connection):
+            raise ActionError(f"'{ctx.name}': choose a table of this project, or a connection to send the row to")
+        if table and not TABLE_NAME.match(table):
+            raise ActionError(f"'{ctx.name}': '{table[:100]}' is not a table name (letters, digits, spaces, _ . -)")
+        values = _pairs(config, "values", state)
+        if not values:
+            raise ActionError(f"'{ctx.name}': no columns to fill in")
+        if len(values) > MAX_COLUMNS:
+            raise ActionError(f"'{ctx.name}': more than {MAX_COLUMNS} columns")
+        for column in values:
+            if len(column) > 100 or "\n" in column or "\r" in column:
+                raise ActionError(f"'{ctx.name}': '{column[:100]}' is not a column name")
+        where = f"the table '{table}'" if table else f"'{connection}'"
+        return Prepared(
+            params={"table": table or None, "values": values},
+            shown=shown({"table": table or None, "row": values}),
+            summary=f"add a row to {where}",
+            connection=connection,
+        )
+
+    def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
+        return {"table": prepared.params["table"], "row_id": None, "row": prepared.shown["row"]}
+
+    async def send(self, prepared: Prepared, connection: Connection | None, ctx: ActionContext) -> dict[str, Any]:
+        p = prepared.params
+        if connection is not None:
+            url, host, headers = webhook_of(connection)
+            answer = await post_json(
+                ctx, url, p["values"], allowed=[host], headers=headers,
+                private_ok=bool(connection.config.get("allow_private_network")),
+            )  # fmt: skip
+            return {"status_code": answer.status_code}
+        return await ctx.gateway.add_row(p["table"], {k: cell(v) for k, v in p["values"].items()}, ctx)
+
+
 register(HttpAction())
 register(EmailAction())
+register(MessageAction())
+register(RowAction())

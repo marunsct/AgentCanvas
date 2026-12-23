@@ -358,7 +358,9 @@ Two blocks in the palette's **Apps** group use them. Both are filled in with lis
 - **Do something in an app** is a step: pick the app and the action, then fill in each field. A field can insert
   data with `{{ state.<field> }}`; a number, a yes/no or a list can be written as JSON (`42`, `true`, `["a", "b"]`).
   The app's answer is saved in the data field you choose. Tick *Ask a person before it runs* to see an approval card
-  with what will be sent first.
+  with what will be sent first. A step whose action changes something is a [step that acts](actions.md): test runs
+  only preview it (`status: "preview"`, *Would post a message in Slack*), a retried run does not repeat it, it counts
+  towards the run's limit of actions, **Stop all runs** stops it, and each one is in the audit log.
 
 Both act as the person who started the run (*Acts as: starter*, their own connection) or as the organisation's
 service account (*service*). Schedules, webhooks and deployments have no person, so set them to *service*. The editor

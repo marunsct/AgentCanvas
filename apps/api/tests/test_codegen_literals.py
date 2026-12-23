@@ -73,6 +73,12 @@ def _node(kind: str, text: str) -> dict[str, Any]:
     if kind == "http":
         return {"type": "action.http", "config": {"url": "https://api.example.com/x", "body": {"note": text},
                                                   "raw_body": text, "output": "answer"}}  # fmt: skip
+    if kind == "message":
+        return {"type": "action.message", "config": {"connection": "Team chat", "title": text, "text": text,
+                                                     "fields": {"Note": text}, "output": "answer"}}  # fmt: skip
+    if kind == "row":
+        return {"type": "action.add_row", "config": {"table": "Leads", "values": {"Note": text},
+                                                     "output": "answer"}}  # fmt: skip
     if kind == "task":
         return {"type": "crewai.task", "config": {"role": "Writer", "goal": text, "backstory": text,
                                                   "description": text, "expected_output": text}}  # fmt: skip
@@ -82,7 +88,7 @@ def _node(kind: str, text: str) -> dict[str, Any]:
 KINDS = ["set", "llm", "agent", "human_input", "search"]
 # steps that act run on LangGraph only (other frameworks refuse them)
 CASES = [(framework, kind) for framework in GENERATORS for kind in KINDS] + [
-    ("crewai", "task"), ("langgraph", "email"), ("langgraph", "http"),
+    ("crewai", "task"), ("langgraph", "email"), ("langgraph", "http"), ("langgraph", "message"), ("langgraph", "row"),
 ]  # fmt: skip
 
 

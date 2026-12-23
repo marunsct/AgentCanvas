@@ -1,6 +1,7 @@
-"""A project's action connections (HELP-1a, services/actions.py): where its Send email and HTTP request steps send
-from. Everyone in the project sees them (never a secret: only whether one is set); builders add, change, test and
-delete them. A secret is written once and kept encrypted; leaving it out of a change keeps the one already set."""
+"""A project's action connections (HELP-1a, HELP-1b, services/actions.py): where its Send email, HTTP request, Post
+message and Add row steps send from. Everyone in the project sees them (never a secret: only whether one is set);
+builders add, change, test and delete them. A secret is written once and kept encrypted; leaving it out of a change
+keeps the one already set."""
 
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.services import actions
 
 router = APIRouter(prefix="/projects/{project_id}/action-connections", tags=["action connections"])
-Kind = Literal["smtp", "http_auth"]
+Kind = Literal["smtp", "http_auth", "slack_webhook", "slack_bot", "teams_webhook", "webhook"]
 
 
 class ActionConnectionIn(BaseModel):
@@ -33,14 +34,22 @@ class ActionConnectionIn(BaseModel):
         pattern=actions.NAME.pattern,
         description="how steps name it, e.g. Support mailbox",
     )
-    kind: Kind = Field(description="smtp: an e-mail server; http_auth: how to sign in to a web API")
+    kind: Kind = Field(
+        description="smtp: an e-mail server; http_auth: how to sign in to a web API; slack_webhook: a Slack incoming "
+        "webhook; slack_bot: a Slack app's bot token; teams_webhook: a Teams workflow webhook; webhook: any address "
+        "that takes messages and rows as JSON (Zapier, Make, Power Automate…)"
+    )
     config: dict[str, Any] = Field(
         default_factory=dict,
         description="smtp: host, port, security (starttls|tls|none), username, from. http_auth: scheme "
-        "(bearer|api_key|basic), hosts (where the key may be sent), header (api_key), username (basic), test_url",
+        "(bearer|api_key|basic), hosts (where the key may be sent), header (api_key), username (basic), test_url. "
+        "slack_webhook, teams_webhook: channel (shown only). slack_bot: channel (where steps post unless they say). "
+        "webhook: allow_private_network. The host of a webhook's address is kept as host.",
     )
     secret: dict[str, str] = Field(
-        default_factory=dict, description="smtp: password; http_auth: token (bearer, api_key) or password (basic)"
+        default_factory=dict,
+        description="smtp: password; http_auth: token (bearer, api_key) or password (basic); slack_webhook, "
+        "teams_webhook: url; slack_bot: token (xoxb-…); webhook: url and an optional token (sent as a bearer token)",
     )
 
 
@@ -206,7 +215,9 @@ async def delete_action_connection(
 async def test_action_connection(
     project_id: str, conn_id: str, request: Request, session: AsyncSession = Depends(get_session)
 ) -> ActionConnectionTest:
-    """Try the connection without sending anything: sign in to the mail server, or call the API's test address."""
+    """Try the connection without sending anything: sign in to the mail server, call the API's test address, ask Slack
+    who a bot token is, send a Slack webhook an empty message (which it refuses without posting), or check a webhook's
+    address."""
     org_id = await _org(session, project_id)
     row = await _row(session, project_id, conn_id)
     secret = await actions.decrypt(session, request.app.state.keyring, org_id, row)

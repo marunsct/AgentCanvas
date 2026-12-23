@@ -1,14 +1,21 @@
-# Steps that act: Send email and HTTP request
+# Steps that act: Send email, Post message, Add row and HTTP request
 
-Most steps think: they read the run's data and write to it. Two steps **act**: they do something outside AgentCanvas
+Most steps think: they read the run's data and write to it. Some steps **act**: they do something outside the run
 as part of the flow.
 
 - **Send email** (`action.email`) sends an e-mail, for example a reply to a customer or a summary to a team.
+- **Post message** (`action.message`) posts to a Slack channel, a Microsoft Teams channel or any webhook, for example
+  a new ticket's summary for the support team.
+- **Add row** (`action.add_row`) adds a row to a table, for example each lead a form brought in. The table is kept in
+  the project ([Tables](#tables)), or the row goes to a webhook that adds it to a spreadsheet.
 - **HTTP request** (`action.http`) calls a web service (an HTTP API), for example to create a ticket, update a record
   in a CRM or post to a system that has an API.
 
-Both are in the palette under **Actions** (in Simple mode too). They work on the LangGraph framework; other
-frameworks list them as not supported.
+All four are in the palette under **Actions** (in Simple mode too). They work on the LangGraph framework; other
+frameworks list them as not supported. A **Do something in an app** step (a business app such as Slack, GitHub or
+Airtable: [Business apps on the canvas](agents-and-connectors.md#business-apps-on-the-canvas)) that changes something
+follows the same rules below: test runs preview it, a retried run does not repeat it, it counts towards the run's
+limit and it is in the audit log. One that only reads (for example *List issues*) runs as before.
 
 These are steps of the flow, not tools an AI agent may decide to call. If you want an agent to choose when to call a
 web service, give it the **Web API** tool instead ([Block reference](widgets.md)).
@@ -24,14 +31,14 @@ A step that acts only says what it **would** do in:
 
 The step writes what it would have sent to its output field, with `"status": "preview"` and a sentence such as
 *Would send an e-mail to ada@example.com: "About your order"*, and the timeline shows it the same way. Nothing leaves
-the server, so you can try a flow that e-mails customers safely. Runs from the editor's **Run** button, the API,
-schedules, webhooks and the chat page are live: they send.
+the server, so you can try a flow that e-mails customers or posts to Slack safely. Runs from the editor's **Run**
+button, the API, schedules, webhooks and the chat page are live: they send.
 
 ## Sent once, even when a run is retried
 
 A run that stops part-way (a model that failed, a server restart, a step that was retried) and is continued later
-does not send the same e-mail or request twice. Each send is recorded before it goes out, under the conversation, the
-step and the point in the run it was made from:
+does not send the same e-mail, message, row or request twice. Each send is recorded before it goes out, under the
+conversation, the step and the point in the run it was made from:
 
 - If the send **may have reached** the other side (the mail server took the message, or the web service never
   answered after the request was sent), running the step again does not send it again. Its output then says
@@ -68,6 +75,54 @@ An organisation's admin can keep e-mail to some domains only under **Settings �
 (**Send email only to**); the server's operator sets the widest list with `AGENTCANVAS_ACTION_EMAIL_DOMAINS`. An
 address outside the list stops the step before anything is sent.
 
+## Post message
+
+| Setting | What it means |
+|---|---|
+| **Post to** | A connection: a Slack incoming webhook, a Slack bot, a Teams workflow webhook or any webhook ([Connections](#connections)). |
+| **Slack channel** | For a Slack bot only: the channel to post in, e.g. `#support`, or its ID (`C0…`). Empty: the connection's channel. A webhook posts where it was made for. |
+| **Title** | Optional: a bold first line, e.g. *New ticket from {{ state.customer }}*. |
+| **Message** | The text, with data fields where you want them. Slack shows `*bold*` and `_italic_`; Teams shows Markdown. |
+| **Details** | Optional rows of a name and a value (text or a data field), shown as short facts under the text, e.g. *Priority: high*. |
+| **Button link**, **Button text** | Optional: a button under the message that opens an address, e.g. the ticket. |
+| **Reply in thread (Slack bot)** | Optional: the `ts` of an earlier message (a Post message step's result has it), to answer in its thread. |
+| **Save the result in** | `status` (sent, preview, duplicate or failed); for a Slack bot also `channel` and `ts`. |
+| **If it fails** | `stop` or `continue`, as for Send email. |
+
+Slack gets the message as blocks (a header, the text, the details as fields, the button); Teams gets an Adaptive
+Card; any other webhook gets JSON: `{"title", "text", "fields", "link", "step", "run_id"}`. Text that comes from the
+run's data cannot mention `@channel` or `@here` or hide a link in Slack: its `<`, `>` and `&` are shown as typed. A
+mention you write yourself in the step's text (`<!here>`, `<@U012AB3CD>`) still works.
+
+When a Slack bot cannot post, the step says why in plain words: the bot is not in the channel (invite it with
+`/invite @your-bot`), the channel does not exist, the token was revoked, or the app lacks the `chat:write`
+permission.
+
+## Add row
+
+| Setting | What it means |
+|---|---|
+| **Table** | A table of this project. Pick one, or type a new name: the first row a live run adds makes it. |
+| **Or send the row to** | Instead of a table here: a webhook connection, for example a Zapier, Make or Power Automate address that adds the row to Google Sheets, Excel or Airtable. It gets the row as one JSON object, `{"Name": "Ada", "Email": "ada@example.com"}`. |
+| **Columns** | One row per column: its name and its value, text or a data field. A column the table does not have yet is added at its end. At most 50 columns. |
+| **Save the result in** | `status`, and for a table `table` and `row_id`. |
+| **If it fails** | `stop` or `continue`, as for Send email. |
+
+A step names a table or a connection, not both (the check **E132**). A business app's own *Add a row* action (for
+example Airtable's) is a **Do something in an app** step, with the same preview and send-once rules.
+
+## Tables
+
+**Tables** (in the top bar) lists the project's tables: what Add row steps wrote, newest rows first, with when each
+row was added and by which run. **Download CSV** gives the whole table for Excel or Google Sheets; a cell that a
+spreadsheet would run as a formula (one starting with `=`, `+`, `-` or `@`) is written with a `'` before it, so a
+value from a run cannot become a formula on your computer.
+
+Everyone in the project sees the tables. Builders and admins make a table (a name and its columns), rename it,
+empty it and delete it, and remove single rows. Renaming a table makes steps that name its old name start a new
+one. A table keeps at most 100,000 rows (a cell keeps up to 10,000 characters); past that, Add row fails until the
+table is emptied, so download it first. Tables go with the project, and with the organisation's export.
+
 ## HTTP request
 
 | Setting | What it means |
@@ -90,17 +145,32 @@ first 20,000 characters of an answer ([Security](security.md#steps-that-act)).
 ## Connections
 
 Connections are kept per project under **Settings › Project › Connections**. Builders and admins add, test, change and
-delete them; everyone in the project can see which exist.
+delete them; everyone in the project can see which exist. The form says where to find what each kind needs.
 
 - **E-mail (SMTP server):** the mail server's host and port, encryption (STARTTLS on port 587 or TLS on 465), the
   user name and password, and the address to send as.
 - **Web API sign-in:** a bearer token, an API key in a header you name, or a user name and password, and **only for
   these hosts**: the key is sent to those hosts (and their subdomains) only, never to another address a step names.
   Adding a host later asks for the key again. An optional test address is called by **Test**.
+- **Slack (incoming webhook):** the webhook's address (`https://hooks.slack.com/services/…`), made in your Slack
+  app under **Incoming Webhooks** for one channel. The channel you type is only shown in the list.
+- **Slack (bot token):** a Slack app's bot token (`xoxb-…`, under **OAuth & Permissions**, with the `chat:write`
+  permission) and the channel to post in when a step names none. Invite the bot to each channel it posts in.
+- **Microsoft Teams (workflow webhook):** the address of a Teams workflow, made in the channel with
+  **Workflows › Post to a channel when a webhook request is received** (`https://….logic.azure.com/…` or
+  `https://….api.powerplatform.com/…`).
+- **Webhook:** any https address that takes JSON by POST (Zapier, Make, Power Automate, your own service), with an
+  optional token sent as `Authorization: Bearer …`. **May reach the company network** allows a private address on a
+  self-hosted server.
 
-Keys and passwords are stored encrypted with your organisation's key and are never shown again; to change one, type
-the new one. **Test** signs in to the mail server, or calls the test address, without sending anything, and the list
-shows how the last test went.
+A webhook's address works like a password (whoever has it can post), so it is kept as a secret: the list shows only
+its host.
+
+Keys, passwords and webhook addresses are stored encrypted with your organisation's key and are never shown again; to
+change one, type the new one. **Test** never sends anything: it signs in to the mail server, calls the test address,
+asks Slack who a bot token belongs to, sends a Slack webhook an empty message (which Slack refuses without posting
+when the address is right), or checks that a Teams or other webhook's address can be reached. The list shows how the
+last test went.
 
 A step names its connection by name. Renaming or deleting a connection makes the steps that name it fail the check
 **E131** until they are changed.
@@ -119,6 +189,9 @@ An exported LangGraph app sends with its own settings, read from the environment
 - a connection named *Support mailbox* is read from `AGENTCANVAS_CONNECTION_SUPPORT_MAILBOX`, a JSON object such as
   `{"kind": "smtp", "config": {"host": "smtp.example.com", "port": 587, "username": "support", "from":
   "support@example.com"}, "secret": {"password": "…"}}`;
+- a Slack, Teams or webhook connection the same way, e.g. `AGENTCANVAS_CONNECTION_SUPPORT_CHANNEL` set to
+  `{"kind": "slack_webhook", "secret": {"url": "https://hooks.slack.com/services/…"}}`;
+- an Add row step keeps its table as a CSV file in `AGENTCANVAS_TABLES_DIR` (default `tables`), one file a table;
 - a Send email step without a connection uses `AGENTCANVAS_SMTP_HOST`, `AGENTCANVAS_SMTP_PORT`,
   `AGENTCANVAS_SMTP_SECURITY`, `AGENTCANVAS_SMTP_USERNAME`, `AGENTCANVAS_SMTP_PASSWORD` and `AGENTCANVAS_SMTP_FROM`;
 - `AGENTCANVAS_MAX_ACTIONS_PER_RUN` and `AGENTCANVAS_ACTION_EMAIL_DOMAINS` set the same limits.

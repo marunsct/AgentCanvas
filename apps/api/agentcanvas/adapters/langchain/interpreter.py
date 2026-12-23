@@ -16,6 +16,7 @@ from agentcanvas.adapters.langchain import interop
 from agentcanvas.adapters.langchain import nodes as ac
 from agentcanvas.adapters.langchain.actions import is_action
 from agentcanvas.adapters.langchain.plan import Plan, PlannedResource, lower
+from agentcanvas.connectors.blocks import writes as connector_writes
 from agentcanvas.ir.models import Workflow
 from agentcanvas.validation.blast import stubbed_in_dry_run
 
@@ -358,7 +359,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
             fn = ac.connector_action_node(
                 node_id=n.id, name=n.name, connector=cfg["connector"], action=cfg["action"],
                 arguments=cfg.get("arguments") or {}, identity=cfg.get("identity", "starter"), output=cfg.get("output"),
-                approve=cfg.get("approve", False),
+                approve=cfg.get("approve", False), resources=resources,
             )  # fmt: skip
         elif n.type == "agent.mcp":
             fn = interop.mcp_agent_node(
@@ -374,10 +375,11 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
             raise ValueError(f"unsupported node type {n.type}")
         if (
             resources.dry_run is not None and p.pinned is None and not p.bypass and not is_action(n.type)
-            and stubbed_in_dry_run(n, registry)
+            and not (n.type == "connector.action" and connector_writes(cfg)) and stubbed_in_dry_run(n, registry)
         ):  # fmt: skip
             fn = _dry_run_step(n)  # a remote agent: a dry run (a test run, the Copilot's too) never calls it
-        # (a step that acts previews by itself in a dry run: it says what it would send and writes its output)
+        # (a step that acts previews by itself in a dry run: it says what it would send and writes its output; so does
+        # a business app step that changes something)
         builder.add_node(n.name, fn, metadata={"canvas_node_id": n.id}, **ac.node_options(**p.options))
 
     for src, dst in plan.plain_edges:

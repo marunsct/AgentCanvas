@@ -9,7 +9,7 @@
 /** The blocks Simple mode offers: steps that answer, decide, set values or ask a person, and their models and tools. */
 export const SIMPLE_TYPES = new Set([
   "core.llm", "core.agent", "core.router", "core.set", "core.approval", "core.human_input", "knowledge.search",
-  "model.chat", "tool.http", "tool.memory", "connector.app", "connector.action", "action.http", "action.email",
+  "model.chat", "tool.http", "tool.memory", "connector.app", "connector.action", "action.http", "action.email", "action.message", "action.add_row",
 ]);
 
 /** Side panels and dock tabs Simple mode keeps. */
