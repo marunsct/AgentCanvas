@@ -44,6 +44,7 @@ from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, TooM
 from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import CommandError, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
+from agentcanvas.log import get_logger
 from agentcanvas.observability import counted_stream
 from agentcanvas.registry import Registry, billed_tokens, default_registry
 from agentcanvas.runtime.runner import tokens_of, usage_cost
@@ -55,8 +56,10 @@ from agentcanvas.settings import Settings
 from agentcanvas.validation.policies import Policy
 
 router = APIRouter(tags=["copilot"])
+log = get_logger(__name__)
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 LEASE = timedelta(minutes=15)  # a turn holds its conversation this long at most (a crashed server's lease expires)
+RENEW_S = 120.0  # a running turn renews its lease this often, so a long one (a busy local server) keeps it
 PACKS = 16  # knowledge packs kept, least recently used dropped first
 _packs: OrderedDict[str, Pack] = OrderedDict()
 STOP_WAIT_S = 10.0  # Stop waits this long for the stopped answer to be saved
@@ -440,15 +443,32 @@ async def _start_turn(
         finally:
             queue.put_nowait(None)
 
+    async def renew() -> None:
+        """Keep the lease while the turn runs: a turn may outlast LEASE (a local server's queue, test runs), and
+        another tab or replica must not start a second turn meanwhile. A crashed server stops renewing."""
+        while True:
+            await asyncio.sleep(RENEW_S)
+            try:
+                async with db.sessionmaker() as s:
+                    row = await s.get(CopilotConversation, conv_id, with_for_update=True)
+                    if row is None or row.busy_until is None:
+                        return
+                    row.busy_until = datetime.now(UTC) + LEASE
+                    await s.commit()
+            except Exception:  # a missed renewal is tried again; the lease still runs for LEASE
+                log.warning("copilot.lease_renewal_failed", conversation=conv_id, exc_info=True)
+
     async def stream() -> AsyncIterator[str]:
         done = False
         queue: asyncio.Queue[Any] = asyncio.Queue()
         running = _Running(asyncio.create_task(pump(queue)))
         _running[conv_id] = running
+        renewing = asyncio.create_task(renew())
 
         async def finish() -> None:
             running.task.cancel()  # a dropped connection ends the turn too
-            await asyncio.gather(running.task, return_exceptions=True)
+            renewing.cancel()
+            await asyncio.gather(running.task, renewing, return_exceptions=True)
             try:
                 await save()
             finally:

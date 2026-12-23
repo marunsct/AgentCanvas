@@ -108,7 +108,7 @@ def resolve(
     return chosen.model_copy(update={"context_tokens": settings.context_tokens})
 
 
-def _local_address(base_url: str) -> bool:
+def local_address(base_url: str) -> bool:
     """An address on this machine or the local network: an IP literal that is not public, or a name that is not
     on the internet (`localhost`, `ollama` in compose, `*.local`, `*.internal`)."""
     import ipaddress
@@ -129,7 +129,7 @@ def check_model(
     """A model the Copilot may use: local when the settings say so, able to call tools, allowed by policies."""
     if settings.privacy == "local_only":
         provider = registry.provider(model.partition(":")[0])
-        if base_url and not _local_address(base_url):
+        if base_url and not local_address(base_url):
             raise InvalidInput(
                 f"the Copilot is set to local models only, but {model} is served from {base_url}, which is not on "
                 "this machine or network; use a local address or turn off local-only"

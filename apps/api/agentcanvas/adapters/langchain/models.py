@@ -7,7 +7,7 @@ service, never a framework adapter, so a workflow's framework does not decide wh
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from agentcanvas.registry import token_counts
@@ -41,6 +41,7 @@ class LangChainModels:
         tools: list[dict[str, Any]],
         usage: dict[str, int] | None = None,
         config: dict[str, Any] | None = None,
+        on_text: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
@@ -78,12 +79,20 @@ class LangChainModels:
             for t in tools
         ]
         llm = resources.model("copilot", {**(config or {}), "model": model})
-        reply = await (llm.bind_tools(specs) if specs else llm).ainvoke(converted)
+        bound = llm.bind_tools(specs) if specs else llm
+        if on_text is None:
+            reply = await bound.ainvoke(converted)
+        else:  # streamed: the text is shown as it is written; the chunks add up to the same reply
+            reply = None
+            async for chunk in bound.astream(converted):
+                reply = chunk if reply is None else reply + chunk
+                if piece := _text(chunk.content):
+                    on_text(piece)
+            if reply is None:
+                reply = AIMessage(content="")
         if usage is not None and (meta := getattr(reply, "usage_metadata", None)):
             add_call(usage, model, token_counts(meta))  # cache reads and writes too: they are priced apart
-        content = reply.content
-        if isinstance(content, list):  # content blocks: keep the text ones
-            content = "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+        content = _text(reply.content)
         calls = [
             {"id": c.get("id") or f"call_{i}", "name": c["name"], "args": c.get("args") or {}}
             for i, c in enumerate(getattr(reply, "tool_calls", None) or [])
@@ -99,7 +108,7 @@ class LangChainModels:
             }
             for i, c in enumerate(getattr(reply, "invalid_tool_calls", None) or [])
         ]
-        return {"content": str(content or ""), "tool_calls": calls, "invalid_tool_calls": invalid}
+        return {"content": content, "tool_calls": calls, "invalid_tool_calls": invalid}
 
     async def stream(
         self,
@@ -140,3 +149,16 @@ class LangChainModels:
         out = await tool.ainvoke(args)
         content = getattr(out, "content", out)  # a tool may answer with a ToolMessage
         return content if isinstance(content, str) else json.dumps(content, default=str)
+
+
+def _text(content: Any) -> str:
+    """A reply's text: content blocks keep their text ones (a tool call's or a reasoning block's are left out)."""
+    if not isinstance(content, list):
+        return str(content or "")
+    pieces = []
+    for b in content:
+        if not isinstance(b, dict):
+            pieces.append(str(b))
+        elif b.get("type", "text") == "text":
+            pieces.append(str(b.get("text") or ""))
+    return "".join(pieces)

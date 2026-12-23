@@ -11,16 +11,17 @@ The loop is framework-neutral: it calls the model service's `chat` (tool calling
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from agentcanvas import designs
 from agentcanvas.copilot.pack import Pack
-from agentcanvas.copilot.settings import ResolvedModel
+from agentcanvas.copilot.settings import ResolvedModel, local_address
 from agentcanvas.copilot.tools import (
     MAX_CALLS_PER_REPLY,
     MAX_RESULT,
@@ -43,6 +44,8 @@ HISTORY = 24  # earlier messages sent with each turn (fewer when they do not fit
 MAX_EARLIER = 4_000  # characters of an earlier message, but the last one, sent with a turn
 MAX_ERROR = 300
 MAX_WORKFLOW_CHARS = 30_000  # of the workflow JSON in each turn's context
+CALL_TIMEOUT_S = 300.0  # one model call, a cloud model's: asked once more when it said nothing in time
+LOCAL_CALL_TIMEOUT_S = 1_200.0  # a local server's: it queues requests (8 at a time on the owner's), never asked twice
 MAX_RETRIES = 3  # replies per turn sent back for another try: empty, or with tool calls whose arguments are not JSON
 NUDGE_EMPTY = "(Your last reply was empty. Answer the person in plain words, or call one of your tools.)"
 EMPTY_REPLY = (
@@ -245,6 +248,10 @@ def compact(messages: list[dict[str, Any]], tools: list[dict[str, Any]], room: i
             messages[i] = {**m, "content": COMPACTED}
 
 
+class CallTimeout(Exception):
+    """A model call did not answer in time (its message says so in plain words)."""
+
+
 class ContextFull(Exception):
     """The model refused the request for not fitting its context window, even after trimming it."""
 
@@ -279,6 +286,12 @@ class CopilotTurn:
         self._tight = False  # after a context-overflow refusal: the slim pack, less workflow and history
         self._turn: tuple[str, Mode] = ("", "build")  # the person's message and the mode, to rebuild the context
         self._start = 0  # where this turn's own messages (model replies, tool results) start
+        self._partial = ""  # the text of the reply being written, kept if the person stops the turn
+        self._on_text: Callable[[str], None] = lambda piece: None
+        provider = ctx.registry.provider(model.model.partition(":")[0]) if ctx.registry is not None else None
+        base_url = model.config.get("base_url")
+        # a model on this machine or network: its server queues requests, so a call may wait long for its turn
+        self.local = bool(provider and provider.local) or (isinstance(base_url, str) and local_address(base_url))
 
     def _context(self, mode: Mode) -> str:
         """Per-turn facts: the workflow as data, its problems, the brief and the earlier proposals' outcomes."""
@@ -345,7 +358,7 @@ class CopilotTurn:
             async for event in self._steps(messages, tools, allowed, said):
                 yield event
         except BaseException:  # stopped (the person pressed Stop, or the connection went): keep what was said
-            self.stopped(said)
+            self.stopped([*said, self._partial.strip()] if self._partial.strip() else said)
             raise
         async for event in self._end(said):
             yield event
@@ -387,7 +400,12 @@ class CopilotTurn:
                 if self._over_cap():
                     yield {"type": "error", "message": "this conversation reached its token limit; start a new chat"}
                     break
-                reply = await self._call(messages, tools)
+                reply: dict[str, Any] = {}
+                async for item in self._streamed(self._call(messages, tools)):
+                    if isinstance(item, str):
+                        yield {"type": "text_delta", "text": item}
+                    else:
+                        reply = item
                 if reply["content"].strip():
                     said.append(reply["content"].strip())
                     yield {"type": "text", "text": reply["content"].strip()}
@@ -448,8 +466,34 @@ class CopilotTurn:
                 f"{self.budget.window:,} tokens): start a new chat, or set a local model's context size in Copilot "
                 "settings",
             }
+        except CallTimeout as exc:
+            yield {"type": "error", "message": str(exc)}
         except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a readable message
             yield {"type": "error", "message": f"the model call failed: {type(exc).__name__}: {exc}"[:MAX_ERROR]}
+
+    async def _streamed(self, call: Awaitable[dict[str, Any]]) -> AsyncIterator[str | dict[str, Any]]:
+        """The text of a model call as it is written (str pieces), then its reply (a dict). Stopped (the person
+        pressed Stop), the call is cancelled with it."""
+        pieces: asyncio.Queue[str] = asyncio.Queue()
+        self._on_text = pieces.put_nowait
+        task = asyncio.ensure_future(call)
+        try:
+            while not task.done():
+                piece = asyncio.ensure_future(pieces.get())
+                await asyncio.wait({task, piece}, return_when=asyncio.FIRST_COMPLETED)
+                if piece.done():
+                    yield piece.result()
+                else:
+                    piece.cancel()
+            while not pieces.empty():
+                yield pieces.get_nowait()
+            reply = task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self._partial = ""  # said in full: the reply's text is in `said` now
+        yield reply
 
     async def _call(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
         """One model call, its messages fitted to the model's window first (older tool results left out). Refused
@@ -476,9 +520,34 @@ class CopilotTurn:
             raise
 
     async def _chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
-        return await self.models.chat(
-            self.resources, self.model.model, messages, tools, usage=self.usage, config=self.model.config
-        )
+        """One model call within its time limit. A cloud model that has said nothing in time is asked once more; a
+        local server is given much longer and never asked twice (it queues requests: a second one only waits
+        behind the first)."""
+        limit = LOCAL_CALL_TIMEOUT_S if self.local else CALL_TIMEOUT_S
+        for attempt in (1, 2):
+            self._partial = ""
+            try:
+                return await asyncio.wait_for(
+                    self.models.chat(
+                        self.resources, self.model.model, messages, tools, usage=self.usage, config=self.model.config,
+                        on_text=self._heard,
+                    ),
+                    limit,
+                )  # fmt: skip
+            except TimeoutError:
+                if self.local or self._partial or attempt == 2:
+                    break
+        minutes = f"{limit / 60:g} minute{'s' if limit != 60 else ''}"
+        if self.local:
+            raise CallTimeout(
+                f"the model did not answer within {minutes}; a local server may still be busy with other requests: "
+                "try again in a while"
+            )
+        raise CallTimeout(f"the model did not answer within {minutes}; try again, or choose another model")
+
+    def _heard(self, piece: str) -> None:
+        self._partial += piece
+        self._on_text(piece)
 
     def _size(self) -> tuple[Any, ...]:
         """What the proposal holds, to tell whether this turn changed it (a file proposed again with new content

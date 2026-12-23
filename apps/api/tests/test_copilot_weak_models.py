@@ -4,6 +4,7 @@ scripted (`script`): reply n answers the n-th model call of a turn."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -12,6 +13,7 @@ from langchain_core.messages import AIMessage
 from test_copilot import GREETER, SETTINGS, ask, call, new_workflow, of, script
 
 from agentcanvas.adapters.langchain.testing import DemoResources, ToolFakeModel
+from agentcanvas.copilot import service
 from agentcanvas.copilot.pack import build_pack
 from agentcanvas.copilot.service import COMPACTED, CopilotTurn, compact
 from agentcanvas.copilot.settings import ResolvedModel
@@ -260,3 +262,80 @@ def test_propose_changes_carries_the_commands_real_schema():
         jsonschema.validate(cmd, items)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"op": "AddNode", "node": {"id": "n_x"}}, items)  # no type or name
+
+
+# ------------------------------------------------------------- C7: slow models, streaming, the lease ----
+class Slow(ToolFakeModel):
+    """Says its words one by one after `delay` seconds; counts its calls."""
+
+    delay: float
+    calls: list[int]
+
+    async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+        from langchain_core.messages import AIMessageChunk
+        from langchain_core.outputs import ChatGenerationChunk
+
+        self.calls.append(1)
+        await asyncio.sleep(self.delay)
+        for word in ("Here ", "it ", "is."):
+            yield ChatGenerationChunk(message=AIMessageChunk(content=word))
+
+
+def slow(app, delay: float) -> Slow:
+    model = Slow(messages=iter([]), delay=delay, calls=[])
+    app.state.resources_factory = lambda thread_id, wf: DemoResources(overrides={"copilot": model})
+    return model
+
+
+async def test_the_loop_streams_its_text_as_it_is_written(app, api_client):
+    wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    slow(app, 0)
+    events = await ask(api_client, wf_id, "hi", mode="ask")
+    assert [e["text"] for e in of(events, "text_delta")] == ["Here ", "it ", "is."]
+    assert of(events, "text")[-1]["text"] == "Here it is."
+
+
+async def test_a_cloud_model_that_does_not_answer_in_time_is_asked_once_more(app, api_client, monkeypatch):
+    monkeypatch.setattr(service, "CALL_TIMEOUT_S", 0.2)
+    wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    model = slow(app, 5)
+    events = await ask(api_client, wf_id, "hi", mode="ask")
+    assert len(model.calls) == 2 and "did not answer within" in of(events, "error")[0]["message"]
+
+
+async def test_a_local_model_is_given_long_and_never_asked_twice(app, api_client, monkeypatch):
+    """A local server queues requests: a second one would only wait behind the first."""
+    assert service.LOCAL_CALL_TIMEOUT_S >= 600
+    monkeypatch.setattr(service, "CALL_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(service, "LOCAL_CALL_TIMEOUT_S", 0.3)
+    assert (await api_client.put(SETTINGS, json=LOCAL)).status_code == 200
+    wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    model = slow(app, 0.1)  # longer than a cloud model's limit, well within a local one's
+    assert of(await ask(api_client, wf_id, "hi", mode="ask"), "text")[-1]["text"] == "Here it is."
+    model = slow(app, 5)
+    events = await ask(api_client, wf_id, "hi", mode="ask")
+    assert len(model.calls) == 1 and "busy with other requests" in of(events, "error")[0]["message"]
+
+
+async def test_a_long_turn_keeps_renewing_its_lease(app, api_client, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from agentcanvas.api.v1 import copilot as copilot_api
+    from agentcanvas.db.models import CopilotConversation
+
+    monkeypatch.setattr(copilot_api, "LEASE", timedelta(seconds=1))
+    monkeypatch.setattr(copilot_api, "RENEW_S", 0.1)
+    wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    slow(app, 2.5)
+    sending = asyncio.create_task(ask(api_client, wf_id, "hi", mode="ask"))
+    await asyncio.sleep(1.8)  # past the first lease
+    busy = await api_client.post(f"/v1/workflows/{wf_id}/copilot/messages", json={"text": "again", "mode": "ask"})
+    assert busy.status_code == 409, busy.text
+    conv_id = (await api_client.get(f"/v1/workflows/{wf_id}/copilot")).json()["id"]
+    async with app.state.db.sessionmaker() as s:
+        until = (await s.get(CopilotConversation, conv_id)).busy_until  # type: ignore[union-attr]
+    assert until is not None and until.replace(tzinfo=UTC) > datetime.now(UTC)
+    events = await asyncio.wait_for(sending, 10)
+    assert of(events, "text")[-1]["text"] == "Here it is."
+    async with app.state.db.sessionmaker() as s:  # given back when the turn ends
+        assert (await s.get(CopilotConversation, conv_id)).busy_until is None  # type: ignore[union-attr]
