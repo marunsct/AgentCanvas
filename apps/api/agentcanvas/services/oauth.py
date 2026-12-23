@@ -29,6 +29,7 @@ import hashlib
 import ipaddress
 import re
 import secrets
+import weakref
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -530,7 +531,8 @@ class ConnectionTokens:
     def __init__(self, db: Any, keyring: Keyring, public_only: bool = False):
         self.db, self.keyring, self.public_only = db, keyring, public_only
         # one refresh at a time per connection in this process (across replicas the row lock does it; SQLite has none)
-        self._locks: dict[tuple[str, str, str], asyncio.Lock] = {}
+        # dropped once nobody holds or waits for it (weak values): one per connection ever refreshed grew without end
+        self._locks: weakref.WeakValueDictionary[tuple[str, str, str], asyncio.Lock] = weakref.WeakValueDictionary()
 
     async def access_token(self, org_id: str, owner: str, resource: str, *, rejected: str | None = None) -> str:
         """The token to send. `rejected`: the token the server just refused; it is replaced (once, across replicas)."""
