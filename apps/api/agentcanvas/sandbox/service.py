@@ -38,6 +38,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
 
+from agentcanvas.log import get_logger
 from agentcanvas.sandbox.runners import (
     MCP_CHILD,
     MCP_PROCESSES,
@@ -48,6 +49,8 @@ from agentcanvas.sandbox.runners import (
     _exchange,
     _tasks_of_this_user,
 )
+
+log = get_logger(__name__)
 
 MAX_WORKSPACE_BYTES = 20 * 1024 * 1024  # packed
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
@@ -301,32 +304,87 @@ def _descendants(root: int) -> list[int]:
     return out
 
 
-def sweep(since: float, tmp: Path | None = None) -> tuple[int, int]:
-    """After a call (one at a time): kill every process it left behind and remove what it wrote to the temporary
+SWEEP_ROUNDS = 20  # tries to end what a call left running before the replica gives up and restarts
+SWEEP_GENTLE = 3  # rounds of freezing and killing what /proc shows, before the container's PID 1 ends every process
+
+
+def _state(pid: int) -> str:
+    """A process's state letter ("Z" for a zombie: dead, waiting to be collected), "" when it is gone."""
+    try:
+        return (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return ""
+
+
+def _restart(left: list[int]) -> None:
+    """The sweep could not end every process a call left: this replica stops at once, and its container (PID 1,
+    restarted by compose or Kubernetes) comes back empty, the kernel killing what was left with it."""
+    log.error("sandbox.sweep_failed", processes=len(left), action="the sandbox replica exits to restart clean")
+    os._exit(70)
+
+
+def sweep(tmp: Path | None = None, give_up: Callable[[list[int]], None] = _restart) -> tuple[int, int]:
+    """After a call (one at a time): kill every process it left behind and remove everything in the temporary
     folder, so the next call, perhaps another project's, finds nothing of it (2026-10-29 review, S-2). Returns
-    (processes killed, entries removed)."""
-    killed = []
-    for pid in _descendants(os.getpid()):
-        try:
-            os.kill(pid, signal.SIGKILL)
-            killed.append(pid)
-        except (ProcessLookupError, PermissionError):
-            pass
-    for pid in killed:  # orphans became this process's children (subreaper): collect them, or they stay zombies
-        try:
-            os.waitpid(pid, 0)
-        except ChildProcessError:
-            pass
+    (processes killed, entries removed).
+
+    Round after round until no process of the call is left, dead or alive: the processes /proc shows are frozen
+    (SIGSTOP: a frozen process cannot fork) and then killed, and the dead are collected (this service is their
+    subreaper). Code that forks a new process and exits, over and over, is never in the list read: after a few
+    rounds the service, when it is its container's PID 1 (as in the compose files and the Helm chart), has the
+    kernel end every other process of the container at once (kill -1), forks in progress included. If processes
+    still live after `SWEEP_ROUNDS`, `give_up` (the replica restarts). Everything in the folder goes, whatever its
+    time: a file's modification time is the code's to set."""
+    me = os.getpid()
+    killed: set[int] = set()
+    for attempt in range(SWEEP_ROUNDS):
+        _reap(me, 0.05)
+        if not _descendants(me):
+            break
+        if attempt >= SWEEP_GENTLE and me == 1:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(-1, signal.SIGKILL)  # every process this one may signal, but itself and init (itself)
+            continue
+        frozen: set[int] = set()
+        for _ in range(SWEEP_ROUNDS):  # until a read finds none not frozen yet
+            new = [p for p in _descendants(me) if p not in frozen and _state(p) not in ("", "Z")]
+            if not new:
+                break
+            for pid in new:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(pid, signal.SIGSTOP)
+                frozen.add(pid)
+        for pid in frozen:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                killed.add(pid)
+            except (ProcessLookupError, PermissionError):
+                pass
+    _reap(me, 1.0)
+    if left := _descendants(me):
+        give_up(left)
     removed = 0
     tmp = tmp or Path(tempfile.gettempdir())
     for entry in tmp.iterdir() if tmp.is_dir() else []:
         try:
-            if entry.lstat().st_mtime >= since - 1:
-                shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
-                removed += 1
+            shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
+            removed += 1
         except OSError:
             pass
     return len(killed), removed
+
+
+def _reap(me: int, wait_s: float) -> None:
+    """Collect the dead: orphans became this process's children (subreaper), and would stay zombies. Killed processes
+    die a moment later, and their own dead children are handed to this process as they do."""
+    deadline = time.monotonic() + wait_s
+    while pids := _descendants(me):
+        for pid in pids:
+            with contextlib.suppress(ChildProcessError):
+                os.waitpid(pid, os.WNOHANG)
+        if time.monotonic() >= deadline:
+            return
+        time.sleep(0.005)
 
 
 def hide_from_children() -> None:
@@ -390,7 +448,6 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
             await ws.send_json({"error": f"every sandbox was busy for {QUEUE_WAIT_S} s; add sandbox replicas"})
             await ws.close(code=1013)
             return
-        started = time.time()
         work = Path(tempfile.mkdtemp(prefix="ac-mcp-"))
         try:
             try:
@@ -403,7 +460,7 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
         finally:
             shutil.rmtree(work, ignore_errors=True)
             if sweeping:
-                await asyncio.to_thread(sweep, started)
+                await asyncio.to_thread(sweep)
             slots.release()
 
     @app.post("/run", dependencies=[Depends(authorised)])
@@ -421,7 +478,6 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
         except TimeoutError:
             raise HTTPException(503, f"busy: no free slot within {QUEUE_WAIT_S} s") from None
         try:
-            started = time.time()
             work = Path(tempfile.mkdtemp(prefix="ac-run-"))
             job: asyncio.Future[Any] | None = None
             try:
@@ -449,7 +505,7 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
                     await asyncio.gather(job, return_exceptions=True)
                 shutil.rmtree(work, ignore_errors=True)
                 if sweeping:
-                    await asyncio.to_thread(sweep, started)
+                    await asyncio.to_thread(sweep)
         finally:
             slots.release()
 
