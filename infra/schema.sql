@@ -54,6 +54,28 @@ END
 $$;
 
 --
+-- Name: audit_purge_org(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_purge_org(p_org text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    v_rows integer;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.organization WHERE id = p_org AND deleted_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'audit_purge_org: organisation % is not deleted', p_org;
+    END IF;
+    DELETE FROM public.audit_log
+        WHERE org_id = p_org AND action NOT IN ('delete_organization', 'purge_organization');
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    DELETE FROM public.audit_anchor WHERE org_id = p_org;
+    RETURN v_rows;
+END
+$$;
+
+--
 -- Name: a2a_reply; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -285,7 +307,13 @@ CREATE TABLE public.connection (
     project_id character varying NOT NULL,
     kind text NOT NULL,
     name text NOT NULL,
-    config jsonb NOT NULL
+    config jsonb NOT NULL,
+    secret_enc bytea,
+    status text DEFAULT 'untested'::text NOT NULL,
+    status_detail text,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 ALTER TABLE ONLY public.connection FORCE ROW LEVEL SECURITY;
@@ -498,6 +526,29 @@ CREATE TABLE public.event_dedup (
 ALTER TABLE ONLY public.event_dedup FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: event_delivery; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.event_delivery (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    subscription_id character varying NOT NULL,
+    event_id text NOT NULL,
+    type text NOT NULL,
+    payload jsonb NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempts smallint DEFAULT 0 NOT NULL,
+    next_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    last_status integer,
+    last_error text,
+    delivered_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT event_delivery_status CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.event_delivery FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: event_log; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -513,6 +564,26 @@ CREATE TABLE public.event_log (
 );
 
 ALTER TABLE ONLY public.event_log FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: event_subscription; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.event_subscription (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    project_id character varying,
+    url text NOT NULL,
+    types jsonb DEFAULT '[]'::jsonb NOT NULL,
+    secret bytea NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.event_subscription FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: experiment; Type: TABLE; Schema: public; Owner: -
@@ -1231,6 +1302,56 @@ CREATE TABLE public.run_digest (
 ALTER TABLE ONLY public.run_digest FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: run_notice; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.run_notice (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    rule_id character varying NOT NULL,
+    run_id character varying,
+    event text NOT NULL,
+    message bytea NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempts smallint DEFAULT 0 NOT NULL,
+    next_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    last_status integer,
+    last_error text,
+    delivered_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT run_notice_status CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.run_notice FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: run_notify_rule; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.run_notify_rule (
+    id character varying NOT NULL,
+    workflow_id character varying NOT NULL,
+    trigger_id character varying,
+    deployment_id character varying,
+    events jsonb DEFAULT '[]'::jsonb NOT NULL,
+    channel text NOT NULL,
+    target bytea NOT NULL,
+    target_hint text DEFAULT ''::text NOT NULL,
+    consecutive smallint DEFAULT 1 NOT NULL,
+    template jsonb DEFAULT '{}'::jsonb NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    streak integer DEFAULT 0 NOT NULL,
+    alerting boolean DEFAULT false NOT NULL,
+    alerted_at timestamp with time zone,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT run_notify_rule_channel CHECK ((channel = ANY (ARRAY['email'::text, 'slack'::text, 'teams'::text, 'webhook'::text])))
+);
+
+ALTER TABLE ONLY public.run_notify_rule FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: run_score; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1754,11 +1875,25 @@ ALTER TABLE ONLY public.event_dedup
     ADD CONSTRAINT event_dedup_project_id_handler_value_key UNIQUE (project_id, handler, value);
 
 --
+-- Name: event_delivery event_delivery_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_delivery
+    ADD CONSTRAINT event_delivery_pkey PRIMARY KEY (id);
+
+--
 -- Name: event_log event_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.event_log
     ADD CONSTRAINT event_log_pkey PRIMARY KEY (id);
+
+--
+-- Name: event_subscription event_subscription_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_subscription
+    ADD CONSTRAINT event_subscription_pkey PRIMARY KEY (id);
 
 --
 -- Name: experiment experiment_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2118,6 +2253,20 @@ ALTER TABLE ONLY public.run_digest
     ADD CONSTRAINT run_digest_pkey PRIMARY KEY (id);
 
 --
+-- Name: run_notice run_notice_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_notice
+    ADD CONSTRAINT run_notice_pkey PRIMARY KEY (id);
+
+--
+-- Name: run_notify_rule run_notify_rule_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_notify_rule
+    ADD CONSTRAINT run_notify_rule_pkey PRIMARY KEY (id);
+
+--
 -- Name: run run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2390,10 +2539,40 @@ CREATE UNIQUE INDEX eval_alert_one_open ON public.eval_alert USING btree (deploy
 CREATE INDEX eval_alert_open_idx ON public.eval_alert USING btree (deployment_id, evaluator, kind, resolved_at);
 
 --
+-- Name: event_delivery_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX event_delivery_due_idx ON public.event_delivery USING btree (next_at) WHERE (status = 'pending'::text);
+
+--
+-- Name: event_delivery_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX event_delivery_org_idx ON public.event_delivery USING btree (org_id);
+
+--
+-- Name: event_delivery_subscription_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX event_delivery_subscription_idx ON public.event_delivery USING btree (subscription_id, created_at);
+
+--
 -- Name: event_log_project_idx; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX event_log_project_idx ON public.event_log USING btree (project_id, created_at);
+
+--
+-- Name: event_subscription_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX event_subscription_org_idx ON public.event_subscription USING btree (org_id);
+
+--
+-- Name: event_subscription_project_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX event_subscription_project_idx ON public.event_subscription USING btree (project_id);
 
 --
 -- Name: experiment_status_idx; Type: INDEX; Schema: public; Owner: -
@@ -2636,6 +2815,12 @@ CREATE INDEX knowledge_chunk_tsv ON public.knowledge_chunk USING gin (tsv);
 CREATE INDEX matura_role_grant_subject ON public.matura_role_grant USING btree (tenant_id, subject_id) WHERE (status = 'active'::text);
 
 --
+-- Name: membership_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX membership_user_idx ON public.membership USING btree (user_id);
+
+--
 -- Name: model_spend_hour_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2706,6 +2891,42 @@ CREATE INDEX run_digest_week_idx ON public.run_digest USING btree (week_start);
 --
 
 CREATE INDEX run_live_idx ON public.run USING btree (queued, priority) WHERE (status = 'running'::text);
+
+--
+-- Name: run_notice_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_notice_due_idx ON public.run_notice USING btree (next_at) WHERE (status = 'pending'::text);
+
+--
+-- Name: run_notice_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_notice_org_idx ON public.run_notice USING btree (org_id);
+
+--
+-- Name: run_notice_rule_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_notice_rule_idx ON public.run_notice USING btree (rule_id, created_at);
+
+--
+-- Name: run_notify_rule_deployment_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_notify_rule_deployment_idx ON public.run_notify_rule USING btree (deployment_id);
+
+--
+-- Name: run_notify_rule_trigger_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_notify_rule_trigger_idx ON public.run_notify_rule USING btree (trigger_id);
+
+--
+-- Name: run_notify_rule_workflow_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_notify_rule_workflow_idx ON public.run_notify_rule USING btree (workflow_id);
 
 --
 -- Name: run_score_deployment_idx; Type: INDEX; Schema: public; Owner: -
@@ -2902,6 +3123,13 @@ ALTER TABLE ONLY public.audit_outbox
     ADD CONSTRAINT audit_outbox_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id);
 
 --
+-- Name: connection connection_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connection
+    ADD CONSTRAINT connection_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
 -- Name: connection connection_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3028,11 +3256,46 @@ ALTER TABLE ONLY public.event_dedup
     ADD CONSTRAINT event_dedup_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
+-- Name: event_delivery event_delivery_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_delivery
+    ADD CONSTRAINT event_delivery_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: event_delivery event_delivery_subscription_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_delivery
+    ADD CONSTRAINT event_delivery_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES public.event_subscription(id) ON DELETE CASCADE;
+
+--
 -- Name: event_log event_log_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.event_log
     ADD CONSTRAINT event_log_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
+
+--
+-- Name: event_subscription event_subscription_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_subscription
+    ADD CONSTRAINT event_subscription_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: event_subscription event_subscription_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_subscription
+    ADD CONSTRAINT event_subscription_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: event_subscription event_subscription_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_subscription
+    ADD CONSTRAINT event_subscription_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
 -- Name: experiment experiment_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -3376,6 +3639,48 @@ ALTER TABLE ONLY public.run_callback
 
 ALTER TABLE ONLY public.run_digest
     ADD CONSTRAINT run_digest_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
+
+--
+-- Name: run_notice run_notice_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_notice
+    ADD CONSTRAINT run_notice_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: run_notice run_notice_rule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_notice
+    ADD CONSTRAINT run_notice_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES public.run_notify_rule(id) ON DELETE CASCADE;
+
+--
+-- Name: run_notify_rule run_notify_rule_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_notify_rule
+    ADD CONSTRAINT run_notify_rule_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: run_notify_rule run_notify_rule_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_notify_rule
+    ADD CONSTRAINT run_notify_rule_deployment_id_fkey FOREIGN KEY (deployment_id) REFERENCES public.deployment(id) ON DELETE CASCADE;
+
+--
+-- Name: run_notify_rule run_notify_rule_trigger_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_notify_rule
+    ADD CONSTRAINT run_notify_rule_trigger_id_fkey FOREIGN KEY (trigger_id) REFERENCES public.trigger(id) ON DELETE CASCADE;
+
+--
+-- Name: run_notify_rule run_notify_rule_workflow_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_notify_rule
+    ADD CONSTRAINT run_notify_rule_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.workflow(id) ON DELETE CASCADE;
 
 --
 -- Name: run_score run_score_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -3759,12 +4064,24 @@ CREATE POLICY agentcanvas_tenant ON public.event_dedup USING (((current_setting(
   WHERE ((p.id)::text = (event_dedup.project_id)::text)))));
 
 --
+-- Name: event_delivery agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.event_delivery USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: event_log agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY agentcanvas_tenant ON public.event_log USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.project p
   WHERE ((p.id)::text = (event_log.project_id)::text)))));
+
+--
+-- Name: event_subscription agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.event_subscription USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
 -- Name: experiment agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
@@ -3947,6 +4264,20 @@ CREATE POLICY agentcanvas_tenant ON public.run_callback USING (((current_setting
 CREATE POLICY agentcanvas_tenant ON public.run_digest USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.project p
   WHERE ((p.id)::text = (run_digest.project_id)::text)))));
+
+--
+-- Name: run_notice agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.run_notice USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
+-- Name: run_notify_rule agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.run_notify_rule USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.workflow p
+  WHERE ((p.id)::text = (run_notify_rule.workflow_id)::text)))));
 
 --
 -- Name: run_score agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
@@ -4177,10 +4508,22 @@ ALTER TABLE public.evaluator ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_dedup ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: event_delivery; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.event_delivery ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: event_log; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.event_log ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: event_subscription; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.event_subscription ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: experiment; Type: ROW SECURITY; Schema: public; Owner: -
@@ -4331,6 +4674,18 @@ ALTER TABLE public.run_callback ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.run_digest ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: run_notice; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.run_notice ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: run_notify_rule; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.run_notify_rule ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: run_score; Type: ROW SECURITY; Schema: public; Owner: -
