@@ -534,6 +534,9 @@ async def list_knowledge_bases(ctx: ToolContext, args: dict[str, Any]) -> dict[s
     }  # fmt: skip
 
 
+EXPORT_GAPS = ("P009", "P010", "P011")  # the validator's warnings about what an export keeps
+
+
 async def export_plan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """What exporting the workflow (as it would be with your proposal) gives and what it lacks, from the same code as
     the Export box: the framework's portability, designed agents' export problems, the deploy kit's prerequisites and
@@ -557,7 +560,10 @@ async def export_plan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     for n in _flat(wf)[0]:
         if n.type in designs.DESIGN_TYPES and str(n.engine) in designs.AGENT_FRAMEWORKS:
             gaps += [f"{n.name}: {p}" for p in designs.export_problems(str(n.engine), designs.design_for(wf, n))]
-    errors = [d for d in await ctx.validate(wf) if d.severity == "error"]
+    found = await ctx.validate(wf)
+    errors = [d for d in found if d.severity == "error"]
+    # what the export would leave out or stop on: model providers, structured output, backups, cache, budget
+    gaps += [d.message for d in found if d.code in EXPORT_GAPS][:12]
     out: dict[str, Any] = {
         "ok": True, "framework": {"id": m.id, "label": m.label, "what": m.description}, "gaps": gaps,
         "errors": _diagnostics(errors)[:10],

@@ -47,6 +47,9 @@ The Problems tab explains the rest:
 | P005 | The agent framework this AI agent is designed for cannot take something wired into it (add-ons, some tools, its answer shape) |
 | P006 | The agent framework this AI agent is designed for is not installed on this server, so runs here fail until it is (`make framework FW=<id>` fixes it) |
 | P008 | The workflow has file or image fields and its framework does not show them to a model (only LangGraph does) |
+| P009 | An export to this framework reaches models over the OpenAI API, and this model's provider (Bedrock, Azure, Vertex AI, or a server with no Base URL) has none: the export stops until it has one |
+| P010 | This framework's code cannot take the AI Agent's answer shape (`anyOf`, `$ref`, ...), so the agent answers in plain text there |
+| P011 | An export to this framework leaves out something a model block or the budget does here: backup models, the cheapest model, the answer cache, the time limit, the budget's limits |
 
 ## An AI block of its own framework
 

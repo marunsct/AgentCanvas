@@ -114,3 +114,58 @@ def portability(wf: Any, adapters: list[AdapterManifest] | None = None) -> list[
             (blockers if d.code == "P001" else emulated).append(entry)
         out.append({"adapter": m.id, "label": m.label, "ok": not blockers, "blockers": blockers, "emulated": emulated})
     return out
+
+
+# ------------------------------------------------------------------ what an export keeps (2026-12-23 review) ----
+# Frameworks whose exports reach every model over the OpenAI API (`designs.OPENAI_URLS`, `model_specs`)
+OPENAI_API_EXPORTS = frozenset(
+    {"openai_agents", "pydantic_ai", "agno", "microsoft_agent_framework", "strands", "llamaindex"}
+)
+KEEPS_BACKUP_MODELS = frozenset({"langchain", "openai_agents"})  # an export tries a model block's backups
+KEEPS_MODEL_TIMEOUT = frozenset({"langchain", "openai_agents", "pydantic_ai", "agno", "strands", "llamaindex"})
+
+
+def unreachable_model(model: str, base_url: Any) -> str | None:
+    """The provider of `model` when an export over the OpenAI API cannot reach it: it is not one with an
+    OpenAI-compatible address (Bedrock, Azure, Vertex AI), or it needs the block's base URL and has none. Such an
+    export used to point the model at http://localhost:8000/v1 without a word."""
+    from agentcanvas import designs
+
+    provider = model.partition(":")[0]
+    if base_url or designs.OPENAI_URLS.get(provider):
+        return None
+    return provider
+
+
+def reach_hint(model: str) -> str:
+    """What to do about a model `unreachable_model` names."""
+    from agentcanvas import cloudmodels
+
+    if cloud := cloudmodels.cloud_of(model):  # a Base URL is refused for these (E024)
+        return (f"pick a model with an OpenAI-compatible API, or export to LangGraph, which reaches "
+                f"{cloudmodels.LABEL[cloud]} directly")  # fmt: skip
+    return ("set the model block's Base URL to an OpenAI-compatible address for it (a LiteLLM proxy, for example), "
+            "pick another model, or export to LangGraph, which reaches it directly")  # fmt: skip
+
+
+def model_gaps(wf: Any, framework: str | None, label: str) -> list[tuple[Any, str]]:
+    """(model block, what it loses) for what a model block does in AgentCanvas but not in an export to `framework`
+    (None: a bridge, which keeps none of it): backup models, picking the cheapest model, the answer cache and the
+    time limit. GAPS.md lists them and the validator warns about them (P011)."""
+    out: list[tuple[Any, str]] = []
+    for r in wf.resources:
+        if r.type != "model.chat":
+            continue
+        c = r.config
+        if framework not in KEEPS_BACKUP_MODELS and (backups := [str(b) for b in c.get("fallbacks") or [] if b]):
+            out.append((r, f"its backup models ({', '.join(backups)}) are not tried; when its model fails, the step "
+                           "fails."))  # fmt: skip
+        if candidates := [str(m) for m in c.get("cheapest_of") or [] if m]:
+            out.append((r, f"it does not pick the cheapest of {', '.join(candidates)}; it always uses "
+                           f"{c.get('model')}."))  # fmt: skip
+        if c.get("cache_ttl"):
+            out.append((r, f"its answer cache ({c['cache_ttl']} s) is not exported; every request reaches the model."))
+        if c.get("timeout") and framework not in KEEPS_MODEL_TIMEOUT:
+            out.append((r, f"its time limit ({c['timeout']:g} s) is not applied in {label}; a slow model holds the "
+                           "step until the provider gives up."))  # fmt: skip
+    return out

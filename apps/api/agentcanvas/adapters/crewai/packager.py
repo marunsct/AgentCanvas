@@ -343,7 +343,7 @@ def package(
     keys = sorted({m["key_env"] for m in models.values()} | _secret_names(wf.model_dump(mode="json")))
     files: dict[str, str | bytes] = {
         "pyproject.toml": _pyproject(wf, pkg, version, found.requirements if found else []),
-        "GAPS.md": gaps_md(wf, "a CrewAI flow"),
+        "GAPS.md": gaps_md(wf, "a CrewAI flow", "crewai"),
         "README.md": _readme(wf, pkg, models),
         ".env.example": "".join(f"{k}=\n" for k in keys),
         ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\n",

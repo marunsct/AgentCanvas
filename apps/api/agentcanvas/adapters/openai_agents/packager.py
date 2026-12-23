@@ -25,6 +25,7 @@ from agentcanvas.adapters.langchain.packager import (
 from agentcanvas.adapters.openai_agents.codegen import SDK_VERSION
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow, budget_gap
+from agentcanvas.registry import adapters
 from agentcanvas.tomltext import toml_string
 from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
@@ -34,24 +35,33 @@ RUNTIME_FILES = ["expr.py", "knowledge_search.py", "adapters/openai_agents/runti
 PINNED = ["jsonschema", "cel-python", "jinja2", "pydantic"]
 
 
-def model_specs(wf: Workflow) -> dict[str, dict[str, Any]]:
-    """Each model block as the export reaches it: model name, OpenAI-compatible address and the key's variable."""
+def model_specs(wf: Workflow, backups: bool = True) -> dict[str, dict[str, Any]]:
+    """Each model block as the export reaches it: model name, OpenAI-compatible address, the key's variable and its
+    time limit. A model the OpenAI API cannot reach from here (Bedrock, Azure, Vertex AI, or a server with no address)
+    stops the export (P009) instead of being sent to http://localhost:8000/v1."""
     out = {}
     for r in wf.resources:
         if r.type != "model.chat":
             continue
-        out[r.name] = _spec(str(r.config.get("model", "")), r.config.get("base_url"), r.config.get("api_key"))
-        backups = [_spec(str(b), None, None) for b in r.config.get("fallbacks") or [] if b]
-        if backups:  # S26: tried in order when the block's own model fails
-            out[r.name]["fallbacks"] = backups
+        out[r.name] = _spec(r.name, str(r.config.get("model", "")), r.config.get("base_url"), r.config.get("api_key"))
+        if timeout := r.config.get("timeout"):
+            out[r.name]["timeout"] = float(timeout)
+        found = [_spec(r.name, str(b), None, None) for b in r.config.get("fallbacks") or [] if b] if backups else []
+        if found:  # S26: tried in order when the block's own model fails
+            out[r.name]["fallbacks"] = found
     return out
 
 
-def _spec(model: str, base_url: Any, key: Any) -> dict[str, str]:
+def _spec(block: str, model: str, base_url: Any, key: Any) -> dict[str, Any]:
     provider, _, name = model.partition(":")
+    if adapters.unreachable_model(model, base_url):
+        raise InvalidInput(
+            f"P009 the model block '{block}' uses '{model}', which an export reaches only over the OpenAI API and "
+            f"'{provider}' has no OpenAI-compatible address here: {adapters.reach_hint(model)}"
+        )
     return {
         "model": name,
-        "base_url": base_url or designs.OPENAI_URLS.get(provider) or "http://localhost:8000/v1",
+        "base_url": base_url or designs.OPENAI_URLS[provider],
         "key_env": key["$secret"] if isinstance(key, dict) else designs.KEY_ENVS.get(provider, "MODEL_API_KEY"),
     }
 
@@ -160,9 +170,11 @@ class Host:
                 self._scripted[resource] = scripted(self.mocks[resource])
             return self._scripted[resource]
         spec, env = MODELS[resource], resource.upper()
+        limit = {{"timeout": spec["timeout"]}} if spec.get("timeout") else {{}}  # the block's time limit, in seconds
         client = AsyncOpenAI(
             base_url=os.environ.get(f"{{env}}_BASE_URL") or os.environ.get("MODEL_BASE_URL") or spec["base_url"],
             api_key=os.environ.get(spec["key_env"]) or "not-needed",
+            **limit,
         )
         name = os.environ.get(f"{{env}}_MODEL") or spec["model"]
         model = OpenAIChatCompletionsModel(model=name, openai_client=client)
@@ -171,7 +183,9 @@ class Host:
         backups = [
             OpenAIChatCompletionsModel(
                 model=b["model"],
-                openai_client=AsyncOpenAI(base_url=b["base_url"], api_key=os.environ.get(b["key_env"]) or "not-needed"),
+                openai_client=AsyncOpenAI(
+                    base_url=b["base_url"], api_key=os.environ.get(b["key_env"]) or "not-needed", **limit
+                ),
             )
             for b in spec["fallbacks"]
         ]
