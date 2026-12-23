@@ -49,8 +49,17 @@ async def set_default_model(app, model: str) -> None:
         await s.commit()
 
 
+async def _ordinary_role(engine) -> bool:
+    return False
+
+
+async def _superuser(engine) -> bool:
+    return True
+
+
 async def test_a_server_whose_services_answer_passes(app, settings, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("agentcanvas.db.rls.bypasses_policies", _ordinary_role)  # the test database's may be one
     await set_default_model(app, "ollama:llama3.3")
     server = settings.model_copy(update={
         "script_execution": "remote", "sandbox_url": "http://sandbox:8090", "sandbox_token": TOKEN,
@@ -128,3 +137,13 @@ def test_the_database_password_is_never_printed(value, monkeypatch, capsys, tmp_
     monkeypatch.setenv("AGENTCANVAS_WORKSPACES_DIR", str(tmp_path / "ws"))
     doctor.main([], environ={})
     assert "hunter2" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", ["dev", "oidc", "matura"])
+async def test_a_database_role_that_bypasses_row_level_security_is_a_warning_in_every_sign_in_mode(
+    app, settings, monkeypatch, mode
+):
+    """Row-level security keeps organisations apart in every sign-in mode (SEC-1), not only with Matura."""
+    monkeypatch.setattr("agentcanvas.db.rls.bypasses_policies", _superuser)
+    check = await doctor.check_database(settings.model_copy(update={"auth_mode": mode}))
+    assert check.status == "warn" and "BYPASSRLS" in check.detail and "agentcanvas.db.app_role" in check.detail

@@ -168,10 +168,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.auth_mode in ("oidc", "matura"):
             async with db.sessionmaker() as s:
                 await retire_dev_user(s)
-        if settings.auth_mode == "matura" and await bypasses_policies(db.engine):
-            # row-level security is the tenant boundary in Matura mode; a superuser or BYPASSRLS role skips it
+        if await bypasses_policies(db.engine):
+            # row-level security keeps organisations apart in every sign-in mode (db/rls.py); a superuser or BYPASSRLS
+            # role skips it. Matura's contract makes it the tenant boundary: there a production server refuses
             hint = "connect the API as an ordinary role (NOSUPERUSER NOBYPASSRLS); keep the owner for migrations"
-            if settings.env in ("staging", "prod"):
+            if settings.auth_mode == "matura" and settings.env in ("staging", "prod"):
                 raise RuntimeError(f"the database role bypasses row-level security: {hint}")
             log.warning("rls.bypassed", hint=hint)
         app.state.db = db
