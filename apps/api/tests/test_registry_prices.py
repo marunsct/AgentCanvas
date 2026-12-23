@@ -131,7 +131,7 @@ def test_models_that_refuse_sampling_settings_are_not_sent_them():
     assert without_sampling("openai:gpt-5-mini", {"top_p": 0.5, "x": 1}) == ({"x": 1}, ["top_p"])
     doc = {"type": "model.chat", "config": {"model": "lmstudio:m", "temperature": 0, "max_tokens": 5}}
     swapped = with_default_model(doc, {"model": "anthropic:claude-sonnet-5-5"})
-    assert swapped["config"] == {"max_tokens": 5, "model": "anthropic:claude-sonnet-5-5"}
+    assert swapped["config"] == {"max_tokens": 5, "model": "anthropic:claude-sonnet-5-5", "use_project_model": True}
 
 
 @pytest.mark.parametrize(

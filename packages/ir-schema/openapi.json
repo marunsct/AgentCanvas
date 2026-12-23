@@ -19294,6 +19294,38 @@
         "title": "UrlSource",
         "type": "object"
       },
+      "UsedProjectModel": {
+        "properties": {
+          "blocks": {
+            "description": "model blocks that now follow the project's model",
+            "title": "Blocks",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the workflow's new draft version (one workflow)",
+            "title": "Version"
+          },
+          "workflows": {
+            "description": "workflows changed (each saved as an edit: a new draft version)",
+            "title": "Workflows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workflows",
+          "blocks"
+        ],
+        "title": "UsedProjectModel",
+        "type": "object"
+      },
       "UserMessage": {
         "additionalProperties": true,
         "description": "A message from the person using the application.",
@@ -37255,6 +37287,82 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/use-project-model": {
+      "post": {
+        "description": "Every model block of every workflow of the project follows the project's model from now on (offered when the\nproject's model changes). Each workflow is saved as an edit; one edited meanwhile is retried at its new version.",
+        "operationId": "project_uses_project_model_v1_projects__project_id__use_project_model_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsedProjectModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Project Uses Project Model",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/workflow-files/{wf_id}": {
       "get": {
         "description": "One workflow's view of the workspace: its own folder (created on first use) and the shared code, without\nother workflows' folders.",
@@ -45989,6 +46097,98 @@
         "summary": "Create Trigger",
         "tags": [
           "triggers"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/use-project-model": {
+      "post": {
+        "description": "Every model block of this workflow follows the project's model (Settings > Models) from now on.",
+        "operationId": "workflow_uses_project_model_v1_workflows__wf_id__use_project_model_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsedProjectModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Workflow Uses Project Model",
+        "tags": [
+          "catalog"
         ]
       }
     },

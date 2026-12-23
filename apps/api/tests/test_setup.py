@@ -74,8 +74,10 @@ def test_with_default_model_keeps_other_settings():
            "nodes": [{"type": "core.subgraph", "config": {"workflow": {"resources": [
                {"type": "model.chat", "config": {"model": "a:c"}}]}}}]}  # fmt: skip
     out = with_default_model(doc, {"model": "ollama:qwen3"})
-    assert out["resources"][0]["config"] == {"temperature": 0, "model": "ollama:qwen3"}
-    assert out["nodes"][0]["config"]["workflow"]["resources"][0]["config"] == {"model": "ollama:qwen3"}
+    # they follow the project's model from now on, keeping a copy of it
+    assert out["resources"][0]["config"] == {"temperature": 0, "model": "ollama:qwen3", "use_project_model": True}
+    inner = out["nodes"][0]["config"]["workflow"]["resources"][0]["config"]
+    assert inner == {"model": "ollama:qwen3", "use_project_model": True}
 
 
 async def test_connection_errors_never_show_the_key(api_client, app):

@@ -140,9 +140,10 @@ async def _export_source(
 ) -> tuple[Any, Workflow, str]:
     view = await svc.get(wf_id)
     if version is None:
-        return view, view.workflow, "0.0.0"
+        return view, await svc.for_export(view.workflow, view.row.project_id), "0.0.0"
     v = await VersionService(session).get(wf_id, version)
-    return view, Workflow.model_validate(v.ir), v.semver
+    # a block that follows the project's model exports the project's model as it is now
+    return view, await svc.for_export(Workflow.model_validate(v.ir), view.row.project_id), v.semver
 
 
 class ExportTargetOut(BaseModel):

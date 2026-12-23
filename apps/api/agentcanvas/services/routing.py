@@ -203,7 +203,12 @@ def _route(
 
 
 async def route_run(app: Any, session: Any, wf: Workflow, project_id: str) -> tuple[Workflow, list[dict[str, Any]]]:
-    """`route` for a run starting in `project_id` on the running app: the project's keys, registry and policies."""
+    """`route` for a run starting in `project_id` on the running app: the project's keys, registry and policies. The
+    blocks that follow the project's model get the project's model as it is now, first."""
+    from agentcanvas.services.workflows import follows_project_model, project_default_model, with_project_model
+
+    if follows_project_model(wf.model_dump(mode="json")):
+        wf = with_project_model(wf, await project_default_model(session, project_id))
     if not routed(wf):
         return wf, []
     rows = await PolicyRepo(session).of_project(project_id)

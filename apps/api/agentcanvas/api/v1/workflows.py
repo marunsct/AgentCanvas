@@ -236,7 +236,7 @@ async def validate_workflow(wf_id: str, svc: WorkflowService = Depends(service))
 async def get_code(wf_id: str, framework: str | None = None, svc: WorkflowService = Depends(service)) -> str:
     """The workflow's generated code; `?framework=` previews it converted to another installed framework (S25)."""
     view = await svc.get(wf_id)
-    wf = view.workflow
+    wf = await svc.for_export(view.workflow, view.row.project_id)  # the project's model, where a block follows it
     if framework and framework != wf.framework:
         wf = wf.model_copy(update={"framework": framework})
     return framework_adapter(wf.framework).generate(wf, svc.registry(view.row.project_id))

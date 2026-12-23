@@ -27,13 +27,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import cloudmodels
-from agentcanvas.api.deps import get_session
+from agentcanvas.api.deps import get_session, if_match
 from agentcanvas.api.v1 import setup
 from agentcanvas.api.v1.setup import list_server_models
 from agentcanvas.db.repositories import ProjectRepo
+from agentcanvas.errors import Conflict
 from agentcanvas.registry import ProviderInfo, Registry, default_registry, installed_providers
 from agentcanvas.services import model_defaults
 from agentcanvas.services.secrets import redact
+from agentcanvas.services.workflows import WorkflowService
 
 router = APIRouter(tags=["catalog"])
 LOCAL_LIST_TIMEOUT_S = 3.0  # a local model server that does not answer this fast is left out
@@ -295,3 +297,46 @@ async def test_model_block(
         hidden = [v for v in secrets.values() if len(v) >= 6]
         return setup.TestOut(ok=False, error=redact(f"{type(exc).__name__}: {exc}", hidden)[:300])
     return setup.TestOut(ok=True, reply=reply[:200])
+
+
+# ------------------------------------------------------------------------------- follow the project's model ----
+class UsedProjectModel(BaseModel):
+    workflows: int = Field(description="workflows changed (each saved as an edit: a new draft version)")
+    blocks: int = Field(description="model blocks that now follow the project's model")
+    version: int | None = Field(default=None, description="the workflow's new draft version (one workflow)")
+
+
+def _workflows(request: Request, session: AsyncSession) -> WorkflowService:
+    return WorkflowService(session, request.app.state.settings, request.app.state.projects.registry)
+
+
+@router.post("/workflows/{wf_id}/use-project-model", response_model=UsedProjectModel)
+async def workflow_uses_project_model(
+    wf_id: str, request: Request, version: int = Depends(if_match), session: AsyncSession = Depends(get_session)
+) -> UsedProjectModel:
+    """Every model block of this workflow follows the project's model (Settings > Models) from now on."""
+    view, blocks = await _workflows(request, session).use_project_model(wf_id, version)
+    return UsedProjectModel(workflows=int(blocks > 0), blocks=blocks, version=view.row.version)
+
+
+@router.post("/projects/{project_id}/use-project-model", response_model=UsedProjectModel)
+async def project_uses_project_model(
+    project_id: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> UsedProjectModel:
+    """Every model block of every workflow of the project follows the project's model from now on (offered when the
+    project's model changes). Each workflow is saved as an edit; one edited meanwhile is retried at its new version."""
+    svc = _workflows(request, session)
+    workflows = blocks = 0
+    cursor: str | None = None
+    while True:
+        ids = [row.id for row in await svc.list(project_id, 200, cursor)]  # saving expires the rows: ids first
+        for wf_id in ids:
+            try:
+                _, changed = await svc.use_project_model(wf_id)
+            except Conflict:  # edited at that moment: once more, at the version it has now
+                await session.rollback()
+                _, changed = await svc.use_project_model(wf_id)
+            workflows, blocks = workflows + int(changed > 0), blocks + changed
+        if len(ids) < 200:
+            return UsedProjectModel(workflows=workflows, blocks=blocks)
+        cursor = ids[-1]

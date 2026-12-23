@@ -395,6 +395,7 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
     """The `init_chat_model` id and keyword arguments for a model id and its resolved config."""
     provider, _, name = model.partition(":")
     params, _ = without_sampling(model, dict(params))  # W020: the provider would refuse them with a 400
+    params.pop("use_project_model", None)  # the block follows the project's model: a setting of AgentCanvas's own
     if provider in cloudmodels.CLOUD:  # AWS Bedrock, Google Vertex AI: a region and a cloud identity, not a key
         return cloudmodels.client_args(model, params, secrets)
     for k in cloudmodels.BLOCK_ONLY:  # left from a cloud model the block had before (W029)

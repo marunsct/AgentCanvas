@@ -68,3 +68,65 @@ async def test_publishing_and_triggers_warn_of_a_model_without_its_key(api_clien
     r = await api_client.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}})
     assert r.status_code == 201, r.text
     assert any("needs ANTHROPIC_API_KEY" in w for w in r.json()["warnings"])
+
+
+# --------------------------------------------------------------------------- following the project's model ----
+async def test_blocks_follow_the_projects_model_in_checks_exports_and_bulk(api_client, monkeypatch):
+    """Blocks copied the project's model when they were made, so changing the provider stranded every workflow (it
+    took a script on the owner's machine). A block now follows the project's model; one action switches them all."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    setup = f"{P}/setup"
+    assert (await api_client.put(setup, json={"model": "anthropic:claude-haiku-5-5"})).status_code == 200
+    made = (await api_client.post(f"{P}/workflows", json={"name": "t", "template": "ticket_triage"})).json()
+    configs = [r["config"] for r in made["ir"]["resources"] if r["type"] == "model.chat"]
+    assert configs and all(c["use_project_model"] and c["model"] == "anthropic:claude-haiku-5-5" for c in configs)
+    assert w033(made)  # no Anthropic key here
+
+    # the project switches to OpenAI: checks and exports use it at once, with no edit of the workflow
+    assert (await api_client.put(setup, json={"model": "openai:gpt-5.5"})).status_code == 200
+    view = (await api_client.get(f"/v1/workflows/{made['id']}")).json()
+    assert view["version"] == made["version"] and w033(view) == []  # OPENAI_API_KEY is set
+    code = (await api_client.get(f"/v1/workflows/{made['id']}/code")).text
+    assert "openai:gpt-5.5" in code and "claude-haiku" not in code and "use_project_model" not in code
+
+    # a workflow whose blocks name their own model: one action makes them follow the project's
+    own = await make(api_client, "anthropic:claude-haiku-5-5", temperature=0.2, max_tokens=50)
+    r = await api_client.post(f"/v1/workflows/{own}/use-project-model", headers={"If-Match": "2"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"workflows": 1, "blocks": 1, "version": 3}
+    config = (await api_client.get(f"/v1/workflows/{own}")).json()["ir"]["resources"][0]["config"]
+    # its other settings stay, but a temperature GPT-5.5 refuses is left out (W020)
+    assert config == {"model": "openai:gpt-5.5", "use_project_model": True, "max_tokens": 50}
+    stale = await api_client.post(f"/v1/workflows/{own}/use-project-model", headers={"If-Match": "2"})
+    assert stale.status_code == 409  # the normal save path: an edit at an old version is refused
+
+    # the whole project: blocks that do not follow it yet, and copies of the model older than the project's
+    other = await make(api_client, "ollama:qwen3")
+    r = (await api_client.post(f"{P}/use-project-model")).json()
+    assert r == {"workflows": 2, "blocks": len(configs) + 1, "version": None}  # `own` is up to date already
+    assert (await api_client.get(f"/v1/workflows/{other}")).json()["ir"]["resources"][0]["config"]["model"] == (
+        "openai:gpt-5.5"
+    )
+
+
+async def test_a_run_uses_the_projects_model_as_it_is_when_the_run_starts(app, api_client):
+    from agentcanvas.ir.models import Workflow
+    from agentcanvas.services.routing import route_run
+
+    await api_client.put(f"{P}/setup", json={"model": "ollama:qwen3"})
+    wf = Workflow.model_validate(with_model("wf_x", "anthropic:claude-haiku-5-5", use_project_model=True))
+    async with app.state.db.sessionmaker() as s:
+        routed, _ = await route_run(app, s, wf, "prj_default")
+    assert routed.resources[0].config == {"model": "ollama:qwen3", "use_project_model": True}
+
+
+def test_the_flag_never_reaches_the_provider():
+    from agentcanvas.adapters.langchain.nodes import chat_model_args
+
+    assert chat_model_args("ollama:qwen3", {"use_project_model": True}, {}) == ("ollama:qwen3", {})
+
+
+async def test_without_a_project_model_there_is_nothing_to_follow(api_client):
+    wf = await make(api_client, "ollama:qwen3")
+    r = await api_client.post(f"/v1/workflows/{wf}/use-project-model", headers={"If-Match": "2"})
+    assert r.status_code == 422 and "Settings > Models" in r.json()["detail"]

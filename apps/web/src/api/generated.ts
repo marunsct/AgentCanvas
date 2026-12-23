@@ -4592,6 +4592,18 @@ export type Url6 = string | null;
 export type Warnings1 = string[];
 export type Url7 = string;
 /**
+ * model blocks that now follow the project's model
+ */
+export type Blocks2 = number;
+/**
+ * the workflow's new draft version (one workflow)
+ */
+export type Version20 = number | null;
+/**
+ * workflows changed (each saved as an edit: a new draft version)
+ */
+export type Workflows2 = number;
+/**
  * the Copilot proposals accepted since the version before, and by whom
  */
 export type CopilotChanges = CopilotChange[];
@@ -4764,11 +4776,11 @@ export type IrHash6 = string;
 export type Name85 = string;
 export type ProjectId7 = string;
 export type UpdatedAt15 = string;
-export type Version20 = number;
+export type Version21 = number;
 export type Id88 = string;
 export type Name86 = string;
 export type UpdatedAt16 = string;
-export type Version21 = number;
+export type Version22 = number;
 export type Items3 = WorkflowSummary[];
 export type NextCursor1 = string | null;
 export type Name87 = string;
@@ -4778,7 +4790,7 @@ export type Name88 = string;
 /**
  * default: the latest version
  */
-export type Version22 = number | null;
+export type Version23 = number | null;
 export type Id90 = string;
 export type Kind20 = string;
 /**
@@ -4798,7 +4810,7 @@ export type Overwrite1 = boolean;
 /**
  * a version's semver; the draft when left out
  */
-export type Version23 = string | null;
+export type Version24 = string | null;
 export type Error16 = string | null;
 export type Ok6 = boolean;
 export type Reply1 = string | null;
@@ -5191,6 +5203,7 @@ export interface ApiSchemas {
   UpdateSettings?: UpdateSettings;
   UrlIn?: UrlIn;
   UrlSource?: UrlSource;
+  UsedProjectModel?: UsedProjectModel;
   UserMessage?: UserMessage;
   VersionDetail?: VersionDetail;
   VersionIn?: VersionIn;
@@ -10327,6 +10340,15 @@ export interface UrlIn {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "UsedProjectModel".
+ */
+export interface UsedProjectModel {
+  blocks: Blocks2;
+  version?: Version20;
+  workflows: Workflows2;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "VersionDetail".
  */
 export interface VersionDetail {
@@ -10398,7 +10420,7 @@ export interface WorkflowOut {
   name: Name85;
   project_id: ProjectId7;
   updated_at: UpdatedAt15;
-  version: Version20;
+  version: Version21;
 }
 export interface Ir5 {
   [k: string]: unknown;
@@ -10422,7 +10444,7 @@ export interface WorkflowSummary {
   id: Id88;
   name: Name86;
   updated_at: UpdatedAt16;
-  version: Version21;
+  version: Version22;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -10445,7 +10467,7 @@ export interface WorkspaceOut {
  * via the `definition` "agentcanvas__api__v1__datasets__PushIn".
  */
 export interface PushIn {
-  version?: Version22;
+  version?: Version23;
 }
 /**
  * A file reference, as a run's input carries it.
@@ -10467,7 +10489,7 @@ export interface FileOut1 {
 export interface PushIn1 {
   message?: Message17;
   overwrite?: Overwrite1;
-  version?: Version23;
+  version?: Version24;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
