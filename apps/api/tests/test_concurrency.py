@@ -221,6 +221,29 @@ async def test_a_long_runs_oldest_text_is_trimmed_but_its_numbers_stay(app, monk
     assert h.events[0]["delta"] == "" and all(e["delta"] == "x" * 100 for e in h.events[-100:])  # newest whole
 
 
+async def test_a_long_runs_size_stays_true_for_text_that_is_not_ascii(app, monkeypatch):
+    """The masker measures events with their characters as they are; trimming took off sizes measured with \\u
+    escapes (six characters for one), so the size of a non-English run fell below what it held and trimming
+    stopped early."""
+    import json
+
+    from agentcanvas.runtime import runner as runner_module
+    from agentcanvas.runtime.runner import RunHandle
+    from agentcanvas.services.secrets import sizing_masker
+
+    monkeypatch.setattr(runner_module, "RUNNING_BYTES", 40_000)
+    measure = sizing_masker([])
+    h = RunHandle(run_id="run_cjk", thread_id="th_cjk", workflow_id="wf")
+    for i in range(400):
+        event, size = measure(
+            {"type": "STEP_FINISHED", "task_id": f"t{i}", "output": {"text": "日本語のテキスト" * 40}}
+        )
+        await app.state.runner._emit(h, event, size)
+    held = sum(len(json.dumps(e, default=str, ensure_ascii=False)) for e in h.events)
+    assert abs(h.size - held) < 0.05 * held, (h.size, held)
+    assert held <= 300_000  # about a million characters emitted
+
+
 async def test_a_long_runs_large_step_outputs_are_trimmed_too_and_each_event_is_looked_at_once(app, monkeypatch):
     """RT-14: only token deltas were emptied, so a run of big step outputs (or tool answers) grew without bound,
     and every new event past the limit rescanned the whole list from the start."""

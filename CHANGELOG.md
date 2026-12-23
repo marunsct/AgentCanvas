@@ -83,6 +83,8 @@ Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer
 - Runs at once now default to 50 per organisation (AGENTCANVAS_MAX_CONCURRENT_RUNS; 0 = no limit).
 - Recordings over 8 MB drop their model replies and tool outputs (and say so); such runs cannot become test cases.
 - Presence, budgets and trace masking use far fewer database reads and less CPU.
+- A long run of non-English text keeps its in-memory events within the limit again: sizes were added as characters
+  and taken off as \u escapes, so the run's size fell below what it held and trimming stopped early.
 
 #### Reliability
 - A run whose framework worker fails to stop is now saved with its outcome instead of staying "running".

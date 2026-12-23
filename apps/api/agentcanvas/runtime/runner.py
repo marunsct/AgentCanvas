@@ -239,6 +239,12 @@ KEEP_RECENT = 100  # events at the end that are never emptied
 TRIM_TEXT = 200  # what a trimmed event keeps of each long text in it
 
 
+def _json_len(value: Any) -> int:
+    """An event's length as the masker measures it (`secrets.sizing_masker`): JSON text with its characters as they
+    are, not \\u escapes. Added and taken off a run's size the same way, or the size drifts for non-English text."""
+    return len(json.dumps(value, default=str, ensure_ascii=False))
+
+
 def _shrunk(value: Any) -> Any:
     """`value` with every string longer than TRIM_TEXT cut to that length (a copy; `value` is left as it is)."""
     if isinstance(value, str):
@@ -862,7 +868,7 @@ class Runner:
         """Publish an event. `size`: its length as JSON text when the caller measured it already (the masker did)."""
         event = {**event, "seq": len(h.events) + 1}
         h.events.append(event)
-        h.size += len(json.dumps(event, default=str)) if size is None else size + SEQ_BYTES
+        h.size += _json_len(event) if size is None else size + SEQ_BYTES
         if h.size > RUNNING_BYTES:
             self._trim(h)
         h.event_times.append(time.time_ns())
@@ -1335,7 +1341,7 @@ class Runner:
                 shrunk = _shrunk(ev)
                 small = {**shrunk, "trimmed": True} if shrunk != ev else ev
             if small is not ev:
-                h.size -= len(json.dumps(ev, default=str)) - len(json.dumps(small, default=str))
+                h.size -= _json_len(ev) - _json_len(small)
                 h.events[i - 1] = small
         h.trimmed_to = i
 
