@@ -755,6 +755,9 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
   z-index: 40; overflow: auto; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg); padding: 16px 20px; font-size: 13.5px; line-height: 1.55; animation: fade .15s ease-out;
 }
+.cron-builder { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.cron-builder legend { padding: 0 4px; color: var(--muted); }
+.cron-builder > button { align-self: flex-start; }
 /* the Publish drawer: on the right, over the side panel, below the top bar */
 .publish-drawer {
   position: fixed; top: calc(var(--topbar-h) + 8px); right: 8px; bottom: 8px; width: min(560px, calc(100vw - 16px));

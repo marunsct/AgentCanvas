@@ -465,9 +465,12 @@ Under **Publish › Triggers & schedules**:
   Senders sign each request: header `X-AgentCanvas-Timestamp: <unix seconds>` and
   `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>." + body>` using the trigger's secret.
   Requests older than five minutes are refused.
-- **+ Cron** runs the workflow on a 5-field schedule (minute hour day month weekday, e.g. `*/5 9-17 * * 1-5` or
-  `0 8 * * MON-FRI`; `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` work too) with a fixed **Cron input
-  (JSON)**. The schedule is read in the **time zone** next to it (an IANA name such as `Europe/Berlin`; the field
+- **Schedule** runs the workflow on a schedule: pick **Every few minutes**, **Every hour**, **Every day**, **Every
+  weekday** or **Every week** and a time, or **Custom (cron)** and write a 5-field cron schedule (minute hour day
+  month weekday, e.g. `*/5 9-17 * * 1-5` or `0 8 * * MON-FRI`; `@hourly`, `@daily`, `@weekly`, `@monthly` and
+  `@yearly` work too). Below it the panel says what the schedule means and its next three runs; **+ Schedule** adds
+  it, with a fixed **Input for each scheduled run (JSON)**. Each schedule in the list shows its next runs, when it
+  last ran and how that run ended. The schedule is read in the **time zone** next to it (an IANA name such as `Europe/Berlin`; the field
   starts with your browser's, and `UTC` is used when none is sent), so `0 8 * * *` stays 08:00 there through
   daylight saving changes. When the clocks go forward, a time that does not happen that day does not fire; when
   they go back, a set time in the repeated hour fires once (a schedule that runs every hour keeps running through
@@ -478,6 +481,6 @@ Under **Publish › Triggers & schedules**:
   (the operator's `AGENTCANVAS_CRON_CATCHUP_S`); older ones are skipped, as is anything due while the trigger was
   switched off.
 
-A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft (the panel says
-which). For starting
+A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft: the panel warns
+when nothing is published, and marks each trigger that runs the draft, since every edit changes what it runs. For starting
 workflows from your own domain events, see [Events](workspace.md#events).
