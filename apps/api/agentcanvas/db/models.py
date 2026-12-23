@@ -1128,6 +1128,131 @@ class Trigger(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class RunNotifyRule(Base):
+    """Where a workflow's results and failure alerts go (HELP-2, services/run_notify.py): for its unattended runs (a
+    schedule's, a webhook's, a published deployment's), or only one trigger's or deployment's. The address (e-mail
+    addresses, a Slack, Teams or webhook URL and the webhook's signing secret) is encrypted with the organisation's
+    data key; `target_hint` is what may be shown of it. `streak` counts failed runs in a row, `alerting` says a
+    failure alert went out that a success has not answered yet (a "back to normal" message)."""
+
+    __tablename__ = "run_notify_rule"
+    __table_args__ = (
+        CheckConstraint("channel IN ('email','slack','teams','webhook')", name="run_notify_rule_channel"),
+        Index("run_notify_rule_workflow_idx", "workflow_id"),
+        Index("run_notify_rule_trigger_idx", "trigger_id"),  # deleting a trigger (cascade)
+        Index("run_notify_rule_deployment_idx", "deployment_id"),  # deleting a deployment (cascade)
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"))
+    trigger_id: Mapped[str | None] = mapped_column(ForeignKey("trigger.id", ondelete="CASCADE"))
+    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
+    # success | failure | could_not_start | recovery
+    events: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    channel: Mapped[str] = mapped_column(Text)
+    target: Mapped[bytes] = mapped_column(LargeBinary)  # encrypted JSON: {"to": [...]} or {"url", "secret"?}
+    target_hint: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    consecutive: Mapped[int] = mapped_column(SmallInteger, server_default=text("1"), default=1)
+    template: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)  # fields, note
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    streak: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    alerting: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    alerted_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class RunNotice(Base):
+    """One message of a `RunNotifyRule` to send (an outbox, services/outbox.py): written by the server the run ended
+    on, with what it says already rendered and encrypted with the organisation's data key (a run's result can hold
+    personal data), then delivered at least once by whichever server claims it."""
+
+    __tablename__ = "run_notice"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','delivered','failed')", name="run_notice_status"),
+        Index(
+            "run_notice_due_idx",
+            "next_at",
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index("run_notice_rule_idx", "rule_id", "created_at"),
+        Index("run_notice_org_idx", "org_id"),  # deleting an organisation
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    rule_id: Mapped[str] = mapped_column(ForeignKey("run_notify_rule.id", ondelete="CASCADE"))
+    run_id: Mapped[str | None] = mapped_column(String)  # no foreign key: retention deletes runs
+    event: Mapped[str] = mapped_column(Text)  # success | failure | could_not_start | recovery | test
+    message: Mapped[bytes] = mapped_column(LargeBinary)  # encrypted JSON (services/run_notify.py `Message`)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"), default="pending")
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"), default=0)
+    next_at: Mapped[datetime] = _now()
+    last_status: Mapped[int | None] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    delivered_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = _now()
+
+
+class EventSubscription(Base):
+    """An organisation's event webhook (DEV-4, services/outbound.py): an https address that is sent the event types
+    it names (`types`), of every project or of one. Its signing secret is encrypted with the organisation's data
+    key."""
+
+    __tablename__ = "event_subscription"
+    __table_args__ = (
+        Index("event_subscription_org_idx", "org_id"),
+        Index("event_subscription_project_idx", "project_id"),  # deleting a project (cascade)
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    url: Mapped[str] = mapped_column(Text)
+    types: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    secret: Mapped[bytes] = mapped_column(LargeBinary)
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    description: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class EventDelivery(Base):
+    """One event to send to one `EventSubscription` (an outbox, services/outbox.py), kept as the delivery log: what
+    was sent (`payload`, ids and statuses only), how each attempt went. A redelivery is a new row with the same
+    `event_id`, so receivers can tell repeats apart."""
+
+    __tablename__ = "event_delivery"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','delivered','failed')", name="event_delivery_status"),
+        Index(
+            "event_delivery_due_idx",
+            "next_at",
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index("event_delivery_subscription_idx", "subscription_id", "created_at"),
+        Index("event_delivery_org_idx", "org_id"),  # deleting an organisation
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    subscription_id: Mapped[str] = mapped_column(ForeignKey("event_subscription.id", ondelete="CASCADE"))
+    event_id: Mapped[str] = mapped_column(Text)
+    type: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(Json)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"), default="pending")
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"), default=0)
+    next_at: Mapped[datetime] = _now()
+    last_status: Mapped[int | None] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    delivered_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = _now()
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
     __table_args__ = (
