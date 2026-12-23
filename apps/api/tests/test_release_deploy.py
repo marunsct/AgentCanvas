@@ -49,8 +49,8 @@ def test_images_are_tagged_for_rollback():
     """OPS-9: the compose instructions build a tag, and the example shows API_IMAGE / WEB_IMAGE with it."""
     assert "-t agentcanvas-api:$TAG" in DEPLOY_MD and "-t agentcanvas-web:$TAG" in DEPLOY_MD
     assert not re.search(r"-t agentcanvas-(api|web)( |$)", DEPLOY_MD, re.M)
-    assert re.search(r"^API_IMAGE=agentcanvas-api:(?!latest)\S+$", ENV_EXAMPLE, re.M)
-    assert re.search(r"^WEB_IMAGE=agentcanvas-web:(?!latest)\S+$", ENV_EXAMPLE, re.M)
+    assert re.search(r"^API_IMAGE=(\S+/)?agentcanvas-api:(?!latest)\S+$", ENV_EXAMPLE, re.M)  # GHCR or yours
+    assert re.search(r"^WEB_IMAGE=(\S+/)?agentcanvas-web:(?!latest)\S+$", ENV_EXAMPLE, re.M)  # GHCR or yours
 
 
 def test_the_example_env_names_the_public_url():
