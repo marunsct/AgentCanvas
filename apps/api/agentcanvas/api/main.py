@@ -70,7 +70,7 @@ from agentcanvas.services.redeploy import HandoverJob
 from agentcanvas.services.retention import RetentionJob
 from agentcanvas.services.run_gate import RunGate
 from agentcanvas.services.run_search import RunSearchService
-from agentcanvas.services.secrets import SecretCache, encoded_forms
+from agentcanvas.services.secrets import SecretCache
 from agentcanvas.services.spend_caps import SpendCaps
 from agentcanvas.services.timers import TimerJob
 from agentcanvas.services.trace_export import Exporter, TraceExportHook
@@ -216,12 +216,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.oauth_tokens = oauth.ConnectionTokens(db, app.state.keyring, public_only=hosted)
             oauth.install(app.state.oauth_tokens)
             nesting.install(settings.secret_key)  # runs' A2A and MCP calls name the run (one org's nested runs)
-            masking.provider = lambda: (  # traces: each secret and its encoded forms (S-9)
-                f for values in app.state.projects.secrets.values() for v in values.values() for f in encoded_forms(v)
-            )
-            masking.install_langsmith()
             # decrypted at startup, reloaded when another instance changed them (each project's secrets_version)
             app.state.secrets = SecretCache(db, lambda: app.state.keyring, app.state.projects.secrets)
+            masking.provider = app.state.secrets.masked  # traces: each secret and its encoded forms (S-9)
+            masking.install_langsmith()
             await app.state.secrets.sync()
             # S24: Search knowledge blocks read this server's knowledge bases
             app.state.projects.knowledge = Searcher(

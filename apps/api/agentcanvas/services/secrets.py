@@ -21,7 +21,7 @@ from agentcanvas.db.models import Project, Secret
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.runtime.masking import mask_strings
+from agentcanvas.runtime.masking import Prepared, mask_strings
 from agentcanvas.security.kms import Keyring
 
 log = get_logger(__name__)
@@ -123,6 +123,8 @@ class SecretCache:
     ):
         self.db, self.keyring, self.cache, self.interval_s = db, keyring, cache, interval_s
         self.versions: dict[str, int] = {}
+        self._masked: Prepared | None = None  # every value's encoded forms, ready to mask with; None: to work out
+        self._masked_count = 0  # how many values `_masked` was worked out from
         self._task: asyncio.Task | None = None
         self._reported: set[str] = set()  # organisations whose unreadable data key was logged
 
@@ -189,7 +191,18 @@ class SecretCache:
         if current != values:
             current.clear()
             current.update(values)
+            self._masked = None
         self.versions[project_id] = version
+
+    def masked(self) -> Prepared:
+        """Every project's secret values in all their encoded forms, longest first, for masking traces (S-9):
+        worked out again only after a change (`_set`, or values added or removed some other way), not on every
+        masking call."""
+        count = sum(len(values) for values in self.cache.values())
+        if self._masked is None or self._masked_count != count:
+            forms = (f for values in self.cache.values() for v in values.values() for f in encoded_forms(v))
+            self._masked, self._masked_count = Prepared.of(forms), count
+        return self._masked
 
 
 async def migrate_legacy(session: AsyncSession, keyring: Keyring) -> int:

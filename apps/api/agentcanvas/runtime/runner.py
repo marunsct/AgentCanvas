@@ -252,7 +252,7 @@ def _shrunk(value: Any) -> Any:
 
 def _without_secrets(text: str) -> str:
     """`text` with every project secret masked (the values traces are masked with)."""
-    values = sorted({v for v in masking.provider() if len(v) >= 6}, key=len, reverse=True)
+    values = masking.secret_values()
     return masking.mask_strings(text, values) if values else text
 
 

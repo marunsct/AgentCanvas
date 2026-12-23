@@ -49,12 +49,26 @@ def redacting(keys: Iterable[str]) -> Iterator[None]:
             pass
 
 
-# returns the secret values to hide; the API sets it once projects and their secrets are loaded
+class Prepared(tuple[str, ...]):
+    """Secret values ready to mask with: each once, MIN_LENGTH or longer, longest first (a provider that keeps them
+    so spares every masking call sorting all of them again)."""
+
+    @classmethod
+    def of(cls, values: Iterable[str]) -> Prepared:
+        return cls(sorted({v for v in values if isinstance(v, str) and len(v) >= MIN_LENGTH}, key=len, reverse=True))
+
+
+# returns the secret values to hide; the API sets it once projects and their secrets are loaded (`Prepared` ones)
 provider: Callable[[], Iterable[str]] = lambda: ()  # noqa: E731
 
 
-def _values() -> list[str]:
-    return sorted({v for v in provider() if isinstance(v, str) and len(v) >= MIN_LENGTH}, key=len, reverse=True)
+def secret_values() -> Sequence[str]:
+    """The values `provider` gives, ready to mask with."""
+    found = provider()
+    return found if isinstance(found, Prepared) else Prepared.of(found)
+
+
+_values = secret_values
 
 
 def mask_text(text: str, values: Sequence[str] | None = None, mark: str = MASK) -> str:
@@ -142,7 +156,7 @@ class MaskingExporter(SpanExporter):
         return self.inner.export([self._mask(s, values) for s in spans] if values else spans)
 
     @staticmethod
-    def _attrs(attrs: Any, values: list[str]) -> dict[str, Any] | None:
+    def _attrs(attrs: Any, values: Sequence[str]) -> dict[str, Any] | None:
         if attrs is None:
             return None
 
@@ -155,7 +169,7 @@ class MaskingExporter(SpanExporter):
 
         return {k: one(v) for k, v in attrs.items()}
 
-    def _mask(self, span: Any, values: list[str]) -> Any:
+    def _mask(self, span: Any, values: Sequence[str]) -> Any:
         from opentelemetry.sdk.trace import Event, ReadableSpan
         from opentelemetry.trace import Status
 
