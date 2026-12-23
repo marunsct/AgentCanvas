@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { API_BASE, apiFetch } from "../api/client";
 import type { DeploymentOut, TriggerCreated, TriggerOut } from "../api/generated";
+import { confirmDialog } from "../ui/dialog";
 
 export function TriggersSection({ wfId }: { wfId: string }) {
   const qc = useQueryClient();
@@ -39,8 +40,11 @@ export function TriggersSection({ wfId }: { wfId: string }) {
     }
   };
   const toggle = (t: TriggerOut) => act(() => apiFetch(`/triggers/${t.id}`, { method: "PATCH", json: { enabled: !t.enabled } }));
-  const remove = (t: TriggerOut) => {
-    if (!window.confirm(`Delete this ${t.kind} trigger? ${t.kind === "webhook" ? "Calls to its address" : "Its schedule"} will no longer start runs.`)) return;
+  const remove = async (t: TriggerOut) => {
+    if (!await confirmDialog({
+      title: `Delete this ${t.kind} trigger?`, body: `${t.kind === "webhook" ? "Calls to its address" : "Its schedule"} will no longer start runs.`,
+      confirm: "Delete", danger: true,
+    })) return;
     return act(() => apiFetch(`/triggers/${t.id}`, { method: "DELETE" }));
   };
   return (
