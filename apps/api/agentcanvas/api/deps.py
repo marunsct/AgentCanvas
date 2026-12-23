@@ -19,8 +19,18 @@ from agentcanvas.db.repositories import DEV_ORG, DEV_USER, ScopeRepo, UserRepo
 from agentcanvas.db.session import Database
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, PreconditionRequired, Unauthorized
 from agentcanvas.log import get_logger
-from agentcanvas.security.auth import Authenticator
-from agentcanvas.services import auth_cache, matura, mfa, networks, offboarding, sso_groups, tokens
+from agentcanvas.security.auth import Authenticator, identity_of
+from agentcanvas.services import (
+    auth_cache,
+    matura,
+    mfa,
+    networks,
+    offboarding,
+    org_settings,
+    sessions,
+    sso_groups,
+    tokens,
+)
 from agentcanvas.services import project_access as project_access_
 from agentcanvas.settings import Settings
 
@@ -60,6 +70,7 @@ class CurrentUser:
     org_role: str = ""  # the role in the organisation (an API token's lowers it)
     member_role: str = ""  # the membership's own role, before an API token lowers it
     token_role: str | None = None  # an API token's own role: the most it may do in any project
+    session_id: str | None = None  # signed in with a web session cookie (`services/sessions.py`)
 
     def __post_init__(self) -> None:
         self.org_role = self.org_role or self.role
@@ -103,12 +114,25 @@ async def current_user(
     networks.check(request, user.org_id, own, "API token" if user.token_id else "sign-in")
     if user.claims is not None:  # the organisation may require multi-factor sign-in (services/mfa.py)
         mfa.check_org(request.app.state.settings, own, user.claims)
+    if user.session_id is not None:  # a web session: the organisation's own timeouts, then note its use
+        await _session_in_org(request, own)
     if state is not None:
         route = getattr(request.scope.get("route"), "path", request.url.path).removeprefix("/v1")
         deleting = state.deleted_at is None and state.by_matura is None  # what an admin may still do is only then
         if not deleting or user.role != "admin" or (request.method, route) not in WHILE_DELETING:
             raise offboarding.refusal(state)
     return user
+
+
+async def _session_in_org(request: Request, own: dict[str, Any] | None) -> None:
+    """A web session acting in an organisation that set shorter timeouts than the server's must be within them; then
+    its use is noted (at most once a minute, `services/sessions.py`)."""
+    active: sessions.Active = request.state.auth_session
+    if own and any(own.get(k) is not None for k in org_settings.SESSION_TIMEOUTS):
+        sessions.check_org(active, org_settings.effective(request.app.state.settings, own))
+    if sessions.touch_due(active):
+        async with request.app.state.db.sessionmaker() as s:
+            await sessions.touch(s, active)
 
 
 async def org_state(
@@ -168,6 +192,10 @@ async def _caller(
     if settings.auth_mode == "dev":
         return CurrentUser(id=DEV_USER, org_id=DEV_ORG, role="admin", memberships={DEV_ORG: "admin"})
     if credentials is None or not credentials.credentials:
+        if settings.session_mode == "cookie" and (raw := sessions.session_cookie(settings, request.cookies)):
+            return await _session_caller(request, session, raw, org)
+        if settings.session_mode == "cookie":
+            raise Unauthorized("sign in: open /api/v1/auth/login, or send Authorization: Bearer <token>")
         raise Unauthorized("sign in: send Authorization: Bearer <token>")
     identity = await _authenticator(request).verify(credentials.credentials)
     mfa.check_server(settings, identity.claims)  # before anyone is provisioned from a token that lacks it
@@ -183,9 +211,37 @@ async def _caller(
     if (known := cache.get("sign_in", key)) is not None:
         return replace(known, memberships=dict(known.memberships), claims=identity.claims)
     read_at = cache.generation
-    user = await _provisioned(request, session, identity, org)
+    user = await _provisioned(request, session, identity, org, bearer=True)
     cache.put("sign_in", key, replace(user, claims=None), read_at)
     return user
+
+
+async def _session_caller(request: Request, session: AsyncSession, raw: str, org: str | None) -> CurrentUser:
+    """The person a web session cookie belongs to (`AGENTCANVAS_SESSION_MODE=cookie`, `services/sessions.py`). The
+    session is looked up on every request, so one that ended is refused at once on every server; who the person is
+    in which organisation is kept for a few seconds, as for a bearer token. A change needs the CSRF value too."""
+    settings: Settings = request.app.state.settings
+    active = await sessions.resolve(session, settings, raw)
+    sessions.check_csrf(settings, raw, request.method, request.headers.get(sessions.CSRF_HEADER))
+    mfa.check_server(settings, active.claims)  # the server may have asked for more since they signed in
+    request.state.auth_session = active
+    cache = auth_cache.of(request.app.state)
+    key = ("session", active.id, org)
+    if (known := cache.get("sign_in", key)) is not None:
+        return replace(known, memberships=dict(known.memberships), claims=active.claims)
+    read_at = cache.generation
+    user = await _provisioned(request, session, identity_of(settings, active.claims), org)
+    if user.id != active.user_id:  # the provider's subject now names someone else: never act as them
+        raise Unauthorized("this session belongs to another account: sign in again")
+    user.session_id = active.id
+    cache.put("sign_in", key, replace(user, claims=None), read_at)
+    return user
+
+
+async def web_sign_in(request: Request, session: AsyncSession, identity: Any) -> CurrentUser:
+    """A person who just signed in to the web app (cookie sessions, `api/v1/auth.py`): provisioned exactly as a bearer
+    token's caller is, in their default organisation."""
+    return await _provisioned(request, session, identity, None)
 
 
 async def _token_caller(request: Request, session: AsyncSession, token: str) -> tokens.TokenCaller:
@@ -202,14 +258,23 @@ async def _token_caller(request: Request, session: AsyncSession, token: str) -> 
     return caller
 
 
-async def _provisioned(request: Request, session: AsyncSession, identity: Any, org: str | None) -> CurrentUser:
-    """The OIDC caller from the database: provisioned on first sign-in, roles from the provider's groups."""
+async def _provisioned(
+    request: Request, session: AsyncSession, identity: Any, org: str | None, *, bearer: bool = False
+) -> CurrentUser:
+    """The OIDC caller from the database: provisioned on first sign-in, roles from the provider's groups. A `bearer`
+    token issued before the person last signed out everywhere (or an admin signed them out) is refused."""
     settings: Settings = request.app.state.settings
     repo = UserRepo(session)
     # only a verified email is stored: invitations and the admin bootstrap match people by it
     email = identity.email if identity.email_verified else ""
     user, first = await repo.provision(identity.subject, email, identity.name, identity.email_verified)
     uid, user_email = user.id, user.email  # read before anything below commits or rolls back
+    if bearer and user.sessions_valid_after is not None:
+        issued = identity.claims.get("iat")
+        valid_after = user.sessions_valid_after
+        valid_after = valid_after if valid_after.tzinfo else valid_after.replace(tzinfo=UTC)
+        if not isinstance(issued, int | float) or isinstance(issued, bool) or issued < valid_after.timestamp():
+            raise Unauthorized("this sign-in was ended (signed out everywhere, or by an admin): sign in again")
     await sso_groups.apply(  # the provider's groups decide roles (G-13)
         session, uid, identity.claims, add_members=settings.sso_groups_add_members
     )
@@ -337,6 +402,8 @@ ROLE_EXCEPTIONS = {
     ("PUT", "/me/preferences"): "viewer",  # anyone keeps their own preferences
     ("POST", "/me/tokens"): "viewer",  # anyone makes API tokens for themselves, with at most their own role
     ("DELETE", "/me/tokens/{token_id}"): "viewer",  # and revokes them
+    ("DELETE", "/me/sessions"): "viewer",  # anyone signs themselves out everywhere
+    ("DELETE", "/me/sessions/{session_id}"): "viewer",  # and ends one of their own web sessions
     # anyone connects their own app connector (a reviewer resumes a run with their own connection); the endpoints
     # check ownership, keep the service identity for admins and refuse API tokens for the sign-in (G-7)
     ("POST", "/connections/authorize"): "viewer",

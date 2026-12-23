@@ -17,12 +17,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.api.audit import note, record_read
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session, members_here, refuse_token
 from agentcanvas.db import rls
-from agentcanvas.db.models import Organization, Project, SpendCapAlert
+from agentcanvas.db.models import Membership, Organization, Project, SpendCapAlert
 from agentcanvas.db.repositories import AuditRepo, MemberRepo, PolicyRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
 from agentcanvas.log import get_logger
-from agentcanvas.services import matura, mfa, networks, offboarding, org_settings, project_access, scim, tokens
+from agentcanvas.services import (
+    matura,
+    mfa,
+    networks,
+    offboarding,
+    org_settings,
+    project_access,
+    scim,
+    sessions,
+    tokens,
+)
 from agentcanvas.services.org_settings import OrgLimits
 from agentcanvas.services.spend_caps import periods, project_caps, spent_by_project
 from agentcanvas.services.spending import spending
@@ -87,6 +97,27 @@ async def remove_member(
     refuse_token(user, "remove members")
     await MemberRepo(session).remove(user.org_id, user_id)
     return Response(status_code=204)
+
+
+class MemberSignedOut(BaseModel):
+    sessions: int = Field(description="web sessions ended")
+
+
+@router.post("/members/{user_id}/sign-out", response_model=MemberSignedOut)
+async def sign_out_member(
+    user_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> MemberSignedOut:
+    """Sign a member out everywhere (a lost laptop, a leaver whose removal waits): every web session of theirs ends,
+    and the identity provider's bearer tokens issued until now are refused. They can sign in again unless they are
+    also removed or blocked at the identity provider. Their API tokens are not affected (Settings > API tokens)."""
+    if await session.get(Membership, (user.org_id, user_id)) is None:
+        raise NotFound(f"member '{user_id}' not found")
+    ended = await sessions.end_everywhere(session, user_id, "admin")
+    note(request, sessions=ended)
+    return MemberSignedOut(sessions=ended)
 
 
 class EraseMemberIn(BaseModel):

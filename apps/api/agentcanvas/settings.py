@@ -55,6 +55,16 @@ class Settings(BaseSettings):
     # acr level configured (and listed here)
     oidc_mfa_acr: list[str] = []
     oidc_mfa_amr: list[str] = ["mfa"]
+    # how the web app stays signed in (auth_mode oidc). token: the browser holds the identity provider's tokens and
+    # sends them as bearer tokens (as before). cookie: the API signs people in itself, as a confidential client (code
+    # flow with PKCE and oidc_client_secret), and keeps a server-side session behind an HttpOnly cookie: no token in
+    # the browser, sign-out everywhere and an admin's sign-out end it at once, and the timeouts below apply
+    session_mode: Literal["token", "cookie"] = "token"
+    oidc_client_secret: str | None = None  # session_mode cookie: the client secret of oidc_client_id at the provider
+    # session_mode cookie: a session nobody used for this many minutes ends (0: never); an organisation may set less
+    session_idle_minutes: int = Field(default=480, ge=0, le=525_600)
+    # session_mode cookie: every session ends this many hours after sign-in (0: never); an organisation may set less
+    session_max_hours: int = Field(default=24, ge=0, le=8_760)
     # Matura (auth_mode = matura). The API URL, app slug and client secret read the change feed; the webhook
     # secret checks POST /v1/matura/events; the portal is where admins manage members and roles.
     matura_url: str | None = None  # e.g. https://matura.example.com

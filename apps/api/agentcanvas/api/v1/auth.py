@@ -1,21 +1,41 @@
-"""Sign-in configuration for the web app and the signed-in user (M7-T1)."""
+"""Sign-in configuration for the web app and the signed-in user (M7-T1), and the web app's own sign-in when the API
+keeps the session (`AGENTCANVAS_SESSION_MODE=cookie`): login, callback, logout, the identity provider's back-channel
+logout, and each person's sessions (`services/sessions.py`)."""
 
 from __future__ import annotations
 
-from typing import Literal
+import html
+import secrets
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, Form, Query, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, members_here
-from agentcanvas.db.models import AppUser, Organization
-from agentcanvas.db.repositories import UserRepo
-from agentcanvas.errors import NotFound
+from agentcanvas.api.deps import (
+    CurrentUser,
+    _authenticator,
+    current_user,
+    get_session,
+    get_settings_dep,
+    members_here,
+    web_sign_in,
+)
+from agentcanvas.db.models import AppUser, AuditLog, Organization
+from agentcanvas.db.repositories import AuditRepo, UserRepo
+from agentcanvas.errors import DomainError, NotFound, Unauthorized
+from agentcanvas.log import get_logger
+from agentcanvas.security import oidc_code
+from agentcanvas.security.auth import identity_of
 from agentcanvas.services import matura as matura_svc
+from agentcanvas.services import mfa, sessions
 from agentcanvas.settings import Settings
+
+log = get_logger(__name__)
 
 public_router = APIRouter(tags=["auth"])
 router = APIRouter(tags=["auth"])
@@ -23,6 +43,9 @@ router = APIRouter(tags=["auth"])
 
 class AuthConfig(BaseModel):
     mode: Literal["dev", "oidc", "matura"]
+    # token: the web app signs in itself and sends bearer tokens; cookie: it opens /v1/auth/login and the API keeps the
+    # session behind an HttpOnly cookie (writes send the CSRF cookie's value in X-CSRF-Token)
+    session: Literal["token", "cookie"] = "token"
     issuer: str | None = None
     client_id: str | None = None
     scopes: str | None = None
@@ -58,6 +81,8 @@ def auth_config(settings: Settings = Depends(get_settings_dep)) -> AuthConfig:
     if settings.auth_mode == "dev":
         return AuthConfig(mode="dev")
     matura = settings.auth_mode == "matura"
+    if settings.session_mode == "cookie":  # the browser needs no client details: the API signs it in
+        return AuthConfig(mode=settings.auth_mode, session="cookie", issuer=settings.oidc_issuer)
     return AuthConfig(
         mode=settings.auth_mode, issuer=settings.oidc_issuer, client_id=settings.oidc_client_id,
         scopes=matura_svc.sign_in_scopes(settings) if matura else settings.oidc_scopes,
@@ -148,3 +173,276 @@ async def export_me(
     )
     await record_read(request, "export_member", f"user_id={user.id}")
     return download(data, "agentcanvas-my-data.json")
+
+
+# --- the web app's sign-in when the API keeps the session (AGENTCANVAS_SESSION_MODE=cookie) -------------------------
+
+
+def _cookie_mode(settings: Settings) -> None:
+    if settings.session_mode != "cookie":
+        raise NotFound("the API signs the web app in itself only with AGENTCANVAS_SESSION_MODE=cookie")
+
+
+def _oidc(request: Request) -> oidc_code.OidcCodeClient:
+    client = getattr(request.app.state, "oidc_code", None)
+    if client is None:
+        client = request.app.state.oidc_code = oidc_code.OidcCodeClient(request.app.state.settings)
+    return client
+
+
+def _callback_url(settings: Settings) -> str:
+    return sessions.web_base(settings) + "/api/v1/auth/callback"
+
+
+def _login_url(settings: Settings, **query: str) -> str:
+    return sessions.web_base(settings) + "/api/v1/auth/login" + ("?" + urlencode(query) if query else "")
+
+
+def _no_store(response: Response) -> Response:
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@public_router.get("/auth/login", response_class=RedirectResponse, status_code=302)
+async def auth_login(
+    request: Request,
+    return_to: Annotated[str, Query(max_length=2000, description="the web app's page to come back to")] = "/",
+    prompt: Annotated[Literal["login", "select_account", "consent"] | None, Query()] = None,
+    acr_values: Annotated[str | None, Query(max_length=200, pattern=r"^[A-Za-z0-9 _.:/-]*$")] = None,
+    step: Annotated[bool, Query(description="asked again for a stronger sign-in (not asked a third time)")] = False,
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    """Sign in to the web app (cookie sessions): off to the identity provider (code flow with PKCE), back at
+    `/v1/auth/callback`. `prompt=login` and `acr_values` ask the provider for a fresh, stronger sign-in."""
+    _cookie_mode(settings)
+    verifier, challenge = oidc_code.pkce_pair()
+    state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    url = await _oidc(request).authorize_url(
+        redirect_uri=_callback_url(settings), state=state, nonce=nonce, challenge=challenge, prompt=prompt,
+        acr_values=acr_values or None,
+    )  # fmt: skip
+    started = {"state": state, "nonce": nonce, "verifier": verifier, "return_to": sessions.safe_return(return_to)}
+    if step:
+        started["step"] = "1"
+    response = RedirectResponse(url, status_code=302)
+    response.set_cookie(
+        sessions.cookie_name(settings, sessions.LOGIN), sessions.seal_login(settings, started),
+        max_age=sessions.LOGIN_TTL_S, path="/", secure=sessions.secure(settings), httponly=True, samesite="lax",
+    )  # fmt: skip
+    return _no_store(response)
+
+
+def _sign_in_failed(settings: Settings, exc: DomainError) -> HTMLResponse:
+    """A sign-in that did not work: a short page saying why, with a way to try again (it is a browser page)."""
+    detail = html.escape(exc.detail)
+    again = html.escape(_login_url(settings))
+    page = (
+        "<!doctype html><meta charset=utf-8><title>Sign-in failed</title>"
+        f'<h1>Sign-in failed</h1><p>{detail}</p><p><a href="{again}">Try again</a></p>'
+    )
+    response = HTMLResponse(page, status_code=exc.status)
+    response.headers["Content-Security-Policy"] = "default-src 'none'"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.delete_cookie(sessions.cookie_name(settings, sessions.LOGIN), path="/", secure=sessions.secure(settings))
+    return _no_store(response)  # type: ignore[return-value]
+
+
+@public_router.get("/auth/callback", response_class=RedirectResponse, status_code=302)
+async def auth_callback(
+    request: Request,
+    code: Annotated[str | None, Query(max_length=4096)] = None,
+    state: Annotated[str | None, Query(max_length=512)] = None,
+    error: Annotated[str | None, Query(max_length=200)] = None,
+    error_description: Annotated[str | None, Query(max_length=1000)] = None,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    """Where the identity provider sends the browser back (cookie sessions): the code is exchanged, the ID token
+    checked, and a session started; then on to the page the sign-in started from."""
+    _cookie_mode(settings)
+    try:
+        started = sessions.open_login(settings, request.cookies.get(sessions.cookie_name(settings, sessions.LOGIN)))
+        if not state or not secrets.compare_digest(state, str(started.get("state", ""))):
+            raise Unauthorized("this sign-in was not started here (state): start again")
+        if error:
+            raise Unauthorized(f"the identity provider did not sign you in: {error_description or error}")
+        if not code:
+            raise Unauthorized("the identity provider sent no code: start again")
+        tokens = await _oidc(request).exchange(
+            code=code, redirect_uri=_callback_url(settings), verifier=str(started["verifier"])
+        )
+        claims = await oidc_code.sign_in_claims(_authenticator(request), settings, tokens, str(started["nonce"]))
+        sid = claims.get("sid")
+        return await complete_sign_in(
+            request, session, claims, method="oidc", idp_sid=sid if isinstance(sid, str) else None,
+            return_to=str(started.get("return_to") or "/"), stepped_up=bool(started.get("step")),
+        )  # fmt: skip
+    except DomainError as exc:
+        log.info("auth.sign_in_failed", reason=type(exc).__name__)
+        return _sign_in_failed(settings, exc)
+
+
+async def complete_sign_in(
+    request: Request, session: AsyncSession, claims: dict[str, Any], *, method: str, idp_sid: str | None,
+    return_to: str, stepped_up: bool = False,
+) -> Response:  # fmt: skip
+    """Finish a web sign-in whose `claims` were verified (OIDC here; SAML calls it too): the server's multi-factor
+    rule, the person provisioned as for a bearer token (groups, invitations, the admin bootstrap), a session started
+    (`sessions.issue`), the sign-in audited in their organisation, the cookies set, and back to `return_to`."""
+    settings: Settings = request.app.state.settings
+    if not stepped_up and not mfa.meets(claims, settings.oidc_required_acr, settings.oidc_required_amr):
+        # ask the provider once for a fresh, stronger sign-in; asked already, `check_server` says why instead of a loop
+        acr = " ".join(settings.oidc_required_acr)
+        query = {"prompt": "login", "step": "true", "return_to": return_to, **({"acr_values": acr} if acr else {})}
+        return _no_store(RedirectResponse(_login_url(settings, **query), status_code=302))
+    mfa.check_server(settings, claims)
+    user = await web_sign_in(request, session, identity_of(settings, claims))
+    issued = await sessions.issue(
+        session, settings, user_id=user.id, method=method, claims=claims, idp_sid=idp_sid,
+        ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent"),
+    )  # fmt: skip
+    try:  # who signed in, where and how: in the organisation they act in by default
+        async with request.app.state.db.sessionmaker() as s:
+            await AuditRepo(s).add(
+                AuditLog(
+                    org_id=user.org_id,
+                    actor_id=user.id,
+                    action="sign_in",
+                    target=f"user_id={user.id}",
+                    detail={
+                        "method": method,
+                        "session": issued.row.id,
+                        "acr": claims.get("acr"),
+                        "amr": claims.get("amr"),
+                    },
+                    ip=request.client.host if request.client else None,
+                )
+            )
+    except Exception:
+        log.exception("audit.write_failed", action="sign_in")
+    response = RedirectResponse(sessions.web_base(settings) + sessions.safe_return(return_to), status_code=302)
+    sessions.set_cookies(response, settings, issued)
+    response.delete_cookie(sessions.cookie_name(settings, sessions.LOGIN), path="/", secure=sessions.secure(settings))
+    return _no_store(response)
+
+
+class LogoutOut(BaseModel):
+    redirect: str = Field(description="where the browser goes next: the identity provider's sign-out, or the app")
+
+
+@public_router.post("/auth/logout", response_model=LogoutOut)
+async def auth_logout(
+    request: Request, session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings_dep)
+) -> Response:
+    """Sign out of the web app (cookie sessions): this session ends and its cookies are cleared. The answer names the
+    identity provider's sign-out page, when it has one, so the browser signs out there too. Needs X-CSRF-Token."""
+    _cookie_mode(settings)
+    raw = sessions.session_cookie(settings, request.cookies)
+    if raw:
+        sessions.check_csrf(settings, raw, request.method, request.headers.get(sessions.CSRF_HEADER))
+        await sessions.end_by_cookie(session, raw, "signed out")
+    home = sessions.web_base(settings) + "/"
+    redirect = await _oidc(request).end_session_url(home) or home
+    response = JSONResponse(LogoutOut(redirect=redirect).model_dump())
+    sessions.clear_cookies(response, settings)
+    return _no_store(response)
+
+
+@public_router.post("/auth/backchannel-logout", status_code=200)
+async def backchannel_logout(
+    request: Request,
+    logout_token: Annotated[str, Form(max_length=16_384)],
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    """The identity provider says someone signed out there (OpenID Connect Back-Channel Logout 1.0): the sessions of
+    that provider session (`sid`), or all of that person's (`sub`), end. Configure
+    `<public URL>/api/v1/auth/backchannel-logout` as the client's back-channel logout URL. Cookie sessions only."""
+    _cookie_mode(settings)
+    try:
+        claims = await oidc_code.verify_logout_token(_authenticator(request), settings, logout_token)
+    except Unauthorized as exc:
+        log.info("auth.backchannel_refused", reason=exc.detail)
+        return _no_store(JSONResponse({"error": "invalid_request"}, status_code=400))
+    sid, sub = claims.get("sid"), claims.get("sub")
+    ended = await sessions.end_for_provider(
+        session, "oidc", sid if isinstance(sid, str) else None, sub if isinstance(sub, str) else None
+    )
+    log.info("auth.backchannel_logout", sessions=ended)
+    return _no_store(Response(status_code=200))
+
+
+class SessionOut(BaseModel):
+    id: str
+    method: str = Field(description="how they signed in: oidc or saml")
+    ip: str | None
+    user_agent: str | None
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    state: Literal["active", "signed out", "expired"]
+    current: bool = Field(description="the session this request was made with")
+
+
+class SignedOutOut(BaseModel):
+    sessions: int = Field(description="web sessions ended")
+
+
+@router.get("/me/sessions", response_model=list[SessionOut])
+async def my_sessions(
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> list[SessionOut]:
+    """Your web sessions (cookie sessions): where and when you signed in and last used each, newest first, with
+    those that ended in the last 30 days. Empty when the web app keeps its tokens itself (token sessions)."""
+    rows = await sessions.of_user(session, settings, user.id)
+    return [
+        SessionOut(
+            id=r.id,
+            method=r.method,
+            ip=r.ip,
+            user_agent=r.user_agent,
+            created_at=r.created_at,
+            last_seen_at=r.last_seen_at,
+            expires_at=r.expires_at,
+            revoked_at=r.revoked_at,
+            state=sessions.state_of(settings, r),  # type: ignore[arg-type]
+            current=r.id == user.session_id,
+        )
+        for r in rows
+    ]
+
+
+@router.delete("/me/sessions", response_model=SignedOutOut)
+async def sign_out_everywhere(
+    response: Response,
+    others: Annotated[bool, Query(description="keep the session this request was made with")] = False,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> SignedOutOut:
+    """Sign out everywhere: every web session of yours ends (with `others=true`, all but this one), and the identity
+    provider's bearer tokens issued until now are refused, so other browsers and scripts that use them must sign in
+    again. API tokens are not affected (revoke them under API tokens)."""
+    ended = await sessions.end_everywhere(session, user.id, "everywhere", keep=user.session_id if others else None)
+    if user.session_id is not None and not others:
+        sessions.clear_cookies(response, settings)
+    return SignedOutOut(sessions=ended)
+
+
+@router.delete("/me/sessions/{session_id}", status_code=204)
+async def end_my_session(
+    session_id: str,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> Response:
+    """End one of your web sessions (say, on a computer you no longer use)."""
+    if not await sessions.end(session, session_id, "signed out", user_id=user.id):
+        raise NotFound(f"session '{session_id}' not found")
+    response = Response(status_code=204)
+    if session_id == user.session_id:
+        sessions.clear_cookies(response, settings)
+    return response

@@ -120,6 +120,7 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
 EXEMPT: dict[str, str] = {
     "organization": "the organisation list itself; the organisation picker reads every one the user belongs to",
     "app_user": "people, shared between organisations",
+    "auth_session": "a person's web sign-ins (cookie sessions), read before the request's organisation is known",
     "membership": "who belongs where; sign-in reads all of a user's memberships",
     "rate_window": "request counters keyed by deployment or webhook, holding no organisation data",
 }
