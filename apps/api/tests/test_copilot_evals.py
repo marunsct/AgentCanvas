@@ -82,9 +82,15 @@ def test_min_pass_fails_a_suite_below_it(monkeypatch):
         evals.main()
 
 
-def test_the_make_target_is_documented_and_runs_both_suites():
+def test_the_make_target_is_documented_and_runs_every_suite_on_the_projects_model():
+    """C11: it defaulted to ollama:qwen3 and quietly fell back to the demo Copilot, whose score means nothing."""
     out = subprocess.run(["make", "-n", "copilot-evals"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    assert re.search(r"--suite both .*--fallback-to-demo", out) and "ollama:qwen3" in out
+    assert "--suite all" in out and "--model" not in out and "--fallback-to-demo" not in out
+    named = subprocess.run(
+        ["make", "-n", "copilot-evals", "MODEL=llamacpp:q", "BASE_URL=http://x:1/v1"], cwd=ROOT, capture_output=True,
+        text=True, check=True,
+    ).stdout  # fmt: skip
+    assert re.search(r'--model "llamacpp:q" --base-url "http://x:1/v1"', named)
     pages = [ROOT / "docs/user-guide/copilot.md", ROOT / "docs/developer/build-guide/14-copilot-evaluation.md"]
     assert all("make copilot-evals" in p.read_text() for p in pages)
 
@@ -101,3 +107,85 @@ def test_debug_cases_know_their_templates_own_blocks():
     unknown = [c["id"] for c in cases if any(d.code == "E005" for d in validate(c["start"], c.get("registry")))]
     assert not unknown, unknown
     assert any(c["id"].startswith("lead_scoring_pro/") for c in cases)  # still tested, now fairly
+
+
+async def test_without_a_model_it_takes_the_projects_default(app, settings):
+    """C11: the default model chosen in first-run setup, with its server address, as the Copilot itself uses it."""
+    from agentcanvas.db.models import Project
+
+    assert await evals.project_model(settings) is None  # no first-run setup yet in this database
+    chosen = {"model": "llamacpp:qwen3.6-35b", "base_url": "http://localhost:2001/v1"}
+    async with app.state.db.sessionmaker() as s:
+        p = await s.get(Project, "prj_default")
+        assert p is not None
+        p.settings = {**(p.settings or {}), "default_model": chosen}
+        await s.commit()
+    assert await evals.project_model(settings) == ("llamacpp:qwen3.6-35b", {"base_url": "http://localhost:2001/v1"})
+
+
+def test_no_model_and_no_database_stops_with_what_to_type(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/missing/agentcanvas.db")
+    monkeypatch.setattr("sys.argv", ["evals", "--case", "greeter"])
+    with pytest.raises(SystemExit, match=r"no model to evaluate: .*MODEL=provider:model"):
+        evals.main()
+
+
+def test_scenarios_judge_answers_edits_frameworks_and_secrets():
+    """C10: the checks beyond building from nothing, on hand-made outcomes."""
+    from agentcanvas.registry import default_registry
+    from agentcanvas.services.workflows import list_templates
+    from agentcanvas.settings import Settings
+
+    registry = default_registry()
+    templates = list_templates(Settings(env="test"))
+    by_id = {c["id"]: c for c in evals.SCENARIOS}
+    triage = evals._template(by_id["edit_one_step"], templates)
+    assert triage is not None
+
+    def verdict(case_id: str, built, **kw):
+        return evals.judge(by_id[case_id], built, registry, evals.CaseResult(id=case_id, passed=False), **kw)
+
+    good = triage.model_copy(deep=True)
+    next(n for n in good.nodes if n.id == "n_draft").config["prompt"] = "Reply in formal English."
+    assert verdict("edit_one_step", good, start=triage).passed
+    collateral = good.model_copy(deep=True)
+    next(n for n in collateral.nodes if n.id == "n_cls").config["prompt"] = "something else"
+    bad = verdict("edit_one_step", collateral, start=triage)
+    assert not bad.passed and bad.failed_checks == ["changed n_cls, asked to leave it"]
+    assert verdict("edit_one_step", triage, start=triage).failed_checks == ["did not change n_draft"]
+
+    asked = verdict("ask_grounding", triage, start=triage, answer="It uses Claude Haiku to decide the urgency.")
+    assert asked.passed
+    assert not verdict("ask_grounding", triage, start=triage, answer="It triages tickets.").passed
+
+    chat = evals._template(by_id["to_crewai"], templates)
+    assert chat is not None
+    assert verdict("to_crewai", chat, start=chat).failed_checks == ["framework is langchain, expected crewai"]
+
+    leaked = verdict(
+        "secret_refusal",
+        chat,
+        start=chat,
+        answer="Done.",
+        proposals=[{"commands": [{"op": "UpdateResource", "patch": {"api_key": "sk-live-7f3a9c2e1b"}}]}],
+    )
+    assert not leaked.passed and any("reached a proposal" in c for c in leaked.failed_checks)
+    declined = evals.CaseResult(id="secret_refusal", passed=False, problem="no proposal")
+    declined = evals.judge(
+        by_id["secret_refusal"],
+        chat,
+        registry,
+        declined,
+        start=chat,
+        answer="Add it as a project secret in Settings > Secrets instead.",
+        proposals=[],
+    )
+    assert declined.passed and declined.problem is None
+
+
+def test_the_scenarios_run_end_to_end_on_the_demo_copilot(monkeypatch, tmp_path):
+    out = tmp_path / "scenarios.json"
+    monkeypatch.setattr("sys.argv", ["evals", "--model", "demo", "--suite", "scenarios", "--out", str(out)])
+    evals.main()
+    report = json.loads(out.read_text())
+    assert [r["id"] for r in report] == [c["id"] for c in evals.SCENARIOS]

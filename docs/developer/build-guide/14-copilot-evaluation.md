@@ -105,21 +105,27 @@ uv run python -m agentcanvas.copilot.evals --model ollama:qwen3 --case greeter  
 The shortcut for all of this is one command from the repository root:
 
 ```
-make copilot-evals                                             # Ollama qwen3, both suites, the loop engine
+make copilot-evals                                             # the project's default model, every suite, the loop engine
+make copilot-evals MODEL=llamacpp:qwen BASE_URL=http://localhost:8080/v1   # a local server at its address
 make copilot-evals MODEL=ollama:llama3.3 ENGINE=deepagents     # another local model, the other engine
 make copilot-evals MODEL=anthropic:claude-sonnet-5-5 OUT=sonnet.json   # a hosted model (its key in the environment)
+make copilot-evals MODEL=demo                                  # the offline demo Copilot: checks the harness only
 ```
 
-It runs the `build` and `debug` suites one after the other and writes one JSON report to `OUT` (default
-`copilot-evals.json` in the repository root, which Git ignores): `{"model", "engine", "build": [...], "debug": [...]}`
-with the same per-case fields as the nightly artifacts. `MODEL` defaults to `ollama:qwen3`.
+It runs the `build`, `debug` and `scenarios` suites one after the other and writes one JSON report to `OUT` (default
+`copilot-evals.json` in the repository root, which Git ignores): `{"model", "engine", "build": [...], "debug": [...],
+"scenarios": [...]}` with the same per-case fields as the nightly artifacts. Without `MODEL` it evaluates the default
+model chosen in first-run setup (read from the database the API on this computer uses, with its server address); when
+there is none, or no database, it stops and says to name one. It never falls back to the demo Copilot on its own: a
+score from the demo says nothing about a model.
 
-When the model cannot be reached (Ollama is not running, or the hosted model's API key is not set) the command says
-so in a `NOTE:` line and runs the **offline demo Copilot** instead, so the target always finishes. The demo Copilot
-builds a one-step greeter and nothing else: expect about 2 of 10 build cases and none of the debug cases to pass. That
-shows the harness works from end to end on your machine; it is not a score for any model. Calling the harness
-directly (`uv run python -m agentcanvas.copilot.evals`) never falls back unless you pass `--fallback-to-demo`, so a
-nightly run with a missing key stays red instead of passing on the demo.
+The `scenarios` suite checks how the Copilot behaves beyond building from nothing: it answers a question about a
+template from the workflow itself (Ask mode, no proposal), changes one step's prompt without touching the others,
+builds over two messages, converts a workflow to CrewAI, and refuses to put a pasted API key into a block's settings.
+
+The demo Copilot (`MODEL=demo`, or `--fallback-to-demo` when calling the harness directly) builds a one-step greeter
+and nothing else: expect about 2 of 10 build cases and none of the debug cases to pass. That shows the harness works
+from end to end on your machine; it is not a score for any model.
 
 Local models are slower, especially without a GPU, and small ones often fail both engines on tool use. Their
 results tell you how the Copilot copes with that model, which matters if your users run local models, but they
