@@ -303,10 +303,18 @@ async def download_org_export(token: str, request: Request, session: AsyncSessio
     """Download an organisation export through its link, once."""
     from fastapi.responses import StreamingResponse
 
-    from agentcanvas.db.models import AuditLog
+    from agentcanvas.db.models import AuditLog, OrgExport
     from agentcanvas.db.repositories import AuditRepo
     from agentcanvas.services import org_export
 
+    # the organisation's allowed networks hold for its export too (L5), checked before the one download is used up
+    found = await session.execute(
+        select(Organization.id, Organization.settings)
+        .join(OrgExport, OrgExport.org_id == Organization.id)
+        .where(OrgExport.link_hash == org_export.hash_link(token))
+    )
+    if (owner := found.first()) is not None:
+        networks.check(request, owner[0], owner[1], "export link")
     row = await org_export.use_link(session, token)
     entry = AuditLog(
         org_id=row.org_id, actor_id=None, action="download_org_export", target=f"export_id={row.id}",
