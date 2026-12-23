@@ -19,6 +19,7 @@ import { sinceFor, WHEN, type When } from "./runs";
 import { Activity } from "lucide-react";
 import { Fragment } from "react";
 import { TrajectoryView } from "../run/TrajectoryView";
+import { ErrorFix } from "../run/RunError";
 import { RunSearch } from "./RunSearch";
 import { RunAsk } from "./RunAsk";
 import { RunDigest } from "./RunDigest";
@@ -35,6 +36,14 @@ export function duration(t: Pick<ThreadOut, "last_started_at" | "last_ended_at">
   const ms = new Date(t.last_ended_at).getTime() - new Date(t.last_started_at).getTime();
   if (!(ms >= 0)) return "";
   return ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60_000)} min`;
+}
+
+/** While a conversation in the list is running (or waiting for a run slot), the list is read again every few seconds so
+ * it shows how it ended; with none, not at all (Refresh reads it on demand). */
+export const POLL_MS = 4000;
+export function refreshEvery(pages: (ThreadPage | undefined)[] | undefined): number | false {
+  const live = (pages ?? []).some((p) => Array.isArray(p?.items) && p.items.some((t) => t.status === "running"));
+  return live ? POLL_MS : false;
 }
 
 export function RunsPage() {
@@ -59,6 +68,7 @@ export function RunsPage() {
       return apiFetch<ThreadPage>(`/threads?${q}`);
     },
     getNextPageParam: (last) => last?.next_cursor ?? undefined,
+    refetchInterval: (q) => refreshEvery(q.state.data?.pages),
   });
   const remove = useMutation({
     mutationFn: (id: string) => apiFetch(`/threads/${id}`, { method: "DELETE" }),
@@ -86,6 +96,8 @@ export function RunsPage() {
         <select aria-label="filter by date" value={when} onChange={(e) => { setWhen(e.target.value as When); setPicked([]); }}>
           {WHEN.map((w) => <option key={w.id} value={w.id}>{w.id ? `Started: ${w.label.toLowerCase()}` : "Started: any time"}</option>)}
         </select>
+        <button type="button" className="small" onClick={() => void threads.refetch()} disabled={threads.isFetching}
+          aria-label="refresh the runs">{threads.isFetching && !threads.isFetchingNextPage ? "Refreshing…" : "↻ Refresh"}</button>
       </div>
       {canBuild && chosen.length > 0 && <AddToDataset threads={chosen} onDone={() => setPicked([])} />}
       <QueryStatus q={threads} what="the runs" />
@@ -112,6 +124,7 @@ export function RunsPage() {
                   <Link to={`/workflows/${t.workflow_id}?thread=${t.id}`} title="Open in the editor's timeline">{t.workflow_name ?? t.workflow_id}</Link>
                   {t.title && <div className="muted small">{t.title}</div>}
                   {t.last_error && <div className="error-text small" title={t.last_error}>{t.last_error.slice(0, 120)}</div>}
+                  <ErrorFix message={t.last_error} />
                 </td>
                 <td className="small" data-label="From">{t.deployment_id ? "API" : "Editor"}</td>
                 <td className="small" data-label="Started" title={t.last_started_at ? exact(t.last_started_at) : undefined}>{t.last_started_at ? ago(t.last_started_at) : "—"}</td>
