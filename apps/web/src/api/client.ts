@@ -1,5 +1,5 @@
 /** Thin fetch wrapper for the AgentCanvas API: JSON in/out, If-Match versions, problem+json errors. */
-import { accessToken, renew, signInAgain, stepUp, tokenExpired } from "./auth";
+import { accessToken, CSRF_HEADER, csrfToken, renew, signInAgain, stepUp, tokenExpired } from "./auth";
 
 export interface Problem {
   type?: string;
@@ -18,11 +18,14 @@ export class ApiError extends Error {
 
 export const API_BASE = "/api/v1";
 
-/** Headers with the signed-in user's bearer token (none in dev mode). */
+/** Headers with the signed-in user's bearer token (none in dev mode), or with cookie sessions the CSRF value that
+ * every change must carry (the session cookie itself goes with the request). */
 export function withAuth(init?: HeadersInit): Headers {
   const headers = new Headers(init);
   const token = accessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const csrf = csrfToken();
+  if (csrf && !headers.has(CSRF_HEADER)) headers.set(CSRF_HEADER, csrf);
   return headers;
 }
 
