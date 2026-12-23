@@ -13,6 +13,11 @@ describe("HelpText", () => {
     expect(screen.getByTestId("error-help").textContent).toContain("Add it. Open Secrets");
   });
 
+  it("links with a plain link outside the app's pages, instead of failing to render", () => {
+    render(<HelpText help={{ what: "No key.", fix: "Add it.", link: { to: "/settings/secrets", label: "Open Secrets" } }} />);
+    expect(screen.getByTestId("error-help-link").getAttribute("href")).toBe("/settings/secrets");
+  });
+
   it("shows no link when there is none", () => {
     render(<MemoryRouter><HelpText help={{ what: "Oops.", fix: "Retry." }} /></MemoryRouter>);
     expect(screen.queryByTestId("error-help-link")).toBeNull();
