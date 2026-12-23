@@ -8,6 +8,9 @@ import { useCan } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
+/** Queries whose answer depends on the project's secrets (a key set or deleted). */
+export const SECRET_DEPENDENT = ["secrets", "chat-models", "embedding-models", "copilot-models", "model-health", "setup"];
+
 export function SecretsSettings() {
   const qc = useQueryClient();
   const canBuild = useCan("builder");
@@ -15,7 +18,8 @@ export function SecretsSettings() {
   const list = useQuery({ queryKey: ["secrets"], queryFn: () => apiFetch<{ name: string }[]>(base) });
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["secrets"] });
+  // a provider's key decides which models are set up here: every list of them, and whether they answer, is stale
+  const refresh = () => { for (const key of SECRET_DEPENDENT) void qc.invalidateQueries({ queryKey: [key] }); };
   const exists = list.data?.some((s) => s.name === name) ?? false;
   const save = useMutation({
     mutationFn: () => apiFetch(`${base}/${encodeURIComponent(name)}`, { method: "PUT", json: { value } }),
