@@ -53,6 +53,8 @@ not receive file fields yet.
 | Block | What it does |
 |---|---|
 | **Send email** (`action.email`) | Sends an e-mail through a project connection or the server's mail server: To, Cc, Bcc, subject and message from the run's data, attachments from file fields, a reply in an existing conversation. Test runs only preview it; a retried run does not send it twice ([Steps that act](actions.md)). |
+| **Post message** (`action.message`) | Posts to a Slack channel (an incoming webhook or a bot), a Microsoft Teams channel (an Adaptive Card) or any webhook: a title, the text, details and a button, from the run's data. Same preview and send-once rules ([Steps that act](actions.md#post-message)). |
+| **Add row** (`action.add_row`) | Adds a row (columns from the run's data) to a table of the project, shown under **Tables** and downloadable as CSV, or sends it to a webhook that adds it to a spreadsheet. Same rules ([Steps that act](actions.md#add-row)). |
 | **HTTP request** (`action.http`) | Calls a web service (POST, PUT, PATCH, GET or DELETE) with fields built from the run's data, signing in with a project connection, and saves the answer in a data field. Same preview and send-once rules ([Steps that act](actions.md)). |
 
 ## Flow control
