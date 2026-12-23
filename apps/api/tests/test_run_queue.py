@@ -560,7 +560,7 @@ async def test_operators_can_see_the_queue(app, api_client, limited):
     await runner.cancel(third)
 
     rows = {r["env"]: r["value"] for r in (await api_client.get("/v1/server/settings")).json()}
-    assert rows["AGENTCANVAS_MAX_CONCURRENT_RUNS"] == "no limit"  # the server's; the organisation set 1
+    assert rows["AGENTCANVAS_MAX_CONCURRENT_RUNS"] == "50"  # the server's default; the organisation set 1
     assert rows["AGENTCANVAS_MAX_QUEUE_WAIT_S"] == "3600 seconds"
 
 

@@ -1,10 +1,10 @@
 """The run queue (F-5): how many runs an organisation has in flight at once, and which waiting run goes next.
 
-With no limit (the default: `AGENTCANVAS_MAX_CONCURRENT_RUNS=0` and nothing set by the organisation) every run starts
-at once, as before. With a limit, a run beyond it waits: its row is marked `queued` and it takes a slot when one is
-free and no waiting run of the organisation comes before it, highest priority first (1 high, 0 normal, -1 low),
-then oldest (a handed-over run counts from the run it continues: `Run.queue_key`). The queue lives in the database,
-so every server sees the same one.
+The limit is `AGENTCANVAS_MAX_CONCURRENT_RUNS` (50 by default), or the organisation's lower one. With none (0, and
+nothing set by the organisation) every run starts at once. With a limit, a run beyond it waits: its row is marked
+`queued` and it takes a slot when one is free and no waiting run of the organisation comes before it, highest
+priority first (1 high, 0 normal, -1 low), then oldest (a handed-over run counts from the run it continues:
+`Run.queue_key`). The queue lives in the database, so every server sees the same one.
 
 Each server makes one admission pass per organisation at a time for all its waiting runs (not one per waiting run):
 it reads the busy count and the queue's order once, and gives the free slots at the head of the queue to its own
