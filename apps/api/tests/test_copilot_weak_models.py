@@ -4,6 +4,7 @@ scripted (`script`): reply n answers the n-th model call of a turn."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -11,6 +12,15 @@ from langchain_core.messages import AIMessage
 from test_copilot import GREETER, SETTINGS, ask, call, new_workflow, of, script
 
 from agentcanvas.adapters.langchain.testing import DemoResources, ToolFakeModel
+from agentcanvas.copilot.pack import build_pack
+from agentcanvas.copilot.service import COMPACTED, CopilotTurn, compact
+from agentcanvas.copilot.settings import ResolvedModel
+from agentcanvas.copilot.tools import MAX_RESULT, ToolContext, result_text, run_tool
+from agentcanvas.ir.models import Workflow
+from agentcanvas.registry import default_registry
+from agentcanvas.services.workflows import list_templates
+from agentcanvas.settings import Settings
+from agentcanvas.validation import validate
 
 
 @pytest.fixture(autouse=True)
@@ -82,3 +92,151 @@ async def test_an_empty_reply_is_asked_again_then_reported(app, api_client):
     events = await ask(api_client, wf_id, "hi")
     [error] = of(events, "error")
     assert "empty reply" in error["message"] and events[-1]["type"] == "done"
+
+
+# ------------------------------------------------------------- C2, C3, C8: fitting a small context window ----
+LOCAL = {"source": "separate", "model": "llamacpp:qwen3.6-35b"}  # the catalogue does not know it: 32k assumed
+
+
+def system_of(call: list[Any]) -> list[str]:
+    return [m.content if isinstance(m.content, str) else m.content[0]["text"] for m in call if m.type == "system"]
+
+
+def test_the_slim_pack_is_a_fraction_of_the_full_one_and_still_names_every_block():
+    registry = default_registry()
+    pack = build_pack(registry, list_templates(Settings(env="test")))
+    assert len(pack.slim) < len(pack.text) // 3
+    for m in registry.all():
+        assert f"`{m.type}`" in pack.slim
+    assert "ticket_triage" in pack.slim and "get_block" in pack.slim
+    assert "```json" not in pack.slim  # no example templates
+
+
+async def test_a_local_model_gets_the_slim_pack_in_one_system_message(app, api_client):
+    """A 32k local model gets the slim pack, in a single system message (some local chat templates take only one);
+    a catalogue model with a large window gets the full pack, cached apart from the turn's context."""
+    wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    seen = recorded(app, "Hi.")
+    await ask(api_client, wf_id, "hi", mode="ask")
+    full = system_of(seen[0])
+    assert len(full) == 2 and "Example, the `ticket_triage` template" in full[0]
+
+    assert (await api_client.put(SETTINGS, json=LOCAL)).status_code == 200
+    seen = recorded(app, "Hi.")
+    await ask(api_client, wf_id, "hi", mode="ask")
+    [slim] = system_of(seen[0])
+    assert "# Blocks (index)" in slim and "Example, the" not in slim and "<workflow>" in slim
+    assert sum(len(str(m.content)) for m in seen[0]) < 32_000 * 3
+
+    # a local server with a larger context, said in the settings: the full pack again
+    assert (await api_client.put(SETTINGS, json={**LOCAL, "context_tokens": 200_000})).status_code == 200
+    seen = recorded(app, "Hi.")
+    await ask(api_client, wf_id, "hi", mode="ask")
+    [one] = system_of(seen[0])
+    assert "Example, the `ticket_triage` template" in one
+
+
+def test_history_and_the_workflow_are_fitted_to_the_window():
+    registry = default_registry()
+    pack = build_pack(registry, list_templates(Settings(env="test")))
+    nodes = [
+        {"id": f"n_{i}", "type": "core.llm", "name": f"step_{i}", "config": {"prompt": "x" * 2_000, "output": "o"}}
+        for i in range(60)
+    ]
+    wf = Workflow.model_validate({"id": "wf_big", "name": "big", "nodes": nodes})
+    history = [{"role": ("user", "assistant")[i % 2], "content": f"message {i} " + "y" * 9_000} for i in range(24)]
+
+    async def check(w: Workflow):
+        return []
+
+    ctx = ToolContext(wf, registry, {}, check)
+    turn = CopilotTurn(
+        None, None, ResolvedModel(model="llamacpp:qwen", origin="test"), pack, ctx, history=history, proposals=[],
+        usage={}, token_cap=1_000_000, base_version=1,
+    )  # fmt: skip
+    msgs = turn._messages("hello", "build")
+    assert sum(len(m["content"]) for m in msgs) < turn.budget.chars * 0.6
+    assert msgs[-1]["content"] == "hello" and "message 23" in msgs[-2]["content"]  # the newest earlier ones stay
+    assert "get_workflow with node_ids or offset" in msgs[1]["content"]
+    assert ctx.result_limit < MAX_RESULT
+
+
+def test_older_tool_results_are_left_out_first_when_the_turn_grows():
+    msgs: list[dict[str, Any]] = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    for i in range(3):
+        msgs.append({"role": "assistant", "content": "", "tool_calls": [{"id": f"c{i}", "name": "x", "args": {}}]})
+        msgs.append({"role": "tool", "tool_call_id": f"c{i}", "content": f"result {i} " + "z" * 5_000})
+    compact(msgs, [], 8_000)
+    assert [m["content"][:8] for m in msgs if m["role"] == "tool"] == [COMPACTED[:8], COMPACTED[:8], "result 2"]
+
+
+async def test_get_workflow_pages_a_large_workflow_instead_of_cutting_its_json():
+    nodes = [
+        {"id": f"n_{i}", "type": "core.llm", "name": f"step_{i}", "config": {"prompt": "p" * 400, "output": "o"}}
+        for i in range(40)
+    ]
+    edges = [
+        {"id": f"e_{i}", "kind": "flow", "source": {"node": f"n_{i}"}, "target": {"node": f"n_{i + 1}"}}
+        for i in range(39)
+    ]
+    wf = Workflow.model_validate({"id": "wf_big", "name": "big", "nodes": nodes, "edges": edges})
+
+    async def check(w: Workflow):
+        return validate(w, default_registry())
+
+    ctx = ToolContext(wf, default_registry(), {}, check, result_limit=6_000)
+    allowed = ["get_workflow"]
+    outline = await run_tool(ctx, "get_workflow", {}, allowed)
+    assert "outline" in outline and len(outline["outline"]["blocks"]) == 40 and "node_ids" in outline["note"]
+    assert "e_3: n_3 -> n_4" in outline["outline"]["arrows"]
+
+    two = await run_tool(ctx, "get_workflow", {"node_ids": ["n_5", "step_6", "n_nope"]}, allowed)
+    assert [b["id"] for b in two["blocks"]] == ["n_5", "n_6"] and two["missing"] == ["n_nope"]
+    assert {e["id"] for e in two["arrows"]} == {"e_4", "e_5", "e_6"}
+
+    seen, offset = [], 0
+    while offset is not None:
+        page = await run_tool(ctx, "get_workflow", {"offset": offset}, allowed)
+        text = result_text(page, ctx.result_limit)
+        assert len(text) <= ctx.result_limit and json.loads(text)["blocks"]
+        seen += [b["id"] for b in page["blocks"]]
+        offset = page.get("next_offset")
+    assert seen == [f"n_{i}" for i in range(40)]
+
+
+def test_a_tool_result_too_long_stays_valid_json_and_says_what_was_left_out():
+    result = {"ok": True, "content": "a" * 30_000, "runs": [{"id": f"run_{i}", "error": "b" * 300} for i in range(200)]}
+    text = result_text(result, 4_000)
+    doc = json.loads(text)
+    assert len(text) <= 4_000 and doc["ok"] is True
+    assert doc["content"].endswith("…(cut)")
+    shown = len(doc["runs"]) - 1
+    assert doc["runs"][-1] == f"…({200 - shown} more left out)"
+
+
+class Overflowing(ToolFakeModel):
+    """Refuses a request larger than `room` characters as a llama.cpp server does, then answers from its script."""
+
+    room: int
+    seen: list[Any]
+
+    async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.seen.append(list(messages))
+        if sum(len(str(m.content)) for m in messages) > self.room:
+            raise ValueError("Error code: 400 - the request exceeds the available context size, try increasing it")
+        return await super()._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
+async def test_a_context_overflow_is_trimmed_and_tried_once_more(app, api_client):
+    assert (await api_client.put(SETTINGS, json={**LOCAL, "context_tokens": 200_000})).status_code == 200
+    wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    model = Overflowing(messages=iter([AIMessage(content="Fits now.")]), disable_streaming=True, room=40_000, seen=[])
+    app.state.resources_factory = lambda thread_id, wf: DemoResources(overrides={"copilot": model})
+    events = await ask(api_client, wf_id, "hi", mode="ask")
+    assert of(events, "text")[-1]["text"] == "Fits now." and not of(events, "error")
+    assert len(model.seen) == 2 and "# Blocks (index)" in system_of(model.seen[1])[0]
+
+    model = Overflowing(messages=iter([AIMessage(content="never")]), disable_streaming=True, room=100, seen=[])
+    events = await ask(api_client, wf_id, "hi", mode="ask")
+    [error] = of(events, "error")
+    assert "context window" in error["message"] and "200,000" in error["message"] and len(model.seen) == 2

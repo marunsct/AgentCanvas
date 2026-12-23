@@ -45,6 +45,10 @@ class LangChainModels:
         from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
         cacheable = model.startswith("anthropic:")
+        systems = [m for m in messages if m["role"] == "system"]
+        if not cacheable and len(systems) > 1:  # one system message: many local models' chat templates take only one
+            merged = {"role": "system", "content": "\n\n".join(str(m.get("content") or "") for m in systems)}
+            messages = [merged, *(m for m in messages if m["role"] != "system")]
         converted: list[Any] = []
         for m in messages:
             role, content = m["role"], str(m.get("content") or "")

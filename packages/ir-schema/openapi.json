@@ -3141,6 +3141,20 @@
             ],
             "title": "Base Url"
           },
+          "context_tokens": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 4000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the context window of the Copilot's model, in tokens, for a model the model catalogue does not know (a local server: its context size); unset: 32,000. The Copilot fits what it sends into it",
+            "title": "Context Tokens"
+          },
           "enabled": {
             "default": true,
             "title": "Enabled",
@@ -15456,6 +15470,20 @@
               }
             ],
             "title": "Base Url"
+          },
+          "context_tokens": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 4000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the context window of the Copilot's model, in tokens, for a model the model catalogue does not know (a local server: its context size); unset: 32,000. The Copilot fits what it sends into it",
+            "title": "Context Tokens"
           },
           "enabled": {
             "default": true,

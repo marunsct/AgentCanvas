@@ -27,6 +27,7 @@ export function CopilotSettings() {
   const [askModel, setAskModel] = useState("");
   const [localOnly, setLocalOnly] = useState(false);
   const [notes, setNotes] = useState("");
+  const [window_, setWindow] = useState("");
   useEffect(() => {
     if (!q.data) return;
     setEnabled(q.data.enabled ?? true);
@@ -38,6 +39,7 @@ export function CopilotSettings() {
     setAskModel(q.data.ask_model ?? "");
     setLocalOnly(q.data.privacy === "local_only");
     setNotes(q.data.notes ?? "");
+    setWindow(q.data.context_tokens ? String(q.data.context_tokens) : "");
   }, [q.data]);
   const save = useMutation({
     mutationFn: () => apiFetch<Settings>(`/projects/${PROJECT_ID}/copilot-settings`, {
@@ -47,6 +49,7 @@ export function CopilotSettings() {
         base_url: source === "separate" ? baseUrl.trim() || null : null,
         api_key: source === "separate" && keySecret ? { $secret: keySecret } : null,
         ask_model: askModel.trim() || null, privacy: localOnly ? "local_only" : "standard", notes,
+        context_tokens: window_.trim() ? Number(window_) : null,
       },
     }),
     onSuccess: (out) => { qc.setQueryData(["copilot-settings", PROJECT_ID], out); toast("Saved the Copilot settings"); },
@@ -90,6 +93,11 @@ export function CopilotSettings() {
         placeholder="e.g. Use ollama:llama3.3 for drafts. Every workflow that emails customers needs an approval step." />
       <label htmlFor="copilot-cap">Token limit per chat</label>
       <input id="copilot-cap" type="number" min={1000} step={1000} value={cap} onChange={(e) => setCap(Number(e.target.value))} />
+      <label htmlFor="copilot-window">Context size of a local model, in tokens (optional)</label>
+      <input id="copilot-window" type="number" min={4000} step={1000} value={window_} placeholder="32000"
+        onChange={(e) => setWindow(e.target.value)} />
+      <span className="muted small">The Copilot fits what it sends into this for a model the catalogue does not know
+        (a llama.cpp, LM Studio or Ollama server: its context size). Smaller sends a shorter product guide.</span>
       <div className="row gap">
         <button type="button" className="primary" disabled={!can("builder") || save.isPending || (source === "separate" && !model.trim())}
           onClick={() => save.mutate()}>Save Copilot settings</button>

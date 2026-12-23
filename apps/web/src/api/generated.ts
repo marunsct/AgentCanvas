@@ -836,6 +836,10 @@ export type ApiKey = {
  */
 export type AskModel = string | null;
 export type BaseUrl = string | null;
+/**
+ * the context window of the Copilot's model, in tokens, for a model the model catalogue does not know (a local server: its context size); unset: 32,000. The Copilot fits what it sends into it
+ */
+export type ContextTokens = number | null;
 export type Enabled1 = boolean;
 /**
  * provider:model when separate
@@ -3976,6 +3980,10 @@ export type ApiKey7 = {
  */
 export type AskModel1 = string | null;
 export type BaseUrl5 = string | null;
+/**
+ * the context window of the Copilot's model, in tokens, for a model the model catalogue does not know (a local server: its context size); unset: 32,000. The Copilot fits what it sends into it
+ */
+export type ContextTokens1 = number | null;
 export type Enabled10 = boolean;
 /**
  * provider:model when separate
@@ -6439,6 +6447,7 @@ export interface CopilotSettings {
   api_key?: ApiKey;
   ask_model?: AskModel;
   base_url?: BaseUrl;
+  context_tokens?: ContextTokens;
   enabled?: Enabled1;
   model?: Model5;
   notes?: Notes;
@@ -9589,6 +9598,7 @@ export interface SettingsOut {
   api_key?: ApiKey7;
   ask_model?: AskModel1;
   base_url?: BaseUrl5;
+  context_tokens?: ContextTokens1;
   enabled?: Enabled10;
   model?: Model13;
   notes?: Notes4;
