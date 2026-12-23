@@ -842,6 +842,39 @@ class Connection(Base):
     )
 
 
+class DataTable(Base):
+    """A project's table (HELP-1b): rows that Add row steps write, like a simple spreadsheet. People see it on the
+    Tables page and download it as CSV; builders make, rename, empty and delete tables. A step that names a table the
+    project does not have yet makes it with its first row. `columns` is the order shown (a step's new column is added
+    at the end)."""
+
+    __tablename__ = "data_table"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="data_table_name"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(Text)
+    columns: Mapped[list[Any]] = mapped_column(Json, default=list)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class DataRow(Base):
+    """A row of a project's table: column -> text. `run_id` and `step` say which run and step added it (none for a
+    row added by hand); a run deleted later leaves its rows."""
+
+    __tablename__ = "data_row"
+    __table_args__ = (Index("data_row_table_idx", "table_id", "created_at"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    table_id: Mapped[str] = mapped_column(ForeignKey("data_table.id", ondelete="CASCADE"))
+    values: Mapped[dict[str, Any]]
+    run_id: Mapped[str | None] = mapped_column(Text)
+    step: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
 class Dataset(Base):
     """Examples to evaluate a workflow on (FR-EVAL-02). Every change makes a new immutable `DatasetVersion`;
     experiments pin the version they ran on."""

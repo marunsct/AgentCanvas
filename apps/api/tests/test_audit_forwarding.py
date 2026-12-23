@@ -35,6 +35,8 @@ ROUTINE = {
     "put_copilot_settings", "put_knowledge_defaults", "put_model_defaults", "put_setup", "skip_setup", "test_model",
     "test_model_block", "workflow_uses_project_model", "project_uses_project_model", "server_models",
     "test_trace_export", "test_notifications", "test_action_connection",
+    # a project's tables (what Add row steps wrote): content, like datasets
+    "create_table", "update_table", "delete_table", "clear_table_rows", "delete_table_row",
     "index_runs",
     # running, conversations, feedback (approvals are security events, above)
     "start_run", "cancel_run", "api_run_cancel", "continue_thread", "fork_thread", "delete_thread", "api_feedback",
