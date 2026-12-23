@@ -400,3 +400,14 @@ async def test_a_signature_with_non_ascii_characters_is_refused_not_a_server_err
     finally:
         nesting._KEY.clear()
         nesting._KEY.update(before)
+
+
+def test_the_triggers_module_imports_first_in_a_fresh_interpreter():
+    """outbound -> outbox imports the triggers module, so triggers must not import outbound at the top."""
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-c", "import agentcanvas.services.triggers"], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert done.returncode == 0, done.stderr[-800:]

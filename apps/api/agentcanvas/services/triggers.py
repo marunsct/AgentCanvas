@@ -57,7 +57,7 @@ from agentcanvas.expr import render_template
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import outbound, webhook_auth
+from agentcanvas.services import webhook_auth
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.webhook_auth import Delivery, HmacSpec, Refused
 
@@ -739,6 +739,8 @@ async def note_skipped(db: Any, trig: Trigger, data: dict[str, Any]) -> None:
         return
     if found is not None:
         payload = {"trigger_id": trig.id, "workflow_id": trig.workflow_id, "kind": trig.kind, **data}
+        from agentcanvas.services import outbound  # here: outbound -> outbox imports this module
+
         await outbound.emit_detached(db, found[0], found[1], "trigger.skipped", payload)
 
 
