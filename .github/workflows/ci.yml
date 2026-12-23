@@ -15,9 +15,27 @@ concurrency:  # a newer push to the same branch or PR replaces the run in progre
   cancel-in-progress: true
 
 jobs:
+  lint:  # the fast gates, on their own: the browser suite and the exports wait for these, not for the API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: apps/api } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
+          enable-cache: true
+          cache-dependency-glob: |
+            apps/api/uv.lock
+            apps/api/framework-locks/*.txt
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run pyright
+      - run: uv run lint-imports
+      - run: uv run python scripts/export_ir_schema.py && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide
+
   api:
     runs-on: ubuntu-latest
-    timeout-minutes: 60  # the test suite alone ran past 38 minutes on main on 2026-12-18
+    timeout-minutes: 60  # the test suite alone ran past 38 minutes on main on 2026-12-18 (serially; four workers now)
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -28,16 +46,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - run: uv sync --frozen
-      - run: uv run ruff check . && uv run ruff format --check .
-      - run: uv run pyright
-      - run: uv run lint-imports
-      - run: uv run python scripts/export_ir_schema.py && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:  # the framework environments (make crewai/framework) and the Pythons they link to; Mastra's npm ci starts over anyway
+          path: |
+            apps/api/.frameworks
+            !apps/api/.frameworks/mastra
+            ~/.local/share/uv/python
+          key: frameworks-${{ runner.os }}-${{ hashFiles('apps/api/framework-locks/*.txt', 'Makefile') }}
+          restore-keys: frameworks-${{ runner.os }}-  # an older set: uv pip sync brings each one to its lock
       - run: make -C ../.. crewai  # S27: CrewAI flows run in the conformance kit and their own tests
       - run: make -C ../.. framework FW=google_adk  # S29: so do Google ADK workflows
       - run: make -C ../.. framework FW=pydantic_ai && make -C ../.. framework FW=agno  # S32: and Pydantic AI, Agno
@@ -58,11 +80,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - run: uvx --from mkdocs==1.6.1 --with mkdocs-material==9.8.1 mkdocs build --strict -d site  # same pins: Makefile, ci-local.sh
 
   connectors:  # S15: every gallery connector's package exists at its pinned version; keyless local ones start
@@ -72,11 +94,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version: 22 }
       - run: uv sync --frozen
@@ -108,11 +130,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - run: uv sync --frozen
       - run: uv run $(printf -- '--with %s ' ${{ matrix.with }}) python scripts/smoke_frameworks.py ${{ matrix.check }}
 
@@ -292,16 +314,16 @@ jobs:
     # with make doctor and make smoke as the guides say. Cloud targets get a syntax check: CI holds no cloud accounts.
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    needs: [api]
+    needs: [lint]  # not the API tests: they take longest, and a failure there fails the run anyway
     env: { EXPORTS: "${{ github.workspace }}/exports" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0; S36: Mastra exports are TypeScript projects
         with: { node-version: 22 }
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
@@ -362,26 +384,38 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: [api, web]
+    needs: [lint, web]  # not the API tests (as export)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-        with:  # downloads cached across runs, keyed on the lock and the framework pins in the Makefile
+        with:  # downloads cached across runs, keyed on the API lock and the framework environments' locks
           enable-cache: true
           cache-dependency-glob: |
             apps/api/uv.lock
-            Makefile
+            apps/api/framework-locks/*.txt
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1 (pnpm's version: package.json packageManager)
         with: { package_json_file: apps/web/package.json }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version: 22, cache: pnpm, cache-dependency-path: apps/web/pnpm-lock.yaml }
       - run: cd apps/api && uv sync --frozen
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:  # the framework environments (make crewai/framework) and the Pythons they link to; Mastra's npm ci starts over anyway
+          path: |
+            apps/api/.frameworks
+            !apps/api/.frameworks/mastra
+            ~/.local/share/uv/python
+          key: frameworks-${{ runner.os }}-${{ hashFiles('apps/api/framework-locks/*.txt', 'Makefile') }}
+          restore-keys: frameworks-${{ runner.os }}-  # an older set: uv pip sync brings each one to its lock
       - run: make crewai  # S27: the CrewAI journey runs a CrewAI flow
       - run: make framework FW=google_adk  # S29: the Google ADK journey runs an ADK workflow
       - run: make framework FW=pydantic_ai && make framework FW=agno  # S32: the Pydantic AI and Agno journeys
       - run: make framework FW=microsoft_agent_framework  # S33–S34: the Microsoft Agent Framework journey
       - run: make framework FW=strands && make framework FW=llamaindex  # S35: the Strands and LlamaIndex journeys
       - run: make mastra  # S36: the Mastra journey runs a TypeScript flow on Node.js
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:  # the browser download; its system libraries still come from apt (--with-deps)
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('apps/web/pnpm-lock.yaml') }}
       - run: cd apps/web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - run: uv tool install py-spy==0.4.4  # scripts/e2e-watchdog.sh reads the API's stacks with it
       - name: Browser suite (scripts/e2e-watchdog.sh writes down why, if the API stops answering)
