@@ -10,6 +10,109 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-23 (fixes from the product review)
+
+Nine branches, one per area of [the review](product-review-2026-12-23.md), merged into `claude/review-fixes`.
+
+### Running and debugging
+- Sample input lives in metadata.sample_input, set only at template creation (IR metadata free-form, no schema bump).
+  Reverse: drop three lines in create().
+- Which form fields show first: fields named in the sample + io:in fields (or first four); other inout under "More
+  fields", sent only once edited. Reverse: inputFields() main.
+- Opening a still-running conversation follows it and disables Run until it ends; following capped at 15 min. Reverse:
+  running branch in showOutcome.
+- Runs polls every 4 s only while a row is running. Reverse: POLL_MS/refreshEvery in RunsPage.tsx.
+
+### Editor and publishing
+- 408 and 429 are retried, not refused; a hidden committed save then gets 409 → conflict path. Reverse: isRefusal in
+  editor/store.ts counts every 4xx.
+- Publish button beside "▶ Test", Help became an icon to fit 1280 px (fit check not run). Reverse: move Publish into
+  More.
+- Top bar keeps "▶ Test" (▶ Run would clash with the Run panel button, ~12 specs). Reverse: rename + exact selectors.
+- Schedule preview computed in browser (may differ by an hour around DST); saved triggers show server next_runs.
+- ELK ships twice (worker + fallback, ~1.4 MB on disk, lazy). Reverse: delete layout.worker.ts and worker path.
+
+### Home, templates and the guided build
+- Model gates have "Continue anyway" (keys may be in server env; e2e fake server has none). Reverse: remove anyway
+  button in ModelGate.
+- Guided-build fallback model anthropic:claude-haiku-5-5. Reverse: FALLBACK_MODEL in tutor/steps.ts.
+- Template preview steps/needs computed server-side in the list response. Reverse: per-template endpoint.
+- Renamed rag_qa instead of rebuilding on Knowledge. Reverse: restore name in rag_qa.ir.json.
+- "Live" link between Playground and Runs, all roles. Reverse: one line in AppShell.tsx.
+
+### Models
+- "model keys" warns but does not block publishing (key can be added after). Reverse: ok=not items in
+  DeploymentService._model_keys.
+- Following the project model = flag use_project_model + concrete copy, not a sentinel id (old readers/exporters still
+  valid). Reverse: drop PROJECT_MODEL and with_project_model calls.
+- Local models have no answer timeout by default (servers queue; owner's constraint); 10 s connect. Reverse:
+  call_timeouts in nodes.py.
+- Model health makes no paid call for hosted models; local servers probed only via model list; 30 s cache.
+- A backup model with no key is dropped silently at run time; W033 reports it.
+
+### Copilot and exports
+- Copilot local model calls 1200 s no retry; cloud 300 s one retry only if nothing streamed (llama.cpp queues).
+  Reverse: constants in copilot/service.py.
+- Slim pack when full pack > 40% of budget; default window 32k. Reverse: Budget in service.py.
+- Partial accept refused only for errors the full proposal didn't have. Reverse: _check_subset in api/v1/copilot.py.
+- P009–P011 warnings not errors (runs here use gateway); export fails on P009. Reverse: export_keeps_the_models rule.
+- P-codes (match P007/P008) rather than W-codes.
+- Portability computed by validator; badges use server answer for saved version. Reverse: portability() in
+  registry/adapters.py.
+
+### Performance
+- 15 s auth cache: changes apply next request on the replica that made them, within 15 s on others. Reverse:
+  auth_cache.TTL_S = 0 or revert 33655a9e.
+- Budget reads every 2 s per workflow per server: may overshoot by ~2 s of other runs' spend. Reverse: SPEND_READ_S =
+  0.
+- Runs at once default 50 per organisation (setting is org-wide; per-replica cap needs a new mechanism). Reverse: env
+  var 0.
+- 8 MB recording cap, 16 MB running events (~50 KB per run average). Reverse: raise constants.
+- Lazy per-project secret loading deferred: ~12 synchronous readers assume all projects loaded.
+
+### Reliability
+- Cron "passing" failures: only Unavailable or non-DomainError release the claim; product refusals not retried.
+  Reverse: _passing in services/triggers.py.
+- Vendored Matura SDK untouched; caught at call site. Fix upstream in Platform repo.
+- Workspace lock: Postgres advisory lock else flock beside workspace; 60 s busy → 503. Reverse: revert 54377434.
+- Stdout logging queue (item 9) skipped: risks losing last lines on hard exit; makes log tests timing-dependent.
+- ruff timeout returns 503 not unformatted code (deterministic exports).
+
+### Security
+- Sandbox escalation: after 3 gentle rounds, sandbox service as PID 1 sends kill(-1, SIGKILL); survivors →
+  os._exit(70) restart. Reverse: SWEEP_GENTLE/SWEEP_ROUNDS in sandbox/service.py.
+- Dev pinned clients keep operator proxy variables (proxy address checked, not target). Hosted ignores proxies.
+  Reverse: drop _proxies in pinned.py.
+- Unpinnable providers (Anthropic, Google…) get literal/metadata-name check only, no DNS.
+- Share upload caps reuse StoredFile.created_by = share-client:<sha256(dep:network)> (no migration); constants in
+  api/v1/share.py.
+- No new setting for public docs; signed-in callers have /v1/openapi.json. Reverse: public_docs line in main.py.
+- env=test exempt from secret-key rule (fixtures unchanged).
+- Alibaba 100.100.100.200 added to addresses.METADATA.
+- Not done: L2 RLS in oidc mode (memberships read across orgs; needs pre-narrowing query + Postgres RLS test); L3
+  memory namespace per project (needs data migration re-keying store rows).
+
+### Operations
+- Sandbox outage does not make the API unready (would pull every replica). Reverse: drop n != "sandbox" special case
+  in readyz.
+- nginx re-resolves only under Docker's DNS (resolver ignores k8s search domains). Reverse: always set API_RESOLVER.
+- --dist loadfile default (keeps role tests apart). Reverse: per-worker roles + worksteal.
+- Image health check uses /readyz. Reverse: /healthz.
+- Failed pre-migration dump blocks the start. Reverse: make non-fatal.
+- Helm chart version stays 0.2.0 (owner may bump).
+
+### Integration
+- **The guided build follows the project's model** (`use_project_model`) like a block added on the canvas, instead of
+  copying it; with no project model it still falls back to the templates' model. Reverse: `starterCommands` in
+  `tutor/steps.ts`.
+- **A presence stream waits up to a second for its cancelled shared reader to stop**, so the workflow's wake event
+  goes with the last viewer (the reliability fix and the perf fix met here). Reverse: the `asyncio.wait` in
+  `PresenceHub.stream`.
+- **Tests that fake a provider's model now set its key**: a run without its provider's key stops before the model is
+  built.
+- **Not run here: `tests/test_sandbox_service.py` and `tests/test_sandbox_mcp.py`** (auto mode refused them, for the
+  agent and for the integration); CI runs them.
+
 ## 2026-12-22 (CI on pull request #152)
 
 - **Merging `main` left `ci.yml` with a duplicate `no-cache-filters` in each image build**, so GitHub refused the whole

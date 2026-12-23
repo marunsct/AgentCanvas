@@ -7,6 +7,116 @@ All notable changes to AgentCanvas. Versions follow [semver](https://semver.org)
 The product pass ([PLAN.md](docs/developer/history/product-plan-2026-10.md): one app shell, Settings, the Copilot), the hardening passes and the deep
 review of 2026-10-29 ([HARDENING.md](docs/developer/hardening.md)); no version has been tagged for them yet.
 
+### Product review of 2026-12-23
+
+Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer/product-review-2026-12-23.md)).
+
+#### Running and debugging
+- The Run tab asks for the input with a form (a field per input, with the field's description), filled with the
+  template's sample input; JSON is one click away.
+- Workflows made from a template keep its sample input, so ▶ Run works at once.
+- A run whose connection drops is followed again from where it stopped instead of showing "Connection lost".
+- Opening a failed run from Runs or History shows why it failed, how to fix it and Ask the Copilot why; a waiting run
+  shows its decisions, and a running one is followed live.
+- "Failed to fetch" now reads "the API cannot be reached — is the server running?" in the Run tab and Playground;
+  known errors show how to fix them in Runs, History and Playground.
+- Runs refreshes while a run is going on and has a Refresh button.
+- Stop shows "Stopping…"; New conversation during a run stops it first.
+- History rows can be opened from the keyboard.
+
+#### Editor and publishing
+- An edit that cannot reach the server (offline, server error, no answer) stays in the editor and is sent again; the
+  top bar shows "Not saved — retrying".
+- Publish in the editor's top bar: publish behind an API, share as a chat page or widget, add triggers and schedules,
+  and export, all in one place.
+- Schedules: choose every few minutes, hourly, daily, weekdays or weekly, or write cron. Each shows what it means, its
+  next three runs, and its last run with how it ended; triggers that run the unpublished draft are marked.
+- Viewers see the editor read-only; Undo and Redo are greyed out when there is nothing to undo or redo.
+- Renamed: Tests → Test cases, History → Run history, and "block" everywhere.
+- Save version, Restore, Compare and Save edit show progress and confirm when done; the remaining browser confirm
+  prompts use the app's dialog.
+- Editor tabs work with the arrow keys.
+- Large workflows drag and stream smoothly, and Tidy no longer freezes the page.
+
+#### Home, templates and the guided build
+- Home: describe what you want to build and the Copilot builds it in a new workflow; new projects see this, the guided
+  build and templates first.
+- Template cards open a preview of their steps and what they need before creating anything.
+- Without a model set up, templates, the guided build and the Copilot box ask you to set one up first.
+- The guided build starts on a ready-to-run workflow: your first run is step 1, in four steps instead of six.
+- The workflow list shows 25 per page, with status (Draft / Live / edited), last run and triggers.
+- New Live page: deployments with API/MCP/A2A addresses and share links, schedules with next and last run, webhooks.
+- Memory search waits for typing to pause; Knowledge uploads get 10 minutes and old errors clear.
+- RAG Q&A template renamed "Q&A from memory"; the guide sends document Q&A to Knowledge.
+
+#### Models
+- A model whose provider's key is missing now fails at once with the key's name and where to add it, and the editor
+  warns beforehand (W033), as do the publish checklist and triggers.
+- Home, Settings › Models and the model block show whether a model answers; the model block has "Test connection".
+- Model choices on the canvas and in the Playground list the models set up here first.
+- Model blocks can follow the project's model; one action switches a workflow, or the whole project, to it.
+- Local model servers connect within 10 s and are never cut off while they work through queued requests.
+- Run error help points to Settings and no longer blames local servers for hosted providers.
+- Saving a secret refreshes the model lists.
+
+#### Copilot and exports
+- Copilot works on small local models: its context fits the model's window, broken tool calls are retried, text
+  streams, and a busy local server is waited on for up to 20 minutes.
+- Copilot Accept saves changes, tests, notes and files in one step or not at all; the review shows before/after, file
+  diffs and remaining problems.
+- make copilot-evals uses the project's model and adds a scenarios suite.
+- Framework badges are now accurate for agents designed for other frameworks.
+- New warnings P009–P011 say what an export would stop on or leave out; model timeouts now reach five frameworks'
+  exports.
+- Generators refuse workflows with errors.
+- The Framework picker groups frameworks by who runs the flow.
+
+#### Performance
+- Faster pages and sign-in: the version and workflow lists, and reading a run, no longer load workflow documents,
+  event streams or recordings; a person's memberships are indexed; who a request comes from is remembered for 15
+  seconds.
+- Versions list: optional limit and before to fetch a page at a time.
+- Runs at once now default to 50 per organisation (AGENTCANVAS_MAX_CONCURRENT_RUNS; 0 = no limit).
+- Recordings over 8 MB drop their model replies and tool outputs (and say so); such runs cannot become test cases.
+- Presence, budgets and trace masking use far fewer database reads and less CPU.
+
+#### Reliability
+- A run whose framework worker fails to stop is now saved with its outcome instead of staying "running".
+- SQLite: write-ahead log and a 15 s wait for other writers, so long writes no longer stall reads.
+- A scheduled run that could not start because the server was restarting or the database did not answer now starts on
+  the next tick instead of being skipped; schedules due in the same minute start together.
+- Webhook and Matura signatures with unexpected characters get a 401 instead of a server error.
+- New GET /livez probe, plus agentcanvas_event_loop_lag_seconds / agentcanvas_event_loop_blocked_total metrics and a
+  loop.blocked log line naming what held the server.
+- Workspace edits from several API replicas no longer collide.
+
+#### Security
+- Hosted edition: models and embedders use only the listed providers; LangChain's own bedrock:/anthropic_bedrock: need
+  the block's own AWS keys.
+- Sandbox: leftover processes are frozen and killed until none remain (a replica that can't end them restarts), /tmp
+  is emptied after every call, and a local connector's server can't read its starter's credentials.
+- Self-hosted editions: model addresses, model lists, remote app connectors, run callbacks, sign-in discovery and
+  trace export never reach cloud metadata addresses. Private addresses such as a local model server still work.
+- Share links: 50 MB of files per network per link, a quarter of the project's file space per link, IPv6 counted per
+  /64, and a link's visitors use at most half of the deployment's and project's request limits.
+- Conditions: at most 4,000 characters, macros nested at most two deep, one second to run.
+- Servers with OpenID Connect or Matura sign-in refuse the development secret key.
+- Allowed networks also cover the organisation export download and agent and MCP cards.
+- Staging and hosted servers no longer serve /docs or /openapi.json without sign-in.
+- Exported agents' web API tools connect to the address they checked.
+
+#### Operations
+- make backup / make restore for the Docker app; each backup has a manifest that restore checks; the Docker app dumps
+  its database before each start's migrations (PREMIGRATE_DUMP=false to turn it off).
+- python -m agentcanvas.doctor (and make docker-doctor) checks database, sandbox, egress, sign-in, mail and models.
+- The API warns about misspelt AGENTCANVAS_* settings and SMTP without a sender; new AGENTCANVAS_LOG_LEVEL.
+- /readyz checks the workspaces volume and reports the sandbox; ?verbose=1.
+- The web container finds a recreated API container without a restart.
+- make docker-up respects FRAMEWORKS in infra/.env.local; new make docker-matura-logs.
+- Helm: optional HPA, ServiceMonitor, PrometheusRule and backup CronJob.
+- CI: API tests on four workers with a database each; browser suite and exports no longer wait for API tests;
+  framework layers cached in the image.
+
 ### Licence
 - Production use is now free only for individuals working for themselves and for non-profit or educational
   non-commercial work. Every company, whatever its size, needs a commercial licence for production use; the free
