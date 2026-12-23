@@ -126,7 +126,7 @@ migration Job; the sandbox and egress pods get only their own key.
 | `LANGGRAPH_AES_KEY` | yes | 16, 24 or 32 characters: encrypts conversation checkpoints (`openssl rand -hex 16`) |
 | `AGENTCANVAS_SANDBOX_TOKEN` | with `sandbox.enabled` (default) | 32+ random characters |
 | `AGENTCANVAS_EGRESS_SECRET` | with `sandbox.egress.enabled` (default) | 32+ random characters |
-| `MIGRATE_DATABASE_URL`, `APP_DB_USER`, `APP_DB_PASSWORD` | for Matura's row-level security | the owner's URL for migrations, and the ordinary role the migration Job creates for the API. Put them in a second Secret named in `secrets.migrateExistingSecret`: only the migration Job mounts it, so the API pods never hold the owner's password (as in compose prod). Left in the main Secret, the API pods get them too |
+| `MIGRATE_DATABASE_URL`, `APP_DB_USER`, `APP_DB_PASSWORD` | for row-level security | the owner's URL for migrations, and the ordinary role the migration Job creates for the API. Put them in a second Secret named in `secrets.migrateExistingSecret`: only the migration Job mounts it, so the API pods never hold the owner's password (as in compose prod). Left in the main Secret, the API pods get them too |
 | `AGENTCANVAS_KMS_KEY`, provider keys (`ANTHROPIC_API_KEY`...), `LANGSMITH_API_KEY`, `AGENTCANVAS_MATURA_CLIENT_SECRET`, `AGENTCANVAS_MATURA_WEBHOOK_SECRET` | no | see the settings below |
 
 ```bash
@@ -389,15 +389,17 @@ before AgentCanvas was upgraded to this version are picked up at their next chan
 #### Database isolation
 
 On Postgres, every table that holds an organisation's data has a row-level security policy (forced, so it also
-applies to the tables' owner). In Matura mode each signed-in request tells the database which organisation it acts
-for (`matura.tenant_id`, per transaction), so a query that forgot to filter by organisation still returns nothing
-of another. Background work (runs handed over, schedules, retention, the public run API by deployment key) connects
-in all-tenants mode, as do the `dev` and `oidc` modes, which therefore work as before. A connection that sets
-neither sees no rows.
+applies to the tables' owner). Every request tells the database which organisation it acts for
+(`matura.tenant_id`, per transaction) as soon as its caller is known, in every sign-in mode (`dev`, `oidc`,
+`matura`), and for personal API tokens, the SCIM token, deployment keys, share links and signed webhooks too. So a
+query that forgot to filter by organisation still returns nothing of another. Background work (runs handed over,
+schedules, retention, notifications and the other jobs listed in `db/rls.py`) connects in all-tenants mode. A
+connection that sets neither sees no rows.
 
 - Connect the API as an ordinary role: Postgres superusers and roles with `BYPASSRLS` skip the policies, and the
-  official Postgres image makes its `POSTGRES_USER` a superuser. In Matura mode the API refuses to start in staging
-  and prod on such a role (and warns elsewhere). `infra/compose.prod.yml` runs migrations as the owner and then
+  official Postgres image makes its `POSTGRES_USER` a superuser. The API warns at startup on such a role
+  (`rls.bypassed`), and so does `python -m agentcanvas.doctor`, in every sign-in mode; in Matura mode it refuses to
+  start in staging and prod. `infra/compose.prod.yml` runs migrations as the owner and then
   `python -m agentcanvas.db.app_role`, which creates `agentcanvas_app` (no superuser, no `BYPASSRLS`, password
   `POSTGRES_APP_PASSWORD`); the API connects as that role. The Helm migrate Job does the same when the secret has
   `MIGRATE_DATABASE_URL` (the owner), `APP_DB_USER` and `APP_DB_PASSWORD`. Elsewhere, run migrations as the owner
