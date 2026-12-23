@@ -86,6 +86,7 @@ The settings to decide first are in [Deploy and operate](deploy.md#essential-set
   | `agentcanvas_run_queue_timeouts_total` | | runs that gave up waiting (`AGENTCANVAS_MAX_QUEUE_WAIT_S`) |
   | `agentcanvas_tokens_total` / `agentcanvas_cost_usd_total` | `direction` | model usage and cost |
   | `agentcanvas_sse_clients` | | open run event streams |
+  | `agentcanvas_event_loop_lag_seconds` / `agentcanvas_event_loop_blocked_total` | | how late the pod's event loop ran a timer at the last check, and how often it was blocked for 2 s or more (no request is answered meanwhile). While it is blocked the log says `loop.blocked`, with every thread's stack (the loop's first, naming the call that holds it); `loop.unblocked` says for how long. `GET /livez` answers on the event loop itself, `/healthz` from the thread pool: when only `/livez` stops answering, the loop is blocked |
   | `agentcanvas_http_requests_total` / `agentcanvas_http_request_duration_seconds` | `method`, `route` (template, never ids), `status` | HTTP traffic |
   | `agentcanvas_online_score_mean` | `deployment`, `evaluator` | mean online score over the evaluator's alert window (S13) |
   | `agentcanvas_eval_alert_open` | `deployment`, `evaluator`, `kind` (below, drop) | 1 while a drift alert is open; every pod refreshes it from the database once a minute |

@@ -192,3 +192,41 @@ def test_a_worker_that_stopped_refuses_new_messages():
         time.sleep(0.02)
     with pytest.raises(BrokenPipeError):
         writer.put(b"more")
+
+
+# ------------------------------------------------------------------- diagnosis ----
+async def test_a_blocked_event_loop_is_reported_with_the_call_that_blocks_it():
+    """The CI stall gave no clue in the API's own logs: the monitor logs `loop.blocked` with every thread's stack while
+    the loop is still blocked (so the loop's stack names the blocking call), then `loop.unblocked` with how long."""
+    import asyncio
+
+    from structlog.testing import capture_logs
+
+    from agentcanvas import observability
+
+    monitor = observability.LoopLagMonitor(interval_s=0.05, blocked_s=0.3, report_every_s=60)
+    with capture_logs() as logs:
+        monitor.start()
+        try:
+            await asyncio.sleep(0.2)
+            _hold_the_loop(1.0)
+            await asyncio.sleep(0.2)
+            _hold_the_loop(1.0)  # a second stall within `report_every_s`: counted, not dumped again
+            await asyncio.sleep(0.2)
+        finally:
+            await monitor.stop()
+    blocked = [e for e in logs if e["event"] == "loop.blocked"]
+    unblocked = [e for e in logs if e["event"] == "loop.unblocked"]
+    assert len(blocked) == 1 and len(unblocked) == 2, logs
+    assert "(the event loop)" in blocked[0]["stacks"] and "_hold_the_loop" in blocked[0]["stacks"]
+    assert unblocked[0]["seconds"] >= 0.8 and unblocked[0]["reported"] is True
+    assert observability.EVENT_LOOP_LAG._value.get() < 0.3  # back to normal
+
+
+def _hold_the_loop(seconds: float) -> None:
+    time.sleep(seconds)
+
+
+async def test_the_async_liveness_probe_answers_on_the_event_loop(api_client):
+    r = await api_client.get("/livez")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}

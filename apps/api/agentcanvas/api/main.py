@@ -335,7 +335,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 db, runner, handover_target, settings.handover_interval_s, settings.orphan_after_s
             )
             app.state.experiments = ExperimentJob(db, runner, settings.handover_interval_s, settings.orphan_after_s)
+            app.state.loop_lag = observability.LoopLagMonitor()
             if settings.env != "test":  # tests drive the schedulers with explicit ticks
+                app.state.loop_lag.start()  # `loop.blocked` names what holds the event loop, while it holds it
                 app.state.experiments.start()
                 app.state.cron.start()
                 app.state.timers.start()
@@ -402,6 +404,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # after the drain: runs finishing in it are scored and indexed too, both at once (AFTER_DRAIN_S)
                 await asyncio.gather(app.state.online.stop(), app.state.run_search.drain())
                 await runner.shutdown()
+                await app.state.loop_lag.stop()
                 await asyncio.to_thread(app.state.trace_export.exporter.shutdown)  # flushes queued traces
                 await app.state.projects.aclose()
                 await app.state.audit_forward.aclose()
@@ -469,6 +472,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict[str, str]:
         """Liveness probe."""
+        return {"status": "ok"}
+
+    @app.get("/livez", tags=["ops"])
+    async def livez() -> dict[str, str]:
+        """Liveness probe answered on the event loop itself, with no dependency: `/healthz` is a plain function,
+        answered from the thread pool, so it cannot tell a blocked event loop from a full thread pool."""
         return {"status": "ok"}
 
     @app.get("/readyz", tags=["ops"], responses={503: {"description": "a dependency does not answer"}})

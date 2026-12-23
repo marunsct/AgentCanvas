@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
+import threading
 import time
+import traceback
 from collections.abc import AsyncIterator, Iterator, MutableMapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
@@ -206,6 +209,79 @@ def job_round(job: str) -> Iterator[None]:
         JOB_FAILURES.labels(job=job).inc()
         raise
     JOB_LAST_SUCCESS.labels(job=job).set_to_current_time()
+
+
+# ------------------------------------------------------------------------------------------ event loop ---
+EVENT_LOOP_LAG = Gauge(
+    "agentcanvas_event_loop_lag_seconds",
+    "How late this process's event loop ran a timer at the last check; while it is late no request is answered",
+)
+LOOP_BLOCKED = Counter("agentcanvas_event_loop_blocked_total", "Times the event loop was blocked for 2 s or more")
+
+
+class LoopLagMonitor:
+    """Watches the event loop: one call that does not yield (a blocking pipe write, a child process waited for, a
+    file walk) holds every request of the process, and from outside that looks like the server stopped.
+
+    A task wakes every `interval_s` and records how late it woke (`agentcanvas_event_loop_lag_seconds`). A thread
+    watches that task's heartbeat: when the loop has not run it for `blocked_s`, it logs `loop.blocked` with every
+    thread's stack *while the loop is still blocked*, so the line names the call that blocks it (at most once per
+    `report_every_s`). When the loop runs again, `loop.unblocked` says how long it was stuck."""
+
+    def __init__(self, interval_s: float = 0.5, blocked_s: float = 2.0, report_every_s: float = 60.0):
+        self.interval_s, self.blocked_s, self.report_every_s = interval_s, blocked_s, report_every_s
+        self._beat = time.monotonic()
+        self._loop_thread: int | None = None
+        self._reported_at = -float("inf")
+        self._stalled = False  # the watching thread reported the current stall
+        self._task: asyncio.Task[None] | None = None
+        self._stop = threading.Event()
+
+    def start(self) -> None:
+        self._loop_thread = threading.get_ident()
+        self._beat = time.monotonic()
+        self._stop = threading.Event()  # this start's watching thread's own
+        self._task = asyncio.create_task(self._tick(), name="event-loop-lag")
+        threading.Thread(target=self._watch, args=(self._stop,), daemon=True, name="event-loop-watch").start()
+
+    async def stop(self) -> None:
+        self._stop.set()
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+
+    async def _tick(self) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            before = loop.time()
+            await asyncio.sleep(self.interval_s)
+            lag = max(0.0, loop.time() - before - self.interval_s)
+            self._beat = time.monotonic()
+            EVENT_LOOP_LAG.set(lag)
+            if lag >= self.blocked_s:
+                LOOP_BLOCKED.inc()
+                log.warning("loop.unblocked", seconds=round(lag, 2), reported=self._stalled)
+            self._stalled = False
+
+    def _watch(self, stop: threading.Event) -> None:
+        while not stop.wait(min(self.interval_s, self.blocked_s / 4)):
+            quiet = time.monotonic() - self._beat - self.interval_s
+            now = time.monotonic()
+            if quiet < self.blocked_s or self._stalled or now - self._reported_at < self.report_every_s:
+                continue
+            self._stalled, self._reported_at = True, now
+            log.warning("loop.blocked", seconds=round(quiet, 2), stacks=thread_stacks(self._loop_thread))
+
+
+def thread_stacks(loop_thread: int | None = None, limit: int = 40) -> str:
+    """Every thread's current stack (innermost `limit` frames), the event loop's first."""
+    names = {t.ident: t.name for t in threading.enumerate()}
+    frames = sorted(sys._current_frames().items(), key=lambda item: item[0] != loop_thread)
+    out = []
+    for ident, frame in frames:
+        label = " (the event loop)" if ident == loop_thread else ""
+        out.append(f"--- thread {names.get(ident, ident)}{label}\n" + "".join(traceback.format_stack(frame)[-limit:]))
+    return "\n".join(out)
 
 
 def metrics_response() -> tuple[bytes, str]:
