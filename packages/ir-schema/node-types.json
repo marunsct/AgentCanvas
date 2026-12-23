@@ -1873,6 +1873,194 @@
     "docs": null
   },
   {
+    "type": "connector.app",
+    "version": "1.0.0",
+    "kind": "resource",
+    "label": "Business app",
+    "category": "Apps",
+    "icon": "briefcase",
+    "color": "#0F766E",
+    "description": "Lets an agent use a business app such as Slack, GitHub or Airtable: pick the app and the actions the agent may take. An admin switches the app on in Settings \u203a Connectors, and each person connects their own account there. Actions that change something ask a person first, unless you say otherwise.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "tools",
+        "type": "Tool",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Each action you picked, as a tool. Plug this into an agent's \u201ctools\u201d input."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connector"
+      ],
+      "properties": {
+        "connector": {
+          "type": "string",
+          "title": "App",
+          "format": "connector",
+          "pattern": "^[a-z][a-z0-9_]{1,40}$",
+          "description": "The business app (Settings \u203a Connectors lists them)"
+        },
+        "actions": {
+          "type": "array",
+          "title": "Actions the agent may take",
+          "format": "connector_actions",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "description": "Empty = every action of the app. Each becomes a tool named <block>_<action>"
+        },
+        "identity": {
+          "enum": [
+            "starter",
+            "service"
+          ],
+          "title": "Acts as",
+          "default": "starter",
+          "description": "starter = the person who started the run (their own connection); service = the organisation's service connection, which an admin connects. Schedules, webhooks and deployments need service"
+        },
+        "approval": {
+          "enum": [
+            "writes",
+            "all",
+            "none"
+          ],
+          "title": "Ask a person before",
+          "default": "writes",
+          "description": "writes = actions that change something in the app (recommended); all = every action; none = never ask (W060 warns about actions that change things)"
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
+    "type": "connector.action",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "Do something in an app",
+    "category": "Apps",
+    "icon": "send",
+    "color": "#0F766E",
+    "description": "Does one thing in a business app as a step, for example posts a message to Slack or adds a row to Airtable. Pick the app and the action, then fill in each field; a field may insert data with {{ state.<field> }}. The app's answer is saved in a data field.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go when the action is done: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connector",
+        "action"
+      ],
+      "properties": {
+        "connector": {
+          "type": "string",
+          "title": "App",
+          "format": "connector",
+          "pattern": "^[a-z][a-z0-9_]{1,40}$",
+          "description": "The business app (Settings \u203a Connectors lists them)"
+        },
+        "action": {
+          "type": "string",
+          "title": "Action",
+          "format": "connector_action",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "arguments": {
+          "type": "object",
+          "title": "Fields",
+          "format": "connector_args",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The action's fields; each value may insert data with {{ state.<field> }}. A number, a yes/no or a list may be written as JSON (42, true, [\"a\", \"b\"])"
+        },
+        "identity": {
+          "enum": [
+            "starter",
+            "service"
+          ],
+          "title": "Acts as",
+          "default": "starter",
+          "description": "starter = the person who started the run; service = the organisation's service connection (schedules, webhooks and deployments)"
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the answer in",
+          "format": "channel",
+          "description": "Optional: the data field that receives the app's answer (an object; a list comes as its items)"
+        },
+        "approve": {
+          "type": "boolean",
+          "title": "Ask a person before it runs",
+          "default": false,
+          "description": "Pause with an approval card showing what will be sent; a rejection skips the step"
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [],
+    "builtin_tools": [],
+    "interrupts": true,
+    "side_effects": [
+      "external_write"
+    ],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
     "type": "crewai.task",
     "version": "1.0.0",
     "kind": "runtime",

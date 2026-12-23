@@ -195,6 +195,21 @@ Secret values never leave AgentCanvas: the export names every secret the workflo
 **Settings › Secrets** into `.env`. The deploy scripts put them in the platform's secret store (Secret Manager,
 Secrets Manager, Container Apps secrets, or a Kubernetes secret).
 
+### Business apps in an export
+
+An exported project has no AgentCanvas server, so its [business app blocks](agents-and-connectors.md#business-apps-on-the-canvas)
+become plain web API tools: each action a **Business app** block offers becomes a tool that calls the app's address,
+and a **Do something in an app** step becomes a step that calls one such tool. Writes still ask a person first, as on
+the canvas. Each app takes one secret, `CONNECTOR_<APP>_AUTHORIZATION` (for example
+`CONNECTOR_GITHUB_AUTHORIZATION`), holding the whole sign-in header value, such as `Bearer <token>`; `.env.example`
+lists it. Your organisation's settings for the app (a subdomain, for example) are filled into the addresses.
+
+What does not travel is listed in `GAPS.md`: the export never renews a token and always acts as the account whose
+token you give (never as the person who started the run), reads only the first page of a list, returns the app's whole
+answer, and cannot send actions that AgentCanvas builds or signs with its own code (those are left out). This works for
+LangGraph workflows and for single agents exported to any agent framework or to Claude Managed Agents; a workflow
+set to another flow framework says that its business app blocks run on LangGraph.
+
 ## Release gate
 
 `make gate` runs the saved test cases and the service's API tests, and fails unless every one passes; run it before

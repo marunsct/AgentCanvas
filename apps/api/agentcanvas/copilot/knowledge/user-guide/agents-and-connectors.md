@@ -317,23 +317,43 @@ and comment on issues; trigger: new issue) and **Airtable** (list and add record
 description of the app's API that AgentCanvas reads: it knows how to sign in, which hosts it may call, and what each
 action sends.
 
-**An admin sets each one up once.** In this release that is done through the API (`PUT /v1/org/connectors/{id}`;
-`GET /v1/connectors` lists them); the settings page and the canvas blocks follow.
+**An admin sets each one up once**, in **Settings › Connectors** (or through the API: `PUT /v1/org/connectors/{id}`;
+`GET /v1/connectors` lists them). Open the app there and:
 
-1. Switch the connector on (`"enabled": true`). Nobody in the organisation can use it before that.
-2. Give its settings (`"params"`), if it has any (a subdomain, for example). A setting must match the form the
-   connector expects, because it can be part of an address.
+1. Switch it on. Nobody in the organisation can use it before that.
+2. Fill in its settings, if it has any (a subdomain, for example). A setting must match the form the app expects,
+   because it can be part of an address.
 3. For an app that signs in with OAuth (Slack, GitHub), make an OAuth app at the provider, register the redirect
-   address the connector shows (`redirect_uri`), and enter its `client_id` and `client_secret`. The secret is stored
-   encrypted and never shown again. These credentials are used for this connector only: another connector at the
-   same sign-in server needs them entered for it too.
+   address shown on the page, and enter its client id and client secret. The secret is stored encrypted and never
+   shown again. These credentials are used for this app only: another app at the same sign-in server needs them
+   entered for it too.
 
-**People then connect their own account**, as with [Sign-in per person](#sign-in-per-person): sign in for an OAuth
-app (`POST /v1/connectors/{id}/authorize`, which comes back through the same callback), or give an API key
-(`PUT /v1/connectors/{id}/credentials`). An admin can also connect the organisation's **service** account, which
-schedules, webhooks and deployments use. `POST /v1/connectors/{id}/test` checks a connection with a harmless read;
-`POST /v1/connectors/{id}/actions/{action}/try` shows the request an action would send (your token left out), and
-sends it only with `"send": true`. Sending a write action really does it.
+**People then connect their own account** on the same page: **Connect** signs in at the app (OAuth), or you paste an
+API key. **Test** checks the connection with a harmless read, and the page says when a connection has expired and
+needs **Reconnect**. An admin can also connect the organisation's **service** account, which schedules, webhooks
+and deployments use. Through the API: `POST /v1/connectors/{id}/authorize` (it comes back through the same callback
+as [Sign-in per person](#sign-in-per-person)), `PUT /v1/connectors/{id}/credentials`, and
+`POST /v1/connectors/{id}/test`. `POST /v1/connectors/{id}/actions/{action}/try` shows the request an action would
+send (your token left out), and sends it only with `"send": true`. Sending a write action really does it.
+
+### Business apps on the canvas
+
+Two blocks in the palette's **Apps** group use them. Both are filled in with lists, not JSON.
+
+- **Business app** plugs an app into an agent's tools input. Pick the app and tick the actions the agent may take;
+  each one becomes a tool named `<block>_<action>` (for example `github_create_issue`). By default the agent **asks a
+  person before any action that changes something** in the app (posting, creating, deleting); reading goes ahead.
+  *Ask a person before* changes that: *every action*, or *never* (the editor then warns, W060).
+- **Do something in an app** is a step: pick the app and the action, then fill in each field. A field can insert
+  data with `{{ state.<field> }}`; a number, a yes/no or a list can be written as JSON (`42`, `true`, `["a", "b"]`).
+  The app's answer is saved in the data field you choose. Tick *Ask a person before it runs* to see an approval card
+  with what will be sent first.
+
+Both act as the person who started the run (*Acts as: starter*, their own connection) or as the organisation's
+service account (*service*). Schedules, webhooks and deployments have no person, so set them to *service*. The editor
+says when an app is not switched on, when the service account is not connected (W062), or when a Business app block
+is plugged into nothing (W061). The block's panel shows whether you are connected, with **Connect** and **Test**.
+The template *GitHub issues digest to Slack* shows both blocks.
 
 What AgentCanvas does to keep connectors safe:
 

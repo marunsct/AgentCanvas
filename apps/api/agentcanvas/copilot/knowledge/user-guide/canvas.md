@@ -28,6 +28,10 @@
   Conditions (routers, policies, filters) are written in [CEL](https://cel.dev), e.g. `state.urgency == "high"`.
   A condition is at most 4,000 characters, nests list macros (`exists`, `all`, `map`, `filter`) at most two deep,
   and one that takes longer than a second stops its step with an error.
+- **Business apps:** the palette's **Apps** group has a **Business app** block (plug it into an agent's tools to let
+  it read or act in Slack, GitHub or Airtable) and a **Do something in an app** step. You pick the app, the actions
+  and the fields from lists; an admin switches each app on in **Settings › Connectors** first. See
+  [Business apps on the canvas](agents-and-connectors.md#business-apps-on-the-canvas).
 - **Bypass:** **Bypass this node** (under Runtime policies) skips a step and passes the state on unchanged; the
   card shows *· bypassed*. A step that picks the path (**Choose a path**, **Decide with AI**) or a **Repeat for
   each item** still runs when bypassed, or the run could not go on past it, so the blast radius and organisation
