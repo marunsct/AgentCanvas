@@ -22,6 +22,7 @@ import concurrent.futures
 import contextlib
 import json
 import os
+import queue
 import subprocess
 import threading
 import time
@@ -60,6 +61,37 @@ class PartError(RuntimeError):
     pass
 
 
+class PipeWriter:
+    """Writes to a worker's stdin on a thread of its own, in order. A worker that is busy (or stuck) stops reading,
+    its pipe fills (64 KB) and a write waits: done on the event loop that stopped every request of the server, and
+    done by the thread that reads the worker's answers it could wait for the worker to be read, which waits for it.
+    `put` only queues; a write that failed (the worker stopped) makes every later `put` raise BrokenPipeError."""
+
+    def __init__(self, stream: Any, name: str) -> None:
+        self._stream = stream
+        self._queue: queue.SimpleQueue[str | bytes | None] = queue.SimpleQueue()
+        self.failed: str | None = None
+        threading.Thread(target=self._run, daemon=True, name=name).start()
+
+    def put(self, data: str | bytes) -> None:
+        if self.failed is not None:
+            raise BrokenPipeError(32, self.failed)
+        self._queue.put(data)
+
+    def close(self) -> None:
+        """No more writes: the thread ends once what is queued is written."""
+        self._queue.put(None)
+
+    def _run(self) -> None:
+        while (data := self._queue.get()) is not None:
+            try:
+                self._stream.write(data)
+                self._stream.flush()
+            except (OSError, ValueError) as exc:  # a broken pipe, or the stream was closed
+                self.failed = str(exc) or type(exc).__name__
+                return
+
+
 @dataclass
 class _Ask:
     loop: asyncio.AbstractEventLoop
@@ -83,6 +115,7 @@ class PartProcess:
         self._next = 0
         self.ready: concurrent.futures.Future[dict[str, Any]] = concurrent.futures.Future()
         self.stderr: collections.deque[str] = collections.deque(maxlen=40)
+        self._writer = PipeWriter(self.proc.stdin, name="part-worker-in")
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._drain, daemon=True).start()
 
@@ -130,6 +163,7 @@ class PartProcess:
             pending, self._asks = list(self._asks.values()), {}
         for entry in pending:
             entry.loop.call_soon_threadsafe(_settle, entry.future, PartError(why), None)
+        self._writer.close()
 
     def why_stopped(self) -> str:
         tail = "\n".join(list(self.stderr)[-12:])
@@ -151,10 +185,10 @@ class PartProcess:
             pass
 
     def _send(self, msg: dict[str, Any]) -> None:
-        assert self.proc.stdin is not None
-        with self._lock:
-            self.proc.stdin.write(json.dumps(msg, default=str) + "\n")
-            self.proc.stdin.flush()
+        """Queue `msg` for the worker (never waits for it to read: `PipeWriter`); OSError once the worker stopped."""
+        if not self.alive:
+            raise BrokenPipeError(32, "the part's worker stopped")
+        self._writer.put(json.dumps(msg, default=str) + "\n")
 
     async def ask(self, request: dict[str, Any], on_call: Callable[[str, dict[str, Any]], Awaitable[Any]]) -> Any:
         try:

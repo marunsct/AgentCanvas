@@ -94,3 +94,101 @@ async def test_the_code_view_is_generated_off_the_event_loop(app, api_client, mo
     r = await api_client.get(f"/v1/workflows/{wf}/code")
     assert r.status_code == 200 and "def " in r.text
     assert seen and loop_thread not in seen
+
+
+# ---------------------------------------------------------------- worker pipes ----
+SLOW_READER = """import json
+import sys
+import time
+
+print(json.dumps({"ready": True}), flush=True)
+time.sleep(3)  # busy: its stdin is not read meanwhile
+for line in sys.stdin:
+    pass
+"""
+
+
+async def _longest_stall(during) -> float:
+    """The longest the event loop went without running a 10 ms ticker while `during` ran."""
+    import asyncio
+
+    gaps, last, stop = [0.0], time.monotonic(), asyncio.Event()
+
+    async def tick():
+        nonlocal last
+        while not stop.is_set():
+            await asyncio.sleep(0.01)
+            now = time.monotonic()
+            gaps.append(now - last)
+            last = now
+
+    ticker = asyncio.create_task(tick())
+    try:
+        await during()
+    finally:
+        stop.set()
+        await ticker
+    return max(gaps)
+
+
+async def test_a_large_ask_to_a_busy_part_does_not_block_the_event_loop(tmp_path, monkeypatch):
+    """`PartProcess._send` wrote to the worker's stdin on the event loop: a message larger than the pipe (64 KB) to a
+    worker that was not reading stopped every request of the server until it read."""
+    import asyncio
+    import sys
+
+    from agentcanvas.adapters.langchain import parts
+
+    monkeypatch.setattr(parts, "_PROCESSES", {})
+    worker = tmp_path / "worker.py"
+    worker.write_text(SLOW_READER)
+    part = parts.PartModule(sys.executable, source="", worker=worker)
+
+    async def ask():
+        asking = asyncio.create_task(part.ask(part.build([]), "x" * 2_000_000))
+        await asyncio.sleep(1.5)
+        asking.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asking
+
+    try:
+        assert await _longest_stall(ask) < 1.0
+    finally:
+        for p in parts._PROCESSES.values():
+            p.proc.kill()
+
+
+async def test_stopping_a_framework_run_does_not_write_to_its_worker_on_the_event_loop():
+    """`CrewWorker.run` told the worker to cancel with a plain blocking write in its `finally`."""
+    import subprocess
+
+    from agentcanvas.adapters.crewai import CrewWorker
+    from agentcanvas.adapters.langchain.parts import PipeWriter
+
+    worker = CrewWorker.__new__(CrewWorker)
+    worker.proc = subprocess.Popen(["sh", "-c", "sleep 3; cat >/dev/null"], stdin=subprocess.PIPE)
+    worker._writer = PipeWriter(worker.proc.stdin, name="test-in")
+    try:
+        started = time.monotonic()
+        worker.send({"op": "cancel", "run": "r", "pad": "x" * 2_000_000})
+        assert time.monotonic() - started < 1.0
+    finally:
+        worker.proc.kill()
+        worker.proc.wait()
+
+
+def test_a_worker_that_stopped_refuses_new_messages():
+    import subprocess
+
+    from agentcanvas.adapters.langchain.parts import PipeWriter
+
+    proc = subprocess.Popen(["true"], stdin=subprocess.PIPE)
+    proc.wait()
+    writer = PipeWriter(proc.stdin, name="test-in")
+    writer.put(b"x" * 1_000_000)  # the write fails on the writer's thread
+    for _ in range(100):
+        if writer.failed:
+            break
+        time.sleep(0.02)
+    with pytest.raises(BrokenPipeError):
+        writer.put(b"more")
