@@ -68,6 +68,13 @@ async def test_publishing_and_triggers_warn_of_a_model_without_its_key(api_clien
     r = await api_client.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}})
     assert r.status_code == 201, r.text
     assert any("needs ANTHROPIC_API_KEY" in w for w in r.json()["warnings"])
+    # a block that follows the project's model is checked with the project's model, not its older copy
+    await api_client.put(f"{P}/setup", json={"model": "ollama:qwen3"})
+    follows = await make(api_client, "anthropic:claude-haiku-5-5", use_project_model=True)
+    pub = (await api_client.post(f"/v1/workflows/{follows}/publish", json={})).json()
+    assert next(c for c in pub["checklist"] if c["name"] == "model keys")["items"] == []
+    r = await api_client.post(f"/v1/workflows/{follows}/triggers", json={"kind": "webhook", "config": {}})
+    assert r.json()["warnings"] == []
 
 
 # --------------------------------------------------------------------------- following the project's model ----

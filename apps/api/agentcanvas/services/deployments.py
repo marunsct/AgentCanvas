@@ -106,7 +106,7 @@ class DeploymentService:
             Check(name="secrets", ok=not missing, items=missing,
                   detail=f"missing: {', '.join(missing)}" if missing else "every $secret reference resolves")
         )  # fmt: skip
-        checks.append(self._model_keys(wf, project_secrets, demo))
+        checks.append(await self._model_keys(wf, project_secrets, demo))
         if errors:  # a workflow with errors cannot run its tests
             checks.append(Check(name="tests", ok=False, detail="not run: fix the validation errors first"))
             return checks
@@ -123,12 +123,18 @@ class DeploymentService:
         )
         return checks
 
-    @staticmethod
-    def _model_keys(wf: Workflow, project_secrets: set[str], demo: bool) -> Check:
+    async def _model_keys(self, wf: Workflow, project_secrets: set[str], demo: bool) -> Check:
         """Model blocks whose provider's key is not set here (W033). A warning, not a refusal: the version can be
         published and the key added afterwards, but its calls fail until then, so the checklist says so."""
-        from agentcanvas.services.workflows import missing_key_text, missing_keys
+        from agentcanvas.services.projects import PROJECT_OF
+        from agentcanvas.services.workflows import (
+            missing_key_text,
+            missing_keys,
+            project_default_model,
+            with_project_model,
+        )
 
+        wf = with_project_model(wf, await project_default_model(self.s, PROJECT_OF.get(wf.id)))  # as its runs see it
         found = [] if demo else missing_keys(wf.model_dump(mode="json"), dict.fromkeys(project_secrets, "set"))
         items = [missing_key_text(str(b.get("name")), m, k, backup) for b, m, k, backup in found]
         detail = (
