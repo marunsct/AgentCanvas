@@ -170,7 +170,8 @@ CREATE TABLE public.app_user (
     email text NOT NULL,
     display_name text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    preferences jsonb
+    preferences jsonb,
+    sessions_valid_after timestamp with time zone
 );
 
 --
@@ -297,6 +298,27 @@ CREATE SEQUENCE public.audit_outbox_id_seq
 --
 
 ALTER SEQUENCE public.audit_outbox_id_seq OWNED BY public.audit_outbox.id;
+
+--
+-- Name: auth_session; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_session (
+    id character varying NOT NULL,
+    token_hash text NOT NULL,
+    user_id character varying NOT NULL,
+    method text NOT NULL,
+    idp_sid text,
+    claims jsonb,
+    ip text,
+    user_agent text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    revoked_reason text,
+    CONSTRAINT auth_session_method CHECK ((method = ANY (ARRAY['oidc'::text, 'saml'::text])))
+);
 
 --
 -- Name: connection; Type: TABLE; Schema: public; Owner: -
@@ -1858,6 +1880,20 @@ ALTER TABLE ONLY public.audit_outbox
     ADD CONSTRAINT audit_outbox_pkey PRIMARY KEY (id);
 
 --
+-- Name: auth_session auth_session_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_session
+    ADD CONSTRAINT auth_session_pkey PRIMARY KEY (id);
+
+--
+-- Name: auth_session auth_session_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_session
+    ADD CONSTRAINT auth_session_token_hash_key UNIQUE (token_hash);
+
+--
 -- Name: connection connection_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2637,6 +2673,18 @@ CREATE INDEX audit_outbox_audit_idx ON public.audit_outbox USING btree (audit_id
 CREATE INDEX audit_outbox_due_idx ON public.audit_outbox USING btree (state, next_attempt_at);
 
 --
+-- Name: auth_session_idp_sid_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX auth_session_idp_sid_idx ON public.auth_session USING btree (idp_sid);
+
+--
+-- Name: auth_session_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX auth_session_user_idx ON public.auth_session USING btree (user_id);
+
+--
 -- Name: copilot_conversation_by_person; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3309,6 +3357,13 @@ ALTER TABLE ONLY public.audit_outbox
 
 ALTER TABLE ONLY public.audit_outbox
     ADD CONSTRAINT audit_outbox_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id);
+
+--
+-- Name: auth_session auth_session_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_session
+    ADD CONSTRAINT auth_session_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.app_user(id) ON DELETE CASCADE;
 
 --
 -- Name: connection connection_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
