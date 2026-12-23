@@ -22,7 +22,7 @@ from agentcanvas import designs
 from agentcanvas.copilot import docs, rules, skillbook
 from agentcanvas.copilot.pack import block_summary
 from agentcanvas.copilot.runs import RunAccess, RunFinder
-from agentcanvas.ir.commands import Command, CommandError, apply_batch, parse_commands
+from agentcanvas.ir.commands import Command, CommandError, CommandList, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import Registry
 from agentcanvas.registry import adapters as adapter_manifests
@@ -649,6 +649,42 @@ async def save_note(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "note": "added to the project's Copilot notes when the person accepts"}
 
 
+def command_schema() -> dict[str, Any]:
+    """The JSON schema of one edit command, from the IR's own models (`ir.commands`), so a model with constrained
+    decoding (a local server's grammar) or a weak one sees every op and its fields instead of "an object". Kept small:
+    references inlined, titles, null options and defaults dropped, policies left as an object, `op` required."""
+    raw = CommandList.json_schema()
+    defs: dict[str, Any] = raw.get("$defs") or {}
+
+    def clean(s: Any) -> Any:
+        if isinstance(s, list):
+            return [clean(x) for x in s]
+        if not isinstance(s, dict):
+            return s
+        if "$ref" in s:
+            name = s["$ref"].rsplit("/", 1)[-1]
+            if name == "NodePolicies":
+                return {"type": "object", "description": "retry, timeout and cache policies"}
+            return clean(defs[name])
+        if "anyOf" in s and len(options := [o for o in s["anyOf"] if o != {"type": "null"}]) == 1:
+            return clean({**options[0], **{k: v for k, v in s.items() if k not in ("anyOf", "default")}})
+        out: dict[str, Any] = {}
+        for k, v in s.items():
+            if k in ("title", "discriminator", "default", "additionalProperties"):
+                continue
+            if k == "const":
+                out["enum"] = [v]
+            elif k == "properties":
+                out[k] = {name: clean(x) for name, x in v.items()}
+            else:
+                out["anyOf" if k == "oneOf" else k] = clean(v)
+        if "op" in out.get("properties", {}):
+            out["required"] = ["op", *(r for r in out.get("required") or [] if r != "op")]
+        return out
+
+    return clean(raw["items"])
+
+
 _STR_LIST = {"type": "array", "items": {"type": "string"}}
 TOOLS: dict[str, Tool] = {
     t.name: t
@@ -712,7 +748,7 @@ TOOLS: dict[str, Tool] = {
                 "type": "object",
                 "properties": {
                     "summary": {"type": "string", "description": "one line saying what these commands do"},
-                    "commands": {"type": "array", "items": {"type": "object"}},
+                    "commands": {"type": "array", "items": command_schema()},
                 },
                 "required": ["summary", "commands"],
             },

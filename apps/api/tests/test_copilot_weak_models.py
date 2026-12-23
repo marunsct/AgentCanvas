@@ -240,3 +240,23 @@ async def test_a_context_overflow_is_trimmed_and_tried_once_more(app, api_client
     events = await ask(api_client, wf_id, "hi", mode="ask")
     [error] = of(events, "error")
     assert "context window" in error["message"] and "200,000" in error["message"] and len(model.seen) == 2
+
+
+# ------------------------------------------------------------- C9: propose_changes says what a command is ----
+def test_propose_changes_carries_the_commands_real_schema():
+    from typing import get_args
+
+    import jsonschema
+
+    from agentcanvas.copilot.tools import TOOLS
+    from agentcanvas.ir.commands import Command
+
+    items = TOOLS["propose_changes"].parameters["properties"]["commands"]["items"]
+    ops = {v["properties"]["op"]["enum"][0] for v in items["anyOf"]}
+    assert ops == {c.model_fields["op"].default for c in get_args(get_args(Command)[0])}
+    text = json.dumps(items)
+    assert "$ref" not in text and len(text) < 8_000  # inlined, and small enough for a local model's context
+    for cmd in [*GREETER, {"op": "UpdateMeta", "framework": "crewai"}]:
+        jsonschema.validate(cmd, items)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"op": "AddNode", "node": {"id": "n_x"}}, items)  # no type or name
