@@ -301,29 +301,30 @@ async def complete_sign_in(
         session, settings, user_id=user.id, method=method, claims=claims, idp_sid=idp_sid,
         ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent"),
     )  # fmt: skip
-    try:  # who signed in, where and how: in the organisation they act in by default
-        async with request.app.state.db.sessionmaker() as s:
-            await AuditRepo(s).add(
-                AuditLog(
-                    org_id=user.org_id,
-                    actor_id=user.id,
-                    action="sign_in",
-                    target=f"user_id={user.id}",
-                    detail={
-                        "method": method,
-                        "session": issued.row.id,
-                        "acr": claims.get("acr"),
-                        "amr": claims.get("amr"),
-                    },
-                    ip=request.client.host if request.client else None,
-                )
-            )
-    except Exception:
-        log.exception("audit.write_failed", action="sign_in")
+    detail = {"method": method, "session": issued.row.id, "acr": claims.get("acr"), "amr": claims.get("amr")}
+    await _audit_person(request, user.id, "sign_in", detail, org_id=user.org_id)
     response = RedirectResponse(sessions.web_base(settings) + sessions.safe_return(return_to), status_code=302)
     sessions.set_cookies(response, settings, issued)
     response.delete_cookie(sessions.cookie_name(settings, sessions.LOGIN), path="/", secure=sessions.secure(settings))
     return _no_store(response)
+
+
+async def _audit_person(
+    request: Request, user_id: str, action: str, detail: dict[str, Any], org_id: str | None = None
+) -> None:
+    """An audit row of a person's sign-in or sign-out, in `org_id` or their default organisation: a session is a
+    person's, the audit log an organisation's. A failure to write it is logged, not raised (the change is done)."""
+    try:
+        async with request.app.state.db.sessionmaker() as s:
+            org_id = org_id or next(iter(await UserRepo(s).memberships(user_id)), None)
+            if org_id is None:
+                return
+            ip = request.client.host if request.client else None
+            row = AuditLog(org_id=org_id, actor_id=user_id, action=action, target=f"user_id={user_id}", detail=detail)
+            row.ip = ip
+            await AuditRepo(s).add(row)
+    except Exception:
+        log.exception("audit.write_failed", action=action)
 
 
 class LogoutOut(BaseModel):
@@ -340,7 +341,8 @@ async def auth_logout(
     raw = sessions.session_cookie(settings, request.cookies)
     if raw:
         sessions.check_csrf(settings, raw, request.method, request.headers.get(sessions.CSRF_HEADER))
-        await sessions.end_by_cookie(session, raw, "signed out")
+        if (user_id := await sessions.end_by_cookie(session, raw, "signed out")) is not None:
+            await _audit_person(request, user_id, "auth_logout", {"method": "web"})
     home = sessions.web_base(settings) + "/"
     redirect = await _oidc(request).end_session_url(home) or home
     response = JSONResponse(LogoutOut(redirect=redirect).model_dump())
@@ -368,7 +370,9 @@ async def backchannel_logout(
     ended = await sessions.end_for_provider(
         session, "oidc", sid if isinstance(sid, str) else None, sub if isinstance(sub, str) else None
     )
-    log.info("auth.backchannel_logout", sessions=ended)
+    for user_id in dict.fromkeys(ended):
+        await _audit_person(request, user_id, "backchannel_logout", {"sessions": ended.count(user_id)})
+    log.info("auth.backchannel_logout", sessions=len(ended))
     return _no_store(Response(status_code=200))
 
 

@@ -423,6 +423,9 @@ async def test_the_providers_back_channel_logout_ends_that_session(app, idp):
         r = await one.post("/v1/auth/backchannel-logout", data={"logout_token": _logout_token(sid=None)})
         assert r.status_code == 200
         assert (await two.get("/v1/me")).status_code == 401  # no sid: every session of that person
+    async with app.state.db.sessionmaker() as s:
+        audits = list(await s.scalars(select(AuditLog).where(AuditLog.action == "backchannel_logout")))
+    assert [a.detail["sessions"] for a in audits] == [1, 1]
 
 
 async def test_logout_ends_the_session_and_names_the_providers_sign_out(app, idp):
@@ -435,6 +438,9 @@ async def test_logout_ends_the_session_and_names_the_providers_sign_out(app, idp
         assert (await b.get("/v1/me")).status_code == 401
     [row] = await _rows(app)
     assert row.revoked_reason == "signed out"
+    async with app.state.db.sessionmaker() as s:
+        audit = await s.scalar(select(AuditLog).where(AuditLog.action == "auth_logout"))
+    assert audit is not None and audit.actor_id == row.user_id and audit.org_id == "org_default"
 
 
 async def test_a_sign_in_without_the_required_factor_is_asked_for_it_once(app, idp, settings):

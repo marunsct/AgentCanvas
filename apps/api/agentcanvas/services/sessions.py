@@ -219,14 +219,19 @@ async def end(s: AsyncSession, session_id: str, reason: str, user_id: str | None
     return bool(getattr(done, "rowcount", 0))
 
 
-async def end_by_cookie(s: AsyncSession, raw: str, reason: str) -> bool:
-    done = await s.execute(
+async def end_by_cookie(s: AsyncSession, raw: str, reason: str) -> str | None:
+    """End the session of a cookie. Committed. Returns whose it was (None when there was no such live one)."""
+    row = await s.scalar(select(AuthSession).where(AuthSession.token_hash == hash_token(raw), _live()))
+    if row is None:
+        return None
+    user_id = row.user_id
+    await s.execute(
         update(AuthSession)
-        .where(AuthSession.token_hash == hash_token(raw), _live())
+        .where(AuthSession.id == row.id, _live())
         .values(revoked_at=datetime.now(UTC), revoked_reason=reason)
     )
     await s.commit()
-    return bool(getattr(done, "rowcount", 0))
+    return user_id
 
 
 async def end_everywhere(s: AsyncSession, user_id: str, reason: str, keep: str | None = None) -> int:
@@ -245,21 +250,28 @@ async def end_everywhere(s: AsyncSession, user_id: str, reason: str, keep: str |
     return int(getattr(done, "rowcount", 0) or 0)
 
 
-async def end_for_provider(s: AsyncSession, method: str, sid: str | None, subject: str | None) -> int:
+async def end_for_provider(s: AsyncSession, method: str, sid: str | None, subject: str | None) -> list[str]:
     """The identity provider says someone signed out there (back-channel logout): end the sessions of that provider
     session (`sid`, of that person when `subject` is given too) or, without one, all of that person's sessions from
-    that provider. Committed."""
+    that provider. Committed. Returns whose sessions ended (a person once per session)."""
     if not sid and not subject:
-        return 0
-    q = update(AuthSession).where(AuthSession.method == method, _live())
+        return []
+    q = select(AuthSession.id, AuthSession.user_id).where(AuthSession.method == method, _live())
     if sid:
         q = q.where(AuthSession.idp_sid == sid)
     if subject:
         person = select(AppUser.id).where(AppUser.oidc_subject == oidc_subject(subject))
         q = q.where(AuthSession.user_id.in_(person))
-    done = await s.execute(q.values(revoked_at=datetime.now(UTC), revoked_reason="provider"))
+    found = (await s.execute(q)).all()
+    if not found:
+        return []
+    await s.execute(
+        update(AuthSession)
+        .where(AuthSession.id.in_([i for i, _ in found]), _live())
+        .values(revoked_at=datetime.now(UTC), revoked_reason="provider")
+    )
     await s.commit()
-    return int(getattr(done, "rowcount", 0) or 0)
+    return [u for _, u in found]
 
 
 async def of_user(s: AsyncSession, settings: Settings, user_id: str) -> list[AuthSession]:
