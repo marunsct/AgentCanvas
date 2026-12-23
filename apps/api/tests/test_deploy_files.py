@@ -550,6 +550,33 @@ def test_the_image_drops_the_pip_of_the_python_it_downloads_for_crewai():
     assert "/app/.python/cpython-*/lib/python3.*/ensurepip/_bundled" in crewai
 
 
+def _stages(dockerfile: str) -> dict[str, str]:
+    """Each named stage of a Dockerfile: its name and its instructions (comments dropped)."""
+    out: dict[str, str] = {}
+    for part in re.split(r"^FROM ", dockerfile, flags=re.M)[1:]:
+        header, _, body = part.partition("\n")
+        out[header.split(" AS ")[-1].strip()] = "\n".join(
+            line for line in body.splitlines() if not line.lstrip().startswith("#")
+        )
+    return out
+
+
+def test_a_code_change_does_not_reinstall_the_framework_environments():
+    """`COPY . .` came before the seven framework steps, so any change to the API's code reinstalled every framework
+    (several GB with FRAMEWORKS=all). They are built in a stage that sees only their locks, and the runtime stage puts
+    them, the API's environment and the code in /app as separate layers, slowest-changing first."""
+    stages = _stages((ROOT / "infra" / "Dockerfile.api").read_text())
+    frameworks = re.sub(r"\s*\\\n\s*", " ", stages["frameworks"])  # one line per instruction
+    assert re.findall(r"^(?:COPY|ADD) .*", frameworks, re.M) == ["COPY framework-locks/ framework-locks/"]
+    assert frameworks.count("uv pip sync --require-hashes") == 7 and "uv pip sync" not in stages["build"]
+    copies = re.findall(r"^COPY .*/app.*$", stages["runtime"], re.M)
+    assert copies == [
+        "COPY --from=frameworks --chown=app:app /app /app",
+        "COPY --from=build --chown=app:app /app/.venv /app/.venv",
+        "COPY --chown=app:app . /app",
+    ]
+
+
 def test_dependabot_leaves_the_framework_locks_to_their_script():
     """The weekly uv update for apps/api also rewrote the hashed requirement files in framework-locks/ (PR #92): it
     moved packages in place without the new ones they need (openai 3 without httpx2 for LlamaIndex) and past a hold
