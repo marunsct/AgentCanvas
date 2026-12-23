@@ -336,9 +336,18 @@
     "W096": {
       "what": "A Wait block waits for an event without a key: one such event ends every run that waits for it.",
       "fix": "Set \u201cOnly the event with this key\u201d (e.g. {{ state.order_id }}) and send the same value as \"key\" in the event's data."
+    },
+    "W097": {
+      "what": "This workflow is being published with an AI model that runs on your own machine or server (a local model), and its budget sets no time limit. A local model server that is busy or stuck may never answer, and each run then waits for hours.",
+      "fix": "In the workflow panel, set Budget \u203a Seconds per run to the longest a run should take (for example 300). Runs that pass it stop with an error instead of waiting."
     }
   },
   "run_errors": [
+    {
+      "pattern": "longest a run may take here",
+      "what": "The run went on longer than this server allows for a run whose workflow sets no time limit of its own (6 hours unless the operator or your organisation changed it). Usually a model or tool stopped answering.",
+      "fix": "Look at the run's last step to see what it was waiting for. If the workflow really needs longer, set Budget \u203a Seconds per run in the workflow panel: the workflow's own limit wins over the server's."
+    },
     {
       "pattern": "safety check .* stopped the run|GuardrailError",
       "what": "A safety block found a problem (personal data, prompt injection, harmful content or a wrong output format) and was set to stop the run.",

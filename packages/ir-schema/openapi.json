@@ -11622,6 +11622,20 @@
             "description": "USD a calendar month (UTC) for the whole organisation",
             "title": "Max Cost Usd Month"
           },
+          "max_run_seconds": {
+            "anyOf": [
+              {
+                "maximum": 2592000.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the longest a run may take, in seconds, when its workflow's budget sets no time limit",
+            "title": "Max Run Seconds"
+          },
           "max_token_days": {
             "anyOf": [
               {

@@ -2820,6 +2820,10 @@ export type MaxCostUsdDay = number | null;
  */
 export type MaxCostUsdMonth = number | null;
 /**
+ * the longest a run may take, in seconds, when its workflow's budget sets no time limit
+ */
+export type MaxRunSeconds = number | null;
+/**
  * the longest an API token may live, in days; none may never expire
  */
 export type MaxTokenDays = number | null;
@@ -8870,6 +8874,7 @@ export interface OrgLimits {
   max_concurrent_runs?: MaxConcurrentRuns;
   max_cost_usd_day?: MaxCostUsdDay;
   max_cost_usd_month?: MaxCostUsdMonth;
+  max_run_seconds?: MaxRunSeconds;
   max_token_days?: MaxTokenDays;
   memory_retention_days?: MemoryRetentionDays;
   rate_limit_per_deployment?: RateLimitPerDeployment;
@@ -8903,6 +8908,7 @@ export interface OrgLimits1 {
   max_concurrent_runs?: MaxConcurrentRuns;
   max_cost_usd_day?: MaxCostUsdDay;
   max_cost_usd_month?: MaxCostUsdMonth;
+  max_run_seconds?: MaxRunSeconds;
   max_token_days?: MaxTokenDays;
   memory_retention_days?: MemoryRetentionDays;
   rate_limit_per_deployment?: RateLimitPerDeployment;
