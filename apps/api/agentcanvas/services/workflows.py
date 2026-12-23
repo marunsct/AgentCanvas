@@ -54,6 +54,39 @@ def with_default_model(doc: Any, default: dict[str, Any]) -> Any:
     return out
 
 
+def model_blocks(doc: Any) -> list[dict[str, Any]]:
+    """Every model block (`model.chat`) of a workflow document, those in groups of steps (subgraphs) included."""
+    if isinstance(doc, list):
+        return [b for x in doc for b in model_blocks(x)]
+    if not isinstance(doc, dict):
+        return []
+    found = [doc] if doc.get("type") == "model.chat" and isinstance(doc.get("config"), dict) else []
+    return found + [b for v in doc.values() for b in model_blocks(v)]
+
+
+def missing_keys(doc: Any, secrets: dict[str, str]) -> list[tuple[dict[str, Any], str, str, bool]]:
+    """Model blocks whose provider needs a key that is nowhere (W033): (block, model, key, is a backup model). A
+    model in your own cloud account is W028's; a `$secret` the block names is the publish checklist's."""
+    from agentcanvas.adapters.langchain.nodes import PROVIDER_KEYS, has_provider_key
+
+    out = []
+    for block in model_blocks(doc):
+        config = block["config"]
+        own = str(config.get("model") or "")
+        models = [(own, config, False)] + [(str(b), {}, True) for b in config.get("fallbacks") or [] if b]
+        for model, params, backup in models:
+            provider = model.partition(":")[0]
+            if (key := PROVIDER_KEYS.get(provider)) and not has_provider_key(provider, params, secrets):
+                out.append((block, model, key, backup))
+    return out
+
+
+def missing_key_text(name: str, model: str, key: str, backup: bool) -> str:
+    if backup:
+        return f"'{name}': backup model '{model}' needs {key}, which is not set here, so runs leave it out"
+    return f"'{name}': model '{model}' needs {key}, which is not set here, so its calls will fail"
+
+
 GALLERY = "gallery"  # a template's `metadata.gallery`: category, tags, difficulty, sample_input (S23)
 GALLERY_CATEGORIES = (
     "Getting started", "Customer support", "Content", "Sales", "Data extraction", "Research", "HR", "Engineering",
@@ -148,6 +181,7 @@ class WorkflowService:
             publishing=environment is not None,
         )  # fmt: skip
         found += await self._cloud_credentials(wf, project_id, hosted=settings.edition == "hosted")
+        found += self._provider_keys(wf, project_id)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
@@ -170,6 +204,25 @@ class WorkflowService:
             if problem:
                 out.append(warning("W028", f"'{r.name}': {problem}", node_id=r.id, path="config.model"))
         return out
+
+    def _provider_keys(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
+        """W033: a hosted model whose provider's key is not set (no project secret, no server variable)."""
+        from agentcanvas.services import projects
+
+        if not project_id or projects.CURRENT is None or projects.CURRENT.resources_class is not None:
+            return []  # outside a server, or the key-less demo server, where every model answers
+        top = {r.id for r in wf.resources}
+        return [
+            warning(
+                "W033", missing_key_text(str(block.get("name")), model, key, backup),
+                node_id=block.get("id") if block.get("id") in top else None,
+                path="config.fallbacks" if backup else "config.model",
+                hint="Add the key in Settings > Secrets, or pick a model that is set up here",
+            )
+            for block, model, key, backup in missing_keys(
+                wf.model_dump(mode="json"), projects.CURRENT.secrets.get(project_id, {})
+            )
+        ]  # fmt: skip
 
     async def _tool_drift(self, wf: Workflow) -> list[Diagnostic]:
         """W045: app connectors whose server changed tools a live deployment pinned (its runs leave them out)."""

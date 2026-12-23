@@ -234,13 +234,26 @@ class TriggerService:
 
     async def warnings(self, wf_id: str) -> list[str]:
         """What a schedule or webhook of this workflow would hit: a trigger starts runs no person started, so a
-        connector that signs in as the starter has no connection to use and its calls fail (N-5)."""
+        connector that signs in as the starter has no connection to use and its calls fail (N-5); and a model
+        whose provider's key is not set fails every run (W033)."""
         row = await self.s.get(WorkflowRow, wf_id)
         return [
             f"'{name}' signs in as the person who started the run, but a trigger's runs have no person: "
             "set it to the service connection (an admin connects it) or its calls will fail"
             for name in person_connectors(row.draft_ir if row else None)
-        ]
+        ] + self._model_keys(row)
+
+    @staticmethod
+    def _model_keys(row: WorkflowRow | None) -> list[str]:
+        """W033 for a trigger: its runs start unattended, so a model with no key fails where nobody sees it."""
+        from agentcanvas.services import projects
+        from agentcanvas.services.workflows import missing_key_text, missing_keys
+
+        registry = projects.CURRENT
+        if row is None or registry is None or registry.resources_class is not None:  # the demo server: all answer
+            return []
+        found = missing_keys(row.draft_ir, registry.secrets.get(row.project_id, {}))
+        return [missing_key_text(str(b.get("name")), m, k, backup) for b, m, k, backup in found]
 
     async def list(self, wf_id: str) -> list[Trigger]:
         q = select(Trigger).where(Trigger.workflow_id == wf_id).order_by(Trigger.id)

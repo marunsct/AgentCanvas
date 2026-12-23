@@ -41,7 +41,7 @@ USED_EVERY = timedelta(minutes=1)  # how often a key's last use is written down
 
 
 class Check(BaseModel):
-    name: str  # validation | tests | secrets
+    name: str  # validation | policies | secrets | model keys | tests | …
     ok: bool
     detail: str = ""
     items: list[str] = Field(default_factory=list)
@@ -91,7 +91,9 @@ class DeploymentService:
         project_secrets: set[str],
         run_tests: Callable[[], Any],
         policies: list[str] | None = None,
+        demo: bool = False,
     ) -> list[Check]:
+        """`demo`: every model answers on this server (the key-less demo server), so none needs a key."""
         broken = policies or []
         checks = [
             Check(name="validation", ok=not errors, detail=f"{len(errors)} error(s)" if errors else "no errors",
@@ -104,6 +106,7 @@ class DeploymentService:
             Check(name="secrets", ok=not missing, items=missing,
                   detail=f"missing: {', '.join(missing)}" if missing else "every $secret reference resolves")
         )  # fmt: skip
+        checks.append(self._model_keys(wf, project_secrets, demo))
         if errors:  # a workflow with errors cannot run its tests
             checks.append(Check(name="tests", ok=False, detail="not run: fix the validation errors first"))
             return checks
@@ -119,6 +122,21 @@ class DeploymentService:
             )
         )
         return checks
+
+    @staticmethod
+    def _model_keys(wf: Workflow, project_secrets: set[str], demo: bool) -> Check:
+        """Model blocks whose provider's key is not set here (W033). A warning, not a refusal: the version can be
+        published and the key added afterwards, but its calls fail until then, so the checklist says so."""
+        from agentcanvas.services.workflows import missing_key_text, missing_keys
+
+        found = [] if demo else missing_keys(wf.model_dump(mode="json"), dict.fromkeys(project_secrets, "set"))
+        items = [missing_key_text(str(b.get("name")), m, k, backup) for b, m, k, backup in found]
+        detail = (
+            f"warning: {len(items)} model(s) without their provider's key; add it in Settings > Secrets"
+            if items
+            else "every model's provider key is set"
+        )
+        return Check(name="model keys", ok=True, detail=detail, items=items[:10])
 
     async def publish(
         self, row: WorkflowRow, environment: str, version: WorkflowVersion, created_by: str | None = None
