@@ -1,6 +1,6 @@
 /** Live: everything the project has published, scheduled or listening for webhooks, in one place — per workflow its
  * deployments (version, API, MCP and A2A addresses, share link), schedules (next and last run) and webhooks, with a
- * way into the workflow to change them. Read-only: publishing and triggers are managed in the editor's Versions tab. */
+ * way into the workflow to change them. Read-only: publishing and triggers are managed with Publish in the editor's top bar. */
 import { Radio } from "lucide-react";
 import { Link } from "react-router";
 import { PROJECT_NAME } from "../api/queries";
@@ -90,7 +90,7 @@ function WorkflowCard({ w }: { w: WorkflowLive }) {
         {run && <span className="small" title={`${exact(run.started_at)}${run.error ? ` — ${run.error}` : ""}`}>
           Last run <Badge tone={runState(run.status).tone}>{runState(run.status).label}</Badge> <span className="muted">{ago(run.started_at)}</span>
         </span>}
-        <Link to={`/workflows/${w.id}`} className="button small" title="Publishing and triggers are in the editor's Versions tab">Open</Link>
+        <Link to={`/workflows/${w.id}`} className="button small" title="Publishing and triggers are under Publish in the editor's top bar">Open</Link>
       </div>
       {w.deployments.length > 0 && <ul className="live-list" aria-label="deployments">{w.deployments.map((d) => <Deployment key={d.id} d={d} />)}</ul>}
       {w.triggers.length > 0 && <ul className="live-list" aria-label="triggers">{w.triggers.map((t) => <Trigger key={t.id} t={t} deployments={w.deployments} />)}</ul>}
