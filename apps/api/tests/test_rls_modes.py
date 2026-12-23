@@ -23,8 +23,10 @@ from fastapi import Depends, FastAPI, Request
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
+from test_approval_links import smtp  # noqa: F401 - a fixture
 from test_auth import AUDIENCE, ISSUER, SIGNING_JWK, token
 from test_publish import bearer, make_greeter
+from test_runs_v1 import triage_api  # noqa: F401 - a fixture
 from test_triggers import signed
 
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
@@ -287,3 +289,26 @@ async def test_the_api_role_sees_nothing_without_an_organisation_once_narrowing_
         async with restricted.state.db.sessionmaker() as s:
             await s.execute(text(f"SELECT set_config('{rls.ALL_TENANTS}', 'off', true)"))
             assert (await s.scalars(select(Run.id))).all() == []
+
+
+async def test_approval_and_export_links_narrow_the_request(app, triage_api, smtp, scoped):  # noqa: F811
+    """The other public capabilities: an approval notification's link (F-9) and an organisation export's download
+    link (E-7) narrow the session once checked, like share links; a refused one narrows nothing."""
+    from test_approval_links import _emailed
+    from test_org_export import built
+
+    _item, links, _wire = await _emailed(app, triage_api, "th_rls_link")
+    scoped.clear()
+    seen = await triage_api.post("/v1/approval-links/inspect", json={"token": links["Approve"]})
+    assert seen.status_code == 200, seen.text
+    assert scoped == [DEV_ORG]
+    done = await built(app, triage_api)
+    path = (await triage_api.post(f"/v1/org/export/{done['id']}/link")).json()["path"]
+    scoped.clear()
+    got = await triage_api.get(path)
+    assert got.status_code == 200, got.text
+    assert scoped == [DEV_ORG]
+    scoped.clear()
+    assert (await triage_api.get(path)).status_code == 404  # used up
+    assert (await triage_api.post("/v1/approval-links/inspect", json={"token": "nope"})).status_code == 404
+    assert scoped == []
