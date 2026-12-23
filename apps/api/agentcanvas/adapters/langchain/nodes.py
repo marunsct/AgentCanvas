@@ -435,30 +435,46 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
     return model, params
 
 
-# Model-call time limits when a block sets no Timeout: a server that takes the connection and never answers (a local
-# server stuck loading a model, a dead tunnel) would otherwise hold the run: the OpenAI SDK waits 10 minutes per try
-# (three tries), Ollama's client forever. The connect limit stays short; the call limit is the longest wait for the
-# answer (or, when streamed, for its next piece). A block's Timeout replaces the call limit.
+# Model-call time limits for models on your own machine or network (Ollama, LM Studio, vLLM, llama.cpp, any model
+# at a private address). Their connection gets a short limit, so a server that is not there (a dead tunnel, a host
+# that does not answer) fails the run in seconds instead of holding it: Ollama's client had no limit at all. The
+# answer itself gets none: such a server queues requests beyond the few it serves at once, so the first token can
+# legitimately come minutes later. A block's Timeout sets the answer's limit (for Ollama too, whose client used to
+# ignore it). Hosted providers keep their SDK's own limits (a connect limit of seconds, ten minutes for the answer).
 CONNECT_TIMEOUT_S = 10.0
-CALL_TIMEOUT_S = 300.0
-HTTPX_TIMEOUTS = ("openai", "azure_openai", "deepseek", "xai", "groq")  # SDKs that take an httpx.Timeout
+LOCAL_PROVIDERS = ("ollama", *OPENAI_COMPATIBLE)
 
 
-def call_timeouts(model_id: str, args: dict[str, Any]) -> dict[str, Any]:
-    """`init_chat_model` arguments with a connect and a call limit. Other providers keep their SDK's own limits
-    (Anthropic and Google: a short connect limit already), as do cloud models."""
+def private_address(url: str | None) -> bool:
+    """A URL on this machine or a private network (by its literal host: names are not looked up)."""
+    import ipaddress
+
+    host = (urlsplit(url or "").hostname or "").lower()
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local
+
+
+def call_timeouts(model: str, model_id: str, args: dict[str, Any]) -> dict[str, Any]:
+    """`init_chat_model` arguments (for `model`, built as `model_id`) with the time limits of a local model."""
     import httpx
 
-    provider = model_id.partition(":")[0]
+    provider = model.partition(":")[0]
+    if provider not in LOCAL_PROVIDERS and not private_address(args.get("base_url")):
+        return args
     seconds = args.get("timeout")
-    call = float(seconds) if isinstance(seconds, int | float) and seconds > 0 else CALL_TIMEOUT_S
-    limit = httpx.Timeout(call, connect=min(CONNECT_TIMEOUT_S, call))
-    if provider in HTTPX_TIMEOUTS and not isinstance(seconds, httpx.Timeout):
-        return {**args, "timeout": limit}
-    if provider == "ollama":  # ChatOllama ignores `timeout`: its HTTP client takes it
+    if isinstance(seconds, httpx.Timeout):
+        return args
+    answer = float(seconds) if isinstance(seconds, int | float) and seconds > 0 else None
+    limit = httpx.Timeout(answer, connect=min(CONNECT_TIMEOUT_S, answer or CONNECT_TIMEOUT_S))
+    if model_id.partition(":")[0] == "ollama":  # ChatOllama ignores `timeout`: its HTTP client takes it
         rest = {k: v for k, v in args.items() if k != "timeout"}
         return {**rest, "client_kwargs": {"timeout": limit, **(args.get("client_kwargs") or {})}}
-    return args
+    return {**args, "timeout": limit}
 
 
 # Providers built on the OpenAI SDK, which takes the hosted edition's public-address client (`pinned.py`).
@@ -607,9 +623,9 @@ class Resources:
             backup_id, backup_args = chat_model_args(model, own, self._secrets)
             if self.public_only:  # e.g. a local server's default address
                 backup_args = public_only_args(backup_id, backup_args, "backup model")
-            return init_chat_model(backup_id, **call_timeouts(backup_id, backup_args))
+            return init_chat_model(backup_id, **call_timeouts(model, backup_id, backup_args))
 
-        model = tag_model(init_chat_model(model_id, **call_timeouts(model_id, args)), config["model"])
+        model = tag_model(init_chat_model(model_id, **call_timeouts(config["model"], model_id, args)), config["model"])
         model = self._cache[key] = tag_model(self.gateway(config, model, backup), config["model"], name)
         while len(self._cache) > MODEL_CACHE_SIZE:
             self._cache.popitem(last=False)  # edited configs would otherwise keep old clients (and keys) forever

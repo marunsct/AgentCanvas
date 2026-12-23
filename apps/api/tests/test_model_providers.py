@@ -104,19 +104,20 @@ def test_a_backup_model_without_its_key_is_left_out(monkeypatch):
     assert type(model).__name__ == "ChatOpenAI"  # no gateway: its only backup could never answer
 
 
-def test_model_calls_have_a_time_limit_by_default():
-    """A local server that takes the connection and never answers held the run: Ollama's client has no limit at all
-    (and ignored a block's Timeout), the OpenAI SDK waits 10 minutes per try."""
+def test_local_models_connect_within_seconds_and_wait_for_their_answer():
+    """A local server that is not there held the run (Ollama's client has no limit at all, and ignored a block's
+    Timeout); one that queues requests must not be cut off while it gets to them."""
     res = Resources(secrets={"OPENAI_API_KEY": "k"})
     ollama = res.model("a", {"model": "ollama:qwen3"})
     timeout = ollama._async_client._client.timeout  # type: ignore[attr-defined]
-    assert (timeout.connect, timeout.read) == (10.0, 300.0)
+    assert (timeout.connect, timeout.read) == (10.0, None)
     ollama = res.model("b", {"model": "ollama:qwen3", "timeout": 30})
     assert ollama._async_client._client.timeout.read == 30.0  # type: ignore[attr-defined]  # the block's Timeout
-    local = res.model("c", {"model": "lmstudio:m"})
-    assert (local.root_async_client.timeout.connect, local.root_async_client.timeout.read) == (10.0, 300.0)  # type: ignore[attr-defined]
-    hosted = res.model("d", {"model": "openai:gpt-5.5", "timeout": 5})
-    assert (hosted.root_async_client.timeout.connect, hosted.root_async_client.timeout.read) == (5.0, 5.0)  # type: ignore[attr-defined]
+    lan = {"model": "openai:m", "base_url": "http://192.168.1.9:8080/v1", "api_key": "k"}
+    for config in ({"model": "llamacpp:m"}, lan):
+        client = res.model(config["model"] + "x", config).root_async_client  # type: ignore[attr-defined]
+        assert (client.timeout.connect, client.timeout.read) == (10.0, None), config
+    assert res.model("d", {"model": "openai:gpt-5.5"}).request_timeout is None  # type: ignore[attr-defined]  # SDK's
 
 
 def test_openai_compatible_local_servers():
