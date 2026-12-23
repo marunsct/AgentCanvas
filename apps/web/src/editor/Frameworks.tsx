@@ -4,9 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { apiDownload, apiFetch, ApiError } from "../api/client";
 import { useAgentFrameworks, useFrameworks } from "../api/queries";
+import type { PortabilityOut } from "../api/generated";
 import type { AgentCodeOut } from "../api/types";
 import type { IRNode } from "../ir/model";
-import { ENGINE_TYPES, portability } from "../ir/portability";
+import { ENGINE_TYPES, type Fit, portability } from "../ir/portability";
 import { useEditor } from "./store";
 
 /** The workflow's framework, in the workflow settings (click empty canvas). */
@@ -36,12 +37,28 @@ export function FrameworkPicker() {
 /** One badge per installed framework: can this workflow run there, and which blocks stop it. */
 export function FrameworkBadges() {
   const wf = useEditor((s) => s.wf);
+  const workflowId = useEditor((s) => s.workflowId);
+  const version = useEditor((s) => s.version);
+  const unsaved = useEditor((s) => s.pending.length > 0);
   const select = useEditor((s) => s.select);
   const { data: frameworks = [] } = useFrameworks();
   const { data: agents = [] } = useAgentFrameworks();
-  const fits = useMemo(
+  // the server's answer is the one P003 and the Copilot's export plan give: the validator's framework rule on a copy
+  // switched to each framework (designed agents included)
+  const server = useQuery({
+    queryKey: ["portability", workflowId, version], enabled: Boolean(workflowId), placeholderData: (prev) => prev,
+    queryFn: () => apiFetch<PortabilityOut[]>(`/workflows/${workflowId}/portability`),
+  });
+  const local = useMemo(
     () => (wf ? portability(wf, frameworks, new Set(agents.filter((a) => !a.hosted).map((a) => a.id))) : []), [wf, frameworks, agents],
   );
+  // the server's answer is for the saved version: an unsaved edit is judged here until it is saved
+  const fits: Fit[] = server.data && !server.isPlaceholderData && !unsaved
+    ? server.data.map((p) => ({
+        id: p.adapter, label: p.label, ok: p.ok,
+        blockers: p.blockers as Fit["blockers"], emulated: p.emulated as Fit["emulated"],
+      }))
+    : local;
   const [open, setOpen] = useState<{ left: number } | null>(null);
   if (!wf || fits.length === 0) return null;
   const ready = new Map(frameworks.map((f) => [f.id, f.ready !== false]));

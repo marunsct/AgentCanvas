@@ -87,16 +87,30 @@ def manifest(adapter_id: str) -> AdapterManifest | None:
 
 
 def portability(wf: Any, adapters: list[AdapterManifest] | None = None) -> list[dict[str, Any]]:
-    """For each installed framework: can this workflow target it, and which blocks stop or bend it."""
+    """For each installed framework: can this workflow target it, and which blocks stop or bend it. Worked out by
+    the validator's own framework rule (P001, P002) on a copy of the workflow switched to that framework, so the
+    editor's badges, P003 and the Copilot's export plan say what switching would really give: an agent designed for
+    another framework, a block that cannot have an engine, and the block types themselves (they used to count only
+    the block types, so a mixed team was claimed to run everywhere and failed on every switch)."""
+    from agentcanvas.registry import default_registry
+    from agentcanvas.validation.engine import ValidationContext
+    from agentcanvas.validation.rules.portability import framework_runs_every_block
+
+    elements = {el.id: el for el in [*wf.nodes, *wf.resources]}
     out = []
     for m in adapters if adapters is not None else installed():
-        blockers, emulated = [], []
-        for el in [*wf.nodes, *wf.resources]:
-            level = m.support(el.type)
-            entry = {"id": el.id, "name": el.name, "type": el.type, "note": m.notes.get(el.type)}
-            if level == "unsupported":
-                blockers.append(entry)
-            elif level == "emulated":
-                emulated.append(entry)
+        copy = wf if wf.framework == m.id else wf.model_copy(update={"framework": m.id})
+        blockers: list[dict[str, Any]] = []
+        emulated: list[dict[str, Any]] = []
+        for d in framework_runs_every_block(ValidationContext(copy, default_registry())):
+            if d.code not in ("P001", "P002"):
+                continue
+            el = elements.get(d.node_id or "")
+            type_ = el.type if el is not None else "workflow"
+            entry = {"id": d.node_id, "name": el.name if el is not None else "the workflow", "type": type_}
+            # how it is emulated, or which framework can run the type, as the manifest says; else why not
+            unsupported = d.code == "P001" and el is not None and m.support(type_) == "unsupported"
+            entry["note"] = m.notes.get(type_) if d.code == "P002" or unsupported else d.message
+            (blockers if d.code == "P001" else emulated).append(entry)
         out.append({"adapter": m.id, "label": m.label, "ok": not blockers, "blockers": blockers, "emulated": emulated})
     return out

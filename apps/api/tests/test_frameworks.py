@@ -175,7 +175,31 @@ def test_portability_rules(monkeypatch):
     })  # fmt: skip
     found = {(d.code, d.node_id) for d in validate(lc, default_registry())}
     assert ("P004", "n_ai") in found  # designed for Echo, runs on LangGraph for now
-    assert [p["ok"] for p in portability(wf)] == [True, True]
+    fits = portability(wf)  # the set step naming an engine stops it on either framework (only AI blocks may)
+    assert [p["ok"] for p in fits] == [False, False] and {b["id"] for p in fits for b in p["blockers"]} == {"n_set"}
+    assert "n_ai" in [b["id"] for b in fits[1]["emulated"]]
+
+
+def test_the_portability_claim_is_what_switching_framework_gives_for_every_template():
+    """A1: it counted block types only, so `mixed_team` (agents designed for the OpenAI Agents SDK and CrewAI) was
+    claimed to run on every framework and failed with P001 on every switch but LangGraph."""
+    from agentcanvas.registry import adapters
+    from agentcanvas.services.workflows import list_templates
+    from agentcanvas.settings import Settings
+
+    registry = default_registry()
+    for name, doc in list_templates(Settings(env="test")).items():
+        wf = Workflow.model_validate({**doc, "id": f"wf_{name}"})
+        for fit in portability(wf):
+            switched = wf.model_copy(update={"framework": fit["adapter"]})
+            p001 = [d for d in validate(switched, registry) if d.code == "P001"]
+            assert fit["ok"] == (not p001), (name, fit["adapter"], fit["blockers"], [d.message for d in p001])
+    mixed = Workflow.model_validate({**list_templates(Settings(env="test"))["mixed_team"], "id": "wf_m"})
+    ok = [p["adapter"] for p in portability(mixed) if p["ok"]]
+    assert ok == ["langchain"] and len(adapters.installed()) > 2
+    crewai = next(p for p in portability(mixed) if p["adapter"] == "crewai")
+    assert [b["id"] for b in crewai["blockers"]] == ["n_research"]
+    assert "OpenAI Agents SDK" in crewai["blockers"][0]["note"]
 
 
 def test_engine_is_left_out_of_the_json_when_unset():
