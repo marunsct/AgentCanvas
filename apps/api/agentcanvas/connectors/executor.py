@@ -143,6 +143,10 @@ def _detail(body: Any, text: str) -> str:
         if found is None and isinstance(body.get("errors"), list) and body["errors"]:
             first = body["errors"][0]
             found = first.get("message", first) if isinstance(first, dict) else first
+        if found is None and isinstance(body.get("errorMessages"), list) and body["errorMessages"]:
+            found = body["errorMessages"][0]  # Jira
+        if found is None and isinstance(body.get("errors"), dict) and body["errors"]:
+            found = "; ".join(f"{k}: {v}" for k, v in list(body["errors"].items())[:3])  # Jira's field errors
         if isinstance(found, dict):
             found = found.get("message") or found.get("code")
     elif text:
