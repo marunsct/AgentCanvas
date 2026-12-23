@@ -68,7 +68,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import nesting
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import approvers, deployment_oauth
+from agentcanvas.services import approvers, deployment_oauth, networks
 from agentcanvas.services.disclosure import AI_HEADER
 from agentcanvas.services.run_results import ResultRepo
 from agentcanvas.settings import Settings
@@ -637,6 +637,7 @@ def _marking(method: str) -> dict[str, str] | None:
 async def mcp_server_card(dep_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> Response:
     """The deployment's MCP Server Card, at the place the MCP Server Card extension reserves for it
     (`<streamable-http-url>/server-card`). Public, like the A2A card: discovery happens before authentication."""
+    await networks.check_deployment(request, session, dep_id, "MCP server card")  # its organisation's networks (L5)
     dep, wf, semver = await _deployment(session, dep_id)
     card = server_card(request, dep_id, wf, semver, oauth=dep.oauth is not None)
     return _card_response(request, card, SERVER_CARD_TYPE, cors=True)
@@ -914,6 +915,7 @@ async def a2a_card(dep_id: str, request: Request, session: AsyncSession = Depend
     """The deployment's A2A agent card. Public, as A2A clients read it before they authenticate: it names the
     workflow and its input fields; running it needs the key. Cached as A2A 1.0 section 8.6 asks; its shape depends
     on `A2A-Version`, so caches keep one per version."""
+    await networks.check_deployment(request, session, dep_id, "agent card")  # its organisation's networks (L5)
     dep, wf, semver = await _deployment(session, dep_id)
     url = api_url(request, "a2a_endpoint", dep_id=dep_id)  # as callers reach it, e.g. behind nginx's /api
     card = agent_card(wf, semver, url, request.headers.get("a2a-version"), _card_sign_in(request, dep, url))

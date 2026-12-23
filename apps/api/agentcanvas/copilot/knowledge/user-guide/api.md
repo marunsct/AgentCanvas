@@ -13,7 +13,7 @@ its errors. Get the one of the server you call, so it matches its release:
 | Where | What |
 |---|---|
 | `GET /v1/openapi.json` | The server's OpenAPI document, for anyone signed in (a person or an API token), production included |
-| `/docs` and `/openapi.json` | The interactive reference and the document without signing in, outside production only: production servers turn them off, so they do not map the API for anonymous callers |
+| `/docs` and `/openapi.json` | The interactive reference and the document without signing in, on development servers only (`AGENTCANVAS_ENV` dev or test, not the hosted edition): staging and production servers turn them off, so they do not map the API for anonymous callers |
 | `packages/ir-schema/openapi.json` in the repository | The document of each release, as committed |
 
 ```bash

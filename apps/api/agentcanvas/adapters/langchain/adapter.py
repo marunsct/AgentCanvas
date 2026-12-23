@@ -69,11 +69,12 @@ class LangChainAdapter:
         """A resolver for one project: its workspace (scripts/tools/nodes), secrets and script sandbox."""
         resources = (resources_class or ac.Resources)(**kw)
         resources.public_only = get_settings().edition == "hosted"
+        resources.guard_metadata = True  # elsewhere: never a cloud metadata address (M2)
         return resources
 
     def embedder(self, spec: dict[str, Any], secrets: dict[str, str]) -> Any:
         """A knowledge base's embedding function (S24)."""
-        return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted")
+        return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted", guard_metadata=True)
 
     @asynccontextmanager
     async def persistence(self, database_url: str | None) -> AsyncIterator[None]:

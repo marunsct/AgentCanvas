@@ -186,6 +186,8 @@ service._become_subreaper()
 tmp = Path(sys.argv[1])
 started = time.time()
 (tmp / "left-behind.txt").write_text("another project's data")
+(tmp / "backdated.txt").write_text("another project's data")
+os.utime(tmp / "backdated.txt", (1, 1))  # M1: the code sets its files' times; the sweep must not trust them
 # code that forks a daemon away (double fork): without a subreaper it would belong to init and live on
 child = subprocess.Popen([sys.executable, "-c",
     "import os, subprocess, sys; subprocess.Popen(['sleep', '300'], start_new_session=True,"
@@ -193,9 +195,10 @@ child = subprocess.Popen([sys.executable, "-c",
 child.wait()
 time.sleep(0.3)
 orphans = service._descendants(os.getpid())
-killed, removed = service.sweep(started, tmp)
+killed, removed = service.sweep(tmp)
 time.sleep(0.2)
-print(len(orphans), killed, removed, len(service._descendants(os.getpid())), (tmp / "left-behind.txt").exists())
+print(len(orphans), killed, removed, len(service._descendants(os.getpid())),
+      (tmp / "left-behind.txt").exists() or (tmp / "backdated.txt").exists())
 """
 
 
@@ -211,7 +214,77 @@ def test_the_sweep_after_a_call_leaves_nothing_for_the_next(tmp_path):
     assert probe.returncode == 0, probe.stderr
     orphans, killed, removed, left, file_left = probe.stdout.split()
     assert int(orphans) >= 1 and int(killed) >= 1 and left == "0"  # the daemon was this service's, and is gone
-    assert int(removed) >= 1 and file_left == "False"
+    assert int(removed) >= 2 and file_left == "False"
+
+
+# H2: code that forks a new process and exits, over and over, is never in the list a one-pass sweep read. Each
+# process sleeps a little; the chain shares one process group, which the probe kills at the end whatever the sweep did.
+FORK_RUNNER = """
+import os, signal, sys, time
+from pathlib import Path
+from agentcanvas.sandbox import service
+
+service._become_subreaper()
+chain = os.fork()
+if chain == 0:
+    os.setsid()
+    for _ in range(5000):
+        time.sleep(0.002)
+        if os.fork():
+            os._exit(0)
+    os._exit(0)
+time.sleep(0.3)
+gave_up = []
+service.sweep(Path(sys.argv[1]), give_up=gave_up.append)
+print(os.getpid() == 1, bool(gave_up))
+try:
+    os.killpg(chain, signal.SIGKILL)
+except ProcessLookupError:
+    pass
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the sweep reads /proc")
+def test_the_sweep_is_not_outrun_by_code_that_keeps_forking(tmp_path):
+    """Outside its own container (here) the service cannot end such a chain, and gives up (restarting the replica)
+    instead of reporting a clean sweep; a one-pass sweep found nothing to kill and said so."""
+    import subprocess
+
+    probe = subprocess.run([sys.executable, "-c", FORK_RUNNER, str(tmp_path)], capture_output=True, text=True,
+                           timeout=60, check=False)  # fmt: skip
+    assert probe.returncode == 0, probe.stderr
+    assert probe.stdout.split() == ["False", "True"], probe.stdout
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the sweep reads /proc")
+def test_the_sandbox_containers_pid_1_ends_a_forking_chain(tmp_path):
+    """As its container's PID 1 (here a PID namespace of its own), the service ends the chain and goes on."""
+    import shutil
+    import subprocess
+
+    unshare = shutil.which("unshare")
+    namespace = [unshare, "-rpf", "--mount-proc"] if unshare else []
+    if not namespace or subprocess.run([*namespace, "true"], capture_output=True, check=False).returncode:
+        pytest.skip("no unprivileged PID namespaces here")
+    probe = subprocess.run([*namespace, sys.executable, "-c", FORK_RUNNER, str(tmp_path)],
+                           capture_output=True, text=True, timeout=60, check=False)  # fmt: skip
+    assert probe.returncode == 0, probe.stderr
+    assert probe.stdout.split() == ["True", "False"], probe.stdout
+
+
+def test_a_sweep_that_cannot_end_a_process_restarts_the_replica(monkeypatch, tmp_path):
+    """H2: rather than hand the container to the next call with a process of the last one still running."""
+    from agentcanvas.sandbox import service as svc
+
+    monkeypatch.setattr(svc, "_descendants", lambda root: [4242])  # never goes away
+    monkeypatch.setattr(svc, "_state", lambda pid: "S")
+    monkeypatch.setattr(svc, "_reap", lambda me, wait_s: None)
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(svc.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    gave_up: list[list[int]] = []
+    svc.sweep(tmp_path, give_up=gave_up.append)
+    assert gave_up == [[4242]]
+    assert (4242, svc.signal.SIGSTOP) in sent and (4242, svc.signal.SIGKILL) in sent
 
 
 async def test_a_busy_sandbox_says_so_instead_of_hanging(monkeypatch):

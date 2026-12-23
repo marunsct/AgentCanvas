@@ -71,7 +71,9 @@ def _default_client(public_only: bool) -> httpx.AsyncClient:
         from agentcanvas.adapters.langchain.pinned import public_async_client
 
         return public_async_client(timeout=15, follow_redirects=False)
-    return httpx.AsyncClient(timeout=15, follow_redirects=False)
+    from agentcanvas.adapters.langchain.pinned import no_metadata_async_client  # M3: never the metadata address
+
+    return no_metadata_async_client(timeout=15, follow_redirects=False)
 
 
 # the HTTP client for discovery, registration and token calls; tests substitute one that reaches a fake server

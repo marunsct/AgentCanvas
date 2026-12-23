@@ -52,10 +52,13 @@ def check_auth_settings(settings: Settings) -> None:
     if settings.auth_mode == "matura" and settings.matura_url and not settings.matura_client_secret:
         raise RuntimeError("AGENTCANVAS_MATURA_URL needs AGENTCANVAS_MATURA_CLIENT_SECRET to read the change feed")
     production = settings.env in ("staging", "prod") or settings.edition == "hosted"
-    if production and (settings.secret_key == DEV_SECRET_KEY or len(settings.secret_key) < 32):
+    # real sign-in means real people's data whatever AGENTCANVAS_ENV says (left unset, it is "dev"): the key signs
+    # links and sessions and, without a KMS, wraps the secrets' keys (L4). Only the test suite's "test" is let off
+    signed_in = settings.auth_mode != "dev" and settings.env != "test"
+    if (production or signed_in) and (settings.secret_key == DEV_SECRET_KEY or len(settings.secret_key) < 32):
         raise RuntimeError(
             "AGENTCANVAS_SECRET_KEY is the development default or shorter than 32 characters; set 64+ random "
-            "characters for staging, prod or the hosted edition"
+            "characters for staging, prod, the hosted edition or any sign-in other than local mode"
         )
     if settings.edition == "hosted" and settings.script_execution not in ("docker", "langsmith", "remote"):
         raise RuntimeError(

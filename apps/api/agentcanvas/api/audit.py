@@ -18,6 +18,7 @@ from starlette.responses import Response
 from agentcanvas.db.models import AuditLog
 from agentcanvas.db.repositories import AuditRepo, ScopeRepo
 from agentcanvas.log import get_logger
+from agentcanvas.observability import route_label
 
 log = get_logger(__name__)
 READS = {"GET", "HEAD", "OPTIONS"}
@@ -52,6 +53,14 @@ def credential_hint(request: Request) -> str:
     return "sign-in token" if value.count(".") == 2 else "unknown bearer token"
 
 
+def logged_path(request: Request) -> str:
+    """The path for a log line, without the capabilities some paths carry (a share link's or an export link's
+    token): the route's template when one matched, else each long segment cut to its first characters."""
+    if request.scope.get("route") is not None:
+        return route_label(request.scope)
+    return "/".join(p if len(p) <= 16 else f"{p[:6]}…" for p in request.url.path.split("/"))
+
+
 def log_refusal(request: Request, response: Response) -> None:
     """A refused sign-in (401) or action (403) is a warning with what was tried (ASVS V16): enough to tell a token
     spray or a role probe from noise, with the request id already bound to the line."""
@@ -60,7 +69,7 @@ def log_refusal(request: Request, response: Response) -> None:
     user = getattr(request.state, "user", None)
     log.warning(
         "auth.refused" if response.status_code == 401 else "auth.forbidden",
-        method=request.method, path=request.url.path, route=getattr(request.scope.get("route"), "name", None),
+        method=request.method, path=logged_path(request), route=getattr(request.scope.get("route"), "name", None),
         credential=credential_hint(request), ip=request.client.host if request.client else None,
         org_id=user.org_id if user is not None else request.headers.get("x-org-id"),
         user_id=user.id if user is not None else None,

@@ -122,7 +122,9 @@ services:
     pids_limit: 512
     mem_limit: 2g
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
+      # an empty environment: the check runs as the user workspace code runs as, which could read the token from
+      # this process's /proc/<pid>/environ while it runs
+      test: ["CMD", "env", "-i", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)"]
       interval: 3s
       retries: 30
     restart: unless-stopped

@@ -26,6 +26,8 @@
   template that takes longer than a second to fill in, or builds a text longer than 10 million characters (or a
   list of over a million items), stops its step with an error.
   Conditions (routers, policies, filters) are written in [CEL](https://cel.dev), e.g. `state.urgency == "high"`.
+  A condition is at most 4,000 characters, nests list macros (`exists`, `all`, `map`, `filter`) at most two deep,
+  and one that takes longer than a second stops its step with an error.
 - **Bypass:** **Bypass this node** (under Runtime policies) skips a step and passes the state on unchanged; the
   card shows *· bypassed*. A step that picks the path (**Choose a path**, **Decide with AI**) or a **Repeat for
   each item** still runs when bypassed, or the run could not go on past it, so the blast radius and organisation

@@ -207,3 +207,39 @@ async def test_the_hosted_edition_lists_models_from_public_addresses_only(api_cl
         assert r["models"] == ["internal-secret"] and hits
     finally:
         server.shutdown()
+
+
+async def test_elsewhere_the_model_list_refuses_the_metadata_address_and_says_little(api_client, app, monkeypatch):
+    """M2: in the dev edition (the shipped default) a base URL could make the API server read the cloud metadata
+    address, and a failure came back with up to 300 characters of the error: an address book of what the server
+    reaches. A private address still works (a local model server); the errors say what went wrong, not what was
+    seen."""
+    import http.server
+    import threading
+
+    class Missing(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.end_headers()
+            self.wfile.write(b"internal-page-body")
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Missing)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(app.state.settings, "edition", "dev")
+    url = f"{URL}/server-models"
+    try:
+        metadata = "http://169.254.169.254/latest/meta-data/?x="
+        r = (await api_client.post(url, json={"provider": "openai_compatible", "base_url": metadata})).json()
+        assert r["ok"] is False and "link-local or cloud metadata address; refused" in r["error"]
+        base = f"http://127.0.0.1:{server.server_port}/internal/v1"
+        r = (await api_client.post(url, json={"provider": "openai_compatible", "base_url": base})).json()
+        assert r["ok"] is False and r["error"].startswith("the server answered 404")
+        assert "127.0.0.1" not in r["error"] and "internal" not in r["error"]
+        closed = "http://127.0.0.1:9/v1"
+        r = (await api_client.post(url, json={"provider": "openai_compatible", "base_url": closed})).json()
+        assert r["error"] == "could not connect: is the server running, and is this its address?"
+    finally:
+        server.shutdown()

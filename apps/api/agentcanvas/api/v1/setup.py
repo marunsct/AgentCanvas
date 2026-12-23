@@ -219,6 +219,22 @@ async def server_models(project_id: str, body: ServerModelsIn, request: Request,
     return await list_server_models(request, p, base, key)
 
 
+def _list_error(exc: Exception) -> str:
+    """Why a model list could not be read, in a few words (M2): never the server's answer or the system's error
+    text, which would make the address field a way to read or probe what the API server can reach."""
+    from agentcanvas.adapters.langchain.pinned import RefusedAddress
+
+    if isinstance(exc, RefusedAddress):
+        return str(exc)
+    if isinstance(exc, httpx.TimeoutException):
+        return "the server did not answer in time"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"the server answered {exc.response.status_code}: is this its OpenAI-compatible address (…/v1)?"
+    if isinstance(exc, httpx.ConnectError | httpx.UnsupportedProtocol | httpx.InvalidURL | OSError):
+        return "could not connect: is the server running, and is this its address?"
+    return "the answer is not a model list: is this the server's OpenAI-compatible address (…/v1)?"
+
+
 async def list_server_models(
     request: Request, p: ProviderInfo, base: str, key: str | None, timeout: float = LIST_TIMEOUT_S
 ) -> ServerModelsOut:
@@ -230,10 +246,11 @@ async def list_server_models(
         return ServerModelsOut(ok=False, error=f"{p.label} runs on your own machine: the hosted service cannot ask it")
     try:
         transport = getattr(request.app.state, "model_list_transport", None)  # tests serve a fake server here
-        if transport is None and hosted:  # S-5: public addresses only, checked as it connects
-            from agentcanvas.adapters.langchain.pinned import public_async_client
+        if transport is None:  # S-5: hosted, public addresses only; M2: else never a metadata one. Checked on connect
+            from agentcanvas.adapters.langchain.pinned import no_metadata_async_client, public_async_client
 
-            client = public_async_client(timeout=timeout, follow_redirects=False)
+            pinned = public_async_client if hosted else no_metadata_async_client
+            client = pinned(timeout=timeout, follow_redirects=False)
         else:
             client = httpx.AsyncClient(timeout=timeout, follow_redirects=False, transport=transport)
         async with client:
@@ -247,6 +264,5 @@ async def list_server_models(
         items = data.get("models" if ollama else "data") if isinstance(data, dict) else None
         ids = [str(m.get("name" if ollama else "id")) for m in items or [] if isinstance(m, dict)]
     except Exception as exc:  # noqa: BLE001 - any connection or format error is the answer
-        hidden = [key] if key and len(key) >= 6 else []
-        return ServerModelsOut(ok=False, error=redact(f"{type(exc).__name__}: {exc}", hidden)[:300])
+        return ServerModelsOut(ok=False, error=_list_error(exc))
     return ServerModelsOut(ok=True, models=sorted({i for i in ids if i and i != "None"})[:MAX_SERVER_MODELS])

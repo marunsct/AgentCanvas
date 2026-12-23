@@ -484,3 +484,26 @@ async def test_a_gallery_style_connector_starts_from_the_images_copy(service, ws
     transport = runner.mcp_transport("tiny", "npx", ["-y", "@ac-test/tiny@1.0.0"], {})
     async with McpSessions().once(lambda: Client(transport)) as client:
         assert await text(client, "recall") == "[]"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="/proc and prctl are Linux's")
+def test_the_connectors_server_cannot_read_the_egress_credential_from_its_starter(tmp_path):
+    """H2: `mcp_child.py` keeps the egress credential (and the connector's secrets) in its environment, and the
+    server it starts is the same user: it read them from /proc/<parent>/environ. The starter is non-dumpable."""
+    import subprocess
+
+    from agentcanvas.sandbox.runners import MCP_CHILD
+
+    peek = tmp_path / "peek.py"
+    peek.write_text(
+        "import os\n"
+        "try:\n"
+        "    seen = open(f'/proc/{os.getppid()}/environ').read()\n"
+        "    print('READ' if 'AC_EGRESS_UPSTREAM' in seen else 'EMPTY')\n"
+        "except PermissionError:\n"
+        "    print('DENIED')\n"
+    )
+    env = {**os.environ, "AC_EGRESS_UPSTREAM": "http://run:signed-credential@127.0.0.1:9"}
+    done = subprocess.run([sys.executable, "-I", str(MCP_CHILD), sys.executable, str(peek)], env=env,
+                          capture_output=True, text=True, timeout=30, check=False)  # fmt: skip
+    assert done.stdout.strip() == "DENIED", (done.stdout, done.stderr[-500:])
