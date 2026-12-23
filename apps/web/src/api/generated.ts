@@ -496,44 +496,6 @@ export type Tools = {
   [k: string]: unknown;
 }[];
 /**
- * name, title, effect (read or write)
- */
-export type Actions = {
-  [k: string]: unknown;
-}[];
-export type Auth = "oauth2" | "api_key" | "basic";
-export type Category = string;
-/**
- * the organisation's service connection, likewise
- */
-export type Service1 = string | null;
-/**
- * your connection: 'active', 'reconnect', or null (none)
- */
-export type You = string | null;
-export type Description3 = string;
-export type Docs = string | null;
-export type Icon = string;
-export type Id22 = string;
-export type Knowledge = boolean;
-/**
- * an admin switched it on for this organisation
- */
-export type Enabled = boolean;
-/**
- * OAuth: an admin entered the client id and secret of the provider's app
- */
-export type HasClient = boolean;
-export type Title = string;
-export type Triggers1 = {
-  [k: string]: unknown;
-}[];
-export type Connectors = ConnectorSummary[];
-/**
- * false: business connectors are switched off on this server
- */
-export type Enabled1 = boolean;
-/**
  * steps and resources added, by name
  */
 export type Added = string[];
@@ -716,7 +678,7 @@ export type Items = string[];
 export type Name14 = string;
 export type Ok1 = boolean;
 export type Heading = string | null;
-export type Id23 = string;
+export type Id22 = string;
 export type Ordinal = number;
 export type Page = number | null;
 export type Text2 = string;
@@ -826,6 +788,44 @@ export type Commands1 = [
   )[]
 ];
 /**
+ * name, title, effect (read or write)
+ */
+export type Actions = {
+  [k: string]: unknown;
+}[];
+export type Auth = "oauth2" | "api_key" | "basic";
+export type Category = string;
+/**
+ * the organisation's service connection, likewise
+ */
+export type Service1 = string | null;
+/**
+ * your connection: 'active', 'reconnect', or null (none)
+ */
+export type You = string | null;
+export type Description3 = string;
+export type Docs = string | null;
+export type Icon = string;
+export type Id23 = string;
+export type Knowledge = boolean;
+/**
+ * an admin switched it on for this organisation
+ */
+export type Enabled = boolean;
+/**
+ * OAuth: an admin entered the client id and secret of the provider's app
+ */
+export type HasClient = boolean;
+export type Title = string;
+export type Triggers1 = {
+  [k: string]: unknown;
+}[];
+export type Connectors = ConnectorSummary[];
+/**
+ * false: business connectors are switched off on this server
+ */
+export type Enabled1 = boolean;
+/**
  * the page of this app to come back to
  */
 export type ReturnTo2 = string;
@@ -833,6 +833,19 @@ export type ReturnTo2 = string;
  * connect the organisation's service identity (admins) instead of you
  */
 export type Service2 = boolean;
+/**
+ * for a connector that takes a key
+ */
+export type ApiKey = string | null;
+export type Password = string | null;
+/**
+ * the organisation's service identity (admins) instead of you
+ */
+export type Service3 = boolean;
+/**
+ * for a connector that takes a user name
+ */
+export type Username = string | null;
 /**
  * each action with its description and input schema
  */
@@ -865,7 +878,7 @@ export type Example = string;
 export type Name15 = string;
 export type Required1 = boolean;
 export type Title1 = string;
-export type Params1 = ParamOut[];
+export type Params1 = ConnectorParamOut[];
 /**
  * OAuth: the redirect address to register at the provider
  */
@@ -887,6 +900,23 @@ export type Triggers2 = {
 export type Name16 = string;
 export type What1 = string;
 export type Where = string;
+export type Service4 = boolean;
+export type Detail2 = string;
+export type Ok2 = boolean;
+/**
+ * false: show the request without sending it; true: send it
+ */
+export type Send = boolean;
+/**
+ * sign with the service connection (admins) instead of yours
+ */
+export type Service5 = boolean;
+/**
+ * the action's result, when it was sent
+ */
+export type Result1 = {
+  [k: string]: unknown;
+} | null;
 export type Description6 = string;
 export type Value5 = string;
 export type Field1 = string;
@@ -894,7 +924,7 @@ export type Message4 = string;
 export type Severity1 = "breaking" | "compatible";
 export type Where1 = "input" | "output" | "context" | "pauses";
 export type RequiredContext = string[];
-export type Detail2 = string;
+export type Detail3 = string;
 export type Kind4 = string;
 export type Surfaces = Surface[];
 export type Brief = {
@@ -941,7 +971,7 @@ export type Summary3 = string;
 /**
  * {"$secret": NAME}
  */
-export type ApiKey = {
+export type ApiKey1 = {
   [k: string]: string;
 } | null;
 /**
@@ -992,19 +1022,6 @@ export type Share = number;
 export type SpentUsd1 = number;
 export type Name17 = string;
 export type Template = string | null;
-/**
- * for a connector that takes a key
- */
-export type ApiKey1 = string | null;
-export type Password = string | null;
-/**
- * the organisation's service identity (admins) instead of you
- */
-export type Service3 = boolean;
-/**
- * for a connector that takes a user name
- */
-export type Username = string | null;
 export type Description7 = string;
 export type Name18 = string;
 /**
@@ -1044,7 +1061,7 @@ export type ShareLink = boolean;
  * the trace export sends inputs and outputs (masked)
  */
 export type TraceContent = boolean | null;
-export type Detail3 = string;
+export type Detail4 = string;
 export type Kind5 = "model provider" | "judge model" | "app connector" | "web API" | "remote agent" | "trace export";
 /**
  * runs on your own machines or network (a local model server)
@@ -1068,7 +1085,7 @@ export type Split = string;
  * expected tool calls, in order: a name, or {"name", "args"} to check arguments
  */
 export type Trajectory = (string | ToolCall1)[] | null;
-export type Args1 = {
+export type Args2 = {
   [k: string]: unknown;
 } | null;
 export type Name20 = string;
@@ -1459,7 +1476,7 @@ export type Reference2 = {
 } | null;
 export type Split1 = string | null;
 export type Trajectory1 = (string | ToolCall2)[] | null;
-export type Args2 = {
+export type Args3 = {
   [k: string]: unknown;
 } | null;
 export type Name36 = string;
@@ -1685,7 +1702,7 @@ export type Targets4 = ExportTargetOut[];
 export type Kind9 = "cel" | "template";
 export type Source7 = string;
 export type Error4 = string | null;
-export type Ok2 = boolean;
+export type Ok3 = boolean;
 export type Comment3 = string;
 export type Rating = "up" | "down";
 export type Content5 = string;
@@ -1916,7 +1933,7 @@ export type Claim = string;
  * a token with none of these groups: keep the person's role, or remove them
  */
 export type Unmatched = "keep" | "remove";
-export type Detail4 = string;
+export type Detail5 = string;
 export type Label15 = string;
 export type Name40 = string;
 export type Markdown = string;
@@ -1944,7 +1961,7 @@ export type Version11 = number | null;
 export type Peers = Peer[];
 export type Action2 = string;
 export type At = string;
-export type Detail5 = string;
+export type Detail6 = string;
 export type Environment2 = string | null;
 export type Version12 = string | null;
 export type Who = string | null;
@@ -2372,7 +2389,7 @@ export type BaseUrl3 = string | null;
 /**
  * why, in a sentence: the key looked for, the server asked, what it said
  */
-export type Detail6 = string;
+export type Detail7 = string;
 export type Local2 = boolean;
 /**
  * provider:model; None when the project has no model yet
@@ -3247,7 +3264,7 @@ export type Emulated = {
   [k: string]: unknown;
 }[];
 export type Label19 = string;
-export type Ok3 = boolean;
+export type Ok4 = boolean;
 export type Done = number;
 export type Pending2 = number;
 export type Total = number;
@@ -4204,7 +4221,7 @@ export type Error15 = string | null;
  * model names, without the provider prefix
  */
 export type Models1 = string[];
-export type Ok4 = boolean;
+export type Ok5 = boolean;
 /**
  * the environment variable an operator sets it with
  */
@@ -4666,10 +4683,9 @@ export type Context8 = {
 export type CreatedAt39 = string;
 export type Id82 = string;
 export type Name82 = string;
-export type Service4 = boolean;
 export type Channel1 = string;
 export type Error16 = string | null;
-export type Ok5 = boolean;
+export type Ok6 = boolean;
 /**
  * run only these cases (default: all)
  */
@@ -4708,7 +4724,7 @@ export type Children = TrajectoryNode[];
 /**
  * what the row shows when opened: arguments, replies, …
  */
-export type Detail7 = {
+export type Detail8 = {
   [k: string]: unknown;
 } | null;
 export type DurationMs2 = number | null;
@@ -4877,20 +4893,6 @@ export type Url7 = string | null;
  * what would stop this trigger's runs from working
  */
 export type Warnings1 = string[];
-/**
- * false: show the request without sending it; true: send it
- */
-export type Send = boolean;
-/**
- * sign with the service connection (admins) instead of yours
- */
-export type Service5 = boolean;
-/**
- * the action's result, when it was sent
- */
-export type Result1 = {
-  [k: string]: unknown;
-} | null;
 export type Url8 = string;
 /**
  * model blocks that now follow the project's model
@@ -5094,8 +5096,6 @@ export type Name90 = string;
 export type Id94 = string;
 export type IsDefault = boolean;
 export type Name91 = string;
-export type Detail8 = string;
-export type Ok6 = boolean;
 /**
  * default: the latest version
  */
@@ -5173,7 +5173,6 @@ export interface ApiSchemas {
   Capability?: Capability;
   CaseResult?: CaseResult;
   CatalogOut?: CatalogOut;
-  CatalogueOut?: CatalogueOut;
   ChainAnchor?: ChainAnchor;
   ChainProblem?: ChainProblem;
   Changes?: Changes;
@@ -5192,12 +5191,20 @@ export interface ApiSchemas {
   CommandBatch?: CommandBatch;
   CommandResult?: CommandResult;
   Connect?: Connect;
-  ConnectIn?: ConnectIn;
   ConnectionOut?: ConnectionOut;
-  ConnectionState?: ConnectionState;
+  ConnectorCatalogueOut?: ConnectorCatalogueOut;
+  ConnectorConnectIn?: ConnectorConnectIn;
+  ConnectorConnectionState?: ConnectorConnectionState;
+  ConnectorCredentialsIn?: ConnectorCredentialsIn;
   ConnectorDetail?: ConnectorDetail;
+  ConnectorOrgState?: ConnectorOrgState;
+  ConnectorParamOut?: ConnectorParamOut;
   ConnectorSecret?: ConnectorSecret;
   ConnectorSummary?: ConnectorSummary;
+  ConnectorTestIn?: ConnectorTestIn;
+  ConnectorTestOut?: ConnectorTestOut;
+  ConnectorTryIn?: ConnectorTryIn;
+  ConnectorTryOut?: ConnectorTryOut;
   Context?: Context1;
   ContextField?: ContextField;
   ContractChange?: ContractChange;
@@ -5209,7 +5216,6 @@ export interface ApiSchemas {
   CopilotThreadPatch?: CopilotThreadPatch;
   CostAlertOut?: CostAlertOut;
   CreateWorkflow?: CreateWorkflow;
-  CredentialsIn?: CredentialsIn;
   Criterion?: Criterion;
   DataHandling?: DataHandling;
   DataSource?: DataSource;
@@ -5375,8 +5381,6 @@ export interface ApiSchemas {
   OrgSecurityOut?: OrgSecurityOut;
   OrgSettings?: OrgSettings;
   OrgSettingsOut?: OrgSettingsOut;
-  OrgState?: OrgState;
-  ParamOut?: ParamOut;
   Peer?: Peer;
   PinnedTool?: PinnedTool;
   PolicyIn?: PolicyIn;
@@ -5499,7 +5503,6 @@ export interface ApiSchemas {
   TemplateStep?: TemplateStep;
   TestCaseIn?: TestCaseIn;
   TestCaseOut?: TestCaseOut;
-  TestIn?: TestIn;
   TestResult?: TestResult;
   TestRunIn?: TestRunIn;
   TestRunOut?: TestRunOut;
@@ -5523,8 +5526,6 @@ export interface ApiSchemas {
   TriggerCreated?: TriggerCreated;
   TriggerIn?: TriggerIn;
   TriggerOut?: TriggerOut;
-  TryIn?: TryIn;
-  TryOut?: TryOut;
   UpdateMeta?: UpdateMeta;
   UpdateNode?: UpdateNode;
   UpdateResource?: UpdateResource;
@@ -5547,12 +5548,11 @@ export interface ApiSchemas {
   WorkflowSummary?: WorkflowSummary;
   WorkspaceOut?: WorkspaceOut;
   ag_ui___generated__models__ToolCall?: ToolCall;
-  agentcanvas__api__v1__connectors__TestOut?: TestOut;
   agentcanvas__api__v1__datasets__PushIn?: PushIn;
   agentcanvas__api__v1__files__FileOut?: FileOut1;
   agentcanvas__api__v1__gitsync__PushIn?: PushIn1;
-  agentcanvas__api__v1__setup__TestOut?: TestOut1;
-  agentcanvas__api__v1__traces__TestOut?: TestOut2;
+  agentcanvas__api__v1__setup__TestOut?: TestOut;
+  agentcanvas__api__v1__traces__TestOut?: TestOut1;
   agentcanvas__api__v1__workspace__FileOut?: FileOut;
   agentcanvas__evaluation__ToolCall?: ToolCall2;
 }
@@ -6564,55 +6564,6 @@ export interface CatalogOut {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "CatalogueOut".
- */
-export interface CatalogueOut {
-  connectors: Connectors;
-  enabled: Enabled1;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ConnectorSummary".
- */
-export interface ConnectorSummary {
-  actions: Actions;
-  auth: Auth;
-  category: Category;
-  connection: ConnectionState;
-  description: Description3;
-  docs: Docs;
-  icon: Icon;
-  id: Id22;
-  knowledge: Knowledge;
-  org: OrgState;
-  title: Title;
-  triggers: Triggers1;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ConnectionState".
- */
-export interface ConnectionState {
-  service?: Service1;
-  you?: You;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "OrgState".
- */
-export interface OrgState {
-  enabled: Enabled;
-  has_client: HasClient;
-  params: Params;
-}
-/**
- * the organisation's settings for it (a subdomain, say)
- */
-export interface Params {
-  [k: string]: string;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "Changes".
  */
 export interface Changes {
@@ -6690,7 +6641,7 @@ export interface Check {
  */
 export interface ChunkOut {
   heading: Heading;
-  id: Id23;
+  id: Id22;
   ordinal: Ordinal;
   page: Page;
   text: Text2;
@@ -6767,11 +6718,70 @@ export interface CommandBatch {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ConnectIn".
+ * via the `definition` "ConnectorCatalogueOut".
  */
-export interface ConnectIn {
+export interface ConnectorCatalogueOut {
+  connectors: Connectors;
+  enabled: Enabled1;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorSummary".
+ */
+export interface ConnectorSummary {
+  actions: Actions;
+  auth: Auth;
+  category: Category;
+  connection: ConnectorConnectionState;
+  description: Description3;
+  docs: Docs;
+  icon: Icon;
+  id: Id23;
+  knowledge: Knowledge;
+  org: ConnectorOrgState;
+  title: Title;
+  triggers: Triggers1;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorConnectionState".
+ */
+export interface ConnectorConnectionState {
+  service?: Service1;
+  you?: You;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorOrgState".
+ */
+export interface ConnectorOrgState {
+  enabled: Enabled;
+  has_client: HasClient;
+  params: Params;
+}
+/**
+ * the organisation's settings for it (a subdomain, say)
+ */
+export interface Params {
+  [k: string]: string;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorConnectIn".
+ */
+export interface ConnectorConnectIn {
   return_to?: ReturnTo2;
   service?: Service2;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorCredentialsIn".
+ */
+export interface ConnectorCredentialsIn {
+  api_key?: ApiKey;
+  password?: Password;
+  service?: Service3;
+  username?: Username;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -6784,13 +6794,13 @@ export interface ConnectorDetail {
   auth: Auth1;
   auth_help: AuthHelp;
   category: Category1;
-  connection: ConnectionState;
+  connection: ConnectorConnectionState;
   description: Description4;
   docs: Docs1;
   icon: Icon1;
   id: Id24;
   knowledge: Knowledge1;
-  org: OrgState;
+  org: ConnectorOrgState;
   params: Params1;
   redirect_uri: RedirectUri1;
   scopes: Scopes1;
@@ -6800,9 +6810,9 @@ export interface ConnectorDetail {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ParamOut".
+ * via the `definition` "ConnectorParamOut".
  */
-export interface ParamOut {
+export interface ConnectorParamOut {
   description: Description5;
   example: Example;
   name: Name15;
@@ -6817,6 +6827,47 @@ export interface ConnectorSecret {
   name: Name16;
   what?: What1;
   where?: Where;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorTestIn".
+ */
+export interface ConnectorTestIn {
+  service?: Service4;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorTestOut".
+ */
+export interface ConnectorTestOut {
+  detail: Detail2;
+  ok: Ok2;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorTryIn".
+ */
+export interface ConnectorTryIn {
+  args?: Args1;
+  send?: Send;
+  service?: Service5;
+}
+export interface Args1 {
+  [k: string]: unknown;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ConnectorTryOut".
+ */
+export interface ConnectorTryOut {
+  request: Request;
+  result?: Result1;
+}
+/**
+ * what is (or would be) sent, the credential left out
+ */
+export interface Request {
+  [k: string]: unknown;
 }
 /**
  * A named piece of ambient information given to the agent for the run,
@@ -6875,7 +6926,7 @@ export interface Pauses {
  * via the `definition` "Surface".
  */
 export interface Surface {
-  detail: Detail2;
+  detail: Detail3;
   kind: Kind4;
 }
 /**
@@ -6924,7 +6975,7 @@ export interface CopilotChange {
  * via the `definition` "CopilotSettings".
  */
 export interface CopilotSettings {
-  api_key?: ApiKey;
+  api_key?: ApiKey1;
   ask_model?: AskModel;
   base_url?: BaseUrl;
   context_tokens?: ContextTokens;
@@ -6979,16 +7030,6 @@ export interface CreateWorkflow {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "CredentialsIn".
- */
-export interface CredentialsIn {
-  api_key?: ApiKey1;
-  password?: Password;
-  service?: Service3;
-  username?: Username;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "Criterion".
  */
 export interface Criterion {
@@ -7020,7 +7061,7 @@ export interface DataHandling {
  * via the `definition` "Recipient".
  */
 export interface Recipient {
-  detail?: Detail3;
+  detail?: Detail4;
   kind: Kind5;
   local?: Local;
   name: Name19;
@@ -7078,7 +7119,7 @@ export interface Reference1 {
  * via the `definition` "ToolCall-Output".
  */
 export interface ToolCall1 {
-  args?: Args1;
+  args?: Args2;
   name: Name20;
 }
 /**
@@ -7636,7 +7677,7 @@ export interface ExamplePatch {
  * via the `definition` "agentcanvas__evaluation__ToolCall".
  */
 export interface ToolCall2 {
-  args?: Args2;
+  args?: Args3;
   name: Name36;
 }
 /**
@@ -7878,7 +7919,7 @@ export interface ExpressionCheck {
  */
 export interface ExpressionResult {
   error?: Error4;
-  ok: Ok2;
+  ok: Ok3;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -8198,7 +8239,7 @@ export interface Roles {
  * via the `definition` "Guardrail".
  */
 export interface Guardrail {
-  detail?: Detail4;
+  detail?: Detail5;
   label: Label15;
   name: Name40;
 }
@@ -8261,7 +8302,7 @@ export interface Peer {
 export interface HistoryEntry {
   action: Action2;
   at: At;
-  detail?: Detail5;
+  detail?: Detail6;
   environment?: Environment2;
   version?: Version12;
   who: Who;
@@ -8843,7 +8884,7 @@ export interface Resolved1 {
  */
 export interface ModelHealth {
   base_url?: BaseUrl3;
-  detail: Detail6;
+  detail: Detail7;
   local?: Local2;
   model?: Model10;
   provider?: Provider1;
@@ -9316,7 +9357,7 @@ export interface PortabilityOut {
   blockers: Blockers;
   emulated: Emulated;
   label: Label19;
-  ok: Ok3;
+  ok: Ok4;
 }
 /**
  * An RFC 9457 problem document, sent as application/problem+json with every error status.
@@ -10145,7 +10186,7 @@ export interface ServerModelsIn {
 export interface ServerModelsOut {
   error: Error15;
   models: Models1;
-  ok: Ok4;
+  ok: Ok5;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -10652,19 +10693,12 @@ export interface Pins4 {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "TestIn".
- */
-export interface TestIn {
-  service?: Service4;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "TestResult".
  */
 export interface TestResult {
   channel: Channel1;
   error: Error16;
-  ok: Ok5;
+  ok: Ok6;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -10736,7 +10770,7 @@ export interface ThreadTrajectory {
 export interface TrajectoryNode {
   canvas_node_id?: CanvasNodeId1;
   children?: Children;
-  detail?: Detail7;
+  detail?: Detail8;
   duration_ms?: DurationMs2;
   id: Id84;
   kind: Kind16;
@@ -10891,32 +10925,6 @@ export interface Config9 {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "TryIn".
- */
-export interface TryIn {
-  args?: Args3;
-  send?: Send;
-  service?: Service5;
-}
-export interface Args3 {
-  [k: string]: unknown;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "TryOut".
- */
-export interface TryOut {
-  request: Request;
-  result?: Result1;
-}
-/**
- * what is (or would be) sent, the credential left out
- */
-export interface Request {
-  [k: string]: unknown;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "UrlIn".
  */
 export interface UrlIn {
@@ -11064,14 +11072,6 @@ export interface WorkspaceOut {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "agentcanvas__api__v1__connectors__TestOut".
- */
-export interface TestOut {
-  detail: Detail8;
-  ok: Ok6;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "agentcanvas__api__v1__datasets__PushIn".
  */
 export interface PushIn {
@@ -11103,7 +11103,7 @@ export interface PushIn1 {
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "agentcanvas__api__v1__setup__TestOut".
  */
-export interface TestOut1 {
+export interface TestOut {
   error?: Error17;
   ok: Ok7;
   reply?: Reply1;
@@ -11112,7 +11112,7 @@ export interface TestOut1 {
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "agentcanvas__api__v1__traces__TestOut".
  */
-export interface TestOut2 {
+export interface TestOut1 {
   detail: Detail9;
   ok: Ok8;
 }

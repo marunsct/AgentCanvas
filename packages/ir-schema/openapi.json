@@ -1874,28 +1874,6 @@
         "title": "CatalogOut",
         "type": "object"
       },
-      "CatalogueOut": {
-        "properties": {
-          "connectors": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectorSummary"
-            },
-            "title": "Connectors",
-            "type": "array"
-          },
-          "enabled": {
-            "description": "false: business connectors are switched off on this server",
-            "title": "Enabled",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled",
-          "connectors"
-        ],
-        "title": "CatalogueOut",
-        "type": "object"
-      },
       "ChainAnchor": {
         "properties": {
           "expired_at": {
@@ -2788,25 +2766,6 @@
         "title": "Connect",
         "type": "object"
       },
-      "ConnectIn": {
-        "properties": {
-          "return_to": {
-            "default": "/",
-            "description": "the page of this app to come back to",
-            "maxLength": 500,
-            "title": "Return To",
-            "type": "string"
-          },
-          "service": {
-            "default": false,
-            "description": "connect the organisation's service identity (admins) instead of you",
-            "title": "Service",
-            "type": "boolean"
-          }
-        },
-        "title": "ConnectIn",
-        "type": "object"
-      },
       "ConnectionOut": {
         "properties": {
           "created_at": {
@@ -2880,7 +2839,48 @@
         "title": "ConnectionOut",
         "type": "object"
       },
-      "ConnectionState": {
+      "ConnectorCatalogueOut": {
+        "properties": {
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSummary"
+            },
+            "title": "Connectors",
+            "type": "array"
+          },
+          "enabled": {
+            "description": "false: business connectors are switched off on this server",
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "connectors"
+        ],
+        "title": "ConnectorCatalogueOut",
+        "type": "object"
+      },
+      "ConnectorConnectIn": {
+        "properties": {
+          "return_to": {
+            "default": "/",
+            "description": "the page of this app to come back to",
+            "maxLength": 500,
+            "title": "Return To",
+            "type": "string"
+          },
+          "service": {
+            "default": false,
+            "description": "connect the organisation's service identity (admins) instead of you",
+            "title": "Service",
+            "type": "boolean"
+          }
+        },
+        "title": "ConnectorConnectIn",
+        "type": "object"
+      },
+      "ConnectorConnectionState": {
         "properties": {
           "service": {
             "anyOf": [
@@ -2907,7 +2907,57 @@
             "title": "You"
           }
         },
-        "title": "ConnectionState",
+        "title": "ConnectorConnectionState",
+        "type": "object"
+      },
+      "ConnectorCredentialsIn": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for a connector that takes a key",
+            "title": "Api Key"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "service": {
+            "default": false,
+            "description": "the organisation's service identity (admins) instead of you",
+            "title": "Service",
+            "type": "boolean"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for a connector that takes a user name",
+            "title": "Username"
+          }
+        },
+        "title": "ConnectorCredentialsIn",
         "type": "object"
       },
       "ConnectorDetail": {
@@ -2957,7 +3007,7 @@
             "type": "string"
           },
           "connection": {
-            "$ref": "#/components/schemas/ConnectionState"
+            "$ref": "#/components/schemas/ConnectorConnectionState"
           },
           "description": {
             "title": "Description",
@@ -2987,11 +3037,11 @@
             "type": "boolean"
           },
           "org": {
-            "$ref": "#/components/schemas/OrgState"
+            "$ref": "#/components/schemas/ConnectorOrgState"
           },
           "params": {
             "items": {
-              "$ref": "#/components/schemas/ParamOut"
+              "$ref": "#/components/schemas/ConnectorParamOut"
             },
             "title": "Params",
             "type": "array"
@@ -3062,6 +3112,68 @@
         "title": "ConnectorDetail",
         "type": "object"
       },
+      "ConnectorOrgState": {
+        "properties": {
+          "enabled": {
+            "description": "an admin switched it on for this organisation",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_client": {
+            "description": "OAuth: an admin entered the client id and secret of the provider's app",
+            "title": "Has Client",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "the organisation's settings for it (a subdomain, say)",
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "enabled",
+          "params",
+          "has_client"
+        ],
+        "title": "ConnectorOrgState",
+        "type": "object"
+      },
+      "ConnectorParamOut": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "example": {
+            "title": "Example",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "example",
+          "required"
+        ],
+        "title": "ConnectorParamOut",
+        "type": "object"
+      },
       "ConnectorSecret": {
         "properties": {
           "name": {
@@ -3110,7 +3222,7 @@
             "type": "string"
           },
           "connection": {
-            "$ref": "#/components/schemas/ConnectionState"
+            "$ref": "#/components/schemas/ConnectorConnectionState"
           },
           "description": {
             "title": "Description",
@@ -3140,7 +3252,7 @@
             "type": "boolean"
           },
           "org": {
-            "$ref": "#/components/schemas/OrgState"
+            "$ref": "#/components/schemas/ConnectorOrgState"
           },
           "title": {
             "title": "Title",
@@ -3170,6 +3282,86 @@
           "connection"
         ],
         "title": "ConnectorSummary",
+        "type": "object"
+      },
+      "ConnectorTestIn": {
+        "properties": {
+          "service": {
+            "default": false,
+            "title": "Service",
+            "type": "boolean"
+          }
+        },
+        "title": "ConnectorTestIn",
+        "type": "object"
+      },
+      "ConnectorTestOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "detail"
+        ],
+        "title": "ConnectorTestOut",
+        "type": "object"
+      },
+      "ConnectorTryIn": {
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "title": "Args",
+            "type": "object"
+          },
+          "send": {
+            "default": false,
+            "description": "false: show the request without sending it; true: send it",
+            "title": "Send",
+            "type": "boolean"
+          },
+          "service": {
+            "default": false,
+            "description": "sign with the service connection (admins) instead of yours",
+            "title": "Service",
+            "type": "boolean"
+          }
+        },
+        "title": "ConnectorTryIn",
+        "type": "object"
+      },
+      "ConnectorTryOut": {
+        "properties": {
+          "request": {
+            "additionalProperties": true,
+            "description": "what is (or would be) sent, the credential left out",
+            "title": "Request",
+            "type": "object"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the action's result, when it was sent",
+            "title": "Result"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "ConnectorTryOut",
         "type": "object"
       },
       "Context": {
@@ -3744,56 +3936,6 @@
           }
         },
         "title": "CreateWorkflow",
-        "type": "object"
-      },
-      "CredentialsIn": {
-        "properties": {
-          "api_key": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "for a connector that takes a key",
-            "title": "Api Key"
-          },
-          "password": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Password"
-          },
-          "service": {
-            "default": false,
-            "description": "the organisation's service identity (admins) instead of you",
-            "title": "Service",
-            "type": "boolean"
-          },
-          "username": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "for a connector that takes a user name",
-            "title": "Username"
-          }
-        },
-        "title": "CredentialsIn",
         "type": "object"
       },
       "Criterion": {
@@ -12474,68 +12616,6 @@
         "title": "OrgSettingsOut",
         "type": "object"
       },
-      "OrgState": {
-        "properties": {
-          "enabled": {
-            "description": "an admin switched it on for this organisation",
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "has_client": {
-            "description": "OAuth: an admin entered the client id and secret of the provider's app",
-            "title": "Has Client",
-            "type": "boolean"
-          },
-          "params": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "the organisation's settings for it (a subdomain, say)",
-            "title": "Params",
-            "type": "object"
-          }
-        },
-        "required": [
-          "enabled",
-          "params",
-          "has_client"
-        ],
-        "title": "OrgState",
-        "type": "object"
-      },
-      "ParamOut": {
-        "properties": {
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "example": {
-            "title": "Example",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "required": {
-            "title": "Required",
-            "type": "boolean"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "title",
-          "description",
-          "example",
-          "required"
-        ],
-        "title": "ParamOut",
-        "type": "object"
-      },
       "Peer": {
         "properties": {
           "name": {
@@ -18660,17 +18740,6 @@
         "title": "TestCaseOut",
         "type": "object"
       },
-      "TestIn": {
-        "properties": {
-          "service": {
-            "default": false,
-            "title": "Service",
-            "type": "boolean"
-          }
-        },
-        "title": "TestIn",
-        "type": "object"
-      },
       "TestResult": {
         "properties": {
           "channel": {
@@ -20133,57 +20202,6 @@
         "title": "TriggerOut",
         "type": "object"
       },
-      "TryIn": {
-        "properties": {
-          "args": {
-            "additionalProperties": true,
-            "title": "Args",
-            "type": "object"
-          },
-          "send": {
-            "default": false,
-            "description": "false: show the request without sending it; true: send it",
-            "title": "Send",
-            "type": "boolean"
-          },
-          "service": {
-            "default": false,
-            "description": "sign with the service connection (admins) instead of yours",
-            "title": "Service",
-            "type": "boolean"
-          }
-        },
-        "title": "TryIn",
-        "type": "object"
-      },
-      "TryOut": {
-        "properties": {
-          "request": {
-            "additionalProperties": true,
-            "description": "what is (or would be) sent, the credential left out",
-            "title": "Request",
-            "type": "object"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the action's result, when it was sent",
-            "title": "Result"
-          }
-        },
-        "required": [
-          "request"
-        ],
-        "title": "TryOut",
-        "type": "object"
-      },
       "UpdateMeta": {
         "additionalProperties": false,
         "description": "Change name / description / metadata / framework of the workflow.",
@@ -21142,24 +21160,6 @@
           "function"
         ],
         "title": "ToolCall",
-        "type": "object"
-      },
-      "agentcanvas__api__v1__connectors__TestOut": {
-        "properties": {
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          },
-          "ok": {
-            "title": "Ok",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "ok",
-          "detail"
-        ],
-        "title": "TestOut",
         "type": "object"
       },
       "agentcanvas__api__v1__datasets__PushIn": {
@@ -23597,7 +23597,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CatalogueOut"
+                  "$ref": "#/components/schemas/ConnectorCatalogueOut"
                 }
               }
             },
@@ -23757,7 +23757,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TryIn"
+                "$ref": "#/components/schemas/ConnectorTryIn"
               }
             }
           },
@@ -23768,7 +23768,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TryOut"
+                  "$ref": "#/components/schemas/ConnectorTryOut"
                 }
               }
             },
@@ -23843,7 +23843,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConnectIn"
+                "$ref": "#/components/schemas/ConnectorConnectIn"
               }
             }
           },
@@ -23929,7 +23929,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CredentialsIn"
+                "$ref": "#/components/schemas/ConnectorCredentialsIn"
               }
             }
           },
@@ -23940,7 +23940,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConnectionState"
+                  "$ref": "#/components/schemas/ConnectorConnectionState"
                 }
               }
             },
@@ -24015,7 +24015,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TestIn"
+                "$ref": "#/components/schemas/ConnectorTestIn"
               }
             }
           },
@@ -24026,7 +24026,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/agentcanvas__api__v1__connectors__TestOut"
+                  "$ref": "#/components/schemas/ConnectorTestOut"
                 }
               }
             },
