@@ -170,6 +170,8 @@ function allOf(p: Proposal | null): Selection | null {
   return { changes: new Set((p.commands ?? []).keys()), tests: new Set((p.tests ?? []).keys()), notes: true, files: new Set((p.files ?? []).keys()) };
 }
 
+export const ALLOWED_REAL_RUNS = "You may run tests that call real models in this conversation. Carry on.";
+
 /** The Copilot answer being read; leaving the editor stops reading it (the server finishes the turn). */
 let copilotStream: AbortController | null = null;
 
@@ -190,7 +192,9 @@ export const useCopilot = create<CopilotState>((set, get) => ({
   asking: null,
   allowRealRuns: async () => {
     set({ realRuns: true, asking: null });
-    await get().retry();
+    // a short answer the Copilot carries on from (its open proposal carries over), instead of sending the whole
+    // request again, which repeated the turn's work and its cost
+    await get().send(ALLOWED_REAL_RUNS, get().last?.mode ?? "build");
   },
   ghost: null,
   selection: null,

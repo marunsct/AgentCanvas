@@ -4,7 +4,7 @@ vi.mock("../api/client", () => ({ apiFetch: vi.fn() }));
 vi.mock("../run/sse", () => ({ postStream: vi.fn() }));
 import { apiFetch } from "../api/client";
 import { postStream } from "../run/sse";
-import { toolLabel, useCopilot } from "./copilot";
+import { ALLOWED_REAL_RUNS, toolLabel, useCopilot } from "./copilot";
 
 const preview = { id: "wf_1", name: "w", nodes: [{ id: "n_greet", type: "core.llm", name: "greet" }], edges: [], resources: [] };
 const conversation = (pending: unknown) => ({
@@ -87,6 +87,17 @@ describe("Copilot store", () => {
     vi.mocked(postStream).mockResolvedValueOnce(undefined);
     await useCopilot.getState().send("again", "build");
     expect(useCopilot.getState().error).toBeNull(); // the next answer starts clean
+  });
+
+  it("allowing real test runs carries the turn on instead of sending the whole request again", async () => {
+    vi.mocked(postStream).mockReset();
+    vi.mocked(postStream).mockResolvedValue(undefined);
+    vi.mocked(apiFetch).mockResolvedValue(conversation(null));
+    await useCopilot.getState().load("wf_1");
+    await useCopilot.getState().send("Build a greeter and test it with real models", "build");
+    await useCopilot.getState().allowRealRuns();
+    const [, body] = vi.mocked(postStream).mock.calls[1];
+    expect(body).toEqual({ text: ALLOWED_REAL_RUNS, mode: "build", allow_real_runs: true });
   });
 
   it("names tools in plain words", () => {
