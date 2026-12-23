@@ -47,6 +47,24 @@ These are targets, not contractual commitments:
 We keep you informed while we work on it, agree a disclosure date with you, publish a GitHub security advisory with
 the fix, and credit you there unless you prefer not to be named.
 
+## How the code is checked
+
+Every pull request and every push to `main` runs, besides the tests:
+
+- **Static analysis:** CodeQL (Python, JavaScript/TypeScript, the `security-extended` queries) and Semgrep (Python,
+  TypeScript, React, Dockerfile and GitHub Actions rules); a pull request fails on a Semgrep finding its own commits
+  add. flake8-bandit (ruff's `S` rules) checks the API package against a reviewed baseline
+  (`apps/api/ruff-security-baseline.json`): a new finding fails until it is fixed or reviewed
+  ([security.yml](workflows/security.yml)).
+- **Secrets:** gitleaks scans each pull request's commits and the whole history of `main` (`.gitleaks.toml`;
+  `.gitleaksignore` lists reviewed past findings, all test fixtures).
+- **Dependencies and images:** pip-audit, npm and pnpm audit over every locked dependency tree, and Trivy over both
+  images (high and critical with a fix), with a CycloneDX bill of materials per image ([ci.yml](workflows/ci.yml)).
+- **Releases** are signed, with build provenance ([releases](../docs/user-guide/releases.md)).
+
+The results of CodeQL and of `main`'s Semgrep scans are in the repository's **Security › Code scanning** (code
+scanning, secret scanning and push protection are switched on in the repository's settings by its owner).
+
 ## What is in scope
 
 The code in this repository: the API (`apps/api`), the web app (`apps/web`), the images, compose files and Helm

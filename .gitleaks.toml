@@ -1,0 +1,16 @@
+# gitleaks (.github/workflows/security.yml): its default rules, plus what this repository allows on purpose.
+# Exact past findings that were reviewed (test fixtures, a word list) are in .gitleaksignore by fingerprint;
+# here only values that say they are fake. Never allow-list a path where real secrets could land.
+title = "AgentCanvas"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "values that say they are for tests or CI, never real (ci.yml's ci-only-..., tests' fake keys)"
+regexTarget = "match"
+regexes = [
+  '''(?i)ci-only-[a-z0-9-]*''',
+  '''(?i)(fake|dummy|example|placeholder|not-for-real-use|test-secret|egress-(test|runs)-secret)[a-z0-9_-]*''',
+  '''tokens", "latency_p50_ms''',  # the run digest's column names (services/digest.py, settings.md), not a key
+]
