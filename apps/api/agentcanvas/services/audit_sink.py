@@ -68,6 +68,11 @@ SECURITY_ACTIONS = frozenset({
     "delete_project", "delete_workflow", "erase",  # deletions that cannot be undone (memory erasure)
     "connect", "disconnect", "push", "push_to_github",  # workflow code sent to a git remote
     "set_gate", "delete_gate",  # release gates
+    "promote", "rollback", "approve_release", "reject_release",  # what runs in an environment, and who approved it
+    "set_rule", "delete_rule",  # who must approve a release to an environment
+    "create_webhook", "update_webhook", "delete_webhook",  # where the organisation's events are sent
+    "put_notify_rules",  # where a workflow's results and failures are sent
+    "put_org_connector", "put_credentials", "authorize_connector",  # business connectors: switched on, keys, accounts
     "put_trace_export", "delete_trace_export",  # where traces (and the data in them) are sent
     "set_project_workspace",  # a project moved between Matura workspaces
     "create_token", "revoke_my_token", "revoke_org_token",  # personal API tokens

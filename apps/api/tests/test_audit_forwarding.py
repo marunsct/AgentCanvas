@@ -25,6 +25,7 @@ HEC_TOKEN = "11111111-2222-3333-4444-555555555555"
 # writes that are audited but are not security events: building, testing and running workflows, content. A new
 # route that changes something must be added here or to SECURITY_ACTIONS on purpose (the test below fails until then)
 ROUTINE = {
+    "test_connector", "try_action", "test_webhook", "redeliver", "test_notify_rule", "withdraw_release",
     # workflows, versions, canvases and their code
     "create_workflow", "replace_workflow", "rename_workflow", "duplicate_workflow", "apply_commands", "create_version",
     "restore_version", "import_file", "import_agent_spec", "refactor_inline", "refactor_to_subgraph", "pull",
