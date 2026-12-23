@@ -128,21 +128,24 @@ rewrote the whole chain; compare the `head_hash` that verifying reports with the
 
 ## Steps that act
 
-**Send email** and **HTTP request** steps do things outside AgentCanvas, so they are held to more than other steps
+**Send email**, **Post message**, **Add row** and **HTTP request** steps (and business app steps that change
+something) do things outside the run, so they are held to more than other steps
 ([Steps that act](actions.md)):
 
 - Test cases, experiments, Copilot test runs, dry runs and the demo server only preview them: nothing is sent.
 - Each live send is recorded before it goes out, so continuing or retrying a run never sends the same e-mail or
   request twice; a run makes at most `AGENTCANVAS_MAX_ACTIONS_PER_RUN` (50) of them; **Stop all runs** stops them;
   each one is in the audit log (`flow_action`) and forwarded as a security event.
-- Their keys and passwords are kept in project connections, encrypted with the organisation's data key and never
-  returned by the API. A web API key is sent only to the hosts its connection lists. Only builders and admins manage
+- Their keys, passwords and webhook addresses are kept in project connections, encrypted with the organisation's
+  data key and never returned by the API. A web API key is sent only to the hosts its connection lists. Only builders and admins manage
   connections.
 - An HTTP request goes only to its allowed domains, through the same address checks as the Web API tool (no private,
   internal or cloud-metadata addresses unless allowed; the address it was checked against is the one it connects to;
   no redirects). A mail server is checked the same way on a hosted server.
 - E-mail can be kept to some domains (`AGENTCANVAS_ACTION_EMAIL_DOMAINS`, narrowed per organisation), and the
   validator warns (**W130**) when AI-written text would be sent with no approval step before it.
+- Text from a run cannot mention `@channel` or hide a link in a Slack message, and a table's CSV download defuses
+  cells a spreadsheet would run as formulas.
 
 ## Third parties your data reaches
 
@@ -157,7 +160,7 @@ below is the services **you** choose, each of which processes data under your ow
 | **Trace export**: Langfuse, Arize Phoenix, Datadog or any OTLP endpoint | a project's runs as traces, with inputs and outputs (secrets masked), or timings, models and tokens only | only when an admin sets one up for a project (**Settings › Project › Observability**) |
 | **Your OpenTelemetry collector** | the server's own request, database and outgoing-call spans | only when the operator sets `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | **Tools, app connectors, MCP servers, other agents (A2A), web pages** | what the workflow sends them | only those a builder adds to a workflow or a knowledge base |
-| **Mail servers and web services that steps act on** (Send email, HTTP request) | the e-mail or request the step builds from the run's data | only live runs of workflows with such a step; test runs, experiments and dry runs only preview ([Steps that act](actions.md)) |
+| **Mail servers, chat tools and web services that steps act on** (Send email, Post message to Slack or Teams, Add row to a webhook, HTTP request) | the e-mail, message, row or request the step builds from the run's data | only live runs of workflows with such a step; test runs, experiments and dry runs only preview ([Steps that act](actions.md)) |
 | **GitHub** | a workflow's files | only when a builder connects a workflow to a repository |
 | **LangSmith Sandbox** | the project's workspace files | only when the operator sets `AGENTCANVAS_SCRIPT_EXECUTION=langsmith` |
 | **Your identity provider, Matura** | sign-in; Matura also receives forwarded audit entries when that is set up | as configured |
