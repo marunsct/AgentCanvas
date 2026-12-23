@@ -17,8 +17,9 @@ import { WIDGETS } from "./widgets";
 
 const FIELDS = { json_schema: JsonSchemaField, subgraph: SubgraphField, secret_ref: SecretRefField };
 
-export function ConfigForm({ element, manifest, isResource }: {
-  element: IRNode | IRResource; manifest: NodeManifest; isResource: boolean;
+/** `readonly`: a viewer sees the settings but cannot change them (the form used to accept edits the server refused). */
+export function ConfigForm({ element, manifest, isResource, readonly = false }: {
+  element: IRNode | IRResource; manifest: NodeManifest; isResource: boolean; readonly?: boolean;
 }) {
   const dispatch = useEditor((s) => s.dispatch);
   const schema = useMemo(() => withItemDefaults(manifest.config_schema as Record<string, unknown>), [manifest.config_schema]);
@@ -39,8 +40,9 @@ export function ConfigForm({ element, manifest, isResource }: {
       schema={schema} uiSchema={uiSchema} formData={config} validator={validator} widgets={WIDGETS} fields={FIELDS}
       formContext={{ timezone: typeof config.timezone === "string" ? config.timezone : undefined }}
       templates={{ ButtonTemplates: BUTTON_TEMPLATES }}
-      liveValidate showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`}
+      liveValidate showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`} readonly={readonly}
       onChange={(e) => {
+        if (readonly) return;
         const next = (e.formData ?? {}) as Record<string, unknown>;
         if (!Object.keys(diffToMergePatch(filled, next)).length) return; // nothing the person changed
         const patch = diffToMergePatch(config, next);

@@ -18,15 +18,18 @@ import { useCopilot } from "../copilot/copilot";
 import { useCan } from "../api/session";
 
 /** The name field: a name that cannot be used says why and stays for fixing (it used to be dropped on blur). */
-function NameField({ el, taken, onRename }: { el: IRNode | IRResource; taken: string[]; onRename: (name: string) => void }) {
+function NameField({ el, taken, onRename, readOnly = false }: {
+  el: IRNode | IRResource; taken: string[]; onRename: (name: string) => void; readOnly?: boolean;
+}) {
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <label>
       Name (letters, digits and _ only; used to refer to it)
-      <input className="mono" defaultValue={el.name} key={`name-${el.id}-${el.name}`} aria-label="node name" aria-invalid={Boolean(problem)}
+      <input className="mono" defaultValue={el.name} key={`name-${el.id}-${el.name}`} aria-label="node name" aria-invalid={Boolean(problem)} readOnly={readOnly}
         aria-describedby={problem ? `name-problem-${el.id}` : undefined}
         onChange={() => setProblem(null)}
         onBlur={(e) => {
+          if (readOnly) return;
           const v = e.target.value;
           const p = v === el.name ? null : nameProblem(v, taken);
           setProblem(p);
@@ -68,13 +71,13 @@ export function Inspector() {
             `Fix the problems of the block "${el.label || el.name}" (id ${el.id}).`, "build")}>Fix with the Copilot</button>
         )}
       </div>
-      <NameField el={el} onRename={(name) => update({ name })}
+      <NameField el={el} onRename={(name) => update({ name })} readOnly={!canBuild}
         taken={[...wf.nodes, ...wf.resources].filter((x) => x.id !== el.id).map((x) => x.name)} />
       {!res && (
         <label>
           Label
-          <input defaultValue={el.label ?? ""} key={`label-${el.id}-${el.label ?? ""}`} aria-label="node label"
-            onBlur={(e) => e.target.value !== (el.label ?? "") && update({ label: e.target.value || null })} />
+          <input defaultValue={el.label ?? ""} key={`label-${el.id}-${el.label ?? ""}`} aria-label="node label" readOnly={!canBuild}
+            onBlur={(e) => canBuild && e.target.value !== (el.label ?? "") && update({ label: e.target.value || null })} />
         </label>
       )}
       {!res && <EnginePicker node={el as IRNode} />}
@@ -92,9 +95,9 @@ export function Inspector() {
       {res && el.type === "mcp.server" && (el.config as { oauth?: unknown } | undefined)?.oauth != null && <ConnectPanel resource={el} />}
       {res && el.type === "mcp.server" && <McpBrowser resource={el} />}
       {!res && el.type === "core.script" && <ScriptPanel node={el} />}
-      {m && <ConfigForm element={el} manifest={m} isResource={res} />}
+      {m && <ConfigForm element={el} manifest={m} isResource={res} readonly={!canBuild} />}
       {m && <WiredPorts element={el} manifest={m} />}
-      {!res && (
+      {!res && canBuild && (
         <button type="button" onClick={() => useEditor.getState().toggleBreakpoint(el.id)}
           title="Debug runs pause before this node">
           {breakpoints.includes(el.id) ? "● Remove breakpoint" : "○ Add breakpoint"}
@@ -103,7 +106,7 @@ export function Inspector() {
       {!res && <PinPanel node={el} />}
       {res && el.type === "model.chat" && <MockPanel resource={el} key={`mock-${el.name}`} />}
       {!res && <PoliciesEditor node={el} />}
-      <button type="button" className="danger"
+      {canBuild && <button type="button" className="danger"
         onClick={() => {
           dispatch([res ? { op: "RemoveResource", id: el.id } : { op: "RemoveNode", id: el.id }]);
           const st = useEditor.getState();
@@ -114,7 +117,7 @@ export function Inspector() {
           }
         }}>
         Delete {res ? "resource" : "node"}
-      </button>
+      </button>}
     </div>
   );
 }

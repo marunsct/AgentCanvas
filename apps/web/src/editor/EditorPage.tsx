@@ -46,6 +46,21 @@ export function SaveState({ saving, unsaved, retrying = null }: { saving: boolea
   return <span className="save-state" data-testid="save-state">Saved</span>;
 }
 
+/** Undo and Redo, off when there is nothing to undo or redo (or the person cannot edit). */
+export function HistoryButtons({ canBuild }: { canBuild: boolean }) {
+  // an edit still being saved can be undone too: the press waits for the save (its step joins the stack then)
+  const canUndo = useEditor((s) => s.undoStack.length > 0 || s.pending.length > 0 || s.inflight);
+  const canRedo = useEditor((s) => s.redoStack.length > 0);
+  return (
+    <div className="toolbar-group" role="group" aria-label="History">
+      <button type="button" onClick={() => useEditor.getState().undo()} title="Undo (Ctrl/⌘+Z)" aria-label="Undo"
+        disabled={!canBuild || !canUndo}>↶</button>
+      <button type="button" onClick={() => useEditor.getState().redo()} title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo"
+        disabled={!canBuild || !canRedo}>↷</button>
+    </div>
+  );
+}
+
 export function EditorPage() {
   const canBuild = useCan("builder");
   const role = useMe((s) => projectRole(s.me));
@@ -164,10 +179,7 @@ export function EditorPage() {
           <button type="button" onClick={() => void useEditor.getState().tidy?.()} title="Auto-layout (ELK)">Tidy</button>
         </div>
         <MoreMenu wfId={wf.id} blast={blast} simple={simple} />
-        <div className="toolbar-group" role="group" aria-label="History">
-          <button type="button" onClick={() => useEditor.getState().undo()} title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶</button>
-          <button type="button" onClick={() => useEditor.getState().redo()} title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo">↷</button>
-        </div>
+        <HistoryButtons canBuild={canBuild} />
         <button type="button" onClick={() => useUi.getState().setHelp(!useUi.getState().help)} data-testid="help-button"
           title="A short guide for beginners: what the blocks, dots and arrows mean">❓ Help</button>
         <button type="button" onClick={() => setTab("copilot")} data-testid="copilot-button"
