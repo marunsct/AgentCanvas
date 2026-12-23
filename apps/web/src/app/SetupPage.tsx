@@ -5,7 +5,7 @@ import { useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID, useChatModels, useModelHealth, useModelProviders, useModels, useSecretNames, useSetup } from "../api/queries";
 import { can } from "../api/session";
-import type { ServerModelsOut, TestOut } from "../api/generated";
+import type { ServerModelsOut, TestOut, UsedProjectModel } from "../api/generated";
 import type { SetupOut } from "../api/types";
 import { QueryStatus } from "../ui/QueryStatus";
 import { confirmDialog, toast } from "../ui/dialog";
@@ -66,7 +66,22 @@ export function SetupPage() {
     const first = !setup.data?.done;
     qc.setQueryData(["setup", PROJECT_ID], out);
     for (const key of ["secrets", "model-health", "chat-models", "embedding-models", "copilot-models"]) void qc.invalidateQueries({ queryKey: [key] });
-    if (first) navigate("/"); else toast(`New workflows use ${out.default_model?.model ?? "no default model"}`);
+    if (first) { navigate("/"); return; }
+    toast(`New workflows use ${out.default_model?.model ?? "no default model"}`);
+    if (out.default_model && out.default_model.model !== saved) void offerEverywhere(out.default_model.model);
+  };
+  // the project's model changed: blocks that follow it change with it; offer the same to those that name their own
+  const offerEverywhere = async (model: string) => {
+    if (!(await confirmDialog({
+      title: `Use ${model} in every model block?`,
+      body: "Model blocks that follow the project's model use it from now on. Blocks that name a model of their own keep it, unless you switch them too: every model block of every workflow in this project then follows the project's model (each workflow is saved as an edit).",
+      confirm: "Switch every model block",
+    }))) return;
+    try {
+      const r = await apiFetch<UsedProjectModel>(`/projects/${PROJECT_ID}/use-project-model`, { method: "POST" });
+      toast(`${r.blocks} model block(s) in ${r.workflows} workflow(s) now follow the project's model`);
+      void qc.invalidateQueries({ queryKey: ["workflows"] });
+    } catch (e) { toast(`Could not switch the model blocks: ${(e as Error).message}`); }
   };
   const save = useMutation({
     mutationFn: () => apiFetch<SetupOut>(`/projects/${PROJECT_ID}/setup`, { method: "PUT", json: body() }),

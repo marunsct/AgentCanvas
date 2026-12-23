@@ -8,6 +8,7 @@ export function uiSchemaFromFormats(schema: Schema): Schema {
   const ui: Schema = {};
   const fmt = schema.format;
   if (typeof fmt === "string" && WIDGET_FORMATS.has(fmt)) ui["ui:widget"] = fmt;
+  if (fmt === "hidden") ui["ui:widget"] = "hidden"; // set by a widget beside it (the model block's project model)
   if (fmt === "json_schema") return { "ui:field": "json_schema" };
   if (fmt === "subgraph") return { "ui:field": "subgraph" };
   if (fmt === "secret_ref") return { "ui:field": "secret_ref" };

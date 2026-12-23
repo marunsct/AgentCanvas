@@ -385,8 +385,9 @@ export function addElement(
   const name = uniqueName(preset?.name ?? m.label, allNames(wf));
   const config = {
     ...defaultsFromSchema(m.config_schema as Record<string, unknown>),
-    // a new AI model starts as the project's model from first-run setup, so it works without filling anything in
-    ...(type === "model.chat" && projectModel.current ? projectModel.current : {}),
+    // a new AI model follows the project's model from first-run setup, so it works without filling anything in and
+    // changes with it (Settings › Models)
+    ...(type === "model.chat" && projectModel.current ? { ...projectModel.current, use_project_model: true } : {}),
     ...preset?.config,
   };
   const cmd: Command = m.kind === "resource"
