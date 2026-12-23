@@ -197,7 +197,7 @@ def _http_config(
 ) -> dict[str, Any] | None:
     """The `tool.http` settings of one action, or None (with a note) when a plain request cannot do it."""
     label = f"{where}: {m.title} '{act.title}'"
-    if {"build_body", "sign"} & set(m.hooks):
+    if act.name in hooks.built(m):
         notes.append(f"{label} is built or signed by AgentCanvas code, which an export cannot carry: left out.")
         return None
     if "connection." in str(act.request.model_dump()):

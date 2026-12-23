@@ -7,7 +7,8 @@ manifest lists the ones it uses (`"hooks": ["build_body"]`). Most connectors nee
   hosts only) and returns its `executor.Answer` (status, headers, content, json).
 - `build_body(action: str, args: dict, body: Any) -> Any`: the body of one of the connector's actions, built in code
   (Gmail's MIME message). It may return `executor.Raw(content, content_type)` to send bytes as they are (Google
-  Drive's multipart upload) instead of JSON or a form.
+  Drive's multipart upload) instead of JSON or a form. The module lists the actions it builds in `BUILT`; without
+  that list an export assumes it builds them all.
 - `sign(request: httpx.Request, credential: str) -> None`: change the finished request (S3's SigV4 signature).
 - `shape(kind: str, name: str, body: Any) -> Any`: the provider's answer to an action or trigger (`kind` is `action`
   or `trigger`), reshaped before items, fields and cursors are picked from it (Gmail's message parts decoded, a
@@ -49,9 +50,24 @@ def get(manifest: Manifest, name: str) -> Callable[..., Any] | None:
     return fn
 
 
+def _module(manifest: Manifest) -> Any:
+    return registered.get(manifest.id) or importlib.import_module(f"{__name__}.{manifest.id}")
+
+
+def built(manifest: Manifest) -> set[str]:
+    """The actions whose requests AgentCanvas code builds or signs (an export cannot carry them): every action when the
+    connector signs requests, or builds bodies without saying which (`BUILT`)."""
+    every = {a.name for a in manifest.actions}
+    if "sign" in manifest.hooks:
+        return every
+    if "build_body" not in manifest.hooks:
+        return set()
+    listed = getattr(_module(manifest), "BUILT", None)
+    return every if listed is None else set(listed) & every
+
+
 def shaped(manifest: Manifest) -> set[str]:
     """The actions whose answers the connector's `shape` hook changes (its module's `SHAPED`)."""
     if "shape" not in manifest.hooks:
         return set()
-    module = registered.get(manifest.id) or importlib.import_module(f"{__name__}.{manifest.id}")
-    return set(getattr(module, "SHAPED", ()))
+    return set(getattr(_module(manifest), "SHAPED", ()))
