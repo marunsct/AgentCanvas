@@ -54,6 +54,28 @@ END
 $$;
 
 --
+-- Name: audit_purge_org(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_purge_org(p_org text) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+    v_rows integer;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.organization WHERE id = p_org AND deleted_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'audit_purge_org: organisation % is not deleted', p_org;
+    END IF;
+    DELETE FROM public.audit_log
+        WHERE org_id = p_org AND action NOT IN ('delete_organization', 'purge_organization');
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    DELETE FROM public.audit_anchor WHERE org_id = p_org;
+    RETURN v_rows;
+END
+$$;
+
+--
 -- Name: a2a_reply; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1446,7 +1468,10 @@ CREATE TABLE public.trigger (
     last_run_id character varying,
     last_error text,
     failures integer DEFAULT 0 NOT NULL,
-    CONSTRAINT trigger_kind CHECK ((kind = ANY (ARRAY['webhook'::text, 'cron'::text])))
+    listen_until timestamp with time zone,
+    sample_enc text,
+    sample_at timestamp with time zone,
+    CONSTRAINT trigger_kind CHECK ((kind = ANY (ARRAY['webhook'::text, 'cron'::text, 'email'::text, 'form'::text, 'channel'::text, 'app'::text])))
 );
 
 ALTER TABLE ONLY public.trigger FORCE ROW LEVEL SECURITY;
@@ -2634,6 +2659,12 @@ CREATE INDEX knowledge_chunk_tsv ON public.knowledge_chunk USING gin (tsv);
 --
 
 CREATE INDEX matura_role_grant_subject ON public.matura_role_grant USING btree (tenant_id, subject_id) WHERE (status = 'active'::text);
+
+--
+-- Name: membership_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX membership_user_idx ON public.membership USING btree (user_id);
 
 --
 -- Name: model_spend_hour_idx; Type: INDEX; Schema: public; Owner: -
