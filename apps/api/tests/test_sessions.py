@@ -144,6 +144,11 @@ def test_cookie_mode_needs_oidc_and_a_confidential_client():
         check_auth_settings(Settings(env="dev", auth_mode="oidc", session_mode="cookie", oidc_client_id="c", **strong))
     check_auth_settings(Settings(env="dev", auth_mode="oidc", session_mode="cookie", oidc_client_id="c",
                                  oidc_client_secret="x", **strong))  # fmt: skip
+    cookie = {"auth_mode": "oidc", "session_mode": "cookie", "oidc_client_id": "c", "oidc_client_secret": "x",
+              "allow_unisolated_scripts": True, **strong}  # fmt: skip
+    with pytest.raises(RuntimeError, match="PUBLIC_URL on https"):
+        check_auth_settings(Settings(env="prod", public_url="http://canvas.example.com", **cookie))
+    check_auth_settings(Settings(env="prod", public_url="https://canvas.example.com", **cookie))
 
 
 async def test_sign_in_sets_an_httponly_cookie_and_the_browser_never_sees_a_token(app, idp):

@@ -59,6 +59,12 @@ def check_auth_settings(settings: Settings) -> None:
             "AGENTCANVAS_SESSION_MODE=cookie signs people in as a confidential client: set AGENTCANVAS_OIDC_CLIENT_ID "
             "and AGENTCANVAS_OIDC_CLIENT_SECRET (a client whose redirect URI is <public URL>/api/v1/auth/callback)"
         )
+    web = (settings.public_url or next(iter(settings.cors_origins), "")).rstrip("/")
+    if settings.session_mode == "cookie" and settings.env in ("staging", "prod") and not web.startswith("https://"):
+        raise RuntimeError(
+            "AGENTCANVAS_SESSION_MODE=cookie in staging or prod needs AGENTCANVAS_PUBLIC_URL on https: the session "
+            "cookie is Secure only there"
+        )
     if settings.auth_mode == "matura" and settings.matura_url and not settings.matura_client_secret:
         raise RuntimeError("AGENTCANVAS_MATURA_URL needs AGENTCANVAS_MATURA_CLIENT_SECRET to read the change feed")
     production = settings.env in ("staging", "prod") or settings.edition == "hosted"
