@@ -39,6 +39,27 @@ MAX_STEPS = 16  # model calls per turn
 HISTORY = 24  # earlier messages sent with each turn
 MAX_ERROR = 300
 MAX_WORKFLOW_CHARS = 30_000  # of the workflow JSON in each turn's context
+MAX_RETRIES = 3  # replies per turn sent back for another try: empty, or with tool calls whose arguments are not JSON
+NUDGE_EMPTY = "(Your last reply was empty. Answer the person in plain words, or call one of your tools.)"
+EMPTY_REPLY = (
+    "the model sent an empty reply (no text and no tool call); try again, or choose a stronger model in the "
+    "Copilot's model menu"
+)
+BAD_CALLS = (
+    "the model kept sending tool calls whose arguments are not valid JSON; try again, or choose a stronger model "
+    "in the Copilot's model menu"
+)
+
+
+def bad_arguments(call: dict[str, Any]) -> str:
+    """What the model is told about a tool call whose arguments could not be read, so it sends the call again."""
+    why = f" ({call['error'][:200]})" if call.get("error") else ""
+    began = str(call.get("args") or "")[:300]
+    return (
+        f"not run: the arguments of this call were not valid JSON{why}. Send the call again with its arguments as "
+        f"one JSON object (double quotes, no comments, no trailing commas). They began: {began}"
+    )
+
 
 ROLE = """You are the AgentCanvas Copilot. You help one person build, change and understand the AI workflow open \
 in their editor. You know the product from the guide, block catalog and templates below; check details with your \
@@ -257,6 +278,7 @@ class CopilotTurn:
     async def _steps(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], allowed: list[str], said: list[str]
     ) -> AsyncIterator[dict[str, Any]]:
+        retries = 0  # replies sent back for another try: empty, or with tool calls that could not be read
         try:
             for step in range(MAX_STEPS):
                 if self._over_cap():
@@ -268,10 +290,30 @@ class CopilotTurn:
                 if reply["content"].strip():
                     said.append(reply["content"].strip())
                     yield {"type": "text", "text": reply["content"].strip()}
-                calls = reply["tool_calls"]
-                if not calls:
+                calls, invalid = reply["tool_calls"], list(reply.get("invalid_tool_calls") or [])
+                if not calls and not invalid:
+                    if said:
+                        break
+                    # nothing said and nothing called (a weak or local model can do this): ask once more, then say so
+                    retries += 1
+                    if retries > MAX_RETRIES:
+                        yield {"type": "error", "message": EMPTY_REPLY}
+                        break
+                    messages.append({"role": "user", "content": NUDGE_EMPTY})
+                    continue
+                if invalid:
+                    retries += 1
+                unreadable = [{"id": c["id"], "name": c["name"] or "unknown_tool", "args": {}} for c in invalid]
+                answered = [*calls, *unreadable]
+                messages.append({"role": "assistant", "content": reply["content"], "tool_calls": answered})
+                for c in invalid:  # every call gets an answer, or the next model call fails
+                    refused = {"ok": False, "error": bad_arguments(c)}
+                    messages.append({"role": "tool", "tool_call_id": c["id"], "content": result_text(refused)})
+                    yield {"type": "tool", "name": c["name"] or "unknown_tool", "ok": False,
+                           "error": "its arguments were not valid JSON", "summary": None}  # fmt: skip
+                if retries > MAX_RETRIES:
+                    yield {"type": "error", "message": BAD_CALLS}
                     break
-                messages.append({"role": "assistant", "content": reply["content"], "tool_calls": calls})
                 for i, call in enumerate(calls):
                     if i >= MAX_CALLS_PER_REPLY:  # every call still gets an answer, or the next model call fails
                         refused = {"ok": False, "error": TOO_MANY_CALLS}

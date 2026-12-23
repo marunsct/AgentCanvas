@@ -158,7 +158,9 @@ class ModelService(Protocol):
         `messages` are framework-neutral: {"role": "system"|"user"|"assistant"|"tool", "content": str} plus
         `tool_calls` [{"id", "name", "args"}] on assistant turns and `tool_call_id` on tool turns; a system
         message may set `"cache": true` to ask providers that support it to cache that prefix. `tools` are
-        {"name", "description", "parameters" (JSON schema)}. Returns {"content": str, "tool_calls": [...]}."""
+        {"name", "description", "parameters" (JSON schema)}. Returns {"content": str, "tool_calls": [...],
+        "invalid_tool_calls": [{"id", "name", "args" (the raw text), "error"}]}: calls whose arguments could not be
+        parsed, which the caller answers with an error so the model can send them again."""
         ...
 
     def stream(

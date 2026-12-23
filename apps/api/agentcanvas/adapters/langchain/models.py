@@ -84,7 +84,18 @@ class LangChainModels:
             {"id": c.get("id") or f"call_{i}", "name": c["name"], "args": c.get("args") or {}}
             for i, c in enumerate(getattr(reply, "tool_calls", None) or [])
         ]
-        return {"content": str(content or ""), "tool_calls": calls}
+        # calls whose arguments are not valid JSON (weak and local models send them): the provider integration
+        # keeps them apart, and a caller that never read them ended the turn as if the model had said nothing
+        invalid = [
+            {
+                "id": c.get("id") or f"call_invalid_{i}",
+                "name": c.get("name") or "",
+                "args": str(c.get("args") or ""),
+                "error": str(c.get("error") or ""),
+            }
+            for i, c in enumerate(getattr(reply, "invalid_tool_calls", None) or [])
+        ]
+        return {"content": str(content or ""), "tool_calls": calls, "invalid_tool_calls": invalid}
 
     async def stream(
         self,
