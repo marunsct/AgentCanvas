@@ -18,6 +18,7 @@ from agentcanvas.db.models import Run, Trigger
 from agentcanvas.errors import InvalidInput
 from agentcanvas.expr import ExpressionError
 from agentcanvas.services import webhook_auth
+from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.triggers import (
     MINUTE,
     Cron,
@@ -25,8 +26,11 @@ from agentcanvas.services.triggers import (
     TriggerPatch,
     TriggerService,
     map_input,
+    mark_skipped,
+    note_skipped,
     public_headers,
     sample_of,
+    skipped,
     zone,
 )
 
@@ -256,6 +260,11 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
     try:
         wf, kw = await s.target(trig)
         h = await request.app.state.runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
+    except RunsHeld as exc:  # an admin holds new runs: the delivery is answered and skipped, not failed (SEC-10)
+        await s.release_delivery(claim)  # the same delivery sent again after the hold starts its run
+        await mark_skipped(request.app.state.db, trig.id, skipped(exc))
+        await note_skipped(request.app.state.db, trig, {})
+        return {"run_id": None, "thread_id": None, "skipped": exc.detail}
     except Exception:
         await s.release_delivery(claim)
         raise
