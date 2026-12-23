@@ -13,12 +13,15 @@ from pathlib import Path
 
 import httpx
 import pytest
+from connector_kit import cclient, connect, enable, provider_for, settings  # noqa: F401 - fixtures
+from sqlalchemy import select
 
 from agentcanvas.connectors import executor, hooks
 from agentcanvas.connectors import lower as lowering
 from agentcanvas.connectors.executor import Calls, Credential
 from agentcanvas.connectors.hooks import gmail, google_drive, google_sheets, jira
 from agentcanvas.connectors.manifest import builtin
+from agentcanvas.db.models import OAuthClient
 from agentcanvas.errors import InvalidInput
 
 DOCS = Path(__file__).parents[3] / "docs" / "user-guide" / "connectors"
@@ -239,3 +242,14 @@ def test_every_connector_has_a_user_guide_page_with_its_set_up_and_scopes(cid):
     for scope in m.scopes():
         assert scope in text, f"{cid}: the page does not list the scope {scope}"
     assert cid in (DOCS / "index.md").read_text()
+
+
+async def test_one_google_client_serves_gmail_sheets_and_drive(app, cclient, monkeypatch):  # noqa: F811
+    for cid in ("gmail", "google_sheets", "google_drive"):
+        await enable(cclient, cid)
+    async with app.state.db.sessionmaker() as s:
+        row = await s.scalar(select(OAuthClient).where(OAuthClient.issuer == "https://accounts.google.com"))
+    assert row is not None
+    assert row.resources == ["connector:gmail", "connector:google_drive", "connector:google_sheets"]
+    for cid in ("gmail", "google_sheets", "google_drive"):  # each signs in with it
+        await connect(cclient, provider_for(monkeypatch, cid), cid, service=True)

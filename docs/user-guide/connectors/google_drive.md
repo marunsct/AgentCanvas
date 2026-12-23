@@ -37,8 +37,9 @@ Scopes it asks for when someone connects:
    (e.g. `https://canvas.example.com/oauth/callback`; the address is `AGENTCANVAS_PUBLIC_URL`, and **Settings › Connectors** shows it).
 5. Copy the client ID and client secret into **Settings › Connectors › Google Drive**, switch it on and save.
 
-The same Google client can serve Gmail, Google Sheets and Google Drive: switch on each API in step 2, add each
-connector's scopes in step 3, and enter the client ID and secret on each connector's page (each keeps its own copy).
+Use **one** Google client for Gmail, Google Sheets and Google Drive: switch on each API in step 2, add each
+connector's scopes in step 3, and enter the same client ID and secret on each connector's page. An organisation keeps
+one client per sign-in server, so entering a different client on one Google connector replaces it for the others.
 AgentCanvas asks Google for offline access, so a connection keeps working after the first hour; it renews its token
 by itself.
 
