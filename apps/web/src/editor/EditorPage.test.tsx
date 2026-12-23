@@ -62,3 +62,13 @@ describe("EditorPage loading (W-5)", () => {
     expect(screen.queryByText(/Could not load workflow/)).toBeNull();
   });
 });
+
+describe("SaveState", () => {
+  it("says the edits are not saved and will be sent again while the server cannot be reached", async () => {
+    const { SaveState } = await import("./EditorPage");
+    render(<SaveState saving unsaved={null} retrying="Your edits are kept in this tab: the server could not be reached." />);
+    const badge = screen.getByTestId("save-state");
+    expect(badge.textContent).toBe("Not saved — retrying"); // not "Saving…" for ever, and never "Edit rejected"
+    expect(badge.getAttribute("title")).toMatch(/kept in this tab/);
+  });
+});

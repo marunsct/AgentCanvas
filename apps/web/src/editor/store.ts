@@ -4,7 +4,8 @@
  * Edits are commands: applied locally at once (optimistic), queued, and sent to
  * `POST /v1/workflows/{id}/commands` with `If-Match`. The server answer is authoritative: it carries the
  * new version, the validated IR, diagnostics and the inverse batch (used for undo). On 409 the editor
- * reloads and tells the user (build-guide/06 §2, ticket M2-T3).
+ * reloads and tells the user (build-guide/06 §2, ticket M2-T3). Only a 4xx answer refuses an edit: a request that
+ * never got one (no network, a 5xx, no answer in time) keeps the batch queued and is sent again with backoff.
  */
 import { create } from "zustand";
 import { ApiError, apiFetch } from "../api/client";
@@ -40,6 +41,7 @@ export interface EditorState {
   redoStack: Command[][];
   notice: Notice | null;
   unsaved: string | null; // why the last edit is not on the server (refused, or no longer fits); null once a save lands
+  retrying: string | null; // why the queued edits did not reach the server (offline, 5xx, no answer); sent again soon
   connectHint: string | null;
   focusNode: ((id: string) => void) | null;
   tidy: (() => Promise<void>) | null;
@@ -79,6 +81,30 @@ let layoutDirty: Layout = {};
 const historyMode: { next: "push" | "undo" | "redo" } = { next: "push" };
 const savedVersion = new Map<string, number>(); // workflow id -> version after its last saved batch
 let loadSeq = 0; // the latest load(): an earlier one that answers later (A -> B, A slower) is ignored
+/** A batch the server never answered, at the head of `pending`: it is sent again alone, with its undo/redo mode. */
+let stalled: { count: number; mode: "push" | "undo" | "redo" } | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryAttempt = 0;
+
+/** How long to wait before sending a batch again after the `attempt`-th failure in a row: 1 s, 2 s, 4 s … 30 s. */
+export function retryDelay(attempt: number): number {
+  return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1));
+}
+
+/**
+ * Whether a failed commands request refused the edits (the server answered 4xx) rather than never reaching an
+ * answer: a network error, a 5xx, a timeout (status 0), 408 or 429. Only a refusal may drop them.
+ */
+export function isRefusal(e: unknown): boolean {
+  return e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+}
+
+function clearRetry() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  stalled = null;
+  retryAttempt = 0;
+}
 
 /** Edits not yet on the server (queued, waiting for the debounce, or in flight). */
 export function hasUnsavedEdits(): boolean {
@@ -110,11 +136,18 @@ if (typeof window !== "undefined") {
     e.preventDefault();
     e.returnValue = "";
   });
+  // back online: send what is waiting at once rather than at the end of the backoff
+  window.addEventListener("online", () => {
+    if (!retryTimer) return;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    void useEditor.getState().flush();
+  });
 }
 
 const initial = {
   workflowId: null, wf: null, version: 0, irHash: "", layout: {}, diagnostics: [], selected: null, pending: [],
-  inflight: false, undoStack: [], redoStack: [], notice: null, unsaved: null as string | null, connectHint: null, focusNode: null, tidy: null,
+  inflight: false, undoStack: [], redoStack: [], notice: null, unsaved: null as string | null, retrying: null as string | null, connectHint: null, focusNode: null, tidy: null,
   breakpoints: [] as string[], pins: {} as Record<string, Record<string, unknown>>, mocks: {} as Record<string, unknown[]>,
   drill: [] as string[], group: null, frame: null as (() => void) | null,
 };
@@ -171,16 +204,24 @@ export function describeRefused(batch: Command[], message: string): string {
 /** Send the queued edits as one commands request. */
 async function save(workflowId: string): Promise<void> {
   const get = useEditor.getState, set = useEditor.setState;
-  const { pending: batch, version } = get();
-  const mode = historyMode.next;
-  historyMode.next = "push";
-  set({ pending: [], inflight: true });
+  const { pending, version } = get();
+  // a batch sent again goes alone, with the mode it had; edits typed since follow in the next request
+  const count = stalled ? Math.min(stalled.count, pending.length) : pending.length;
+  const batch = pending.slice(0, count);
+  const mode = stalled ? stalled.mode : historyMode.next;
+  if (!stalled) historyMode.next = "push";
+  stalled = null;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  set({ pending: pending.slice(count), inflight: true });
   try {
     const res = await apiFetch<CommandResult>(`/workflows/${workflowId}/commands`, {
       method: "POST", json: { commands: batch }, version,
     });
     savedVersion.set(workflowId, res.version);
     if (get().workflowId !== workflowId) return; // another workflow was opened meanwhile
+    retryAttempt = 0;
+    set({ retrying: null });
     const rest = get().pending; // edits made while the request was in flight are re-applied on top
     const { undoStack, redoStack } = get();
     set({
@@ -194,6 +235,28 @@ async function save(workflowId: string): Promise<void> {
     });
   } catch (e) {
     if (get().workflowId !== workflowId) return;
+    if (!isRefusal(e)) {
+      // the server never answered: the edits are still only here. Put the batch back at the head of the queue (the
+      // canvas already shows it) and send it again later; this used to drop it as "Edit rejected"
+      stalled = { count: batch.length, mode };
+      retryAttempt += 1;
+      const wait = retryDelay(retryAttempt);
+      const reason = !(e instanceof ApiError) ? "the server could not be reached"
+        : e.status ? `the server answered ${e.status}` : "the server did not answer in time";
+      set({
+        pending: [...batch, ...get().pending],
+        retrying: `Your edits are kept in this tab: ${reason} (${(e as Error).message}). Trying again in ${Math.round(wait / 1000)} s.`,
+      });
+      if (flushTimer) clearTimeout(flushTimer);
+      flushTimer = null;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void get().flush();
+      }, wait);
+      return;
+    }
+    retryAttempt = 0;
+    set({ retrying: null });
     const conflict = e instanceof ApiError && e.status === 409;
     // the edits not on the server: on a conflict the whole batch; on a refusal the edits typed after it (a refusal
     // used to drop those too)
@@ -281,6 +344,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     }
     layoutDirty = {};
     loadSeq++; // a load still on its way is for the workflow left behind
+    clearRetry();
     set({ ...initial });
   },
 
@@ -288,13 +352,14 @@ export const useEditor = create<EditorState>((set, get) => ({
     const seq = ++loadSeq;
     const out = await apiFetch<WorkflowOut>(`/workflows/${id}`);
     if (seq !== loadSeq) return;
+    if (!opts.keepEdits) clearRetry();
     // the editor reads blocks, models and settings of the app's project: open another project's workflow in it
     if (out.project_id !== PROJECT_ID && followProject(out.project_id)) return;
     const { workflowId, version, undoStack, redoStack } = get();
     const same = workflowId === id && version === out.version; // a reload after a refused edit keeps the history
     set({
       workflowId: id, wf: normalize(out.ir), version: out.version, irHash: out.ir_hash, layout: out.layout ?? {},
-      diagnostics: out.diagnostics, ...(opts.keepEdits ? {} : { pending: [], inflight: false, unsaved: null }), breakpoints: loadBreakpoints(id),
+      diagnostics: out.diagnostics, ...(opts.keepEdits ? {} : { pending: [], inflight: false, unsaved: null, retrying: null }), breakpoints: loadBreakpoints(id),
       pins: loadLocal(pinKey(id), {}), mocks: loadLocal(mockKey(id), {}), drill: [],
       // inverses from another version no longer apply
       undoStack: same ? undoStack : [], redoStack: same ? redoStack : [],
@@ -322,7 +387,8 @@ export const useEditor = create<EditorState>((set, get) => ({
     }
     historyMode.next = opts.history ?? "push";
     if (flushTimer) clearTimeout(flushTimer);
-    flushTimer = setTimeout(() => void get().flush(), opts.debounceMs ?? 0);
+    // while a batch waits to be sent again, new edits wait with it (the retry sends them after it)
+    flushTimer = retryTimer ? null : setTimeout(() => void get().flush(), opts.debounceMs ?? 0);
   },
 
   flush: async () => {
@@ -333,7 +399,7 @@ export const useEditor = create<EditorState>((set, get) => ({
       saving = null;
     });
     await saving;
-    if (get().pending.length) await get().flush(); // edits made meanwhile
+    if (get().pending.length && !retryTimer) await get().flush(); // edits made meanwhile (not after a failed send)
   },
 
   // queued edits land first, then the step (history stays linear); a press while saving used to be ignored

@@ -37,8 +37,10 @@ import { PersonMenu } from "../app/AppShell";
 
 type Tab = "inspect" | "copilot" | "run" | "tests" | "versions" | "code";
 
-/** The topbar's save state: "Saving…", "Saved", or "Not saved" with the reason after the server refused an edit. */
-export function SaveState({ saving, unsaved }: { saving: boolean; unsaved: string | null }) {
+/** The topbar's save state: "Saving…", "Saved", "Not saved — retrying" while the server cannot be reached, or "Not
+ * saved" with the reason after the server refused an edit. */
+export function SaveState({ saving, unsaved, retrying = null }: { saving: boolean; unsaved: string | null; retrying?: string | null }) {
+  if (retrying) return <span className="save-state unsaved" title={retrying} data-testid="save-state" role="status">Not saved — retrying</span>;
   if (saving) return <span className="save-state saving">Saving…</span>;
   if (unsaved) return <span className="save-state unsaved" title={unsaved} data-testid="save-state">Not saved</span>;
   return <span className="save-state" data-testid="save-state">Saved</span>;
@@ -53,6 +55,7 @@ export function EditorPage() {
   const notice = useEditor((s) => s.notice);
   const saving = useEditor((s) => s.pending.length > 0 || s.inflight);
   const unsaved = useEditor((s) => s.unsaved);
+  const retrying = useEditor((s) => s.retrying);
   const [tab, setTab] = useState<Tab>("inspect");
   const [error, setError] = useState<string | null>(null);
   const nodeTypes = useNodeTypes();
@@ -139,7 +142,7 @@ export function EditorPage() {
         <Link to="/" className="brand">AgentCanvas</Link>
         <span className="crumb" title={wf.name}>/ {wf.name}</span>
         {canBuild
-          ? <SaveState saving={saving} unsaved={unsaved} />
+          ? <SaveState saving={saving} unsaved={unsaved} retrying={retrying} />
           : <span className="save-state" data-testid="view-only" title={`your role is ${role}`}>View only</span>}
         <FrameworkBadges />
         <PresenceBar />
