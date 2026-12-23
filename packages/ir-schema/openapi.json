@@ -18810,6 +18810,19 @@
             "description": "cron: why its last run could not start, if it failed",
             "title": "Last Error"
           },
+          "last_fired": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cron: the minute (UTC) it last fired for",
+            "title": "Last Fired"
+          },
           "last_run_id": {
             "anyOf": [
               {
@@ -18821,6 +18834,27 @@
             ],
             "description": "cron: the run it last started",
             "title": "Last Run Id"
+          },
+          "last_run_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cron: the status of the run it last started",
+            "title": "Last Run Status"
+          },
+          "next_runs": {
+            "description": "cron: the next three times (UTC) its schedule fires, whether or not it is on",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Next Runs",
+            "type": "array"
           },
           "secret": {
             "anyOf": [
@@ -18950,6 +18984,19 @@
             "description": "cron: why its last run could not start, if it failed",
             "title": "Last Error"
           },
+          "last_fired": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cron: the minute (UTC) it last fired for",
+            "title": "Last Fired"
+          },
           "last_run_id": {
             "anyOf": [
               {
@@ -18961,6 +19008,27 @@
             ],
             "description": "cron: the run it last started",
             "title": "Last Run Id"
+          },
+          "last_run_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "cron: the status of the run it last started",
+            "title": "Last Run Status"
+          },
+          "next_runs": {
+            "description": "cron: the next three times (UTC) its schedule fires, whether or not it is on",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Next Runs",
+            "type": "array"
           },
           "url": {
             "anyOf": [
