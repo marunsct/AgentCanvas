@@ -840,3 +840,35 @@ def test_the_api_can_run_as_a_service_account_with_a_cloud_identity():
     existing = render("api.serviceAccount.name=bedrock-caller")
     assert pod_spec(existing, "-api")["serviceAccountName"] == "bedrock-caller"
     assert not find(existing, "ServiceAccount", "-api")
+
+
+def test_every_make_target_is_phony():
+    makefile = (ROOT / "Makefile").read_text()
+    targets = set(re.findall(r"^([a-z0-9][a-z0-9-]*):", makefile, re.M))
+    phony = set(re.search(r"^\.PHONY:((?:.*\\\n)*.*)$", makefile, re.M)[1].replace("\\\n", " ").split())  # type: ignore[index]
+    assert targets - phony == set() and phony - targets == set()
+    assert {"docker-matura-logs", "backup", "restore", "docker-doctor"} <= targets
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make is not installed")
+@pytest.mark.parametrize(
+    ("given", "local", "frameworks", "mastra"),
+    [
+        ({}, "", "all", "true"),
+        ({}, 'FRAMEWORKS="crewai,agno"\n', "crewai,agno", "false"),  # infra/.env.local is respected
+        ({"FRAMEWORKS": "mastra"}, "FRAMEWORKS=crewai\n", "mastra", "true"),  # the command line still wins
+    ],
+)
+def test_make_docker_up_takes_the_frameworks_from_the_local_settings(tmp_path, given, local, frameworks, mastra):
+    """`make docker-up` exported FRAMEWORKS=all, and the shell's environment wins over --env-file in compose, so a
+    FRAMEWORKS in infra/.env.local was never used."""
+    (tmp_path / "infra").mkdir()
+    (tmp_path / "Makefile").write_text((ROOT / "Makefile").read_text())
+    if local:
+        (tmp_path / "infra" / ".env.local").write_text(f"WEB_PORT=7788\n{local}")
+    env = {k: v for k, v in os.environ.items() if k not in ("FRAMEWORKS", "MAKEFLAGS", "MFLAGS")}
+    args = ["make", "-s", "-n", "docker-up", *(f"{k}={v}" for k, v in given.items())]
+    done = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert f'FRAMEWORKS="{frameworks}"' in done.stdout and f"WITH_MASTRA={mastra}" in done.stdout
+    assert "port web 8080" in done.stdout  # the address it prints is the port Docker published

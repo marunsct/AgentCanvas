@@ -371,7 +371,8 @@ With Matura already running locally through its own Compose file, with real sign
 3. Create an organisation in Matura and, as its owner, enable AgentCanvas under **App access**.
 4. `make docker-matura`, then open http://localhost:7777.
 
-`make docker-matura-down` stops it and keeps its data, which is separate from that of `make docker-up`.
+`make docker-matura-logs` follows its logs; `make docker-matura-down` stops it and keeps its data, which is separate
+from that of `make docker-up`.
 
 #### When access ends
 

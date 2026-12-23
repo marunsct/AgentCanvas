@@ -38,6 +38,8 @@ make docker-up FRAMEWORKS="crewai mastra"      # only these, next to LangGraph a
 make docker-up FRAMEWORKS=none                 # LangGraph and the OpenAI Agents SDK only
 ```
 
+To keep a choice, put it in `infra/.env.local` (`FRAMEWORKS=crewai,mastra`); one given on the command line wins.
+
 An image built before this default (v0.26.2 and earlier) has none of them: run `make docker-up` again to rebuild it.
 
 The workflow's **Framework** setting says when its framework is not set up on the server, and what to run.
@@ -57,9 +59,12 @@ Models on your own computer are reached from inside Docker through `host.docker.
 
 | Command | Does |
 |---|---|
-| `make docker-up` | build and start (again) |
+| `make docker-up` | build and start (again); it prints the address the web app answers on |
 | `make docker-logs` | follow the logs |
+| `make docker-doctor` | check what the app's settings name: database, sandbox, egress proxy, your models |
 | `make docker-down` | stop; your workflows and keys stay in Docker volumes |
+| `make backup` / `make restore DUMP=backups/<file>.dump` | back up into `backups/` / put a backup back (it replaces the data) |
+| `make docker-dumps` | copy the dumps taken before each start's migrations into `backups/` |
 | `docker compose -f infra/compose.local.yml down -v` | stop and delete all data |
 
 Optional settings (another port with `WEB_PORT`, server-wide provider keys) go in `infra/.env.local`: copy

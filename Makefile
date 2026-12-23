@@ -1,5 +1,8 @@
 # AgentCanvas monorepo tasks. Run `make help`.
-.PHONY: help setup crewai framework mastra infra dev-api dev-fake dev-web docker-up docker-down docker-logs ci ci-full hooks test test-api test-web e2e copilot-evals screenshots demo framework-versions framework-bump lint fmt schema check docs
+.PHONY: help setup crewai framework mastra infra dev-api dev-fake dev-web docker-up docker-matura docker-matura-down \
+  docker-matura-logs docker-matura-backup docker-matura-restore docker-down docker-logs docker-doctor backup restore \
+  docker-dumps test test-api test-web e2e copilot-evals framework-versions framework-bump screenshots demo lint fmt \
+  schema migrate check ci ci-full hooks docs
 
 help:       ## show targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -33,20 +36,31 @@ dev-web:    ## web app on http://localhost:5173
 	cd apps/web && pnpm dev
 
 comma := ,
-docker-up:  ## the whole app in Docker on http://localhost:7777 (builds the images) with every framework; FRAMEWORKS=none (or ids) for fewer
-	GIT_SHA="$$(git rev-parse HEAD 2>/dev/null)" FRAMEWORKS="$(or $(FRAMEWORKS),all)" WITH_MASTRA=$(if $(filter all mastra,$(subst $(comma), ,$(or $(FRAMEWORKS),all))),true,false) \
-	  docker compose -f infra/compose.local.yml $(if $(wildcard infra/.env.local),--env-file infra/.env.local) up -d --build --wait
-	@echo "AgentCanvas is running on http://localhost:$${WEB_PORT:-7777}"
+LOCAL_COMPOSE = docker compose -f infra/compose.local.yml $(if $(wildcard infra/.env.local),--env-file infra/.env.local)
+# a value in infra/.env.local, quotes taken off: the shell's environment would win over the file in compose, so
+# `make docker-up` passes FRAMEWORKS on only when it comes from the command line, the environment or this file
+local_env = $(shell sed -n 's/^$(1)=//p' infra/.env.local 2>/dev/null | tail -n 1 | sed 's/^"\(.*\)"$$/\1/')
+DOCKER_FRAMEWORKS = $(or $(FRAMEWORKS),$(call local_env,FRAMEWORKS),all)
+# where the web app answers: the port Docker actually published (WEB_PORT, WEB_BIND)
+web_address = $$($(1) port web 8080 2>/dev/null | head -n 1 | sed 's/^0\.0\.0\.0:/localhost:/; s/^127\.0\.0\.1:/localhost:/')
+docker-up:  ## the whole app in Docker on http://localhost:7777 (builds the images) with every framework; FRAMEWORKS=none (or ids, here or in infra/.env.local) for fewer
+	GIT_SHA="$$(git rev-parse HEAD 2>/dev/null)" FRAMEWORKS="$(DOCKER_FRAMEWORKS)" \
+	  WITH_MASTRA=$(if $(filter all mastra,$(subst $(comma), ,$(DOCKER_FRAMEWORKS))),true,false) \
+	  $(LOCAL_COMPOSE) up -d --build --wait
+	@echo "AgentCanvas is running on http://$(call web_address,$(LOCAL_COMPOSE))"
 
 MATURA_COMPOSE = docker compose -p agentcanvas-matura -f infra/compose.local.yml -f infra/compose.matura.yml \
   --env-file infra/.env.matura
 docker-matura: ## the app in Docker, signing in through a Matura on this computer (needs infra/.env.matura)
 	@test -f infra/.env.matura || { echo "copy infra/.env.matura.example to infra/.env.matura and fill it in"; exit 1; }
 	GIT_SHA="$$(git rev-parse HEAD 2>/dev/null)" $(MATURA_COMPOSE) up -d --build --wait
-	@echo "AgentCanvas is running on http://localhost:7777"
+	@echo "AgentCanvas is running on http://$(call web_address,$(MATURA_COMPOSE))"
 
 docker-matura-down: ## stop it (your data stays)
 	$(MATURA_COMPOSE) down
+
+docker-matura-logs: ## follow its logs
+	$(MATURA_COMPOSE) logs -f
 
 docker-matura-backup: ## back up the Docker app with Matura into backups/ (as make backup, BACKUP= too)
 	@mkdir -p backups
@@ -57,12 +71,14 @@ docker-matura-restore: ## replace its data with a backup: make docker-matura-res
 	COMPOSE="$(MATURA_COMPOSE)" infra/scripts/restore.sh "$(DUMP)"
 
 docker-down: ## stop the Docker app (your data stays; add -v to the compose command to delete it)
-	docker compose -f infra/compose.local.yml down
+	$(LOCAL_COMPOSE) down
 
 docker-logs: ## follow the Docker app's logs
-	docker compose -f infra/compose.local.yml logs -f
+	$(LOCAL_COMPOSE) logs -f
 
-LOCAL_COMPOSE = docker compose -f infra/compose.local.yml $(if $(wildcard infra/.env.local),--env-file infra/.env.local)
+docker-doctor: ## check what the running Docker app's settings name: database, sandbox, egress, models (agentcanvas.doctor)
+	$(LOCAL_COMPOSE) exec api python -m agentcanvas.doctor
+
 STAMP = $(shell date -u +%Y%m%dT%H%M%SZ)
 backup:     ## back up the Docker app (database, workspaces, a manifest) into backups/; BACKUP=backups/<name>.dump to choose
 	@mkdir -p backups
