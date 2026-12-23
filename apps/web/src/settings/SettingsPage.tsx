@@ -14,6 +14,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { About } from "./About";
 import { ApiTokens } from "./ApiTokens";
 import { ConnectionsSettings } from "./ConnectionsSettings";
+import { ConnectorsSettings } from "./ConnectorsSettings";
 import { ModelDefaults } from "./ModelDefaults";
 import { NotificationSettings } from "./NotificationSettings";
 import { OrgWebhooks } from "./OrgWebhooks";
@@ -53,6 +54,7 @@ export const SECTIONS: Section[] = [
   { id: "security", group: "Organisation", label: "Security", render: () => <OrgSecurity /> },
   { id: "members", group: "Organisation", label: "Members", render: () => <MembersPage /> },
   { id: "policies", group: "Organisation", label: "Policies", render: () => <PoliciesPage /> },
+  { id: "connectors", group: "Organisation", label: "Connectors", render: () => <ConnectorsSettings /> },
   { id: "notifications", group: "Organisation", label: "Notifications", read: "admin", render: () => <NotificationSettings /> },
   { id: "event-webhooks", group: "Organisation", label: "Event webhooks", read: "admin", render: () => <OrgWebhooks /> },
   { id: "spending", group: "Organisation", label: "Spending", read: "admin", render: () => <><SpendingCaps /><SpendingSettings /></> },
