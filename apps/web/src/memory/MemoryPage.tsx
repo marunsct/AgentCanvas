@@ -9,11 +9,13 @@ import { PageHeader } from "../ui/PageHeader";
 import { useCan } from "../api/session";
 import { ago, exact } from "../ui/time";
 import { EmptyState } from "../ui/EmptyState";
+import { useDebounced } from "../ui/useDebounced";
 import { Brain } from "lucide-react";
 
 
 
 const qs = (params: Record<string, string>) => new URLSearchParams(params).toString();
+export const SEARCH_DELAY_MS = 300;
 
 export function MemoryPage() {
   const qc = useQueryClient();
@@ -23,9 +25,10 @@ export function MemoryPage() {
   const [search, setSearch] = useState("");
   const spaces = useQuery({ queryKey: ["memory", "namespaces"], queryFn: () => apiFetch<Namespace[]>("/memory/namespaces") });
   const current = selected ?? spaces.data?.[0]?.namespace ?? null;
+  const q = useDebounced(search.trim(), SEARCH_DELAY_MS); // one search when the typing pauses, not one per key
   const items = useQuery({
-    queryKey: ["memory", "items", current, search],
-    queryFn: () => apiFetch<MemoryItem[]>(`/memory/items?${qs({ namespace: current!, ...(search ? { q: search } : {}) })}`),
+    queryKey: ["memory", "items", current, q],
+    queryFn: () => apiFetch<MemoryItem[]>(`/memory/items?${qs({ namespace: current!, ...(q ? { q } : {}) })}`),
     enabled: Boolean(current),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["memory"] });
