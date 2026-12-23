@@ -820,6 +820,10 @@ class Secret(Base):
 
 
 class Connection(Base):
+    """An action connection of a project (HELP-1a, services/actions.py): where a flow step that acts sends from, e.g.
+    an SMTP server (`kind` "smtp") or how to sign in to a web API ("http_auth"). `config` holds what may be shown;
+    the secret part (a password, a token) is in `secret_enc`, encrypted with the organisation's data key."""
+
     __tablename__ = "connection"
     __table_args__ = (UniqueConstraint("project_id", "name"),)
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -827,6 +831,15 @@ class Connection(Base):
     kind: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     config: Mapped[dict[str, Any]]
+    secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)  # encrypted JSON {field: value}
+    # untested | ok | failed: how its last test went (`status_detail` says why it failed)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'untested'"), default="untested")
+    status_detail: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
 
 
 class Dataset(Base):

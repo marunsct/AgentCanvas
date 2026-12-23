@@ -8,6 +8,7 @@ import type { NodeManifest } from "../api/types";
 import { routeEdgeChanges } from "../canvas/connect";
 import { useEditor } from "../editor/store";
 import type { IRNode, IRResource } from "../ir/model";
+import { KeyValuesField } from "./ActionFields";
 import { ConnectorActionsField, ConnectorArgsField } from "./ConnectorFields";
 import { JsonSchemaField } from "./JsonSchemaField";
 import { SecretRefField } from "./SecretRefField";
@@ -18,7 +19,7 @@ import { WIDGETS } from "./widgets";
 
 const FIELDS = {
   json_schema: JsonSchemaField, subgraph: SubgraphField, secret_ref: SecretRefField,
-  connector_actions: ConnectorActionsField, connector_args: ConnectorArgsField,
+  connector_actions: ConnectorActionsField, connector_args: ConnectorArgsField, key_values: KeyValuesField,
 };
 const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 
@@ -43,7 +44,7 @@ export function ConfigForm({ element, manifest, isResource, readonly = false }: 
   return (
     <Form
       schema={schema} uiSchema={uiSchema} formData={config} validator={validator} widgets={WIDGETS} fields={FIELDS}
-      formContext={{ timezone: text(config.timezone), connector: text(config.connector), action: text(config.action) }}
+      formContext={{ timezone: text(config.timezone), connector: text(config.connector), action: text(config.action), nodeType: manifest.type }}
       templates={{ ButtonTemplates: BUTTON_TEMPLATES }}
       liveValidate showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`} readonly={readonly}
       onChange={(e) => {

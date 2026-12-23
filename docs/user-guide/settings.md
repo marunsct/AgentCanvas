@@ -45,6 +45,7 @@ the Project sections that is your role in the project, which can differ from you
 | Project › **Models** | The project's model and its key (the first-run screen), and the [default model for each purpose](models.md#which-model-is-used-when-nothing-names-one): judges, simulated users, knowledge embeddings | builders |
 | Project › **Copilot** | Whether the Copilot is on, its model (the project's, or a separate one with its own address and key), a model for questions, privacy, the project notes it always reads, its token limit | builders |
 | Project › **Secrets** | API keys and passwords workflows use; values are write-only. Deleting one asks first | builders |
+| Project › **Connections** | The mail servers Send email steps send through and how HTTP request steps sign in to a web service; keys and passwords are write-only; **Test** tries one without sending ([Steps that act](actions.md#connections)) | builders (everyone in the project sees the list) |
 | Project › **Sandbox** | Time and memory limits for workspace code, and the hosts it may reach, where the server can enforce that ([Workspace › Sandbox](workspace.md#sandbox)) | builders |
 | Project › **Knowledge** | How new knowledge bases split their documents (by heading, paragraph, sentence or fixed windows; passage size; overlap). Existing knowledge bases keep their own ([Knowledge](knowledge.md#chunking-and-embeddings)) | builders |
 | Project › **Observability** | Sending traces to Langfuse, Phoenix or any OpenTelemetry collector | organisation admins |

@@ -55,6 +55,8 @@ SECURITY_ACTIONS = frozenset({
     "create_trigger", "enable_trigger",  # webhooks and schedules: a way in that runs workflows without a person
     "put_secret", "delete_secret",  # project secrets
     "put_client", "delete_client", "callback", "delete_connection",  # OAuth app credentials and connected accounts
+    # where flow steps send from (their keys and passwords), and what they sent: data leaving the organisation
+    "create_action_connection", "update_action_connection", "delete_action_connection", "flow_action",
     "put_sandbox",  # what the project's code may reach (network, limits)
     "decide", "resume_thread", "api_resume", "share_resume",  # approvals of paused runs (inbox, canvas, API, share)
     "decide_by_link",  # an approval decided with the link an approval e-mail carried

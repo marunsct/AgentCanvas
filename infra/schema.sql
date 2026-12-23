@@ -307,7 +307,13 @@ CREATE TABLE public.connection (
     project_id character varying NOT NULL,
     kind text NOT NULL,
     name text NOT NULL,
-    config jsonb NOT NULL
+    config jsonb NOT NULL,
+    secret_enc bytea,
+    status text DEFAULT 'untested'::text NOT NULL,
+    status_detail text,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 ALTER TABLE ONLY public.connection FORCE ROW LEVEL SECURITY;
@@ -3265,6 +3271,13 @@ ALTER TABLE ONLY public.audit_outbox
 
 ALTER TABLE ONLY public.audit_outbox
     ADD CONSTRAINT audit_outbox_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id);
+
+--
+-- Name: connection connection_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connection
+    ADD CONSTRAINT connection_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
 
 --
 -- Name: connection connection_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

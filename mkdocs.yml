@@ -35,6 +35,7 @@ nav:
           - Choosing a framework: user-guide/frameworks.md
           - AI Copilot: user-guide/copilot.md
           - Block reference: user-guide/widgets.md
+          - "Steps that act: Send email and HTTP request": user-guide/actions.md
           - Running and debugging: user-guide/run-and-debug.md
           - Workspace, secrets and events: user-guide/workspace.md
           - Knowledge: user-guide/knowledge.md

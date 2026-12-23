@@ -14,6 +14,7 @@ from langgraph.graph import END, START, StateGraph
 from agentcanvas import designs
 from agentcanvas.adapters.langchain import interop
 from agentcanvas.adapters.langchain import nodes as ac
+from agentcanvas.adapters.langchain.actions import is_action
 from agentcanvas.adapters.langchain.plan import Plan, PlannedResource, lower
 from agentcanvas.ir.models import Workflow
 from agentcanvas.validation.blast import stubbed_in_dry_run
@@ -305,6 +306,8 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
             )
         elif n.type == "core.set":
             fn = ac.set_node(values=cfg["values"])
+        elif is_action(n.type):
+            fn = ac.action_node(node_id=n.id, name=n.name, type_=n.type, config=cfg, resources=resources)
         elif n.type == "knowledge.search":
             fn = ac.knowledge_search_node(
                 knowledge_base=cfg["knowledge_base"],
@@ -369,8 +372,12 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
             )
         else:  # pragma: no cover - the validator rejects unknown types first
             raise ValueError(f"unsupported node type {n.type}")
-        if resources.dry_run is not None and p.pinned is None and not p.bypass and stubbed_in_dry_run(n, registry):
+        if (
+            resources.dry_run is not None and p.pinned is None and not p.bypass and not is_action(n.type)
+            and stubbed_in_dry_run(n, registry)
+        ):  # fmt: skip
             fn = _dry_run_step(n)  # a remote agent: a dry run (a test run, the Copilot's too) never calls it
+        # (a step that acts previews by itself in a dry run: it says what it would send and writes its output)
         builder.add_node(n.name, fn, metadata={"canvas_node_id": n.id}, **ac.node_options(**p.options))
 
     for src, dst in plan.plain_edges:

@@ -25,6 +25,8 @@
     "mw.model_call_limit": "emulated",
     "core.decide": "emulated",
     "core.wait": "unsupported",
+    "action.http": "unsupported",
+    "action.email": "unsupported",
     "*": "unsupported"
   },
   "notes": {
@@ -41,6 +43,8 @@
     "mw.model_call_limit": "Strands' own Limits(turns=...): past the limit the agent stops with a note, or the run fails when the block says so",
     "core.decide": "the step asks its model once (an \"Ask AI\" call) to pick a path and say how sure it is, saves {choice, confidence, reason}, and the flow engine follows the choice (the default path when there is none or it is below the minimum confidence)",
     "connector.app": "business app blocks run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings); an Agent block designed for this framework there can still use the app's actions",
-    "connector.action": "business app steps run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings)"
+    "connector.action": "business app steps run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.http": "a step that acts (sends e-mail, calls a web API) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.email": "a step that acts (sends e-mail, calls a web API) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)"
   }
 }

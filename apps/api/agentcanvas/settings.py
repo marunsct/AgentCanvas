@@ -227,6 +227,13 @@ class Settings(BaseSettings):
     # notification webhooks (Slack, an organisation's own) may reach private addresses, e.g. an internal relay;
     # link-local and cloud metadata addresses never
     notify_allow_private: bool = False
+    # flow steps that act (Send email, HTTP request; docs/user-guide/actions.md): the most actions one run may make, so
+    # a loop that acts on every item stops there instead of sending thousands; 0 = no limit. An organisation may set a
+    # lower one
+    max_actions_per_run: int = Field(default=50, ge=0, le=1_000_000)
+    # the e-mail domains a Send email step may send to, a JSON list such as ["example.com"] (which takes its
+    # subdomains too); empty = any. An organisation may narrow it to some of these
+    action_email_domains: list[str] = []
     # how long a run may wait in that queue before it gives up with an error (seconds); 0 = as long as it takes
     max_queue_wait_s: float = Field(default=3600, ge=0)
     # the longest a run may take, in seconds from when it took its slot, when its workflow's budget sets no time limit

@@ -34,7 +34,7 @@ ROUTINE = {
     "create_project", "rename_project", "save_file", "delete_file", "move_file", "new_script", "upload_file",
     "put_copilot_settings", "put_knowledge_defaults", "put_model_defaults", "put_setup", "skip_setup", "test_model",
     "test_model_block", "workflow_uses_project_model", "project_uses_project_model", "server_models",
-    "test_trace_export", "test_notifications",
+    "test_trace_export", "test_notifications", "test_action_connection",
     "index_runs",
     # running, conversations, feedback (approvals are security events, above)
     "start_run", "cancel_run", "api_run_cancel", "continue_thread", "fork_thread", "delete_thread", "api_feedback",
@@ -101,6 +101,7 @@ def test_security_actions_name_routes_or_the_rows_services_write():
         "purge_organization", "download_org_export",  # the offboarding job; an export's (token-only) download link
         "export_member",  # a person's data export (record_read)
         "approval_escalated",  # the notifier and retention jobs, when nobody decided an approval in time
+        "flow_action",  # a run's step that acts (services/actions.py), as it sends
     }  # fmt: skip
     assert SECURITY_ACTIONS - written_by_services <= _audited_writes()
 

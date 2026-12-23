@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import cloudmodels
 from agentcanvas.connectors import lower as lowering
 from agentcanvas.db.models import (
+    Connection,
     Deployment,
     OAuthConnection,
     OrgConnector,
@@ -209,6 +210,17 @@ def list_templates(settings: Settings) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _uses_connections(doc: Any) -> bool:
+    """Whether a workflow (subgraphs included) has a step that acts naming a connection."""
+    if isinstance(doc, dict):
+        if str(doc.get("type", "")).startswith("action.") and (doc.get("config") or {}).get("connection"):
+            return True
+        return any(_uses_connections(v) for v in doc.values())
+    if isinstance(doc, list):
+        return any(_uses_connections(v) for v in doc)
+    return False
+
+
 class WorkflowService:
     def __init__(
         self, session: AsyncSession, settings: Settings, registry_for: Callable[[str], Registry] | None = None
@@ -253,10 +265,22 @@ class WorkflowService:
         found += await self._cloud_credentials(wf, project_id, hosted=settings.edition == "hosted")
         found += self._provider_keys(wf, project_id)
         found += await self._connectors(wf, project_id)
+        found += await self._action_connections(wf, project_id)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
         return sorted(found + drift, key=lambda d: SEVERITY_ORDER[d.severity]) if drift else found
+
+    async def _action_connections(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
+        """E131: a step that acts names a connection the project does not have (or one it cannot use)."""
+        if not project_id or not _uses_connections(wf.model_dump(mode="json")):
+            return []
+        from agentcanvas.validation.rules.actions import connection_problems
+
+        rows = await self.repo.s.execute(
+            select(Connection.name, Connection.kind).where(Connection.project_id == project_id)
+        )
+        return connection_problems(wf, {name: kind for name, kind in rows.all()})
 
     async def _cloud_credentials(self, wf: Workflow, project_id: str | None, *, hosted: bool) -> list[Diagnostic]:
         """W028: a model in your own cloud account with no credentials in sight (the project's secrets, or the

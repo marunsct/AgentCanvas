@@ -35,6 +35,7 @@ class ProjectRegistry:
         # project id -> its answer cache; set at startup to the database's, so replicas share it (G-8)
         self.answer_cache: Callable[[str], Any] | None = None
         self.files: Any = None  # services.files.FileStore (G-5), set at startup
+        self.actions: Any = None  # services.actions.ActionService (HELP-1a), set at startup
         self.db: Any = None  # the server's Database, set at startup (workspace changes lock through it)
 
     def workspace(self, project_id: str) -> Workspace:
@@ -64,6 +65,8 @@ class ProjectRegistry:
                 self._resources[project_id].answers = self.answer_cache(project_id)
             if self.files is not None:
                 self._resources[project_id].files = self.files.for_project(project_id)
+            if self.actions is not None:
+                self._resources[project_id].actions = self.actions.for_project(project_id)
         return self._resources[project_id]
 
     async def aclose(self) -> None:

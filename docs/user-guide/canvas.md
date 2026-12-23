@@ -39,6 +39,10 @@
 - **Select several:** drag a selection box or shift-click. Copy and paste with ⌘C / ⌘V (Ctrl on Windows/Linux).
 - **Undo / redo:** ⌘Z and ⇧⌘Z, or the ↶ ↷ buttons.
 - **Tidy** lays the graph out automatically.
+- **Steps that act:** **Send email** and **HTTP request** (under **Actions**) send something outside AgentCanvas.
+  Their settings are plain fields: pick a connection from the list, and add the fields to send as rows of a name and
+  a value (text, or a data field picked from the list), with no JSON to write. Test runs only show what they would
+  send ([Steps that act](actions.md)).
 
 Everything saves automatically. If someone else saved the same workflow in the meantime, you are told about the
 conflict instead of overwriting it.

@@ -67,6 +67,12 @@ def _node(kind: str, text: str) -> dict[str, Any]:
         return {"type": "core.human_input", "config": {"prompt": text, "output": "answer"}}
     if kind == "search":
         return {"type": "knowledge.search", "config": {"knowledge_base": "docs", "query": text, "output": "answer"}}
+    if kind == "email":
+        return {"type": "action.email", "config": {"to": "a@example.com", "subject": text, "body": text,
+                                                   "output": "answer"}}  # fmt: skip
+    if kind == "http":
+        return {"type": "action.http", "config": {"url": "https://api.example.com/x", "body": {"note": text},
+                                                  "raw_body": text, "output": "answer"}}  # fmt: skip
     if kind == "task":
         return {"type": "crewai.task", "config": {"role": "Writer", "goal": text, "backstory": text,
                                                   "description": text, "expected_output": text}}  # fmt: skip
@@ -74,7 +80,10 @@ def _node(kind: str, text: str) -> dict[str, Any]:
 
 
 KINDS = ["set", "llm", "agent", "human_input", "search"]
-CASES = [(framework, kind) for framework in GENERATORS for kind in KINDS] + [("crewai", "task")]
+# steps that act run on LangGraph only (other frameworks refuse them)
+CASES = [(framework, kind) for framework in GENERATORS for kind in KINDS] + [
+    ("crewai", "task"), ("langgraph", "email"), ("langgraph", "http"),
+]  # fmt: skip
 
 
 def _workflow(kind: str, text: str) -> Workflow:

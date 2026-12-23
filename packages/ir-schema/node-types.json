@@ -1122,6 +1122,334 @@
     "docs": null
   },
   {
+    "type": "action.http",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "HTTP request",
+    "category": "Actions",
+    "icon": "send",
+    "color": "#0F766E",
+    "description": "Sends a request to a web service (an HTTP API) as a step of the flow, for example to create a ticket or update a record, and saves the answer in a data field. Test runs only say what it would send.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go once the request is sent: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "output"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "title": "Method",
+          "default": "POST",
+          "description": "POST creates something, PUT or PATCH changes it, GET reads, DELETE removes."
+        },
+        "url": {
+          "type": "string",
+          "title": "Address (URL)",
+          "format": "url_template",
+          "pattern": "^https?://",
+          "description": "The web service's address, e.g. https://api.example.com/tickets. It may use a data field: https://api.example.com/orders/{{ state.order_id }}"
+        },
+        "connection": {
+          "type": "string",
+          "title": "Sign in with",
+          "format": "action_connection",
+          "maxLength": 100,
+          "description": "A connection that holds the service's key or password (Settings \u203a Connections). Leave empty for a service that needs no sign-in."
+        },
+        "body": {
+          "type": "object",
+          "title": "Fields to send",
+          "format": "key_values",
+          "additionalProperties": {
+            "type": "string",
+            "format": "template"
+          },
+          "maxProperties": 100,
+          "description": "Each field the service expects and its value: text, or a data field of this flow. Sent as JSON unless you choose otherwise below."
+        },
+        "query": {
+          "type": "object",
+          "title": "Address parameters",
+          "format": "key_values",
+          "additionalProperties": {
+            "type": "string",
+            "format": "template"
+          },
+          "maxProperties": 50,
+          "description": "Added to the address as ?name=value."
+        },
+        "headers": {
+          "type": "object",
+          "title": "Headers",
+          "format": "key_values",
+          "additionalProperties": {
+            "type": "string",
+            "format": "template"
+          },
+          "maxProperties": 50,
+          "description": "Extra request headers. Put keys and passwords in a connection, not here."
+        },
+        "body_type": {
+          "enum": [
+            "json",
+            "form",
+            "text",
+            "none"
+          ],
+          "title": "Send the fields as",
+          "description": "json (most APIs), form (like a web form), text, or none. Default: json, none for GET and DELETE."
+        },
+        "raw_body": {
+          "type": "string",
+          "title": "Body as text (advanced)",
+          "format": "template",
+          "maxLength": 100000,
+          "description": "Instead of the fields above: the whole body, written out (a template)."
+        },
+        "allowed_domains": {
+          "type": "array",
+          "title": "Allowed domains",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253
+          },
+          "maxItems": 50,
+          "description": "Only these hosts (and their subdomains) may be called. Empty: the address's own host, when it is written out."
+        },
+        "allow_private_network": {
+          "type": "boolean",
+          "title": "May reach the company network",
+          "default": false,
+          "description": "Allow private addresses (never cloud metadata ones; never in the hosted edition)."
+        },
+        "timeout": {
+          "type": "number",
+          "title": "Give up after (seconds)",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 20
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the answer in",
+          "format": "channel",
+          "default": "response",
+          "description": "Gets {ok, status, status_code, body, summary}: status is sent, preview (a test run), duplicate (not sent twice) or failed."
+        },
+        "on_error": {
+          "enum": [
+            "stop",
+            "continue"
+          ],
+          "title": "If it fails",
+          "default": "stop",
+          "description": "stop = the run stops with the error; continue = the error is saved in the answer field ({ok: false, error}) and the flow goes on."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [],
+    "conditional_writes": {},
+    "template_fields": [
+      "url",
+      "raw_body"
+    ],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [
+      "external_write"
+    ],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
+    "type": "action.email",
+    "version": "1.0.0",
+    "kind": "runtime",
+    "label": "Send email",
+    "category": "Actions",
+    "icon": "mail",
+    "color": "#0F766E",
+    "description": "Sends an e-mail as a step of the flow, for example the reply an AI step wrote once a person approved it. Test runs only say what it would send. Put an \u201cAsk for approval\u201d step before it when AI writes the text.",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "next",
+        "type": "Flow",
+        "required": false,
+        "multi": false,
+        "ordered": false,
+        "description": "Where to go once the e-mail is sent: connect the next step, or Finish."
+      }
+    ],
+    "dynamic_outputs": null,
+    "config_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "to",
+        "subject",
+        "body",
+        "output"
+      ],
+      "properties": {
+        "connection": {
+          "type": "string",
+          "title": "Send from",
+          "format": "action_connection",
+          "maxLength": 100,
+          "description": "An e-mail connection (Settings \u203a Connections). Leave empty to send through the server's own mail server."
+        },
+        "to": {
+          "type": "string",
+          "title": "To",
+          "format": "template",
+          "maxLength": 5000,
+          "description": "Addresses separated by commas, or a data field holding them, e.g. {{ state.customer_email }}"
+        },
+        "cc": {
+          "type": "string",
+          "title": "Cc",
+          "format": "template",
+          "maxLength": 5000
+        },
+        "bcc": {
+          "type": "string",
+          "title": "Bcc",
+          "format": "template",
+          "maxLength": 5000
+        },
+        "reply_to": {
+          "type": "string",
+          "title": "Replies go to",
+          "format": "template",
+          "maxLength": 1000,
+          "description": "Optional: where answers should go, when not to the sender."
+        },
+        "subject": {
+          "type": "string",
+          "title": "Subject",
+          "format": "template",
+          "maxLength": 2000
+        },
+        "body": {
+          "type": "string",
+          "title": "Message",
+          "format": "prompt",
+          "maxLength": 200000,
+          "description": "The text of the e-mail. Insert data fields with the buttons below, e.g. the reply an AI step wrote."
+        },
+        "from_name": {
+          "type": "string",
+          "title": "Sender name",
+          "maxLength": 200,
+          "description": "Optional: the name shown beside the sender's address, e.g. Support team."
+        },
+        "reply_to_message": {
+          "type": "string",
+          "title": "In reply to (message id)",
+          "format": "template",
+          "maxLength": 1000,
+          "description": "Optional: the id of the e-mail this answers (<\u2026@\u2026>), so it shows in the same conversation."
+        },
+        "attachments": {
+          "type": "array",
+          "title": "Attach the files in",
+          "items": {
+            "type": "string",
+            "format": "channel"
+          },
+          "maxItems": 20,
+          "description": "Data fields that hold files (10 MB together at most)."
+        },
+        "output": {
+          "type": "string",
+          "title": "Save the result in",
+          "format": "channel",
+          "default": "email_result",
+          "description": "Gets {ok, status, message_id, recipients, summary}: status is sent, preview (a test run), duplicate (not sent twice) or failed."
+        },
+        "on_error": {
+          "enum": [
+            "stop",
+            "continue"
+          ],
+          "title": "If it fails",
+          "default": "stop",
+          "description": "stop = the run stops with the error; continue = the error is saved in the result field ({ok: false, error}) and the flow goes on."
+        }
+      }
+    },
+    "reads": [],
+    "writes": [],
+    "channel_fields": [
+      "output"
+    ],
+    "read_fields": [],
+    "channel_map_fields": [],
+    "list_write_fields": [],
+    "list_read_fields": [
+      "attachments"
+    ],
+    "conditional_writes": {},
+    "template_fields": [
+      "to",
+      "cc",
+      "bcc",
+      "reply_to",
+      "subject",
+      "body",
+      "reply_to_message"
+    ],
+    "builtin_tools": [],
+    "interrupts": false,
+    "side_effects": [
+      "message_send"
+    ],
+    "hosted_forbidden": false,
+    "stability": "stable",
+    "targets": {
+      "python": "full"
+    },
+    "impl": null,
+    "provenance": "builtin",
+    "docs": null
+  },
+  {
     "type": "mw.model_fallback",
     "version": "1.0.0",
     "kind": "resource",

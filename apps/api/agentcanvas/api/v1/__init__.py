@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends
 
 from agentcanvas.api.deps import current_user, org_scope, role_policy
 from agentcanvas.api.v1 import (
+    action_connections,
     agui,
     annotation,
     approval_links,
@@ -86,6 +87,7 @@ signed_in.include_router(knowledge.router)
 signed_in.include_router(files.router)
 signed_in.include_router(workspace.router)
 signed_in.include_router(secrets.router)
+signed_in.include_router(action_connections.router)
 signed_in.include_router(setup.router)
 signed_in.include_router(playground.router)
 signed_in.include_router(events.router)

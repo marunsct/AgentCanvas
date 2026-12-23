@@ -166,6 +166,12 @@ class _Builder:
             where.append(self.node("tool", label, t, status="error" if value.get("error") else "ok", detail=detail))
         elif kind == "ac.dry_run":
             where.append(self.node("tool", f"Would call {value.get('tool') or 'a tool'} (dry run)", t, detail=value))
+        elif kind == "ac.action":  # a step that acts sent, or would have (a test run previews it)
+            status = str(value.get("status") or "")
+            summary = str(value.get("summary") or "an action")
+            label = {"preview": f"Would {summary} (test run: not sent)", "sent": f"Sent: {summary}",
+                     "duplicate": f"Not sent again: {summary}"}.get(status, f"Failed to {summary}")  # fmt: skip
+            where.append(self.node("tool", label, t, status="error" if status == "failed" else "ok", detail=value))
         elif kind == "ac.agent":
             framework = value.get("framework") or "agent"
             label = f"{framework} agent {value.get('node') or ''}".strip()

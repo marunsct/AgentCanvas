@@ -1,0 +1,926 @@
+"""Flow steps that act (HELP-1a): call a web API (`action.http`) and send an e-mail (`action.email`); later, through
+providers registered the same way, post a message and add a row (HELP-1b) and act in an app connector (COMP-3).
+
+A step names its kind of action; the `ActionProvider` registered for that kind turns the step's settings and the
+run's data into what to send (`prepare`), and sends it (`send`). Everything around the send is the same for every
+provider (`perform`):
+
+- **Preview.** Test cases, experiments, the Copilot's test runs, dry runs and the key-less demo server never send:
+  the step records what it would have sent (an `ac.action` event, "Would send…") and writes its output as if it had.
+- **At most once.** A live send is claimed first under a key made of the conversation, the step and the engine's
+  task: the same key when the step runs again from the same checkpoint (a retry, a resume, a hand-over after a
+  restart). A claimed send is not made twice. A send that failed before anything went out gives its claim back, so
+  a retry may send; one whose fate is unknown (a timeout after the request left) keeps it and is not repeated.
+- **Limits.** At most `limit` actions a run (AGENTCANVAS_MAX_ACTIONS_PER_RUN, 50) and nothing more once the run is
+  being stopped (the kill switch).
+- **Audit.** Each live action (sent, refused or failed) is recorded by the gateway: the server's audit log.
+
+The `ActionGateway` is where a step finds its connections and claims its sends. The server's
+(`services/actions.py`) keeps them in the database, encrypted; `LocalActions`, used by an exported app, reads them
+from the environment (`AGENTCANVAS_CONNECTION_<NAME>`, JSON `{"kind", "config", "secret"}`).
+
+This module is shipped with exported apps: it imports nothing from the server.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import smtplib
+import socket
+import ssl
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from email.message import EmailMessage
+from email.utils import formataddr, make_msgid
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+from agentcanvas.expr import render_template
+
+Mode = Literal["live", "preview"]
+OnError = Literal["stop", "continue"]
+PREVIEW_KEY = "agentcanvas_preview_actions"  # run config: this run previews its actions (set by the server)
+DEFAULT_LIMIT = 50
+MAX_SHOWN = 2000  # characters of a value shown in a preview, an event or the audit log
+MAX_RECIPIENTS = 50
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024  # all the attachments of one e-mail together
+SMTP_TIMEOUT_S = 20.0
+EMAIL = re.compile(r"^[^@\s,;<>\"]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+# a value that is exactly one field ({{ state.items }}): sent as the field's value (a list stays a list in JSON)
+WHOLE_FIELD = re.compile(r"^\s*\{\{\s*state\.([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*\}\}\s*$")
+
+# node type -> the provider kind it uses (COMP-3's connector actions register theirs with `register_type`)
+ACTION_TYPES: dict[str, str] = {"action.http": "http", "action.email": "email"}
+
+
+def is_action(node_type: str) -> bool:
+    """Whether a step type is a flow step that acts: it previews in test runs by itself (not stubbed by a dry run)."""
+    return node_type in ACTION_TYPES or node_type.startswith("action.")
+
+
+class ActionError(Exception):
+    """An action that did not happen as asked. `sent`: False when nothing went out (a retry may send again), None
+    when it is not known (it is not repeated). The message is safe to show and keep: no secret."""
+
+    def __init__(self, message: str, *, sent: bool | None = False):
+        super().__init__(message)
+        self.sent = sent
+
+
+class ActionRefused(ActionError):
+    """Refused before anything went out because of a limit (the run's action cap, the kill switch, an allow-list):
+    always stops the run, whatever the step's "If it fails" setting."""
+
+
+@dataclass
+class Connection:
+    """A connection as a step uses it: what may be shown (`config`) and its secret part, decrypted (`secret`)."""
+
+    name: str
+    kind: str
+    config: dict[str, Any] = field(default_factory=dict)
+    secret: dict[str, Any] = field(default_factory=dict, repr=False)
+    id: str | None = None
+
+
+@dataclass
+class Prepared:
+    """What one action will send: `params` for the provider (may hold what a connection adds later, never shown),
+    `shown` what a preview, an event or the audit log may show, `summary` one line ("POST api.example.com/tickets")."""
+
+    params: dict[str, Any]
+    shown: dict[str, Any]
+    summary: str
+    connection: str | None = None
+
+
+@dataclass
+class Policy:
+    """The limits that apply to a run's actions (the organisation's, within the server's)."""
+
+    limit: int = DEFAULT_LIMIT
+    email_domains: list[str] = field(default_factory=list)  # recipients' domains allowed; empty: any
+
+
+class ActionProvider:
+    """A kind of action (the SPI). `prepare` renders the step's settings with the run's data and checks them (raise
+    `ActionError` for a setting that cannot be used); `send` does it (raise `ActionError`, with `sent=None` when it
+    may have happened) and returns the step's output details. Register an instance with `register`."""
+
+    kind: str = ""
+    label: str = ""
+    connection_kinds: tuple[str, ...] = ()  # the connection kinds it takes; () = none
+    connection_required: bool = False
+
+    def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:  # pragma: no cover
+        raise NotImplementedError
+
+    async def send(self, prepared: Prepared, connection: Connection | None, ctx: ActionContext) -> dict[str, Any]:
+        raise NotImplementedError  # pragma: no cover
+
+    def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
+        """The output a previewed step writes (besides ok/status/summary): what a live send would have returned."""
+        return {}
+
+
+PROVIDERS: dict[str, ActionProvider] = {}
+
+
+def register(provider: ActionProvider, *, replace: bool = False) -> ActionProvider:
+    """Make a kind of action available to flow steps (built-ins here; app connectors register theirs at startup)."""
+    if not provider.kind:
+        raise ValueError("an action provider needs a kind")
+    if provider.kind in PROVIDERS and not replace:
+        raise ValueError(f"an action provider for '{provider.kind}' is registered already")
+    PROVIDERS[provider.kind] = provider
+    return provider
+
+
+def register_type(node_type: str, kind: str) -> None:
+    """A step type that runs the provider `kind` (e.g. COMP-3's `action.connector`)."""
+    if not node_type.startswith("action."):
+        raise ValueError("an action step's type starts with 'action.'")
+    ACTION_TYPES[node_type] = kind
+
+
+def provider(kind: str) -> ActionProvider:
+    try:
+        return PROVIDERS[kind]
+    except KeyError:
+        raise ActionError(f"no action of kind '{kind}' is available on this server") from None
+
+
+# ------------------------------------------------------------------------------------------------ gateway ---
+class ActionGateway:
+    """Where a step finds its connections and claims its sends. This base keeps claims in memory (one process) and
+    finds no connection: `LocalActions` reads them from the environment, the server's from its database."""
+
+    transport: Any = None  # tests answer HTTP from a mock transport
+    public_only: bool = False  # hosted: public addresses only, whatever a step allows
+    record_preview: bool = False
+
+    def __init__(self) -> None:
+        self._claims: dict[str, str] = {}
+        self._counts: dict[str, int] = {}
+
+    async def policy(self) -> Policy:
+        return Policy()
+
+    async def connection(self, name: str) -> Connection | None:
+        return None
+
+    def smtp(self) -> dict[str, Any] | None:
+        """The server's own mail server ({host, port, security, username, password, from}), or None."""
+        return None
+
+    def files(self) -> Any:
+        """Reads a file field's reference: (bytes, media type, name); None = the reference carries them."""
+        return None
+
+    async def claim(self, key: str, run_id: str | None) -> bool:
+        """True when this send is the first under `key`; False when an earlier attempt claimed it."""
+        if key in self._claims:
+            return False
+        self._claims[key] = run_id or ""
+        return True
+
+    async def release(self, key: str) -> None:
+        self._claims.pop(key, None)
+
+    async def count(self, run_id: str | None, mode: Mode) -> int:
+        """Count one more action of the run; returns how many it has made (this one included)."""
+        k = f"{mode}:{run_id}"
+        self._counts[k] = self._counts.get(k, 0) + 1
+        if len(self._counts) > 10_000:  # a long-lived process: forget the oldest runs
+            for old in list(self._counts)[:5_000]:
+                del self._counts[old]
+        return self._counts[k]
+
+    async def stopped(self, run_id: str | None) -> bool:
+        return False
+
+    async def record(self, entry: dict[str, Any]) -> None:
+        """Keep what a live action did (the server: its audit log)."""
+
+
+class LocalActions(ActionGateway):
+    """An exported app's gateway: connections from `AGENTCANVAS_CONNECTION_<NAME>` (JSON {"kind", "config",
+    "secret"}), the mail server from `AGENTCANVAS_SMTP_*`, the cap from `AGENTCANVAS_MAX_ACTIONS_PER_RUN`."""
+
+    def __init__(self, environ: dict[str, str] | None = None) -> None:
+        super().__init__()
+        self.env = environ if environ is not None else os.environ
+
+    async def policy(self) -> Policy:
+        domains = [d.strip().lower() for d in self.env.get("AGENTCANVAS_ACTION_EMAIL_DOMAINS", "").split(",")]
+        return Policy(
+            limit=int(self.env.get("AGENTCANVAS_MAX_ACTIONS_PER_RUN") or DEFAULT_LIMIT),
+            email_domains=[d for d in domains if d],
+        )
+
+    async def connection(self, name: str) -> Connection | None:
+        raw = self.env.get("AGENTCANVAS_CONNECTION_" + re.sub(r"[^A-Za-z0-9]", "_", name).upper())
+        if not raw:
+            return None
+        try:
+            doc = json.loads(raw)
+        except ValueError:
+            raise ActionError(f"the connection '{name}' in the environment is not JSON") from None
+        return Connection(
+            name=name,
+            kind=str(doc.get("kind") or ""),
+            config=dict(doc.get("config") or {}),
+            secret=dict(doc.get("secret") or {}),
+        )
+
+    def smtp(self) -> dict[str, Any] | None:
+        host, sender = self.env.get("AGENTCANVAS_SMTP_HOST"), self.env.get("AGENTCANVAS_SMTP_FROM")
+        if not (host and sender):
+            return None
+        return {
+            "host": host,
+            "port": int(self.env.get("AGENTCANVAS_SMTP_PORT") or 587),
+            "security": self.env.get("AGENTCANVAS_SMTP_SECURITY") or "starttls",
+            "username": self.env.get("AGENTCANVAS_SMTP_USERNAME"),
+            "password": self.env.get("AGENTCANVAS_SMTP_PASSWORD"),
+            "from": sender,
+        }
+
+
+@dataclass
+class ActionContext:
+    """One action's surroundings: the step, the run, the gateway and the mode."""
+
+    node_id: str
+    name: str
+    gateway: ActionGateway
+    mode: Mode
+    run_id: str | None = None
+    thread_id: str | None = None
+    task: str | None = None  # the engine's task (checkpoint namespace), the same on a retry from the same checkpoint
+    files: Any = None  # reads a file reference: (bytes, media type, name)
+    policy: Policy = field(default_factory=Policy)
+
+    def key(self) -> str | None:
+        """The send's idempotency key, or None outside a conversation (nothing to resume)."""
+        if not self.thread_id or not self.task:
+            return None
+        return hashlib.sha256(f"{self.thread_id}\x1f{self.node_id}\x1f{self.task}".encode()).hexdigest()
+
+
+# --------------------------------------------------------------------------------------------- the step ----
+def run_mode(resources: Any, config: dict[str, Any] | None = None) -> Mode:
+    """Preview in a dry run, on the key-less demo server and when the run says so (test cases, experiments, the
+    Copilot's test runs); live otherwise."""
+    if getattr(resources, "dry_run", None) is not None or getattr(resources, "preview_actions", False):
+        return "preview"
+    configurable = ((config or {}).get("configurable")) or {}
+    return "preview" if configurable.get(PREVIEW_KEY) else "live"
+
+
+def _run_config() -> dict[str, Any]:
+    try:
+        from langgraph.config import get_config
+
+        return dict(get_config())
+    except Exception:  # noqa: BLE001 - outside a graph run (a unit test calling the step)
+        return {}
+
+
+def _emit(event: dict[str, Any]) -> None:
+    try:
+        from langgraph.config import get_stream_writer
+
+        get_stream_writer()({"ac_action": event})
+    except Exception:  # noqa: BLE001 - outside a graph run there is no stream to record to
+        pass
+
+
+def shown(value: Any) -> Any:
+    """`value` cut to what may be shown (long strings and lists shortened)."""
+    if isinstance(value, str):
+        return value if len(value) <= MAX_SHOWN else value[:MAX_SHOWN] + "…"
+    if isinstance(value, dict):
+        return {str(k): shown(v) for k, v in list(value.items())[:100]}
+    if isinstance(value, (list, tuple)):
+        return [shown(v) for v in list(value)[:100]]
+    return value
+
+
+async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionContext) -> dict[str, Any]:
+    """Prepare, then preview or send one action; returns the step's output. Raises `ActionError` when it failed."""
+    prov = provider(kind)
+    prepared = prov.prepare(config, state, ctx)
+    ctx.policy = await ctx.gateway.policy()
+    base = {
+        "kind": kind,
+        "node": ctx.name,
+        "canvas_node_id": ctx.node_id,
+        "run_id": ctx.run_id,
+        "summary": prepared.summary,
+        "connection": prepared.connection,
+    }
+    made = await ctx.gateway.count(ctx.run_id, ctx.mode)
+    if ctx.policy.limit and made > ctx.policy.limit:
+        refusal = (
+            f"'{ctx.name}' was not run: this run has made its {ctx.policy.limit} actions, the most a run may make "
+            "(AGENTCANVAS_MAX_ACTIONS_PER_RUN). A loop that acts on every item may need a smaller batch."
+        )
+        if ctx.mode == "live":
+            await ctx.gateway.record({**base, "status": "refused", "error": refusal})
+        raise ActionRefused(refusal)
+    connection: Connection | None = None
+    if prepared.connection:
+        connection = await ctx.gateway.connection(prepared.connection)
+        if connection is not None and prov.connection_kinds and connection.kind not in prov.connection_kinds:
+            raise ActionError(
+                f"the connection '{prepared.connection}' is a {connection.kind} connection; "
+                f"'{ctx.name}' needs one of: {', '.join(prov.connection_kinds)}"
+            )
+    if ctx.mode == "preview":
+        note = (
+            ""
+            if connection is not None or not prepared.connection
+            else (f" (the connection '{prepared.connection}' does not exist yet: add it before the step runs for real)")
+        )
+        _emit({**base, "mode": "preview", "status": "preview", "would_send": shown(prepared.shown)})
+        if ctx.gateway.record_preview:
+            await ctx.gateway.record({**base, "mode": "preview", "status": "preview"})
+        return {
+            "ok": True,
+            "status": "preview",
+            "summary": f"Would {prepared.summary}{note}",
+            **prov.preview(prepared, connection),
+        }
+    if prepared.connection and connection is None:
+        raise ActionError(
+            f"the connection '{prepared.connection}' does not exist in this project (Settings > Connections)"
+        )
+    if await ctx.gateway.stopped(ctx.run_id):
+        raise ActionRefused(f"'{ctx.name}' was not run: this run is being stopped")
+    key = ctx.key()
+    if key is not None and not await ctx.gateway.claim(key, ctx.run_id):
+        _emit({**base, "mode": "live", "status": "duplicate"})
+        await ctx.gateway.record({**base, "status": "duplicate"})
+        return {
+            "ok": True,
+            "status": "duplicate",
+            "summary": f"Not sent again: an earlier attempt of this step already did ({prepared.summary})",
+        }
+    try:
+        detail = await prov.send(prepared, connection, ctx)
+    except ActionError as exc:
+        if key is not None and exc.sent is False:
+            await ctx.gateway.release(key)  # nothing went out: a retry may send
+        status = "refused" if isinstance(exc, ActionRefused) else "failed"
+        _emit({**base, "mode": "live", "status": status, "error": str(exc)})
+        await ctx.gateway.record({**base, "status": status, "error": str(exc), "sent": exc.sent})
+        raise
+    except Exception:  # an unexpected failure: whether it went out is unknown, so it is not repeated
+        await ctx.gateway.record({**base, "status": "failed", "error": "unexpected failure", "sent": None})
+        raise
+    _emit({**base, "mode": "live", "status": "sent"})
+    await ctx.gateway.record({**base, "status": "sent", **{k: v for k, v in detail.items() if k in AUDITED}})
+    return {"ok": True, "status": "sent", "summary": prepared.summary[:1].upper() + prepared.summary[1:], **detail}
+
+
+AUDITED = ("status_code", "message_id", "recipients")
+
+
+def action_node(
+    *, node_id: str, name: str, type_: str, config: dict[str, Any], resources: Any = None
+) -> Callable[[Any], Any]:
+    """A flow step that acts (`action.*`): its output field gets {ok, status, summary, ...}. With "If it fails" set
+    to continue, a failure is written there ({ok: false, error}) and the flow goes on; else the run stops."""
+    kind = ACTION_TYPES.get(type_) or type_.removeprefix("action.")
+    output = config.get("output")
+    on_error: OnError = config.get("on_error") or "stop"
+
+    async def run(state: Any) -> dict[str, Any]:
+        cfg = _run_config()
+        configurable = cfg.get("configurable") or {}
+        gateway = getattr(resources, "actions", None) or _local(resources)
+        ctx = ActionContext(
+            node_id=node_id,
+            name=name,
+            gateway=gateway,
+            mode=run_mode(resources, cfg),
+            run_id=(cfg.get("metadata") or {}).get("run_id"),
+            thread_id=configurable.get("thread_id"),
+            task=configurable.get("checkpoint_ns") or configurable.get("__pregel_task_id"),
+            files=getattr(resources, "files", None),
+        )
+        try:
+            result = await perform(kind, config, state, ctx)
+        except ActionRefused:
+            raise
+        except ActionError as exc:
+            if on_error != "continue":
+                raise
+            result = {"ok": False, "status": "failed", "error": str(exc)}
+        return {output: result} if output else {}
+
+    run.__name__ = name
+    return run
+
+
+_LOCAL: dict[int, LocalActions] = {}
+
+
+def _local(resources: Any) -> ActionGateway:
+    """The gateway of a Resources without the server's: one per Resources (its claims and counts)."""
+    if resources is None:
+        return LocalActions()
+    gw = getattr(resources, "_local_actions", None)
+    if gw is None:
+        gw = LocalActions()
+        gw.transport = getattr(resources, "http_transport", None)
+        gw.public_only = bool(getattr(resources, "public_only", False))
+        try:
+            resources._local_actions = gw
+        except AttributeError:  # pragma: no cover - a resources object that takes no attributes
+            pass
+    return gw
+
+
+# ----------------------------------------------------------------------------------------------- helpers ----
+def value_of(template: Any, state: Any) -> Any:
+    """A setting's value with the run's data: a template that is exactly one field gives the field's own value (a
+    list stays a list), any other template its text; a non-string as it is."""
+    if not isinstance(template, str):
+        return template
+    m = WHOLE_FIELD.match(template)
+    if m:
+        value = state.get(m.group(1)) if hasattr(state, "get") else None
+        for part in [p for p in m.group(2).split(".") if p]:
+            value = value.get(part) if isinstance(value, dict) else getattr(value, part, None)
+        return _plain(value)
+    return render_template(template, state) if "{" in template else template
+
+
+def text_of(template: Any, state: Any) -> str:
+    value = value_of(template, state)
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _plain(value: Any) -> Any:
+    if hasattr(value, "content") and hasattr(value, "type"):  # a message: its text
+        content = value.content
+        return content if isinstance(content, str) else json.dumps(content, default=str)
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if hasattr(value, "model_dump"):
+        return _plain(value.model_dump())
+    return value
+
+
+def _pairs(config: dict[str, Any], key: str, state: Any) -> dict[str, Any]:
+    raw = config.get(key) or {}
+    if isinstance(raw, list):  # [{name, value}] as a list (an older shape, or written by hand)
+        raw = {str(p.get("name") or p.get("key")): p.get("value") for p in raw if isinstance(p, dict)}
+    return {str(k): value_of(v, state) for k, v in raw.items() if str(k).strip()}
+
+
+def _host_allowed(host: str, allowed: Sequence[str]) -> bool:
+    host = host.lower().rstrip(".")
+    return any(host == d.lower().strip() or host.endswith("." + d.lower().strip()) for d in allowed if d.strip())
+
+
+# ------------------------------------------------------------------------------------------- HTTP request ----
+HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+HTTP_AUTH_SCHEMES = ("bearer", "api_key", "basic")
+MAX_RESPONSE_CHARS = 20_000
+
+
+def url_host(template: str) -> str | None:
+    """The host of a URL setting when it is written out (not a template), else None."""
+    if "{" in template.split("//", 1)[-1].split("/", 1)[0]:
+        return None
+    return urlsplit(template.strip()).hostname
+
+
+class HttpAction(ActionProvider):
+    kind, label = "http", "HTTP request"
+    connection_kinds = ("http_auth",)
+
+    def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:
+        method = str(config.get("method") or "POST").upper()
+        if method not in HTTP_METHODS:
+            raise ActionError(f"'{ctx.name}': the method {method} is not one of {', '.join(HTTP_METHODS)}")
+        url = text_of(config.get("url") or "", state).strip()
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ActionError(f"'{ctx.name}': '{url[:200]}' is not a web address (https://…)")
+        if parts.username or parts.password:
+            raise ActionError(f"'{ctx.name}': put no user name or password in the address; use a connection")
+        allowed = [str(d) for d in config.get("allowed_domains") or [] if str(d).strip()]
+        fixed = url_host(str(config.get("url") or ""))
+        if not allowed and fixed:
+            allowed = [fixed]  # a written-out address may be called; a templated host needs its allowed domains
+        if not _host_allowed(parts.hostname, allowed):
+            raise ActionError(
+                f"'{ctx.name}': '{parts.hostname}' is not one of the step's allowed domains "
+                f"({', '.join(allowed) or 'none set'})"
+            )
+        query = {
+            k: v if isinstance(v, str) else json.dumps(v, default=str)
+            for k, v in _pairs(config, "query", state).items()
+        }
+        headers = {
+            k: v if isinstance(v, str) else json.dumps(v, default=str)
+            for k, v in _pairs(config, "headers", state).items()
+        }
+        if any("\n" in k + v or "\r" in k + v for k, v in headers.items()):
+            raise ActionError(f"'{ctx.name}': a header holds a line break")
+        body_type = str(config.get("body_type") or ("none" if method in ("GET", "DELETE") else "json"))
+        body: Any = None
+        if body_type != "none":
+            raw = config.get("raw_body")
+            body = text_of(raw, state) if isinstance(raw, str) and raw.strip() else _pairs(config, "body", state)
+        connection = str(config.get("connection") or "").strip() or None
+        where = f"{parts.hostname}{parts.path or '/'}"
+        return Prepared(
+            params={
+                "method": method,
+                "url": url,
+                "query": query,
+                "headers": headers,
+                "body_type": body_type,
+                "body": body,
+                "allowed": allowed,
+                "private_ok": bool(config.get("allow_private_network")),
+                "timeout": float(config.get("timeout") or 20),
+            },
+            shown=shown({"method": method, "url": url, "query": query, "headers": headers, "body": body}),
+            summary=f"send {method} {where}",
+            connection=connection,
+        )
+
+    def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
+        return {"status_code": None, "body": None, "request": prepared.shown}
+
+    async def send(self, prepared: Prepared, connection: Connection | None, ctx: ActionContext) -> dict[str, Any]:
+        import httpx
+
+        from agentcanvas.adapters.langchain.nodes import ToolException, http_request
+
+        p = prepared.params
+        headers = dict(p["headers"])
+        if connection is not None:
+            host = urlsplit(p["url"]).hostname or ""
+            hosts = [str(h) for h in connection.config.get("hosts") or []]
+            if not _host_allowed(host, hosts):  # a credential goes only where its connection says
+                raise ActionRefused(
+                    f"the connection '{connection.name}' may only be used for "
+                    f"{', '.join(hosts) or 'no host'}; not for {host}"
+                )
+            headers.update(auth_headers(connection))
+        content, json_body = None, None
+        if p["body_type"] == "json" and p["body"] is not None:
+            if isinstance(p["body"], str):
+                content = p["body"].encode()
+                headers.setdefault("Content-Type", "application/json")
+            else:
+                json_body = p["body"]
+        elif p["body_type"] == "form" and p["body"] is not None:
+            from urllib.parse import urlencode
+
+            form = p["body"] if isinstance(p["body"], dict) else {}
+            content = urlencode({k: v if isinstance(v, str) else json.dumps(v) for k, v in form.items()}).encode()
+            headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
+        elif p["body_type"] == "text" and p["body"] is not None:
+            content = (p["body"] if isinstance(p["body"], str) else json.dumps(p["body"])).encode()
+            headers.setdefault("Content-Type", "text/plain; charset=utf-8")
+        try:
+            answer = await http_request(
+                p["method"],
+                p["url"],
+                allowed=p["allowed"],
+                who=f"'{ctx.name}'",
+                headers=headers,
+                params=p["query"] or None,
+                json_body=json_body,
+                content=content,
+                private_ok=p["private_ok"] and not ctx.gateway.public_only,
+                timeout=p["timeout"],
+                max_bytes=MAX_RESPONSE_CHARS * 4,
+                transport=ctx.gateway.transport,
+            )
+        except ToolException as exc:  # refused before connecting
+            raise ActionError(str(exc), sent=False) from None
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise ActionError(
+                f"could not reach {urlsplit(p['url']).hostname}: {type(exc).__name__}", sent=False
+            ) from None
+        except httpx.HTTPError as exc:  # the request may have arrived
+            raise ActionError(
+                f"{urlsplit(p['url']).hostname} did not answer in time or broke off "
+                f"({type(exc).__name__}); it may have received the request",
+                sent=None,
+            ) from None
+        text = answer.text(MAX_RESPONSE_CHARS)
+        body: Any = text
+        if "json" in answer.headers.get("content-type", ""):
+            try:
+                body = json.loads(text)
+            except ValueError:
+                pass
+        if answer.status_code >= 400:
+            sent = False if answer.status_code in (400, 401, 403, 404, 405, 413, 415, 422, 429) else None
+            raise ActionError(
+                f"{urlsplit(p['url']).hostname} answered HTTP {answer.status_code}: {text[:300]}", sent=sent
+            )
+        return {"status_code": answer.status_code, "body": body}
+
+
+def auth_headers(connection: Connection) -> dict[str, str]:
+    """The headers that sign a request in with an `http_auth` connection."""
+    import base64
+
+    scheme = str(connection.config.get("scheme") or "bearer")
+    secret = connection.secret
+    if scheme == "bearer":
+        return {"Authorization": f"Bearer {secret.get('token') or ''}"}
+    if scheme == "api_key":
+        return {str(connection.config.get("header") or "X-API-Key"): str(secret.get("token") or "")}
+    if scheme == "basic":
+        pair = f"{connection.config.get('username') or ''}:{secret.get('password') or ''}"
+        return {"Authorization": "Basic " + base64.b64encode(pair.encode()).decode()}
+    raise ActionError(f"the connection '{connection.name}' has an unknown sign-in scheme '{scheme}'")
+
+
+# ------------------------------------------------------------------------------------------------ e-mail ----
+def addresses(value: Any) -> list[str]:
+    """E-mail addresses from a setting's value: a list, or text separated by commas, semicolons or lines."""
+    items = value if isinstance(value, list) else re.split(r"[,;\n]", str(value or ""))
+    out: list[str] = []
+    for raw in items:
+        item = str(raw).strip()
+        m = re.match(r"^.*<([^<>]+)>$", item)  # "Name <a@b.c>"
+        address = (m.group(1) if m else item).strip()
+        if address and address not in out:
+            out.append(address)
+    return out
+
+
+def check_addresses(found: list[str], who: str) -> None:
+    for a in found:
+        if not EMAIL.match(a) or "\n" in a or "\r" in a:
+            raise ActionError(f"'{who}': '{a[:100]}' is not an e-mail address")
+
+
+def domain_allowed(address: str, domains: Sequence[str]) -> bool:
+    return not domains or _host_allowed(address.rsplit("@", 1)[-1], domains)
+
+
+class EmailAction(ActionProvider):
+    kind, label = "email", "Send email"
+    connection_kinds = ("smtp",)
+
+    def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:
+        to = addresses(value_of(config.get("to"), state))
+        cc = addresses(value_of(config.get("cc"), state))
+        bcc = addresses(value_of(config.get("bcc"), state))
+        if not to:
+            raise ActionError(f"'{ctx.name}': nobody to send to (the To setting is empty)")
+        for found in (to, cc, bcc):
+            check_addresses(found, ctx.name)
+        if len(to) + len(cc) + len(bcc) > MAX_RECIPIENTS:
+            raise ActionError(f"'{ctx.name}': more than {MAX_RECIPIENTS} recipients")
+        reply_to = addresses(value_of(config.get("reply_to"), state))
+        check_addresses(reply_to, ctx.name)
+        subject = " ".join(text_of(config.get("subject") or "", state).split())[:300]
+        body = text_of(config.get("body") or "", state)
+        thread = text_of(config.get("reply_to_message") or "", state).strip()
+        if thread and not re.match(r"^<?[^<>\s]+@[^<>\s]+>?$", thread):
+            raise ActionError(f"'{ctx.name}': '{thread[:100]}' is not a message id (<…@…>)")
+        if thread and not thread.startswith("<"):
+            thread = f"<{thread}>"
+        if thread and not subject.lower().startswith("re:"):
+            subject = f"Re: {subject}"
+        files = [str(f) for f in config.get("attachments") or [] if isinstance(f, str)]
+        refs = []
+        for name in files:
+            value = state.get(name) if hasattr(state, "get") else None
+            refs += [
+                v
+                for v in (value if isinstance(value, list) else [value])
+                if isinstance(v, dict) and v.get("kind") == "file"
+            ]
+        connection = str(config.get("connection") or "").strip() or None
+        everyone = [*to, *cc, *bcc]
+        first = to[0] + (f" and {len(everyone) - 1} more" if len(everyone) > 1 else "")
+        return Prepared(
+            params={
+                "to": to,
+                "cc": cc,
+                "bcc": bcc,
+                "reply_to": reply_to,
+                "subject": subject,
+                "body": body,
+                "thread": thread or None,
+                "files": refs,
+                "from_name": str(config.get("from_name") or ""),
+            },
+            shown=shown(
+                {
+                    "to": to,
+                    "cc": cc,
+                    "bcc": bcc,
+                    "subject": subject,
+                    "body": body,
+                    "attachments": [str(r.get("name") or "file") for r in refs],
+                    **({"in_reply_to": thread} if thread else {}),
+                }
+            ),
+            summary=f"send an e-mail to {first}: “{subject[:80]}”",
+            connection=connection,
+        )
+
+    def preview(self, prepared: Prepared, connection: Connection | None) -> dict[str, Any]:
+        return {
+            "message_id": None,
+            "recipients": len(prepared.params["to"] + prepared.params["cc"] + prepared.params["bcc"]),
+            "email": prepared.shown,
+        }
+
+    async def send(self, prepared: Prepared, connection: Connection | None, ctx: ActionContext) -> dict[str, Any]:
+        p = prepared.params
+        everyone = [*p["to"], *p["cc"], *p["bcc"]]
+        refused = [a for a in everyone if not domain_allowed(a, ctx.policy.email_domains)]
+        if refused:
+            raise ActionRefused(
+                f"'{ctx.name}' may only send to addresses at {', '.join(ctx.policy.email_domains)} "
+                f"(the organisation's allow-list); not to {', '.join(refused[:5])}"
+            )
+        if connection is not None:
+            server = {**connection.config, **{k: v for k, v in connection.secret.items() if k == "password"}}
+            server["trusted"] = False
+        else:
+            server = ctx.gateway.smtp()
+            if server is None:
+                raise ActionError(
+                    "no mail server: choose an e-mail connection on the step, or ask the operator to "
+                    "set AGENTCANVAS_SMTP_HOST and AGENTCANVAS_SMTP_FROM"
+                )
+            server = {**server, "trusted": True}
+        sender = str(server.get("from") or "")
+        if not EMAIL.match(addresses(sender)[0] if sender else ""):
+            raise ActionError("the mail server's From address is not set")
+        msg = EmailMessage()
+        msg["From"] = formataddr((p["from_name"], sender)) if p["from_name"] else sender
+        msg["To"] = ", ".join(p["to"])
+        if p["cc"]:
+            msg["Cc"] = ", ".join(p["cc"])
+        if p["reply_to"]:
+            msg["Reply-To"] = ", ".join(p["reply_to"])
+        msg["Subject"] = p["subject"]
+        message_id = make_msgid(domain=sender.rsplit("@", 1)[-1].strip(">") or None)
+        msg["Message-ID"] = message_id
+        if p["thread"]:
+            msg["In-Reply-To"] = p["thread"]
+            msg["References"] = p["thread"]
+        msg.set_content(p["body"])
+        size = 0
+        for ref in p["files"]:
+            data, media, name = await _read_file(ref, ctx)
+            size += len(data)
+            if size > MAX_ATTACHMENT_BYTES:
+                raise ActionError(
+                    f"'{ctx.name}': the attachments are larger than {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB together"
+                )
+            main, _, sub = (media or "application/octet-stream").partition("/")
+            msg.add_attachment(data, maintype=main, subtype=sub or "octet-stream", filename=name)
+        await deliver_smtp(server, msg, everyone, public_only=ctx.gateway.public_only)
+        return {"message_id": message_id, "recipients": len(everyone)}
+
+
+async def _read_file(ref: dict[str, Any], ctx: ActionContext) -> tuple[bytes, str, str]:
+    from agentcanvas.filecontent import read_inline
+
+    read = ctx.files or read_inline
+    try:
+        return await read(ref)
+    except Exception as exc:  # noqa: BLE001 - a missing or unreadable file: nothing was sent
+        raise ActionError(f"'{ctx.name}': could not attach '{ref.get('name') or 'a file'}': {exc}") from None
+
+
+# ------------------------------------------------------------------------------------------------- SMTP ----
+class _PinnedSMTP(smtplib.SMTP):
+    """SMTP to an address checked beforehand (no second DNS answer can move it); TLS checks the server's name."""
+
+    def __init__(self, name: str, address: str, timeout: float) -> None:
+        self._name, self._address = name, address
+        super().__init__(timeout=timeout)
+
+    def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
+        return socket.create_connection((self._address, port), timeout, self.source_address)
+
+
+class _PinnedSMTPSSL(smtplib.SMTP_SSL):
+    def __init__(self, name: str, address: str, timeout: float, context: ssl.SSLContext) -> None:
+        self._name, self._address = name, address
+        super().__init__(timeout=timeout, context=context)
+
+    def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
+        sock = socket.create_connection((self._address, port), timeout, self.source_address)
+        return self.context.wrap_socket(sock, server_hostname=self._name)
+
+
+def smtp_connect(name: str, address: str, port: int, security: str, timeout: float) -> smtplib.SMTP:
+    """An SMTP session with `name`'s server at `address` (tests replace this)."""
+    context = ssl.create_default_context()
+    server: smtplib.SMTP
+    if security == "tls":
+        server = _PinnedSMTPSSL(name, address, timeout, context)
+    else:
+        server = _PinnedSMTP(name, address, timeout)
+    server.connect(name, port)  # to `address` (`_get_socket`); the name stays the one TLS checks
+    if security == "starttls":
+        server.starttls(context=context)
+    return server
+
+
+async def smtp_address(host: str, port: int, *, trusted: bool, public_only: bool) -> str:
+    """The address to reach a mail server at: the operator's own (`trusted`) as it resolves; a connection's never a
+    link-local or cloud metadata one, and in the hosted edition only a public one."""
+    if trusted:
+        return host
+    from agentcanvas.adapters.langchain.nodes import ToolException, _reachable_address
+
+    try:
+        return await _reachable_address(host, port, private_ok=not public_only)
+    except ToolException as exc:
+        raise ActionError(str(exc), sent=False) from None
+
+
+async def deliver_smtp(server: dict[str, Any], msg: EmailMessage, recipients: list[str], *, public_only: bool) -> None:
+    host = str(server.get("host") or "")
+    if not host:
+        raise ActionError("the mail server has no host")
+    port = int(server.get("port") or 587)
+    security = str(server.get("security") or "starttls")
+    address = await smtp_address(host, port, trusted=bool(server.get("trusted")), public_only=public_only)
+
+    def send() -> None:
+        started = time.monotonic()
+        try:
+            session = smtp_connect(host, address, port, security, SMTP_TIMEOUT_S)
+        except (OSError, smtplib.SMTPException) as exc:
+            raise ActionError(
+                f"could not reach the mail server: {type(exc).__name__}: {str(exc)[:200]}", sent=False
+            ) from None
+        try:
+            with session:
+                if server.get("username"):
+                    session.login(str(server["username"]), str(server.get("password") or ""))
+                refused = session.send_message(msg, to_addrs=recipients)
+        except smtplib.SMTPRecipientsRefused as exc:
+            raise ActionError(f"the mail server refused every recipient ({len(exc.recipients)})", sent=False) from None
+        except (smtplib.SMTPAuthenticationError, smtplib.SMTPSenderRefused) as exc:
+            raise ActionError(f"the mail server refused the message: {exc.smtp_code}", sent=False) from None
+        except (OSError, smtplib.SMTPException) as exc:
+            took = time.monotonic() - started
+            raise ActionError(
+                f"the mail server: {type(exc).__name__}: {str(exc)[:200]} (after {took:.0f} s); "
+                "it may have taken the message",
+                sent=None,
+            ) from None
+        if refused:
+            raise ActionError(f"sent, but the mail server refused {len(refused)} recipient(s)", sent=True)
+
+    await asyncio.to_thread(send)
+
+
+async def test_smtp(server: dict[str, Any], *, public_only: bool) -> None:
+    """Connect and sign in to a mail server, sending nothing (a connection's Test button)."""
+    host, port = str(server.get("host") or ""), int(server.get("port") or 587)
+    if not host:
+        raise ActionError("the mail server has no host")
+    address = await smtp_address(host, port, trusted=False, public_only=public_only)
+
+    def check() -> None:
+        try:
+            with smtp_connect(host, address, port, str(server.get("security") or "starttls"), SMTP_TIMEOUT_S) as s:
+                if server.get("username"):
+                    s.login(str(server["username"]), str(server.get("password") or ""))
+                s.noop()
+        except (OSError, smtplib.SMTPException) as exc:
+            raise ActionError(f"{type(exc).__name__}: {str(exc)[:200]}") from None
+
+    await asyncio.to_thread(check)
+
+
+register(HttpAction())
+register(EmailAction())
