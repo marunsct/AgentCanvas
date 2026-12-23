@@ -23,7 +23,7 @@ test("editor after a run", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("template-classify_and_route").click();
   await expect(page.getByTestId("node-fast_model")).toBeVisible();
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("run input").fill('{"request": "Where is my order?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toBeVisible({ timeout: 15_000 });
@@ -36,7 +36,7 @@ test("a run waiting for approval", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("template-support_triage").click();
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 15_000 });

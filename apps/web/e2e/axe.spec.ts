@@ -33,7 +33,7 @@ test("the editor, its panels and the evaluation page have none either", async ({
   await page.getByTestId("template-support_triage").click();
   await expect(page.getByTestId("node-classify")).toBeVisible();
   await scan(page, "the editor");
-  for (const tab of ["Inspector", "Copilot", "Run", "Tests", "Versions", "Code"]) {
+  for (const tab of ["Inspector", "Copilot", "Run", "Test cases", "Versions", "Code"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
     await scan(page, `the editor's ${tab} tab`);
   }

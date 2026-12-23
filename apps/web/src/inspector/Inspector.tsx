@@ -25,7 +25,7 @@ function NameField({ el, taken, onRename, readOnly = false }: {
   return (
     <label>
       Name (letters, digits and _ only; used to refer to it)
-      <input className="mono" defaultValue={el.name} key={`name-${el.id}-${el.name}`} aria-label="node name" aria-invalid={Boolean(problem)} readOnly={readOnly}
+      <input className="mono" defaultValue={el.name} key={`name-${el.id}-${el.name}`} aria-label="block name" aria-invalid={Boolean(problem)} readOnly={readOnly}
         aria-describedby={problem ? `name-problem-${el.id}` : undefined}
         onChange={() => setProblem(null)}
         onBlur={(e) => {
@@ -76,7 +76,7 @@ export function Inspector() {
       {!res && (
         <label>
           Label
-          <input defaultValue={el.label ?? ""} key={`label-${el.id}-${el.label ?? ""}`} aria-label="node label" readOnly={!canBuild}
+          <input defaultValue={el.label ?? ""} key={`label-${el.id}-${el.label ?? ""}`} aria-label="block label" readOnly={!canBuild}
             onBlur={(e) => canBuild && e.target.value !== (el.label ?? "") && update({ label: e.target.value || null })} />
         </label>
       )}
@@ -99,7 +99,7 @@ export function Inspector() {
       {m && <WiredPorts element={el} manifest={m} />}
       {!res && canBuild && (
         <button type="button" onClick={() => useEditor.getState().toggleBreakpoint(el.id)}
-          title="Debug runs pause before this node">
+          title="Debug runs pause before this block">
           {breakpoints.includes(el.id) ? "● Remove breakpoint" : "○ Add breakpoint"}
         </button>
       )}
@@ -116,7 +116,7 @@ export function Inspector() {
             st.setNotice({ kind: "info", text: `Deleted ${el.name}. Undo with Ctrl/⌘+Z.` });
           }
         }}>
-        Delete {res ? "resource" : "node"}
+        Delete {res ? "add-on" : "block"}
       </button>}
     </div>
   );

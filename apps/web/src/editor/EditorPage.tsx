@@ -38,8 +38,9 @@ import { PersonMenu } from "../app/AppShell";
 import { TabList, TabPanel } from "./Tabs";
 
 type Tab = "inspect" | "copilot" | "run" | "tests" | "versions" | "code";
-const SIDE_TABS: Record<Tab, string> = { inspect: "Inspector", copilot: "Copilot", run: "Run", tests: "Tests", versions: "Versions", code: "Code" };
-const DOCK_TABS: Record<DockTab, string> = { problems: "Problems", timeline: "Timeline", explain: "Explain", runs: "History" };
+// one word per idea: Run (try it now), Test cases (saved inputs and checks), Run history (past runs)
+const SIDE_TABS: Record<Tab, string> = { inspect: "Inspector", copilot: "Copilot", run: "Run", tests: "Test cases", versions: "Versions", code: "Code" };
+const DOCK_TABS: Record<DockTab, string> = { problems: "Problems", timeline: "Timeline", explain: "Explain", runs: "Run history" };
 
 /** The topbar's save state: "Saving…", "Saved", "Not saved — retrying" while the server cannot be reached, or "Not
  * saved" with the reason after the server refused an edit. */
@@ -154,7 +155,7 @@ export function EditorPage() {
   }, []);
 
   if (error) return <div className="page"><p className="error-text">Could not load workflow: {error}</p><Link to="/">Back</Link></div>;
-  if (nodeTypes.isError) return <div className="page"><QueryStatus q={nodeTypes} what="the widget catalogue" /><Link to="/">Back</Link></div>;
+  if (nodeTypes.isError) return <div className="page"><QueryStatus q={nodeTypes} what="the block catalogue" /><Link to="/">Back</Link></div>;
   if (!wf || !nodeTypes.data) return <div className="page muted" role="status">Loading workflow…</div>;
 
   return (

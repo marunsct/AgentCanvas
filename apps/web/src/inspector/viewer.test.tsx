@@ -26,9 +26,9 @@ const withQueries = (ui: ReactNode) => <QueryClientProvider client={new QueryCli
 describe("a viewer gets no edit controls that fail on use", () => {
   it("sees the block's name and label read-only, and no Delete or breakpoint", () => {
     render(withQueries(<Inspector />));
-    const name = screen.getByLabelText("node name") as HTMLInputElement;
+    const name = screen.getByLabelText("block name") as HTMLInputElement;
     expect(name.readOnly).toBe(true);
-    expect((screen.getByLabelText("node label") as HTMLInputElement).readOnly).toBe(true);
+    expect((screen.getByLabelText("block label") as HTMLInputElement).readOnly).toBe(true);
     fireEvent.blur(name, { target: { value: "other" } });
     expect(dispatch).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();

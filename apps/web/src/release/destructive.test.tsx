@@ -87,10 +87,10 @@ describe("destructive actions ask first and show a failure (W-13)", () => {
     await confirmsAndShowsFailure(() => screen.getByRole("button", { name: "Remove" }));
   });
 
-  it("deleting a node says it can be undone", async () => {
+  it("deleting a block says it can be undone", async () => {
     useEditor.setState({ selected: "n_cls", dispatch: useEditor.getInitialState().dispatch });
     render(withQueries(<Inspector />));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete node" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete block" })); });
     expect(useEditor.getState().wf!.nodes.some((n) => n.id === "n_cls")).toBe(false);
     expect(useEditor.getState().notice).toEqual({ kind: "info", text: "Deleted classify. Undo with Ctrl/⌘+Z." });
   });

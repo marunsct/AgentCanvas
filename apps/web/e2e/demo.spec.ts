@@ -55,8 +55,8 @@ test("demo", async ({ page }) => {
   await pause(1800);
 
   // run it: the tool call waits for a person
-  await glide(page.getByRole("tab", { name: "Run" }));
-  await page.getByRole("tab", { name: "Run" }).click();
+  await glide(page.getByRole("tab", { name: "Run", exact: true }));
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
   await pause(600);
   const run = page.getByRole("button", { name: "▶ Run" });

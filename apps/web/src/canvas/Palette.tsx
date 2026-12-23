@@ -69,16 +69,16 @@ export function Palette() {
   const connectorPreset = (c: McpConnector): Preset => ({ name: c.id.replace(/[^a-z0-9_]/gi, "_"), config: c.config });
 
   return (
-    <aside className="palette" aria-label="Node palette">
+    <aside className="palette" aria-label="Block palette">
       <input className="search" placeholder="Search blocks…" value={q} onChange={(e) => setQ(e.target.value)}
-        aria-label="Search widgets" />
+        aria-label="Search blocks" />
       {!q && (
         <p className="start-tip">
           Drag a block onto the canvas. <b>Steps</b> (solid border) run in order; <b>add-ons</b> (dashed) such as an AI model
           plug into a step. Hover a block to learn what it does.
         </p>
       )}
-      <QueryStatus q={nodeTypes} what="widgets" />
+      <QueryStatus q={nodeTypes} what="blocks" />
       {simple && !q && <p className="muted small" data-testid="simple-note">Simple mode shows the blocks most workflows need. Switch to <b>Full</b> at the top for every block.</p>}
       {!simple && workspaceItems.length > 0 && (
         <section>

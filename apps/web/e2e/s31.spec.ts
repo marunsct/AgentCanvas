@@ -12,7 +12,7 @@ test("a Langflow export opens and runs on the canvas", async ({ page }) => {
   await page.locator("#import-file").setInputFiles({ name: "basic.json", mimeType: "application/json", buffer: fixture("langflow_basic_prompting") });
   await expect(page).toHaveURL(/\/workflows\/wf_/); // nothing to check first: it opens straight away
   await expect(page.getByTestId("node-open_ai")).toBeVisible();
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("chat message").fill("What can I build?");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByTestId("node-open_ai")).toHaveClass(/status-ok/, { timeout: 30_000 });
@@ -65,7 +65,7 @@ test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a t
   await page.getByTestId("simple-toggle").click();
   await expect(page.getByTestId("palette-core.subgraph")).toHaveCount(0);
   await expect(page.getByTestId("palette-core.llm")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Tests" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Test cases" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Versions" })).toBeVisible(); // it hides blocks, not versions
   await expect(page.getByTestId("publish-button")).toBeVisible(); // nor publishing
   await expect(page.getByTestId("evaluation-link")).toBeVisible();

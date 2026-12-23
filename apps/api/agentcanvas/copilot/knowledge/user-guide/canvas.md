@@ -8,8 +8,8 @@
 |---|---|
 | **Palette** (left) | Every widget, grouped by category, plus your workspace scripts, tools and custom widgets. Type in *Search widgets…* to filter. |
 | **Canvas** (middle) | Your workflow. **▶ START** and **■ END** mark where runs begin and finish. Steps are solid cards, resources are dashed boxes. |
-| **Toolbar** (top) | **⌘K** command palette, **Tidy** (auto-layout), **Blast radius**, **⧉ Subgraph**, **▭ Frame**, undo ↶ / redo ↷, **▶ Test**, and links to **Evaluate**, **Workspace**, **Memory** and **Inbox**. |
-| **Side panel** (right) | **Inspector** (settings of the selection, or the Workflow panel when nothing is selected), **Run**, **Tests**, **Versions**, **Code**. |
+| **Toolbar** (top) | **⌘K** command palette, **Tidy** (auto-layout), **Blast radius**, **⧉ Subgraph**, **▭ Frame**, undo ↶ / redo ↷, **▶ Test**, **Publish** (API, share links, triggers and export), and links to **Evaluate**, **Workspace**, **Memory** and **Inbox**. |
+| **Side panel** (right) | **Inspector** (settings of the selection, or the Workflow panel when nothing is selected), **Run**, **Test cases**, **Versions**, **Code**. |
 | **Dock** (bottom) | **Problems**, **Timeline**, **Explain**. |
 
 **Themes.** The menu under your initial at the right of the top bar picks **Light**, **Medium** (a softer dimmed slate), **Dark**, or **System** (follows your computer). Your choice is kept in this browser and, when you are signed in, with your account, so it follows you to other browsers.

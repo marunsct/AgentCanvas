@@ -12,7 +12,7 @@ test("cache a model's answers, run twice, and see the spending against a day bud
   await page.getByLabel("Reuse answers for (s)").fill("600");
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   for (const expected of [/tok/, /2 cached/]) {
     await page.getByLabel("run input").fill(JSON.stringify({ request }));
     await page.getByRole("button", { name: "▶ Run" }).click();

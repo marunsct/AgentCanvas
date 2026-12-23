@@ -113,7 +113,7 @@ export const WidgetNode = memo(function WidgetNode({ id, data, selected }: NodeP
         <span className="title" title={blockTitle(m, data.type)}>{data.label}</span>
         <Badges data={data} />
       </header>
-      {data.breakpoint && <span className="bp-dot" title="breakpoint: debug runs pause before this node" />}
+      {data.breakpoint && <span className="bp-dot" title="breakpoint: debug runs pause before this block" />}
       {data.pinned && <span className="pin" title="pinned output: debug runs replay it" data-testid={`pinned-${data.name}`}>📌</span>}
       <div className="subtitle">
         {data.name}{data.disabled ? " · bypassed" : ""}

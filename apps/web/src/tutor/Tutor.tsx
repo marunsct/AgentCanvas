@@ -45,7 +45,7 @@ export function Tutor() {
     return (
       <aside className="tutor" aria-label="guided build" data-testid="tutor">
         <h4>🎉 You built a human-in-the-loop agent workflow</h4>
-        <p className="small">State, steps, flow, resources, runs and interrupts — the whole model. Next: try a template, save a run as a test case, or publish it from the Versions tab.</p>
+        <p className="small">State, steps, flow, resources, runs and interrupts — the whole model. Next: try a template, save a run as a test case, or publish it with Publish in the top bar.</p>
         <div className="row gap"><Link to="/" className="small">Templates</Link><span className="spacer" /><button type="button" className="small" onClick={close}>Close</button></div>
       </aside>
     );

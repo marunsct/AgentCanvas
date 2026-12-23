@@ -16,7 +16,7 @@ test("saved test case turns red after an edit; the diff shows the edited step", 
   expect((await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir: ir("Hi {{ state.who }}") }, headers: { "If-Match": "1" } })).ok()).toBeTruthy();
 
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("run input").fill('{"who": "Ada"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("Hi Ada");
@@ -24,7 +24,7 @@ test("saved test case turns red after an edit; the diff shows the edited step", 
   await answerDialog(page, "greets Ada");
   await expect(page.getByRole("status").filter({ hasText: "saved" })).toBeVisible();
 
-  await page.getByRole("tab", { name: "Tests" }).click();
+  await page.getByRole("tab", { name: "Test cases" }).click();
   await page.getByRole("button", { name: "▶ Run tests" }).click();
   await expect(page.getByTestId("test-summary")).toHaveText("1 passed · 0 failed");
 
@@ -36,7 +36,7 @@ test("saved test case turns red after an edit; the diff shows the edited step", 
   const cur = await (await api.get(`/api/v1/workflows/${wf.id}`)).json();
   await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir: ir("Bye {{ state.who }}") }, headers: { "If-Match": String(cur.version) } });
   await page.reload();
-  await page.getByRole("tab", { name: "Tests" }).click();
+  await page.getByRole("tab", { name: "Test cases" }).click();
   await page.getByRole("button", { name: "▶ Run tests" }).click();
   await expect(page.getByTestId("test-summary")).toHaveText("0 passed · 1 failed");
   await expect(page.getByTestId("case-greets Ada")).toContainText("channel 'out'");
@@ -121,7 +121,7 @@ test("blast radius overlay and dry-run toggle", async ({ page }) => {
   await page.getByTestId("more-menu").click();
   await page.getByRole("menuitemcheckbox", { name: "Blast radius" }).click();
   await expect(page.getByTestId("blast-classify")).toHaveText("$"); // model calls spend money
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("dry run").check();
   await expect(page.getByTestId("debug-badge")).toContainText("dry run");
 });

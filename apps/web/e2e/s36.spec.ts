@@ -18,7 +18,7 @@ test("switch a template to Mastra, read its TypeScript flow, run it through a to
   await expect(page.locator(".code-view")).toContainText("export const FLOW: rt.Flow = {");
   await expect(page.locator(".code-view")).toContainText('approve: ["send_reply"]');
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });

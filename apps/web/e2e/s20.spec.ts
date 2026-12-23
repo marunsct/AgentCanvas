@@ -23,7 +23,7 @@ test("the badges, the framework picker and a block's own framework", async ({ pa
   await expect(echo).toBeVisible();
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
   await echo.click();
-  await expect(page.getByLabel("node name")).toHaveValue(/agent/);
+  await expect(page.getByLabel("block name")).toHaveValue(/agent/);
 
   // switching the workflow to Echo flags the block (P001); undo switches back
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });

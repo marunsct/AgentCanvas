@@ -83,7 +83,7 @@ export function CommandPalette({ onRun, onCopilot }: { onRun: () => void; onCopi
   return (
     <div className="palette-overlay" onMouseDown={close}>
       <div className="command-palette" role="dialog" aria-label="Command palette" onMouseDown={(e) => e.stopPropagation()}>
-        <input ref={input} value={q} placeholder={at ? "Add a widget here…" : "Type a command or widget…"}
+        <input ref={input} value={q} placeholder={at ? "Add a block here…" : "Type a command or block…"}
           aria-label="Search commands" role="combobox" aria-expanded aria-controls="palette-options"
           aria-activedescendant={shown[cursor] ? `palette-${shown[cursor].id}` : undefined}
           onChange={(e) => { setQ(e.target.value); setCursor(0); }}

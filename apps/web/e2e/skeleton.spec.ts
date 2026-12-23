@@ -8,7 +8,7 @@ test("run → approve → complete, then reject on a new thread", async ({ page 
   await page.getByTestId("template-support_triage").click();
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("run input").fill('{"ticket": "Where is my invoice?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });
