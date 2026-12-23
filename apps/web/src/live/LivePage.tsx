@@ -107,8 +107,8 @@ export function LivePage() {
       <QueryStatus q={live} what="what is live" />
       {live.data && shown.length === 0 && (
         <EmptyState icon={Radio} title="Nothing is live yet" testId="live-empty">
-          Publish a workflow from its Versions tab to give it an API, MCP and A2A address and a share link, or add a
-          schedule or a webhook there.
+          Open a workflow and choose Publish in its top bar to give it an API, MCP and A2A address and a share link,
+          or add a schedule or a webhook there.
         </EmptyState>
       )}
       {shown.map((w) => <WorkflowCard key={w.id} w={w} />)}

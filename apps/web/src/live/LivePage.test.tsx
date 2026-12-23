@@ -24,6 +24,7 @@ describe("LivePage", () => {
     live = [{ ...base, id: "wf_a", name: "Quiet" }];
     renderLive();
     expect(await screen.findByTestId("live-empty")).toBeTruthy();
+    expect(screen.getByTestId("live-empty").textContent).toContain("choose Publish in its top bar"); // not the old Versions tab
     expect(screen.queryByText("Quiet")).toBeNull();
   });
 
