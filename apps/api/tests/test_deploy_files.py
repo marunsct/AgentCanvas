@@ -266,6 +266,22 @@ PROD_ENV = {
 }  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    "files", [["compose.prod.yml"], ["compose.local.yml"], ["compose.local.yml", "compose.matura.yml"]]
+)
+def test_the_service_a_backup_copies_the_workspaces_through_mounts_them(files):
+    """backup.sh and restore.sh use `migrate` when the stack has one, else `api`. With Matura, `migrate` did not mount
+    the workspaces: the backup archived the image's empty folder and the restore unpacked into a throwaway container,
+    both reporting success."""
+    services: dict[str, dict[str, Any]] = {}
+    for name in files:  # as `docker compose -f a -f b` merges them, for the keys read here
+        for service, config in yaml.safe_load((ROOT / "infra" / name).read_text())["services"].items():
+            services[service] = {**services.get(service, {}), **(config or {})}
+    tools = "migrate" if "migrate" in services else "api"
+    mounts = [str(v).split(":")[1] for v in services[tools].get("volumes", []) if ":" in str(v)]
+    assert "/data/workspaces" in mounts, (files, tools)
+
+
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
 @pytest.mark.parametrize("name", ["compose.prod.yml", "compose.local.yml", "docker-compose.yml"])
 def test_the_compose_files_are_valid(name):

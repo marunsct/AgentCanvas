@@ -118,6 +118,8 @@ Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer
 - Helm: optional HPA, ServiceMonitor, PrometheusRule and backup CronJob.
 - CI: API tests on four workers with a database each; browser suite and exports no longer wait for API tests;
   framework layers cached in the image.
+- make docker-matura-backup now holds the workspaces: the Matura stack's migrate service did not mount them, so its
+  backups had an empty workspaces archive and its restores left the workspaces as they were.
 
 ### Licence
 - Production use is now free only for individuals working for themselves and for non-profit or educational
