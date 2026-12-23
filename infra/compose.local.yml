@@ -1,4 +1,5 @@
-# The whole app on your own computer with Docker: Postgres, the API (with migrations) and the web app.
+# The whole app on your own computer with Docker: Postgres, a dump before each start's migrations (predump), the API
+# (it migrates the database), two sandboxes for workspace code, their egress proxy and the web app.
 #   make docker-up          (or: docker compose -f infra/compose.local.yml up -d --build --wait)
 # then open http://localhost:7777 and choose your model on the first-run screen (hosted or local).
 # No sign-in: every request is the built-in local admin. Not for servers others can reach: use compose.prod.yml.
