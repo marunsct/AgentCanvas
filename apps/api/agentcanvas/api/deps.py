@@ -371,11 +371,11 @@ ROLE_EXCEPTIONS = {
 def required_role(method: str, path: str) -> str:
     """The weakest role allowed `method` on the route template `path` (with or without the /v1 prefix)."""
     path = path.removeprefix("/v1")
-    # the log, spending, everyone's tokens, the SCIM token, where notifications go, the organisation's deletion and
-    # its export: admins only
+    # the log, spending, everyone's tokens, the SCIM token, where notifications and event webhooks go, the
+    # organisation's deletion and its export: admins only
     if path.startswith((
         "/org/audit", "/org/spending", "/org/tokens", "/org/scim", "/org/notifications", "/org/deletion",
-        "/org/export", "/server/",
+        "/org/export", "/org/webhooks", "/server/",
     )):  # fmt: skip
         return "admin"
     if path.startswith("/org/") and path.endswith("/export"):  # someone else's data (E-7)

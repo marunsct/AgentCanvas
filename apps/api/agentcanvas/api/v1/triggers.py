@@ -160,7 +160,7 @@ async def webhook(
     claim = await s.claim_delivery(trig, signature or "")
     try:
         wf, kw = await s.target(trig)
-        h = await request.app.state.runner.start(wf, input=payload, origin="trigger", **kw)
+        h = await request.app.state.runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
     except Exception:
         await s.release_delivery(claim)
         raise

@@ -16,6 +16,7 @@ import { ApiTokens } from "./ApiTokens";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import { ModelDefaults } from "./ModelDefaults";
 import { NotificationSettings } from "./NotificationSettings";
+import { OrgWebhooks } from "./OrgWebhooks";
 import { OrgLimits } from "./OrgLimits";
 import { OrgSecurity } from "./OrgSecurity";
 import { OrgSettings } from "./OrgSettings";
@@ -53,6 +54,7 @@ export const SECTIONS: Section[] = [
   { id: "members", group: "Organisation", label: "Members", render: () => <MembersPage /> },
   { id: "policies", group: "Organisation", label: "Policies", render: () => <PoliciesPage /> },
   { id: "notifications", group: "Organisation", label: "Notifications", read: "admin", render: () => <NotificationSettings /> },
+  { id: "event-webhooks", group: "Organisation", label: "Event webhooks", read: "admin", render: () => <OrgWebhooks /> },
   { id: "spending", group: "Organisation", label: "Spending", read: "admin", render: () => <><SpendingCaps /><SpendingSettings /></> },
   { id: "audit", group: "Organisation", label: "Audit log", read: "admin", render: () => <AuditPage /> },
   { id: "server", group: "Organisation", label: "Server", read: "admin", render: () => <ServerSettings /> },

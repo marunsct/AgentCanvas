@@ -47,7 +47,7 @@ from agentcanvas.runtime.identity import CURRENT, RunIdentity
 from agentcanvas.runtime.tracing import trace_ref
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
-from agentcanvas.services import offboarding
+from agentcanvas.services import offboarding, outbound
 from agentcanvas.services.approvers import answered, escalate_at, node_approvers, still_waits, withdraw
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
 from agentcanvas.services.secrets import sizing_masker
@@ -107,6 +107,7 @@ class RunHandle:
     approvers: dict[str, dict[str, Any]] = field(default_factory=dict)  # step -> who may decide its pause (E-6)
     deployment_id: str | None = None  # a run of a published deployment (online evaluators score these, S13)
     version_id: str | None = None
+    trigger_id: str | None = None  # the schedule or webhook that started it (its result messages, HELP-2)
     labels: dict[str, str] = field(default_factory=dict)  # what the deployment API caller tagged it with
     trace_redact: list[str] = field(default_factory=list)  # the workflow's fields that never reach a trace
     held: list[dict[str, Any]] = field(default_factory=list)  # last events, published once the run is saved (see _pump)
@@ -585,6 +586,7 @@ class Runner:
         end_user: str | None = None,
         client_tools: list[dict[str, Any]] | None = None,
         client_context: list[dict[str, str]] | None = None,
+        trigger_id: str | None = None,
     ) -> RunHandle:
         """Start a run. `context=None` reuses the context of the last run on `context_from` (default: this thread).
         A deployment's run takes only files given to that deployment (`visitor_hash`: a share link's visitor, whose
@@ -689,6 +691,7 @@ class Runner:
                 if resume is not None:
                     who = decided_by or (None if resume.wake else user_id)  # a Wait step's time came: nobody
                     decided, resume = await self._decide_interrupts(s, thread_id, resume, who)
+                    await outbound.emit_decided(s, org_id, project_id, decided)  # with the decision (event webhooks)
                     # an answer continues the request of whoever asked, not of who answered
                     asked_by = select(InterruptTask.requested_by).where(InterruptTask.id.in_(decided))
                     requested_by = next((u for u in (await s.scalars(asked_by)).all() if u), None)
@@ -749,6 +752,7 @@ class Runner:
         handle.project_id, handle.priority = project_id, priority_of(priority, origin)
         handle.fresh = fresh
         handle.caller_run_id = caller_run_id
+        handle.trigger_id = trigger_id
         handle.decided = decided  # an error before the answer is applied puts them back in the Inbox (R-4)
         handle.requested_by = requested_by
         handle.approvers = node_approvers(wf)

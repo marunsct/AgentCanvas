@@ -33,7 +33,7 @@ from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unauthorized
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import offboarding
+from agentcanvas.services import offboarding, outbound
 
 KEY_PREFIX = "ac_"
 MAX_KEYS = 20  # keys that work at once, per deployment
@@ -169,6 +169,10 @@ class DeploymentService:
                 _, key = self._add_key(dep.id, "default", created_by, None)
             dep.version_id, dep.active = version.id, True
             dep.tool_drift = None  # the new version pins the tools as they were browsed for it
+        await outbound.emit_for_workflow(
+            self.s, row.id, "deployment.published",
+            {"deployment_id": dep.id, "version_id": version.id, "environment": environment, "semver": version.semver},
+        )  # fmt: skip
         await self.s.commit()
         await self.s.refresh(dep)
         return dep, key
@@ -286,6 +290,10 @@ class DeploymentService:
             .values(enabled=False, token=new_token())
         )
         await self.s.execute(delete(ShareThread).where(ShareThread.deployment_id == dep_id))
+        await outbound.emit_for_workflow(
+            self.s, dep.workflow_id, "deployment.unpublished",
+            {"deployment_id": dep.id, "version_id": dep.version_id, "environment": dep.environment},
+        )  # fmt: skip
         await self.s.commit()
 
     async def authenticate(self, dep_id: str, authorization: str | None) -> tuple[Deployment, Workflow]:
