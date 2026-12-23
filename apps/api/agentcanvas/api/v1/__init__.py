@@ -17,6 +17,7 @@ from agentcanvas.api.v1 import (
     bridges,
     catalog,
     connections,
+    connectors,
     copilot,
     datasets,
     deployments,
@@ -67,6 +68,7 @@ signed_in.include_router(notifications.router)
 signed_in.include_router(org_webhooks.router)
 signed_in.include_router(org.org_router)
 signed_in.include_router(connections.router)
+signed_in.include_router(connectors.router)
 signed_in.include_router(tokens.router)
 signed_in.include_router(projects.router)
 signed_in.include_router(live.router)

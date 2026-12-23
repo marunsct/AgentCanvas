@@ -1,0 +1,255 @@
+"""The connector executor on its own: hosts the manifest does not list are refused (an argument, a Link header and a
+setting cannot steer a request elsewhere), the pinned client refuses private addresses, pages are followed and
+bounded, a refused token is renewed once, 429 is waited out, answers are capped, and hooks run."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+
+import httpx
+import pytest
+from connector_kit import no_waiting  # noqa: F401 - fixture
+
+from agentcanvas.connectors import executor, hooks
+from agentcanvas.connectors.executor import Calls, ConnectorError, Credential, RateLimited, check_args
+from agentcanvas.connectors.manifest import parse
+from agentcanvas.errors import InvalidInput
+
+
+def manifest(**over):
+    base = {
+        "id": "acme", "title": "Acme", "description": "t", "category": "T", "auth": {"type": "api_key"},
+        "params": [{"name": "sub", "title": "Sub", "pattern": "^[a-z0-9-]{1,63}$", "example": "demo"}],
+        "base_url": "https://{{ params.sub }}.acme.test/v1", "allowed_hosts": ["{{ params.sub }}.acme.test"],
+        "test": "get",
+        "actions": [
+            {"name": "get", "title": "Get", "description": "d", "effect": "read",
+             "input_schema": {"type": "object", "properties": {"id": {"type": "string"}, "n": {"type": "integer"}}},
+             "request": {"method": "GET", "path": "/things/{{ args.id }}"}},
+            {"name": "make", "title": "Make", "description": "d", "effect": "write",
+             "input_schema": {"type": "object", "properties": {"name": {"type": "string"}, "tags": {"type": "array"},
+                                                              "note": {"type": "string"}},
+                              "required": ["name"]},
+             "request": {"method": "POST", "path": "/things",
+                         "body": {"name": "{{ args.name }}", "tags": "{{ args.tags }}", "note": "{{ args.note }}",
+                                  "label": "made by {{ args.name | upper }}"}}},
+            {"name": "pages", "title": "Pages", "description": "d", "effect": "read",
+             "request": {"method": "GET", "path": "/list"}, "items_path": "data",
+             "paginate": {"style": "cursor", "cursor_path": "next", "cursor_param": "after", "max_pages": 3}},
+            {"name": "linked", "title": "Linked", "description": "d", "effect": "read",
+             "request": {"method": "GET", "path": "/linked"}, "paginate": {"style": "link", "max_pages": 5}},
+            {"name": "numbered", "title": "Numbered", "description": "d", "effect": "read",
+             "request": {"method": "GET", "path": "/numbered"}, "items_path": "rows",
+             "paginate": {"style": "page", "page_param": "page"}},
+        ],
+    }  # fmt: skip
+    return parse({**base, **over})
+
+
+@contextlib.asynccontextmanager
+async def calls(handler, m=None, renew=None, params=None):
+    m = m or manifest()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        yield Calls(m, params or {"sub": "demo"}, Credential("api_key", "k1", renew), client)
+
+
+def json_answer(body, status=200, headers=None):
+    return httpx.Response(status, json=body, headers=headers or {})
+
+
+async def test_an_argument_cannot_leave_its_path_segment_and_the_key_is_sent():
+    seen = []
+
+    def handler(r):
+        seen.append(r)
+        return json_answer({"id": "x"})
+
+    async with calls(handler) as c:
+        await c.action(manifest().action("get"), {"id": "../../admin?x=1#"})
+    assert seen[0].url.raw_path == b"/v1/things/..%2F..%2Fadmin%3Fx%3D1%23"
+    assert seen[0].url.host == "demo.acme.test" and seen[0].headers["authorization"] == "Bearer k1"
+
+
+async def test_a_body_keeps_types_and_leaves_out_what_was_not_given():
+    seen = []
+
+    def handler(r):
+        seen.append(json.loads(r.content))
+        return json_answer({"ok": 1})
+
+    async with calls(handler) as c:
+        out = await c.action(manifest().action("make"), {"name": "ana", "tags": ["a", 1]})
+    assert seen == [{"name": "ana", "tags": ["a", 1], "label": "made by ANA"}]
+    assert out == {"ok": 1}
+
+
+async def test_hosts_not_in_the_manifest_are_refused():
+    async with calls(lambda r: json_answer({})) as c:
+        for url in (
+            "https://evil.test/x",
+            "http://demo.acme.test/x",
+            "https://u:p@demo.acme.test/x",
+            "https://demo.acme.test:8443/x",
+            "https://acme.test/x",
+            "https://demo.acme.test.evil.test/",
+        ):
+            with pytest.raises(InvalidInput):
+                c.check_url(url)
+        assert c.check_url("https://demo.acme.test/x")
+
+
+async def test_a_next_page_link_to_another_host_is_refused():
+    def handler(r):
+        return json_answer([{"n": 1}], headers={"Link": '<https://evil.test/steal>; rel="next"'})
+
+    async with calls(handler) as c:
+        with pytest.raises(InvalidInput, match=r"evil\.test"):
+            await c.action(manifest().action("linked"), {})
+
+
+async def test_link_cursor_and_page_pagination_and_the_page_limit():
+    def handler(r):
+        if r.url.path == "/v1/list":
+            after = r.url.params.get("after")
+            return json_answer({"data": [after or "first"], "next": (after or "") + "x"})  # never ends
+        if r.url.path == "/v1/numbered":
+            page = int(r.url.params["page"])
+            return json_answer({"rows": [page] if page < 3 else []})
+        if r.url.params.get("p") == "2":
+            return json_answer([2])
+        return json_answer([1], headers={"Link": '<https://demo.acme.test/v1/linked?p=2>; rel="next"'})
+
+    m = manifest()
+    async with calls(handler, m) as c:
+        assert await c.action(m.action("pages"), {}) == {"items": ["first", "x", "xx"], "more": True}
+        assert await c.action(m.action("pages"), {}, max_items=2) == {"items": ["first", "x"], "more": True}
+        assert await c.action(m.action("linked"), {}) == {"items": [1, 2], "more": False}
+        assert await c.action(m.action("numbered"), {}) == {"items": [1, 2], "more": False}
+
+
+async def test_a_refused_key_is_renewed_once_then_the_error_is_given():
+    sent = []
+
+    def handler(r):
+        sent.append(r.headers["authorization"])
+        return json_answer({"ok": True}) if r.headers["authorization"] == "Bearer k2" else json_answer({}, 401)
+
+    renewals = []
+
+    async def renew(old):
+        renewals.append(old)
+        return "k2"
+
+    async with calls(handler, renew=renew) as c:
+        assert await c.action(manifest().action("get"), {"id": "1"}) == {"ok": True}
+    assert sent == ["Bearer k1", "Bearer k2"] and renewals == ["k1"]
+
+    async def renew_bad(old):
+        return "k3"
+
+    async with calls(lambda r: json_answer({"message": "bad token"}, 401), renew=renew_bad) as c:
+        with pytest.raises(ConnectorError, match="401: bad token"):
+            await c.action(manifest().action("get"), {"id": "1"})
+
+
+async def test_429_is_waited_out_as_retry_after_says(no_waiting):  # noqa: F811
+    answers = [json_answer({}, 429, {"Retry-After": "3"}), json_answer({}, 429), json_answer({"ok": 1})]
+    async with calls(lambda r: answers.pop(0)) as c:
+        assert await c.action(manifest().action("get"), {"id": "1"}) == {"ok": 1}
+    assert no_waiting == [3.0, 2.0]  # the header, then backoff
+    async with calls(lambda r: json_answer({}, 429, {"Retry-After": "3600"})) as c:
+        with pytest.raises(RateLimited) as err:
+            await c.action(manifest().action("get"), {"id": "1"})
+    assert err.value.retry_after == 3600
+
+
+async def test_a_503_is_retried_for_a_read_but_not_for_a_write(no_waiting):  # noqa: F811
+    hits = []
+
+    def handler(r):
+        hits.append(r.method)
+        return json_answer({}, 503)
+
+    async with calls(handler) as c:
+        with pytest.raises(ConnectorError, match="503"):
+            await c.action(manifest().action("make"), {"name": "a"})
+        assert hits == ["POST"]  # a write is not sent twice
+        with pytest.raises(ConnectorError, match="503"):
+            await c.action(manifest().action("get"), {"id": "1"})
+    assert hits.count("GET") == 1 + executor.RETRIES
+
+
+async def test_redirects_are_not_followed_and_huge_answers_are_refused(monkeypatch):
+    async with calls(lambda r: httpx.Response(302, headers={"Location": "http://169.254.169.254/"})) as c:
+        with pytest.raises(ConnectorError, match="redirect"):
+            await c.action(manifest().action("get"), {"id": "1"})
+    monkeypatch.setattr(executor, "MAX_BYTES", 100)
+    async with calls(lambda r: httpx.Response(200, content=b"x" * 500)) as c:
+        with pytest.raises(ConnectorError, match="more than"):
+            await c.action(manifest().action("get"), {"id": "1"})
+
+
+async def test_the_default_client_refuses_private_and_metadata_addresses():
+    for public_only, url in ((True, "https://127.0.0.1/x"), (False, "https://169.254.169.254/latest")):
+        m = manifest(base_url="https://demo.acme.test", allowed_hosts=["demo.acme.test"])
+        async with executor._default_client(public_only, 2) as client:
+            c = Calls(m, {}, Credential("api_key", "k"), client)
+            spec = executor.Spec("GET", url, {}, {}, None, "json")  # past the host check: the client still refuses
+            with pytest.raises(ConnectorError, match="cannot reach"):
+                await c.send(spec)
+
+
+async def test_arguments_are_checked_against_the_schema():
+    act = manifest().action("make")
+    with pytest.raises(InvalidInput, match="name"):
+        check_args(act, {})
+    with pytest.raises(InvalidInput, match="tags"):
+        check_args(act, {"name": "a", "tags": "nope"})
+
+
+async def test_the_preview_leaves_the_credential_out():
+    c = Calls(manifest(), {"sub": "demo"}, None)
+    shown = c.preview(c.build(manifest().action("get").request, c.names(args={"id": "7"})))
+    assert shown["url"] == "https://demo.acme.test/v1/things/7"
+    assert shown["headers"]["Authorization"] == "Bearer <your key>"
+
+
+async def test_hooks_build_the_body_and_sign_the_request(monkeypatch):
+    class Hooks:
+        @staticmethod
+        def build_body(action, args, body):
+            return {"raw": f"{action}:{args['name']}"}
+
+        @staticmethod
+        def sign(request, credential):
+            request.headers["X-Signature"] = f"sig({credential})"
+
+    monkeypatch.setitem(hooks.registered, "acme", Hooks)
+    m = manifest(hooks=["build_body", "sign"])
+    seen = []
+
+    def handler(r):
+        seen.append((json.loads(r.content), r.headers["x-signature"]))
+        return json_answer({})
+
+    async with calls(handler, m) as c:
+        await c.action(m.action("make"), {"name": "z"})
+    assert seen == [({"raw": "make:z"}, "sig(k1)")]
+    # a manifest that does not list a hook does not get it, even when the module has it
+    assert hooks.get(manifest(), "sign") is None
+
+
+async def test_a_poll_returns_new_items_oldest_first_and_carries_the_rest():
+    m = manifest(triggers=[{
+        "name": "new", "title": "New", "description": "d", "request": {"method": "GET", "path": "/events"},
+        "items_path": "events", "id_path": "id", "cursor": {"field": "seq", "param": "after"}, "sample": {},
+    }])  # fmt: skip
+    events = {"events": [{"id": i, "seq": i} for i in (9, 10, 3, 11)] + [{"id": None, "seq": 12}]}
+    async with calls(lambda r: json_answer(events), m) as c:
+        items, cursor = await c.poll(m.trigger("new"), {}, 9, max_items=1)
+        assert [i["id"] for i in items] == ["10"] and cursor == 10  # numbers compared as numbers; 11 comes next
+        items, cursor = await c.poll(m.trigger("new"), {}, cursor, max_items=10)
+        assert [i["id"] for i in items] == ["11"] and cursor == 11
+        items, cursor = await c.poll(m.trigger("new"), {}, 11, max_items=10)
+        assert items == [] and cursor == 11

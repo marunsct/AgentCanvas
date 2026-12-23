@@ -34,7 +34,7 @@ from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 import httpx2
@@ -109,6 +109,12 @@ def canonical(server_url: str) -> str:
 
 
 def host_of(resource: str) -> str:
+    """The host a connection is for, as people read it (a business connector's title for `connector:<id>`)."""
+    if resource.startswith("connector:"):
+        from agentcanvas.connectors.manifest import builtin
+
+        found = builtin().get(resource.removeprefix("connector:"))
+        return found.title if found is not None else resource.removeprefix("connector:")
     return urlsplit(resource).hostname or resource
 
 
@@ -354,17 +360,27 @@ class Connections:
         (the secret is kept unless a new one is given). Another client id replaces the registration made earlier."""
         self._need_public_url()
         meta = await discover(secure_url(server_url, "the server"), public_only=self.public_only)
+        return await self.save_client(
+            s, org_id=org_id, issuer=meta.issuer, resource=meta.resource, client_id=client_id,
+            client_secret=client_secret,
+        )  # fmt: skip
+
+    async def save_client(
+        self, s: AsyncSession, *, org_id: str, issuer: str, resource: str, client_id: str, client_secret: str | None
+    ) -> OAuthClient:
+        """Keep an admin's client credentials at `issuer`, for `resource` only (an MCP server's address, or
+        `connector:<id>` for a business connector): the same client id adds the resource, another replaces them."""
         fernet = await self.keyring.fernet(s, org_id)
         enc = fernet.encrypt(client_secret.encode()) if client_secret else None
-        row = await s.get(OAuthClient, (org_id, meta.issuer, self.redirect_uri))
+        row = await s.get(OAuthClient, (org_id, issuer, self.redirect_uri))
         if row is None:
-            row = OAuthClient(org_id=org_id, issuer=meta.issuer, redirect_uri=self.redirect_uri)
+            row = OAuthClient(org_id=org_id, issuer=issuer, redirect_uri=self.redirect_uri)
             s.add(row)
         if row.client_id == client_id and row.resources is not None:  # the same app: one more server for it
-            row.resources = sorted({*row.resources, meta.resource})
+            row.resources = sorted({*row.resources, resource})
             row.client_secret_enc = enc or row.client_secret_enc
         else:
-            row.client_id, row.client_secret_enc, row.resources = client_id, enc, [meta.resource]
+            row.client_id, row.client_secret_enc, row.resources = client_id, enc, [resource]
         await s.commit()
         return row
 
@@ -382,6 +398,17 @@ class Connections:
     ) -> Begun:  # fmt: skip
         self._need_public_url()
         meta = await discover(server_url, public_only=self.public_only)
+        return await self.start(s, meta, org_id=org_id, user_id=user_id, service=service, return_to=return_to)
+
+    async def start(
+        self, s: AsyncSession, meta: ServerAuth, *, org_id: str, user_id: str, service: bool = False,
+        return_to: str | None = None, send_resource: bool = True, use_pkce: bool = True,
+        extra_params: dict[str, str] | None = None, flow_meta: dict[str, Any] | None = None,
+    ) -> Begun:  # fmt: skip
+        """Send the browser to `meta`'s authorization server. A business connector (`services/../connectors`) names
+        its endpoints in its manifest instead of `discover`, sends no `resource` parameter, may add parameters of its
+        own (Google's `access_type=offline`) and keeps `flow_meta` with the connection (how its tokens renew)."""
+        self._need_public_url()
         client_id, client_secret = await self._client(s, org_id, meta)
         verifier, challenge = pkce()
         state = secrets.token_urlsafe(32)
@@ -394,13 +421,17 @@ class Connections:
             revocation_endpoint=meta.revocation_endpoint, client_id=client_id, iss_in_response=meta.iss_in_response,
             client_secret_enc=fernet.encrypt(client_secret.encode()) if client_secret else None,
             verifier_enc=fernet.encrypt(verifier.encode()), return_to=safe_return(return_to),
-            expires_at=now + FLOW_TTL,
+            expires_at=now + FLOW_TTL, send_resource=send_resource,
+            meta={**(flow_meta or {}), "pkce": use_pkce} if flow_meta is not None or not use_pkce else None,
         ))  # fmt: skip
         await s.commit()
-        params = {
-            "response_type": "code", "client_id": client_id, "redirect_uri": self.redirect_uri, "state": state,
-            "code_challenge": challenge, "code_challenge_method": "S256", "resource": meta.resource,
-        }  # fmt: skip
+        params = {**(extra_params or {})}  # the standard parameters below always win over a manifest's own
+        params.update({"response_type": "code", "client_id": client_id, "redirect_uri": self.redirect_uri,
+                       "state": state})  # fmt: skip
+        if use_pkce:
+            params.update({"code_challenge": challenge, "code_challenge_method": "S256"})
+        if send_resource:
+            params["resource"] = meta.resource
         if meta.scope:
             params["scope"] = meta.scope
         base = meta.authorization_endpoint
@@ -423,13 +454,20 @@ class Connections:
         if iss is None and flow.iss_in_response:
             raise InvalidInput("the authorization server did not say who it is (iss), which it promised to")
         fernet = await self.keyring.fernet(s, org_id)
-        form = {
-            "grant_type": "authorization_code", "code": code, "redirect_uri": self.redirect_uri,
-            "client_id": flow.client_id, "code_verifier": fernet.decrypt(flow.verifier_enc).decode(),
-            "resource": flow.resource,
-        }  # fmt: skip
+        meta = dict(flow.meta or {})
+        form = {"grant_type": "authorization_code", "code": code, "redirect_uri": self.redirect_uri,
+                "client_id": flow.client_id}  # fmt: skip
+        if meta.get("pkce", True):
+            form["code_verifier"] = fernet.decrypt(flow.verifier_enc).decode()
+        if flow.send_resource:
+            form["resource"] = flow.resource
+        else:
+            meta["send_resource"] = False  # and not when it is renewed
         secret = fernet.decrypt(flow.client_secret_enc).decode() if flow.client_secret_enc else None
-        tokens = await _token_call(flow.token_endpoint, form, secret, self.public_only)
+        tokens = await _token_call(
+            flow.token_endpoint, form, secret, self.public_only, basic=meta.get("token_auth") == "basic",
+            token_types=meta.get("token_types"),
+        )  # fmt: skip
         row = await s.scalar(
             select(OAuthConnection).where(
                 OAuthConnection.org_id == org_id, OAuthConnection.owner == flow.owner,
@@ -442,6 +480,7 @@ class Connections:
             s.add(row)
         _store(row, tokens, fernet, flow.token_endpoint, flow.issuer, flow.client_id, flow.client_secret_enc)
         row.revocation_endpoint = flow.revocation_endpoint
+        row.meta = meta or None
         await s.commit()
         await s.refresh(row)  # `updated_at` is set by the database
         return row, flow.return_to
@@ -456,19 +495,28 @@ class Connections:
                     if blob:
                         form = {"token": fernet.decrypt(blob).decode(), "token_type_hint": kind,
                                 "client_id": row.client_id}  # fmt: skip
-                        await _post_form(row.revocation_endpoint, form, secret, self.public_only, raw=True)
+                        await _post_form(row.revocation_endpoint, form, secret, self.public_only, raw=True,
+                                         basic=(row.meta or {}).get("token_auth") == "basic")  # fmt: skip
             except Exception as exc:  # noqa: BLE001 - best effort: removing it here is what matters
                 log.warning("oauth.revoke_failed", resource=row.resource, error=repr(exc))
         await s.delete(row)
         await s.commit()
 
 
-async def _post_form(url: str, form: dict[str, str], secret: str | None, public_only: bool, raw: bool = False) -> Any:
-    if secret:
+async def _post_form(
+    url: str, form: dict[str, str], secret: str | None, public_only: bool, raw: bool = False, basic: bool = False
+) -> Any:
+    """POST a form to a token or revocation endpoint. The client secret goes in the form (client_secret_post) or,
+    with `basic`, in an Authorization header (client_secret_basic, RFC 6749 section 2.3.1)."""
+    headers = {"Accept": "application/json"}
+    if secret and basic:
+        pair = f"{quote(form.get('client_id', ''), safe='')}:{quote(secret, safe='')}"
+        headers["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode()
+    elif secret:
         form = {**form, "client_secret": secret}
     try:
         async with client_factory(public_only) as client:
-            r = await client.post(url, data=form, headers={"Accept": "application/json"})
+            r = await client.post(url, data=form, headers=headers)
     except (httpx.HTTPError, OSError) as exc:
         raise UpstreamError(f"cannot reach {urlsplit(url).netloc}: {type(exc).__name__}: {exc}") from None
     if raw:
@@ -493,12 +541,18 @@ class TokenRefused(UpstreamError):
         self.error = error
 
 
-async def _token_call(url: str, form: dict[str, str], secret: str | None, public_only: bool) -> dict[str, Any]:
-    body = await _post_form(url, form, secret, public_only)
+async def _token_call(
+    url: str, form: dict[str, str], secret: str | None, public_only: bool, *, basic: bool = False,
+    token_types: list[str] | None = None,
+) -> dict[str, Any]:  # fmt: skip
+    """`token_types`: the `token_type` values a business connector's provider sends for a token used as a bearer one
+    (Slack's `bot`); MCP servers send Bearer."""
+    body = await _post_form(url, form, secret, public_only, basic=basic)
     token = body.get("access_token")
     if not isinstance(token, str) or not token:
         raise UpstreamError(f"{urlsplit(url).netloc} sent no access token")
-    if str(body.get("token_type", "Bearer")).lower() != "bearer":
+    accepted = {t.lower() for t in token_types or ["bearer"]}
+    if str(body.get("token_type", "Bearer")).lower() not in accepted:
         raise UpstreamError(f"{urlsplit(url).netloc} sent a {body.get('token_type')} token; only Bearer is supported")
     return body
 
@@ -569,11 +623,17 @@ class ConnectionTokens:
                 raise ConnectionRequired(
                     f"{where.capitalize()} to {host_of(resource)} expired and cannot be renewed: connect it again"
                 )
+            meta = row.meta or {}
             form = {"grant_type": "refresh_token", "refresh_token": fernet.decrypt(row.refresh_token_enc).decode(),
-                    "client_id": row.client_id, "resource": row.resource}  # fmt: skip
+                    "client_id": row.client_id}  # fmt: skip
+            if meta.get("send_resource", True):
+                form["resource"] = row.resource
             secret = fernet.decrypt(row.client_secret_enc).decode() if row.client_secret_enc else None
             try:
-                tokens = await _token_call(row.token_endpoint, form, secret, self.public_only)
+                tokens = await _token_call(
+                    row.token_endpoint, form, secret, self.public_only, basic=meta.get("token_auth") == "basic",
+                    token_types=meta.get("token_types"),
+                )  # fmt: skip
             except TokenRefused as exc:
                 if exc.error in ("invalid_grant", "invalid_token", "unauthorized_client", "invalid_client"):
                     row.status = "reconnect"

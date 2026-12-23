@@ -1,0 +1,131 @@
+{
+  "id": "github",
+  "title": "GitHub",
+  "description": "Open, list and comment on issues, and react to new issues in a repository.",
+  "category": "Development",
+  "icon": "github",
+  "docs": "https://docs.github.com/en/rest/issues",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://github.com",
+    "authorize_url": "https://github.com/login/oauth/authorize",
+    "token_url": "https://github.com/login/oauth/access_token",
+    "help": "Create an OAuth app at github.com/settings/developers (or your organisation's settings) and register the redirect address shown."
+  },
+  "base_url": "https://api.github.com",
+  "allowed_hosts": ["api.github.com"],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The GitHub account the connection signs in as.",
+      "effect": "read",
+      "request": {"method": "GET", "path": "/user", "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}},
+      "output": {"fields": ["login", "id", "name"]}
+    },
+    {
+      "name": "create_issue",
+      "title": "Open an issue",
+      "description": "Open an issue in a repository.",
+      "effect": "write",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 256},
+          "body": {"type": "string", "maxLength": 65536},
+          "labels": {"type": "array", "items": {"type": "string", "maxLength": 50}, "maxItems": 20}
+        },
+        "required": ["owner", "repo", "title"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/issues",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "body": {"title": "{{ args.title }}", "body": "{{ args.body }}", "labels": "{{ args.labels }}"}
+      },
+      "output": {"fields": ["number", "html_url", "title", "state"]}
+    },
+    {
+      "name": "list_issues",
+      "title": "List issues",
+      "description": "A repository's issues (and pull requests), newest first.",
+      "effect": "read",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "state": {"enum": ["open", "closed", "all"]},
+          "labels": {"type": "string", "maxLength": 200, "description": "comma-separated label names"}
+        },
+        "required": ["owner", "repo"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/issues",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "query": {"state": "{{ args.state }}", "labels": "{{ args.labels }}", "per_page": 100}
+      },
+      "paginate": {"style": "link", "max_pages": 5},
+      "output": {"fields": ["number", "title", "state", "html_url", "created_at"]}
+    },
+    {
+      "name": "comment_on_issue",
+      "title": "Comment on an issue",
+      "description": "Add a comment to an issue or pull request.",
+      "effect": "write",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "number": {"type": "integer", "minimum": 1},
+          "body": {"type": "string", "minLength": 1, "maxLength": 65536}
+        },
+        "required": ["owner", "repo", "number", "body"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/issues/{{ args.number }}/comments",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "body": {"body": "{{ args.body }}"}
+      },
+      "output": {"fields": ["id", "html_url"]}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_issue",
+      "title": "New issue in a repository",
+      "description": "An issue (or pull request) opened in a repository.",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"}
+        },
+        "required": ["owner", "repo"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/issues",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "query": {"state": "all", "since": "{{ cursor }}", "sort": "created", "direction": "asc", "per_page": 100}
+      },
+      "id_path": "id",
+      "cursor": {"field": "created_at", "param": "since"},
+      "sample": {"id": 1, "number": 42, "title": "Something is broken", "state": "open", "html_url": "https://github.com/acme/app/issues/42", "user": {"login": "octocat"}, "created_at": "2026-12-24T09:00:00Z"}
+    }
+  ]
+}

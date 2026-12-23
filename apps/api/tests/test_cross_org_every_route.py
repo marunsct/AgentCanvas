@@ -31,6 +31,7 @@ PROJECT = "prj_default"
 SKIP = {
     "/v1/share/{token}",
     "/v1/guide/{page}",
+    "/v1/connectors/{connector_id}",  # the server's connector catalogue; its set-up shown is the caller's own
     "/v1/deployments/{dep_id}/a2a/.well-known/agent-card.json",
     "/v1/deployments/{dep_id}/a2a/.well-known/agent.json",
     "/v1/deployments/{dep_id}/mcp/server-card",

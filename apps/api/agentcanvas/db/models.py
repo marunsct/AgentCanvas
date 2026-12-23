@@ -1453,6 +1453,10 @@ class OAuthConnection(Base):
     expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     scope: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, server_default=text("'active'"), default="active")
+    # a business connector's connection (`resource` is `connector:<id>`): which connector, how it signs in (an API key
+    # or a user name and password are kept in `access_token_enc`), and how its tokens are renewed (no `resource`
+    # parameter, client authentication, token types). None: an MCP server's connection, as before
+    meta: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
     created_by: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = mapped_column(
@@ -1479,6 +1483,10 @@ class OAuthFlow(Base):
     verifier_enc: Mapped[bytes] = mapped_column(LargeBinary)  # the PKCE code verifier
     return_to: Mapped[str] = mapped_column(Text, server_default=text("'/'"), default="/")
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    # RFC 8707's `resource` parameter goes to the token endpoint: MCP servers yes; business connectors no (their
+    # providers know no such parameter, and `connector:<id>` is no address)
+    send_resource: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    meta: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)  # copied to the connection's `meta`
 
 
 class OAuthClient(Base):
@@ -1495,6 +1503,24 @@ class OAuthClient(Base):
     # entered by an admin: the MCP servers (canonical addresses) they are for. None: AgentCanvas registered itself
     resources: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
     created_at: Mapped[datetime] = _now()
+
+
+class OrgConnector(Base):
+    """A business connector as an organisation's admin set it up (Settings > Connectors): switched on or not, its
+    settings (a Zendesk subdomain, a ServiceNow instance), and, for a connector the organisation made itself, its
+    manifest. The OAuth client credentials are in `oauth_client` (their `resources` name `connector:<id>`)."""
+
+    __tablename__ = "org_connector"
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
+    connector_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    params: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    manifest: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)  # None: the built-in one
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
 
 
 class OrgExport(Base):

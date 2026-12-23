@@ -1,0 +1,463 @@
+"""Making a business connector's requests: render the manifest's templates, refuse any host the manifest does not
+list, sign the request with the connection of whoever the call acts for, and read the answer.
+
+Every request goes through the pinned HTTP client (`adapters/langchain/pinned.py`): the address checked is the
+address connected to, so DNS cannot swap in a private or cloud metadata address (public addresses only on the hosted
+edition; never a metadata address on the others). Redirects are not followed. An answer is read up to `MAX_BYTES`.
+A 401 renews the OAuth token once (across replicas, under the connection's row lock); 429 (and 503 for reads) waits
+as `Retry-After` says, up to `MAX_WAIT_S`, at most `RETRIES` times.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+import httpx
+from jsonschema import Draft202012Validator
+
+from agentcanvas.connectors import hooks
+from agentcanvas.connectors.manifest import (
+    Action,
+    KnowledgeFetch,
+    Manifest,
+    Output,
+    Paginate,
+    Request,
+    Trigger,
+    host_allowed,
+)
+from agentcanvas.errors import InvalidInput, TooManyRequests, UpstreamError
+from agentcanvas.expr import ExpressionError, render_template
+from agentcanvas.log import get_logger
+
+log = get_logger(__name__)
+
+MAX_BYTES = 5_000_000  # an answer larger than this is refused
+MAX_WAIT_S = 30.0  # a Retry-After longer than this is not waited for: the call fails and says when to try again
+RETRIES = 2  # waits after 429 (or 503 for a read) before giving up
+_REF = re.compile(r"^\{\{\s*([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\s*\}\}$")
+_MISSING = object()
+
+
+class ConnectorError(UpstreamError):
+    """The provider refused or failed a call (its status is kept for the caller), or answered something unusable."""
+
+    def __init__(self, detail: str, provider_status: int | None = None):
+        super().__init__(detail)
+        self.provider_status = provider_status
+
+
+class RateLimited(TooManyRequests):
+    def __init__(self, detail: str, retry_after: float | None):
+        super().__init__(detail)
+        self.retry_after = retry_after
+
+
+def _default_client(public_only: bool, timeout: float) -> httpx.AsyncClient:
+    from agentcanvas.adapters.langchain.pinned import no_metadata_async_client, public_async_client
+
+    make = public_async_client if public_only else no_metadata_async_client
+    return make(timeout=timeout, follow_redirects=False)
+
+
+# the HTTP client for connectors' requests; tests substitute one that reaches a fake provider
+client_factory: Callable[[bool, float], httpx.AsyncClient] = _default_client
+sleep: Callable[[float], Awaitable[None]] = asyncio.sleep  # tests substitute one that does not wait
+
+
+# --- templates and answers ------------------------------------------------------------------------------------------
+
+
+def pick(value: Any, path: str | None) -> Any:
+    """`value` at a dotted path (`a.b.0.c`); None where it is missing."""
+    if not path:
+        return value
+    for part in path.split("."):
+        if isinstance(value, dict):
+            value = value.get(part)
+        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+            value = value[int(part)]
+        else:
+            return None
+    return value
+
+
+def _lookup(names: dict[str, Any], path: str) -> Any:
+    value: Any = names
+    for part in path.split("."):
+        if isinstance(value, dict) and part in value:
+            value = value[part]
+        else:
+            return _MISSING
+    return value
+
+
+def render(source: str, names: dict[str, Any]) -> str:
+    try:
+        return render_template(source, {}, **names)
+    except ExpressionError as exc:
+        raise InvalidInput(f"connector request: {exc}") from None
+
+
+def fill(value: Any, names: dict[str, Any]) -> Any:
+    """A body or query with its templates rendered. A string that is only `{{ a.b }}` becomes that value with its
+    type, and is left out (with its key) when it is not there: an optional argument nobody gave."""
+    if isinstance(value, str):
+        m = _REF.match(value)
+        return _lookup(names, m.group(1)) if m else render(value, names)
+    if isinstance(value, dict):
+        out = {k: fill(v, names) for k, v in value.items()}
+        return {k: v for k, v in out.items() if v is not _MISSING}
+    if isinstance(value, list):
+        return [v for v in (fill(x, names) for x in value) if v is not _MISSING]
+    return value
+
+
+def _quoted(value: Any) -> Any:
+    """Every scalar percent-encoded, for a path: `a/../b` cannot climb out of its segment."""
+    if isinstance(value, dict):
+        return {k: _quoted(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_quoted(v) for v in value]
+    if value is None:
+        return None
+    return quote(str(value), safe="")
+
+
+def _detail(body: Any, text: str) -> str:
+    """A provider's own words about an error, short; never anything we sent."""
+    found: Any = None
+    if isinstance(body, dict):
+        for key in ("message", "error_description", "error", "errorMessage", "detail", "title"):
+            if isinstance(body.get(key), (str, dict)):
+                found = body[key]
+                break
+        if found is None and isinstance(body.get("errors"), list) and body["errors"]:
+            first = body["errors"][0]
+            found = first.get("message", first) if isinstance(first, dict) else first
+        if isinstance(found, dict):
+            found = found.get("message") or found.get("code")
+    elif text:
+        found = text
+    return f": {str(found)[:300]}" if found else ""
+
+
+def _shape(value: Any, output: Output) -> Any:
+    value = pick(value, output.path)
+    if output.fields is not None:
+        keep = output.fields
+        if isinstance(value, list):
+            value = [{k: i[k] for k in keep if k in i} if isinstance(i, dict) else i for i in value]
+        elif isinstance(value, dict):
+            value = {k: value[k] for k in keep if k in value}
+    return value
+
+
+def as_result(value: Any) -> dict[str, Any]:
+    """An action's result is always an object: a list comes back as `items`, anything else as `value`."""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, list):
+        return {"items": value}
+    return {"value": value}
+
+
+def _next_link(header: str | None) -> str | None:
+    """The `rel="next"` address of a Link header (RFC 8288), as GitHub sends it."""
+    for part in (header or "").split(","):
+        m = re.match(r"\s*<([^>]+)>\s*;(.*)", part)
+        if m and re.search(r'rel="?([^"]*\s)?next(\s[^"]*)?"?', m.group(2)):
+            return m.group(1)
+    return None
+
+
+def _order(value: Any) -> tuple[int, float, str]:
+    """A cursor value's place: numbers as numbers (Slack's `ts`), anything else as text (ISO times)."""
+    try:
+        return (0, float(value), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(value))
+
+
+def check_args(action: Action | Trigger, args: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(args, dict):
+        raise InvalidInput(f"{action.name}: the arguments are an object")
+    error = next(iter(Draft202012Validator(action.input_schema).iter_errors(args)), None)
+    if error is not None:
+        where = ".".join(str(p) for p in error.absolute_path)
+        raise InvalidInput(f"{action.name}: {where + ': ' if where else ''}{error.message[:300]}")
+    return args
+
+
+# --- one connector's requests ---------------------------------------------------------------------------------------
+
+
+@dataclass
+class Credential:
+    """What signs a connector's requests: an OAuth access token, an API key, or `user:password` for Basic."""
+
+    kind: str  # oauth2 | api_key | basic
+    secret: str
+    renew: Callable[[str], Awaitable[str]] | None = None  # async (the refused secret) -> a fresh one
+    values: dict[str, Any] = field(default_factory=dict)  # what after_connect kept: templates' `connection`
+
+
+@dataclass
+class Spec:
+    method: str
+    url: str
+    query: dict[str, Any]
+    headers: dict[str, str]
+    body: Any
+    body_type: str
+
+
+@dataclass
+class Answer:
+    status: int
+    headers: httpx.Headers
+    content: bytes
+    json: Any
+
+
+@dataclass
+class Calls:
+    """Requests for one connector and one connection, through one HTTP client."""
+
+    manifest: Manifest
+    params: dict[str, Any]
+    credential: Credential | None
+    client: httpx.AsyncClient | None = None
+
+    def names(self, **extra: Any) -> dict[str, Any]:
+        values = self.credential.values if self.credential else {}
+        return {"params": self.params, "connection": values, "args": {}, "cursor": None, "item": {}, **extra}
+
+    def check_url(self, url: str) -> str:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
+            raise InvalidInput(f"connector {self.manifest.id} may call https addresses only (not {url[:100]})")
+        if not host_allowed(host, self.manifest.allowed_hosts, self.params):
+            raise InvalidInput(f"connector {self.manifest.id} may not call {host or url[:100]}: not one of its hosts")
+        return url
+
+    def build(
+        self, req: Request, names: dict[str, Any], *, url: str | None = None, query: dict[str, Any] | None = None,
+        action: str | None = None,
+    ) -> Spec:  # fmt: skip
+        if url is None:
+            quoted = {k: (v if k == "params" else _quoted(v)) for k, v in names.items()}
+            if req.url is not None:
+                url = render(req.url, quoted)
+            else:
+                url = render(self.manifest.base_url, names).rstrip("/") + render(req.path or "/", quoted)
+            q = {k: v for k, v in fill(req.query, names).items() if v is not None and v != ""}
+        else:
+            q = {}  # a next-page address carries its own query
+        self.check_url(url)
+        q.update(query or {})
+        headers = {k: render(v, names) for k, v in req.headers.items()}
+        if req.graphql is not None:
+            body: Any = {"query": req.graphql.query, "variables": fill(req.graphql.variables, names)}
+        else:
+            body = fill(req.body, names) if req.body is not None else None
+        if action is not None and (build_body := hooks.get(self.manifest, "build_body")) is not None:
+            body = build_body(action, names.get("args") or {}, body)
+        return Spec(req.method, url, q, headers, body, req.body_type)
+
+    def preview(self, spec: Spec) -> dict[str, Any]:
+        """What would be sent, with the credential left out."""
+        headers = dict(spec.headers)
+        auth = self.manifest.auth
+        query = dict(spec.query)
+        if auth.type == "api_key" and auth.query:
+            query[auth.query] = "<your key>"
+        elif auth.type == "api_key":
+            headers[auth.header] = f"{auth.prefix}<your key>"
+        else:
+            headers["Authorization"] = "Bearer <your token>" if auth.type == "oauth2" else "Basic <your password>"
+        return {"method": spec.method, "url": spec.url, "query": query, "headers": headers, "body": spec.body}
+
+    def _sign(self, headers: dict[str, str], query: dict[str, Any], secret: str) -> None:
+        auth = self.manifest.auth
+        if auth.type == "oauth2":
+            headers["Authorization"] = f"Bearer {secret}"
+        elif auth.type == "basic":
+            headers["Authorization"] = "Basic " + base64.b64encode(secret.encode()).decode()
+        elif auth.query:
+            query[auth.query] = secret
+        else:
+            headers[auth.header] = f"{auth.prefix}{secret}"
+
+    async def send(self, spec: Spec, *, retry_503: bool = False) -> Answer:
+        assert self.client is not None and self.credential is not None
+        cred = self.credential
+        secret, renewed, waited = cred.secret, False, 0
+        host = urlsplit(spec.url).hostname
+        sign = hooks.get(self.manifest, "sign")
+        while True:
+            headers = {"Accept": "application/json", "User-Agent": "AgentCanvas", **spec.headers}
+            query = dict(spec.query)
+            self._sign(headers, query, secret)
+            kw: dict[str, Any] = {}
+            if spec.body is not None:
+                kw["json" if spec.body_type == "json" else "data"] = spec.body
+            request = self.client.build_request(spec.method, spec.url, params=query or None, headers=headers, **kw)
+            if sign is not None:
+                sign(request, secret)
+            try:
+                r = await self.client.send(request, stream=True)
+                try:
+                    content = bytearray()
+                    async for chunk in r.aiter_bytes():
+                        content += chunk
+                        if len(content) > MAX_BYTES:
+                            raise ConnectorError(f"{host} sent more than {MAX_BYTES // 1_000_000} MB; refused")
+                finally:
+                    await r.aclose()
+            except (httpx.HTTPError, OSError) as exc:
+                raise ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}") from None
+            if r.status_code == 401 and cred.renew is not None and not renewed:
+                secret, renewed = await cred.renew(secret), True
+                cred.secret = secret
+                continue
+            wait = _retry_after(r.headers.get("retry-after"))
+            again = waited < RETRIES and (wait is None or wait <= MAX_WAIT_S)
+            # a 503 that stays (or comes for a write, which may have been done) is the provider's error, given below
+            if r.status_code == 429 or (r.status_code == 503 and retry_503 and again):
+                if not again:
+                    raise RateLimited(
+                        f"{self.manifest.title} is limiting requests ({r.status_code}); try again"
+                        + (f" in {int(wait)} seconds" if wait else " later"),
+                        wait,
+                    )
+                await sleep(wait if wait is not None else 2.0**waited)
+                waited += 1
+                continue
+            body: Any = None
+            try:
+                body = httpx.Response(200, content=bytes(content)).json() if content else None
+            except ValueError:
+                body = None
+            return Answer(r.status_code, r.headers, bytes(content), body)
+
+    def parse(self, ans: Answer) -> Any:
+        title = self.manifest.title
+        if 300 <= ans.status < 400:
+            raise ConnectorError(f"{title} answered {ans.status} (a redirect, which is not followed)", ans.status)
+        if ans.status >= 400:
+            text = ans.content[:300].decode("utf-8", errors="replace") if ans.json is None else ""
+            raise ConnectorError(f"{title} answered {ans.status}{_detail(ans.json, text)}", ans.status)
+        if self.manifest.error_ok_path and pick(ans.json, self.manifest.error_ok_path) is False:
+            why = pick(ans.json, self.manifest.error_message_path) if self.manifest.error_message_path else None
+            raise ConnectorError(f"{title} refused the call{': ' + str(why)[:300] if why else ''}", ans.status)
+        return ans.json
+
+    # --- what callers do -------------------------------------------------------------------------------------------
+
+    async def action(self, act: Action, args: dict[str, Any], max_items: int | None = None) -> dict[str, Any]:
+        names = self.names(args=args)
+        if act.paginate is None:  # a 503 may have done a write: only a read is sent again
+            spec = self.build(act.request, names, action=act.name)
+            return as_result(_shape(self.parse(await self.send(spec, retry_503=act.effect == "read")), act.output))
+        items, more = await self._pages(act, act.paginate, names, max_items)
+        return {"items": _shape(items, Output(path=None, fields=act.output.fields)), "more": more}
+
+    async def _pages(
+        self, act: Action, pg: Paginate, names: dict[str, Any], max_items: int | None
+    ) -> tuple[list[Any], bool]:
+        items: list[Any] = []
+        cursor: Any = None
+        url: str | None = None
+        page = pg.start
+        for n in range(pg.max_pages):
+            extra: dict[str, Any] = {}
+            if pg.style == "cursor" and cursor:
+                extra[pg.cursor_param or ""] = cursor
+            elif pg.style in ("page", "offset"):
+                extra[pg.page_param or ""] = page
+            spec = self.build(act.request, {**names, "cursor": cursor}, url=url, query=extra, action=act.name)
+            ans = await self.send(spec, retry_503=True)
+            body = self.parse(ans)
+            got = pick(body, act.items_path)
+            if not isinstance(got, list):
+                raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
+            items += got
+            if max_items is not None and len(items) >= max_items:
+                return items[:max_items], True
+            if pg.style == "cursor":
+                cursor = pick(body, pg.cursor_path)
+                done = not cursor
+            elif pg.style == "link":
+                url = _next_link(ans.headers.get("link"))
+                done = url is None
+            else:
+                page = page + 1 if pg.style == "page" else page + len(got)
+                done = not got
+            if done:
+                return items, False
+            if n == pg.max_pages - 1:
+                return items, True
+        return items, False
+
+    async def poll(
+        self, trigger: Trigger, inputs: dict[str, Any], cursor: Any, max_items: int
+    ) -> tuple[list[dict[str, Any]], Any]:
+        """New items since `cursor`, oldest first, at most `max_items` (the rest come next time), and the cursor to
+        keep. The first poll (no cursor) returns what is there now: the caller notes the cursor and fires nothing."""
+        spec = self.build(trigger.request, self.names(args=inputs, cursor=cursor))
+        body = self.parse(await self.send(spec, retry_503=True))
+        found = pick(body, trigger.items_path)
+        if not isinstance(found, list):
+            raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
+        rows = []
+        for item in found:
+            key = pick(item, trigger.cursor.field)
+            ident = pick(item, trigger.id_path)
+            if ident is None or key is None:
+                continue
+            if cursor is not None and _order(key) <= _order(cursor):
+                continue  # seen already (providers' "since" is often inclusive)
+            rows.append({"id": str(ident), "cursor": key, "data": item})
+        rows.sort(key=lambda r: _order(r["cursor"]))
+        rows = rows[:max_items]
+        return rows, (rows[-1]["cursor"] if rows else cursor)
+
+    async def fetch(self, fetch: KnowledgeFetch, config: dict[str, Any], item: dict[str, Any]) -> Answer:
+        ans = await self.send(self.build(fetch.request, self.names(args=config, item=item)), retry_503=True)
+        if ans.status >= 300:
+            self.parse(ans)
+        return ans
+
+
+def _retry_after(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        from email.utils import parsedate_to_datetime
+
+        try:
+            when = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return None
+        from datetime import UTC, datetime
+
+        return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+@contextlib.asynccontextmanager
+async def opened(
+    manifest: Manifest, params: dict[str, Any], credential: Credential, *, public_only: bool, timeout: float
+) -> AsyncIterator[Calls]:
+    async with client_factory(public_only, timeout) as client:
+        yield Calls(manifest, params, credential, client)

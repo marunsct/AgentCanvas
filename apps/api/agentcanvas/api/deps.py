@@ -341,6 +341,11 @@ ROLE_EXCEPTIONS = {
     ("POST", "/connections/authorize"): "viewer",
     ("POST", "/connections/callback"): "viewer",
     ("DELETE", "/connections/{connection_id}"): "viewer",
+    # business connectors likewise: connect your own (OAuth or a key) and test it; the service identity is admins'
+    ("POST", "/connectors/{connector_id}/authorize"): "viewer",
+    ("PUT", "/connectors/{connector_id}/credentials"): "viewer",
+    ("POST", "/connectors/{connector_id}/test"): "viewer",
+    ("PUT", "/org/connectors/{connector_id}"): "admin",  # which connectors the organisation uses, and its OAuth apps
     ("POST", "/workflows/{wf_id}/copilot/messages"): "viewer",  # Ask mode for everyone; Build checks for builder
     ("POST", "/workflows/{wf_id}/copilot/stop"): "viewer",  # stop your own answer, in either mode
     ("POST", "/projects/{project_id}/runs/ask"): "viewer",  # a question about runs everyone may read; changes nothing

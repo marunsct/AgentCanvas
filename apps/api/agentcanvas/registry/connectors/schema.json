@@ -1,0 +1,931 @@
+{
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "effect": {
+          "enum": [
+            "read",
+            "write"
+          ],
+          "title": "Effect",
+          "type": "string"
+        },
+        "input_schema": {
+          "additionalProperties": true,
+          "title": "Input Schema",
+          "type": "object"
+        },
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "output": {
+          "$ref": "#/$defs/Output",
+          "default": {
+            "path": null,
+            "fields": null
+          }
+        },
+        "items_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "with paginate: where each page's items are",
+          "title": "Items Path"
+        },
+        "paginate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paginate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "description",
+        "effect",
+        "request"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "ApiKey": {
+      "additionalProperties": false,
+      "description": "A key (or personal access token) each person, or an admin for the service identity, pastes in. It goes in a\nheader (by default `Authorization: Bearer <key>`); a query parameter only where the provider insists.",
+      "properties": {
+        "type": {
+          "const": "api_key",
+          "title": "Type",
+          "type": "string"
+        },
+        "header": {
+          "default": "Authorization",
+          "title": "Header",
+          "type": "string"
+        },
+        "prefix": {
+          "default": "Bearer ",
+          "title": "Prefix",
+          "type": "string"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "send the key as this query parameter instead of a header",
+          "title": "Query"
+        },
+        "help": {
+          "default": "",
+          "title": "Help",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ApiKey",
+      "type": "object"
+    },
+    "Basic": {
+      "additionalProperties": false,
+      "description": "A user name and password (or e-mail and API token, as Atlassian and Zendesk take) sent as HTTP Basic.",
+      "properties": {
+        "type": {
+          "const": "basic",
+          "title": "Type",
+          "type": "string"
+        },
+        "username_label": {
+          "default": "User name",
+          "title": "Username Label",
+          "type": "string"
+        },
+        "password_label": {
+          "default": "Password",
+          "title": "Password Label",
+          "type": "string"
+        },
+        "help": {
+          "default": "",
+          "title": "Help",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Basic",
+      "type": "object"
+    },
+    "Cursor": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "description": "the item field that only grows (a timestamp or an increasing id)",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Field",
+          "type": "string"
+        },
+        "param": {
+          "description": "sent as `cursor` to the request's templates",
+          "title": "Param",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "param"
+      ],
+      "title": "Cursor",
+      "type": "object"
+    },
+    "GraphQL": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "variables": {
+          "additionalProperties": true,
+          "title": "Variables",
+          "type": "object"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "GraphQL",
+      "type": "object"
+    },
+    "Knowledge": {
+      "additionalProperties": false,
+      "properties": {
+        "browse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Request"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "browse_items_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Browse Items Path"
+        },
+        "changes": {
+          "$ref": "#/$defs/KnowledgeList",
+          "description": "what changed since a cursor (a delta, or modified-since)"
+        },
+        "fetch": {
+          "$ref": "#/$defs/KnowledgeFetch"
+        },
+        "permissions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Request"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "changes",
+        "fetch"
+      ],
+      "title": "Knowledge",
+      "type": "object"
+    },
+    "KnowledgeFetch": {
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "kind": {
+          "default": "bytes",
+          "enum": [
+            "bytes",
+            "text",
+            "html"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request"
+      ],
+      "title": "KnowledgeFetch",
+      "type": "object"
+    },
+    "KnowledgeList": {
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "items_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Items Path"
+        },
+        "id_path": {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Id Path",
+          "type": "string"
+        },
+        "rev_path": {
+          "description": "changes whenever the item does (a version or modified time)",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Rev Path",
+          "type": "string"
+        },
+        "title_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title Path"
+        },
+        "deleted_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "true when the item was deleted",
+          "title": "Deleted Path"
+        },
+        "next_cursor_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor Path"
+        }
+      },
+      "required": [
+        "request",
+        "id_path",
+        "rev_path"
+      ],
+      "title": "KnowledgeList",
+      "type": "object"
+    },
+    "OAuth2": {
+      "additionalProperties": false,
+      "description": "Authorization code with (by default) PKCE against endpoints the manifest names: business providers publish no\ndiscovery documents an MCP server would. An admin enters the client id and secret made at the provider.",
+      "properties": {
+        "type": {
+          "const": "oauth2",
+          "title": "Type",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "the provider's sign-in server, as admins' client credentials are keyed",
+          "title": "Issuer",
+          "type": "string"
+        },
+        "authorize_url": {
+          "title": "Authorize Url",
+          "type": "string"
+        },
+        "token_url": {
+          "title": "Token Url",
+          "type": "string"
+        },
+        "revoke_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revoke Url"
+        },
+        "scopes": {
+          "description": "asked for always; each action adds its own",
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        },
+        "scope_separator": {
+          "default": " ",
+          "title": "Scope Separator",
+          "type": "string"
+        },
+        "pkce": {
+          "default": true,
+          "title": "Pkce",
+          "type": "boolean"
+        },
+        "send_resource": {
+          "const": false,
+          "default": false,
+          "title": "Send Resource",
+          "type": "boolean"
+        },
+        "authorize_params": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "e.g. Google's access_type=offline",
+          "title": "Authorize Params",
+          "type": "object"
+        },
+        "token_auth": {
+          "default": "post",
+          "enum": [
+            "post",
+            "basic"
+          ],
+          "title": "Token Auth",
+          "type": "string"
+        },
+        "token_types": {
+          "description": "token_type values accepted",
+          "items": {
+            "type": "string"
+          },
+          "title": "Token Types",
+          "type": "array"
+        },
+        "help": {
+          "default": "",
+          "title": "Help",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "issuer",
+        "authorize_url",
+        "token_url"
+      ],
+      "title": "OAuth2",
+      "type": "object"
+    },
+    "Output": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the part of the answer to return",
+          "title": "Path"
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "keep only these keys (of the object, or of each item)",
+          "title": "Fields"
+        }
+      },
+      "title": "Output",
+      "type": "object"
+    },
+    "Paginate": {
+      "additionalProperties": false,
+      "description": "How to get the next page: a cursor from the answer (`cursor`), the `Link: rel=\"next\"` header (`link`), a page\nnumber (`page`) or an offset (`offset`). At most `max_pages` pages are read in one call.",
+      "properties": {
+        "style": {
+          "enum": [
+            "cursor",
+            "link",
+            "page",
+            "offset"
+          ],
+          "title": "Style",
+          "type": "string"
+        },
+        "cursor_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor Path"
+        },
+        "cursor_param": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor Param"
+        },
+        "page_param": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page Param"
+        },
+        "start": {
+          "default": 1,
+          "title": "Start",
+          "type": "integer"
+        },
+        "max_pages": {
+          "default": 5,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Pages",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "style"
+      ],
+      "title": "Paginate",
+      "type": "object"
+    },
+    "Param": {
+      "additionalProperties": false,
+      "description": "A setting an admin gives once for the organisation (a Zendesk subdomain). It may go into a host name, so it\nmust match `pattern`, which is anchored.",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "the whole value must match this regular expression (anchored with ^ and $)",
+          "title": "Pattern",
+          "type": "string"
+        },
+        "example": {
+          "description": "a value that matches; the manifest's hosts are checked with it",
+          "title": "Example",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "pattern",
+        "example"
+      ],
+      "title": "Param",
+      "type": "object"
+    },
+    "Request": {
+      "additionalProperties": false,
+      "description": "One HTTP request. `path` is added to the manifest's `base_url`; `url` is a whole address instead (it must still\nbe on an allowed host). Body and query values are templates; a value that is only `{{ args.x }}` keeps its type\n(a list stays a list) and is left out when `x` was not given.",
+      "properties": {
+        "method": {
+          "default": "GET",
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "query": {
+          "additionalProperties": true,
+          "title": "Query",
+          "type": "object"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "body": {
+          "default": null,
+          "title": "Body"
+        },
+        "body_type": {
+          "default": "json",
+          "enum": [
+            "json",
+            "form"
+          ],
+          "title": "Body Type",
+          "type": "string"
+        },
+        "graphql": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphQL"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Request",
+      "type": "object"
+    },
+    "Trigger": {
+      "additionalProperties": false,
+      "description": "Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far).",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "input_schema": {
+          "additionalProperties": true,
+          "title": "Input Schema",
+          "type": "object"
+        },
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "items_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Items Path"
+        },
+        "id_path": {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Id Path",
+          "type": "string"
+        },
+        "cursor": {
+          "$ref": "#/$defs/Cursor"
+        },
+        "sample": {
+          "additionalProperties": true,
+          "description": "one item as the provider sends it, for mapping fields",
+          "title": "Sample",
+          "type": "object"
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "description",
+        "request",
+        "id_path",
+        "cursor",
+        "sample"
+      ],
+      "title": "Trigger",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-z][a-z0-9_]{1,40}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "category": {
+      "title": "Category",
+      "type": "string"
+    },
+    "icon": {
+      "default": "plug",
+      "title": "Icon",
+      "type": "string"
+    },
+    "docs": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Docs"
+    },
+    "version": {
+      "default": "1.0.0",
+      "title": "Version",
+      "type": "string"
+    },
+    "auth": {
+      "discriminator": {
+        "mapping": {
+          "api_key": "#/$defs/ApiKey",
+          "basic": "#/$defs/Basic",
+          "oauth2": "#/$defs/OAuth2"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/OAuth2"
+        },
+        {
+          "$ref": "#/$defs/ApiKey"
+        },
+        {
+          "$ref": "#/$defs/Basic"
+        }
+      ],
+      "title": "Auth"
+    },
+    "params": {
+      "items": {
+        "$ref": "#/$defs/Param"
+      },
+      "title": "Params",
+      "type": "array"
+    },
+    "base_url": {
+      "title": "Base Url",
+      "type": "string"
+    },
+    "allowed_hosts": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Allowed Hosts",
+      "type": "array"
+    },
+    "error_ok_path": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "false here means the call failed (Slack's ok)",
+      "title": "Error Ok Path"
+    },
+    "error_message_path": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error Message Path"
+    },
+    "actions": {
+      "items": {
+        "$ref": "#/$defs/Action"
+      },
+      "minItems": 1,
+      "title": "Actions",
+      "type": "array"
+    },
+    "triggers": {
+      "items": {
+        "$ref": "#/$defs/Trigger"
+      },
+      "title": "Triggers",
+      "type": "array"
+    },
+    "knowledge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Knowledge"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "hooks": {
+      "items": {
+        "enum": [
+          "after_connect",
+          "build_body",
+          "sign"
+        ],
+        "type": "string"
+      },
+      "title": "Hooks",
+      "type": "array"
+    },
+    "test": {
+      "description": "a read action that checks a connection works",
+      "title": "Test",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "description",
+    "category",
+    "auth",
+    "base_url",
+    "allowed_hosts",
+    "actions",
+    "test"
+  ],
+  "title": "AgentCanvas business connector manifest",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

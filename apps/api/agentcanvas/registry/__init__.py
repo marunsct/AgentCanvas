@@ -261,6 +261,14 @@ def load_gallery() -> dict[str, Any]:
     return json.loads(path.read_text()) if path.exists() else {"version": 1, "connectors": []}
 
 
+def load_connector_manifests() -> dict[str, dict[str, Any]]:
+    """The business connectors' manifests (`registry/connectors/<id>.json`), as JSON, by file name; checked by
+    `agentcanvas.connectors.manifest`."""
+    folder = HERE / "connectors"
+    found = sorted(p for p in folder.glob("*.json") if p.name != "schema.json") if folder.is_dir() else []
+    return {p.stem: json.loads(p.read_text()) for p in found}
+
+
 @cache
 def _gallery() -> dict[str, Any]:
     return load_gallery()

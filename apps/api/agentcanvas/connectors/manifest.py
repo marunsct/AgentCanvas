@@ -1,0 +1,414 @@
+"""A business connector's manifest: how it signs in, which hosts it may reach, and its actions, triggers and knowledge
+source, as data (`registry/connectors/<id>.json`, checked against `registry/connectors/schema.json`).
+
+Templates are Jinja, rendered in the sandbox the rest of AgentCanvas uses (`expr.render_template`), with these names:
+`args` (an action's arguments), `params` (the organisation's settings for the connector, e.g. a subdomain), `cursor`
+(where a list or poll left off), `item` (a knowledge item being fetched) and `connection` (what a connector's
+`after_connect` hook kept, e.g. Salesforce's instance address). In a request's `path` or `url` every value is
+percent-encoded first, so an argument cannot step into another path or host.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from functools import cache
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from agentcanvas.errors import InvalidInput, NotFound
+
+ID = r"^[a-z][a-z0-9_]{1,40}$"
+NAME = r"^[a-z][a-z0-9_]{0,63}$"
+PATH = r"^[A-Za-z0-9_\-]+(\.[A-Za-z0-9_\-]+)*$"  # a dotted path into a JSON answer: `response_metadata.next_cursor`
+HOOKS = ("after_connect", "build_body", "sign")  # the functions a connector's hooks module may define
+HOST = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+METHODS = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _template(value: str) -> str:
+    """`value` if it is a Jinja template the sandbox can parse."""
+    from agentcanvas.expr import _jinja
+
+    try:
+        _jinja.parse(value)
+    except Exception as exc:  # noqa: BLE001 - any parse failure is a bad manifest
+        raise ValueError(f"not a valid template: {value[:60]!r}: {exc}") from None
+    return value
+
+
+def _templates(value: Any) -> Any:
+    """Check every string inside a body or query structure."""
+    if isinstance(value, str):
+        _template(value)
+    elif isinstance(value, dict):
+        for v in value.values():
+            _templates(v)
+    elif isinstance(value, list):
+        for v in value:
+            _templates(v)
+    return value
+
+
+class Param(_Strict):
+    """A setting an admin gives once for the organisation (a Zendesk subdomain). It may go into a host name, so it
+    must match `pattern`, which is anchored."""
+
+    name: str = Field(pattern=NAME)
+    title: str
+    description: str = ""
+    pattern: str = Field(description="the whole value must match this regular expression (anchored with ^ and $)")
+    example: str = Field(description="a value that matches; the manifest's hosts are checked with it")
+    required: bool = True
+
+    @field_validator("pattern")
+    @classmethod
+    def _anchored(cls, v: str) -> str:
+        if not (v.startswith("^") and v.endswith("$")):
+            raise ValueError("a parameter's pattern must be anchored (start with ^ and end with $)")
+        re.compile(v)
+        return v
+
+    @model_validator(mode="after")
+    def _example_matches(self) -> Param:
+        if not re.fullmatch(self.pattern, self.example):
+            raise ValueError(f"parameter {self.name}: the example does not match the pattern")
+        return self
+
+
+class OAuth2(_Strict):
+    """Authorization code with (by default) PKCE against endpoints the manifest names: business providers publish no
+    discovery documents an MCP server would. An admin enters the client id and secret made at the provider."""
+
+    type: Literal["oauth2"]
+    issuer: str = Field(description="the provider's sign-in server, as admins' client credentials are keyed")
+    authorize_url: str
+    token_url: str
+    revoke_url: str | None = None
+    scopes: list[str] = Field(default_factory=list, description="asked for always; each action adds its own")
+    scope_separator: str = " "
+    pkce: bool = True
+    send_resource: Literal[False] = False  # RFC 8707 is for MCP servers; no business provider takes it
+    authorize_params: dict[str, str] = Field(default_factory=dict, description="e.g. Google's access_type=offline")
+    token_auth: Literal["post", "basic"] = "post"  # client_secret_post or client_secret_basic
+    token_types: list[str] = Field(default_factory=lambda: ["bearer"], description="token_type values accepted")
+    help: str = ""  # where an admin makes the OAuth app
+
+    @field_validator("authorize_url", "token_url", "revoke_url", "issuer")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        if v is not None:
+            _template(v)
+        return v
+
+
+class ApiKey(_Strict):
+    """A key (or personal access token) each person, or an admin for the service identity, pastes in. It goes in a
+    header (by default `Authorization: Bearer <key>`); a query parameter only where the provider insists."""
+
+    type: Literal["api_key"]
+    header: str = "Authorization"
+    prefix: str = "Bearer "
+    query: str | None = Field(None, description="send the key as this query parameter instead of a header")
+    help: str = ""
+
+
+class Basic(_Strict):
+    """A user name and password (or e-mail and API token, as Atlassian and Zendesk take) sent as HTTP Basic."""
+
+    type: Literal["basic"]
+    username_label: str = "User name"
+    password_label: str = "Password"
+    help: str = ""
+
+
+Auth = Annotated[OAuth2 | ApiKey | Basic, Field(discriminator="type")]
+
+
+class GraphQL(_Strict):
+    query: str
+    variables: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _parsed(self) -> GraphQL:
+        _templates(self.variables)
+        return self
+
+
+class Request(_Strict):
+    """One HTTP request. `path` is added to the manifest's `base_url`; `url` is a whole address instead (it must still
+    be on an allowed host). Body and query values are templates; a value that is only `{{ args.x }}` keeps its type
+    (a list stays a list) and is left out when `x` was not given."""
+
+    method: METHODS = "GET"
+    path: str | None = None
+    url: str | None = None
+    query: dict[str, Any] = Field(default_factory=dict)
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: Any = None
+    body_type: Literal["json", "form"] = "json"
+    graphql: GraphQL | None = None
+
+    @model_validator(mode="after")
+    def _where(self) -> Request:
+        if (self.path is None) == (self.url is None):
+            raise ValueError("a request names a path or a url, not both or neither")
+        if self.path is not None and not self.path.startswith("/"):
+            raise ValueError("a request's path starts with /")
+        if self.graphql is not None and self.body is not None:
+            raise ValueError("a GraphQL request has no other body")
+        for v in (self.path, self.url, *self.headers.values()):
+            if v is not None:
+                _template(v)
+        _templates(self.query)
+        _templates(self.body)
+        for name in self.headers:
+            if name.lower() in ("authorization", "host", "cookie", "proxy-authorization"):
+                raise ValueError(f"a request may not set the {name} header itself")
+        return self
+
+
+class Paginate(_Strict):
+    """How to get the next page: a cursor from the answer (`cursor`), the `Link: rel="next"` header (`link`), a page
+    number (`page`) or an offset (`offset`). At most `max_pages` pages are read in one call."""
+
+    style: Literal["cursor", "link", "page", "offset"]
+    cursor_path: str | None = Field(None, pattern=PATH)
+    cursor_param: str | None = None
+    page_param: str | None = None
+    start: int = 1
+    max_pages: int = Field(5, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def _complete(self) -> Paginate:
+        if self.style == "cursor" and not (self.cursor_path and self.cursor_param):
+            raise ValueError("cursor pagination needs cursor_path and cursor_param")
+        if self.style in ("page", "offset") and not self.page_param:
+            raise ValueError(f"{self.style} pagination needs page_param")
+        return self
+
+
+class Output(_Strict):
+    path: str | None = Field(None, pattern=PATH, description="the part of the answer to return")
+    fields: list[str] | None = Field(None, description="keep only these keys (of the object, or of each item)")
+
+
+class Action(_Strict):
+    name: str = Field(pattern=NAME)
+    title: str
+    description: str
+    effect: Literal["read", "write"]
+    input_schema: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
+    request: Request
+    output: Output = Output(path=None, fields=None)
+    items_path: str | None = Field(None, pattern=PATH, description="with paginate: where each page's items are")
+    paginate: Paginate | None = None
+    scopes: list[str] = Field(default_factory=list)
+
+    @field_validator("input_schema")
+    @classmethod
+    def _schema(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if v.get("type") != "object":
+            raise ValueError("an action's input_schema is an object schema")
+        try:
+            Draft202012Validator.check_schema(v)
+        except SchemaError as exc:
+            raise ValueError(f"input_schema is not a valid JSON Schema: {exc.message}") from None
+        return v
+
+    @model_validator(mode="after")
+    def _items(self) -> Action:
+        if self.paginate is not None and self.items_path is None and self.paginate.style != "link":
+            raise ValueError(f"action {self.name}: paginate needs items_path")
+        return self
+
+
+class Cursor(_Strict):
+    field: str = Field(pattern=PATH, description="the item field that only grows (a timestamp or an increasing id)")
+    param: str = Field(description="sent as `cursor` to the request's templates")
+
+
+class Trigger(_Strict):
+    """Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far)."""
+
+    name: str = Field(pattern=NAME)
+    title: str
+    description: str
+    input_schema: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
+    request: Request
+    items_path: str | None = Field(None, pattern=PATH)
+    id_path: str = Field(pattern=PATH)
+    cursor: Cursor
+    sample: dict[str, Any] = Field(description="one item as the provider sends it, for mapping fields")
+    scopes: list[str] = Field(default_factory=list)
+
+
+class KnowledgeList(_Strict):
+    request: Request
+    items_path: str | None = Field(None, pattern=PATH)
+    id_path: str = Field(pattern=PATH)
+    rev_path: str = Field(pattern=PATH, description="changes whenever the item does (a version or modified time)")
+    title_path: str | None = Field(None, pattern=PATH)
+    deleted_path: str | None = Field(None, pattern=PATH, description="true when the item was deleted")
+    next_cursor_path: str | None = Field(None, pattern=PATH)
+
+
+class KnowledgeFetch(_Strict):
+    request: Request
+    kind: Literal["bytes", "text", "html"] = "bytes"
+
+
+class Knowledge(_Strict):
+    browse: Request | None = None
+    browse_items_path: str | None = Field(None, pattern=PATH)
+    changes: KnowledgeList = Field(description="what changed since a cursor (a delta, or modified-since)")
+    fetch: KnowledgeFetch
+    permissions: Request | None = None
+    scopes: list[str] = Field(default_factory=list)
+
+
+class Manifest(_Strict):
+    id: str = Field(pattern=ID)
+    title: str
+    description: str
+    category: str
+    icon: str = "plug"
+    docs: str | None = None
+    version: str = "1.0.0"
+    auth: Auth
+    params: list[Param] = Field(default_factory=list)
+    base_url: str
+    allowed_hosts: list[str] = Field(min_length=1)
+    error_ok_path: str | None = Field(None, pattern=PATH, description="false here means the call failed (Slack's ok)")
+    error_message_path: str | None = Field(None, pattern=PATH)
+    actions: list[Action] = Field(min_length=1)
+    triggers: list[Trigger] = Field(default_factory=list)
+    knowledge: Knowledge | None = None
+    hooks: list[Literal["after_connect", "build_body", "sign"]] = Field(default_factory=list)
+    test: str = Field(description="a read action that checks a connection works")
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Manifest:
+        names = [a.name for a in self.actions]
+        if len(set(names)) != len(names):
+            raise ValueError("action names repeat")
+        if len({t.name for t in self.triggers}) != len(self.triggers):
+            raise ValueError("trigger names repeat")
+        test = self.action(self.test)
+        if test is None or test.effect != "read":
+            raise ValueError(f"test names '{self.test}', which is not a read action of this connector")
+        if len({p.name for p in self.params}) != len(self.params):
+            raise ValueError("parameter names repeat")
+        _template(self.base_url)
+        example = {p.name: p.example for p in self.params}
+        for pattern in self.allowed_hosts:
+            host = render_plain(pattern, params=example)
+            if not HOST.match(host):
+                raise ValueError(f"allowed host {pattern!r} is not a host name (or *.domain)")
+        base = urlsplit(render_plain(self.base_url, params=example))
+        if base.scheme != "https" or not host_allowed(base.hostname or "", self.allowed_hosts, example):
+            raise ValueError("base_url must be an https address on an allowed host")
+        if isinstance(self.auth, OAuth2):
+            for u in (self.auth.authorize_url, self.auth.token_url, self.auth.revoke_url, self.auth.issuer):
+                if u is not None and urlsplit(render_plain(u, params=example)).scheme != "https":
+                    raise ValueError("the sign-in addresses must be https")
+        return self
+
+    def action(self, name: str) -> Action | None:
+        return next((a for a in self.actions if a.name == name), None)
+
+    def trigger(self, name: str) -> Trigger | None:
+        return next((t for t in self.triggers if t.name == name), None)
+
+    def scopes(self) -> list[str]:
+        """Every scope the connector asks for at sign-in: its own, and each action's, trigger's and knowledge's."""
+        if not isinstance(self.auth, OAuth2):
+            return []
+        found = [*self.auth.scopes, *(s for a in self.actions for s in a.scopes)]
+        found += [s for t in self.triggers for s in t.scopes]
+        found += self.knowledge.scopes if self.knowledge else []
+        return list(dict.fromkeys(found))
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "id": self.id, "title": self.title, "description": self.description, "category": self.category,
+            "icon": self.icon, "docs": self.docs, "auth": self.auth.type,
+            "actions": [{"name": a.name, "title": a.title, "effect": a.effect} for a in self.actions],
+            "triggers": [{"name": t.name, "title": t.title} for t in self.triggers],
+            "knowledge": self.knowledge is not None,
+        }  # fmt: skip
+
+
+def render_plain(source: str, **names: Any) -> str:
+    from agentcanvas.expr import render_template
+
+    return render_template(source, {}, **names)
+
+
+def host_allowed(host: str, patterns: list[str], params: dict[str, Any]) -> bool:
+    """Whether `host` is one of the manifest's hosts (`*.example.com`: any subdomain, not the domain itself)."""
+    host = host.rstrip(".").lower()
+    for pattern in patterns:
+        p = render_plain(pattern, params=params).lower()
+        if p.startswith("*."):
+            if host.endswith(p[1:]) and host != p[2:]:
+                return True
+        elif host == p:
+            return True
+    return False
+
+
+def parse(data: dict[str, Any]) -> Manifest:
+    """A manifest from JSON, or 422 saying what is wrong with it."""
+    try:
+        return Manifest.model_validate(data)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(p) for p in first["loc"])
+        raise InvalidInput(f"connector manifest: {where}: {first['msg']}") from None
+
+
+def json_schema() -> dict[str, Any]:
+    """What `registry/connectors/schema.json` holds (tests keep the file in step)."""
+    schema = Manifest.model_json_schema()
+    schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+    schema["title"] = "AgentCanvas business connector manifest"
+    return schema
+
+
+@cache
+def builtin() -> dict[str, Manifest]:
+    """The connectors shipped in `registry/connectors/`, by id."""
+    from agentcanvas.registry import load_connector_manifests
+
+    out: dict[str, Manifest] = {}
+    for name, data in load_connector_manifests().items():
+        m = parse(data)
+        if m.id != name:
+            raise ValueError(f"registry/connectors/{name}.json declares id {m.id!r}")
+        out[m.id] = m
+    return out
+
+
+def get(connector_id: str, custom: dict[str, Any] | None = None) -> Manifest:
+    """A built-in connector, or an organisation's own manifest (`org_connector.manifest`) for an id no built-in has."""
+    found = builtin().get(connector_id)
+    if found is not None:
+        return found
+    if custom is not None:
+        return parse(custom)
+    raise NotFound(f"no connector '{connector_id}'")
+
+
+if __name__ == "__main__":  # pragma: no cover - `python -m agentcanvas.connectors.manifest` rewrites schema.json
+    from agentcanvas.registry import HERE
+
+    (HERE / "connectors" / "schema.json").write_text(json.dumps(json_schema(), indent=2) + "\n")
