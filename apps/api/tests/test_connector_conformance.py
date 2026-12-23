@@ -72,7 +72,8 @@ def test_the_manifest_is_what_a_reviewer_expects(cid):
             assert a.request.method != "GET", f"{cid}.{a.name} writes with GET"
         else:  # a search that takes its filters in a POST body (HubSpot's) is still a read
             search = a.request.method == "POST" and (a.request.path or a.request.url or "").endswith("/search")
-            assert a.request.method == "GET" or a.request.graphql is not None or search, f"{cid}.{a.name} reads with a write"
+            reads = a.request.method == "GET" or a.request.graphql is not None or search
+            assert reads, f"{cid}.{a.name} reads with a write"
     assert m.action(m.test).effect == "read"
     assert len(m.allowed_hosts) <= 3, "a connector reaches a handful of hosts, not the internet"
 

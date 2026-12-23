@@ -37,7 +37,8 @@ def pick_site(resources: Any, site: str | None) -> dict[str, str]:
             "Settings > Connectors > Jira Cloud > Site, then connect again"
         )
     chosen = sites[0]
-    return {"cloud_id": chosen["id"], "site_url": str(chosen.get("url") or ""), "site_name": str(chosen.get("name") or "")}
+    url, name = str(chosen.get("url") or ""), str(chosen.get("name") or "")
+    return {"cloud_id": chosen["id"], "site_url": url, "site_name": name}
 
 
 async def after_connect(ctx: Any) -> dict[str, str]:

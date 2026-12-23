@@ -98,7 +98,8 @@ def test_gmail_history_is_one_item_per_new_message_and_a_partial_page_gives_no_n
 
 
 def test_sheet_rows_are_numbered_from_where_the_range_starts():
-    got = google_sheets.rows({"range": "'Q4 leads'!B3:E9", "values": [["Name", "Name", ""], ["Ana", "x"], [""], ["Bo"]]})
+    values = [["Name", "Name", ""], ["Ana", "x"], [""], ["Bo"]]
+    got = google_sheets.rows({"range": "'Q4 leads'!B3:E9", "values": values})
     assert got["header"] == ["Name", "column_2", "column_3"]
     assert [r["row"] for r in got["rows"]] == [4, 6] and got["last_row"] == 6
     assert got["rows"][1]["fields"] == {"Name": "Bo", "column_2": "", "column_3": ""}
@@ -118,7 +119,8 @@ def test_drive_upload_is_one_multipart_related_body_drive_can_read():
     assert json.loads(meta.get_content()) == {"name": "réport.csv", "parents": ["F1"],
                                               "mimeType": "application/vnd.google-apps.spreadsheet"}  # fmt: skip
     assert content.get_content_type() == "text/csv" and content.get_content() == "a,b\r\n1,2\r\n"
-    assert google_drive.upload({"name": "n", "content": "x"}).content == google_drive.upload({"name": "n", "content": "x"}).content
+    same = {"name": "n", "content": "x"}
+    assert google_drive.upload(same).content == google_drive.upload(dict(same)).content
     with pytest.raises(InvalidInput):
         google_drive.upload({"name": "two\nlines", "content": "x"})
 
@@ -129,7 +131,7 @@ JIRA = ["read:jira-work", "write:jira-work"]
 SITES = [
     {"id": "11111111-aaaa", "url": "https://acme.atlassian.net", "name": "acme", "scopes": JIRA},
     {"id": "22222222-bbbb", "url": "https://acme-labs.atlassian.net", "name": "acme-labs", "scopes": JIRA},
-    {"id": "33333333-cccc", "url": "https://acme.atlassian.net", "name": "acme", "scopes": ["read:confluence-content.all"]},
+    {"id": "33333333-cccc", "url": "https://acme.atlassian.net", "name": "acme", "scopes": ["read:confluence-space"]},
     {"id": "../../evil", "url": "https://evil.atlassian.net", "name": "evil", "scopes": JIRA},
 ]
 
@@ -140,7 +142,7 @@ def test_jira_keeps_the_only_jira_site_or_the_one_an_admin_named():
                                                   "site_name": "acme-labs"}  # fmt: skip
     with pytest.raises(InvalidInput, match="several Jira sites"):
         jira.pick_site(SITES, None)
-    with pytest.raises(InvalidInput, match="cannot reach the Jira site https://other.atlassian.net"):
+    with pytest.raises(InvalidInput, match=r"cannot reach the Jira site https://other\.atlassian\.net"):
         jira.pick_site(SITES, "other")
     with pytest.raises(InvalidInput, match="no Jira site"):
         jira.pick_site(SITES[2:3], None)

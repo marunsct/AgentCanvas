@@ -299,7 +299,7 @@ async def test_a_trigger_keeps_the_provider_s_own_next_cursor_when_it_got_everyt
 
 async def test_a_shape_hook_reshapes_answers_and_a_raw_body_is_sent_as_bytes(monkeypatch):
     class Hooks:
-        SHAPED = {"get"}
+        SHAPED = frozenset({"get"})
 
         @staticmethod
         def shape(kind, name, body):
