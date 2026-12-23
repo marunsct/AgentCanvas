@@ -1,6 +1,7 @@
 /** Memory inspector (M4-T12, FR-MEM-04): browse namespaces, search and delete memories, erase a namespace. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import { QueryStatus } from "../ui/QueryStatus";
 import type { NamespaceOut as Namespace, MemoryItem } from "../api/generated";
@@ -48,6 +49,7 @@ export function MemoryPage() {
       {spaces.data?.length === 0 && (
         <EmptyState icon={Brain} title="Nothing has been remembered yet" testId="memory-empty">
           Agents with long-term memory, and Remember blocks, store what they learn here, per space and person.
+          Documents for workflows to search go in <Link to="/knowledge">Knowledge</Link>.
         </EmptyState>
       )}
       <div className="memory-layout">

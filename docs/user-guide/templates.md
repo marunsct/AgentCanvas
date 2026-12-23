@@ -80,7 +80,7 @@ fields. Templates that pause for a person (an approval or a tool call) show the 
 |---|---|---|
 | **Ask your documents** | Answers questions from a knowledge base (Knowledge page) with citations: Search knowledge finds the best passages by words and meaning, then the model answers only from them and cites them as [1], [2]. Load the sample 'handbook' knowledge base to try it, and score its search with the sample retrieval eval set. | beginner |
 | **Document Q&A** | Answers a question about a document you paste in (a contract, a manual, a policy): it first quotes the relevant passages, then answers only from them. | beginner |
-| **RAG Q&A** | Answer questions from a knowledge base: recall the most relevant passages from memory, answer only from them. Fill the `knowledge` memory space first (Memory Remember node or the Memory page). | intermediate |
+| **Q&A from memory** | Answers from facts your workflows saved in memory: recalls the closest ones from the `knowledge` memory space and answers only from them. Fill the space first with Remember steps. For your documents, use *Ask your documents* and a [knowledge base](knowledge.md) instead. | intermediate |
 | **Research brief** | Map-reduce research: one LLM call per topic in parallel, then a Deep Agent writes the brief and keeps findings in the user's long-term /memories/ folder. | intermediate |
 | **Web research agent** | Plans search queries for a question, then an agent researches it with a Wikipedia search tool and writes a sourced answer. Every web call waits for your approval. | intermediate |
 | **Resilient research agent** | A research agent built to keep going: a to-do list, long-term memory, shorter long chats, retries and backup models; a writer drafts in scratch files and must pass a quality check. | advanced |
@@ -125,8 +125,9 @@ fields. Templates that pause for a person (an approval or a tool call) show the 
 - **Web access.** Web research agent can call Wikipedia's public search API; each call waits for your approval
   (remove the tool from **Tools that need approval** on the Researcher block to let it search freely).
 - **No database access.** SQL query helper only drafts a query from the schema you paste; you run it yourself.
-- **Memory.** RAG Q&A answers from the `knowledge` memory space: fill it first on the [Memory](memory.md) page.
-  Memory concierge remembers, recalls and forgets per person; Resilient research agent keeps findings with memory
+- **Documents or memory.** To answer questions from documents (manuals, policies, help pages), use *Ask your
+  documents* with a [knowledge base](knowledge.md#knowledge-or-memory). Q&A from memory answers from facts workflows
+  saved in the `knowledge` [memory](memory.md) space instead; Memory concierge remembers, recalls and forgets per person; Resilient research agent keeps findings with memory
   tools.
 - **Events and code.** Support inbox from email events starts on an event your handler receives; send one from the
   [Events](workspace.md) page to try it. Lead scoring with research and Daily metrics report run your workspace code.

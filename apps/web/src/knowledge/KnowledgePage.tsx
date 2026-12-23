@@ -69,7 +69,8 @@ export function KnowledgePage() {
       )}
       {create.isError && <p className="error-box" role="alert">{errorText(create.error)}</p>}
       {kbs.data?.length === 0 && (
-        <p className="muted" data-testid="knowledge-empty">No knowledge bases yet. Create one, or load the sample to try searching.</p>
+        <p className="muted" data-testid="knowledge-empty">No knowledge bases yet. Create one, or load the sample to try searching.
+          Knowledge holds documents to search; what workflows learn about each person goes in <Link to="/memory">Memory</Link>.</p>
       )}
       <div className="memory-layout">
         <nav aria-label="knowledge bases">

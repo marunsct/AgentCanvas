@@ -1,8 +1,8 @@
 {
   "ir_version": "1.1",
   "id": "tpl_rag_qa",
-  "name": "RAG Q&A",
-  "description": "Answer questions from a knowledge base: recall the most relevant passages from memory, answer only from them. Fill the `knowledge` memory space first (Memory Remember node or the Memory page).",
+  "name": "Q&A from memory",
+  "description": "Answers from facts your workflows saved in memory: recalls the closest ones from the `knowledge` memory space and answers only from them. Fill the space first with Remember steps (or see it on the Memory page). To answer from your documents, use Ask your documents and a knowledge base instead.",
   "state": {
     "channels": [
       {
@@ -111,9 +111,9 @@
     "gallery": {
       "category": "Research",
       "tags": [
-        "knowledge base",
         "memory",
-        "retrieval"
+        "retrieval",
+        "Q&A"
       ],
       "difficulty": "intermediate",
       "sample_input": {
