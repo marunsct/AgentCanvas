@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from collections.abc import MutableMapping
 from typing import Any
@@ -14,8 +15,33 @@ class _JsonLines(logging.StreamHandler):
     """The handler `configure_logging(json=True)` puts on the root logger (found again by its class)."""
 
 
+# paths that carry a capability: a webhook's secret address (`/v1/hooks/{id}/{token}`)
+_CAPABILITY_PATH = re.compile(r"(/v1/hooks/[^/?#\s\"]+/)[^/?#\s\"]+")
+
+
+def redact_path(text: str) -> str:
+    """A path (or a log line holding one) without the secret a webhook's secret address carries."""
+    return _CAPABILITY_PATH.sub(r"\1***", text)
+
+
+class RedactPaths(logging.Filter):
+    """Takes the token out of webhook secret addresses in uvicorn's access lines (`"POST /v1/hooks/trg_1/*** …"`):
+    the address is the credential, and access logs are kept and shipped where credentials must not be."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(redact_path(a) if isinstance(a, str) else a for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = redact_path(record.msg)
+        return True
+
+
 def configure_logging(json: bool = False, level: int = logging.INFO) -> None:
     from agentcanvas.observability import add_trace_ids
+
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, RedactPaths) for f in access.filters):
+        access.addFilter(RedactPaths())
 
     shared: list[structlog.types.Processor] = [
         structlog.contextvars.merge_contextvars,

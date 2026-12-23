@@ -43,7 +43,7 @@ from agentcanvas.db.repositories import DEV_ORG, retire_dev_user, seed_dev
 from agentcanvas.db.rls import bypasses_policies, sees_no_rows
 from agentcanvas.db.session import Database
 from agentcanvas.ids import new_id
-from agentcanvas.log import configure_logging, get_logger
+from agentcanvas.log import configure_logging, get_logger, redact_path
 from agentcanvas.registry import default_registry
 from agentcanvas.runtime import masking, nesting
 from agentcanvas.runtime import paused as paused_runs
@@ -460,7 +460,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         log.debug(
             "http.request",
             method=request.method,
-            path=request.url.path,
+            path=redact_path(request.url.path),
             status=response.status_code,
             ms=round((time.perf_counter() - start) * 1000, 1),
         )
