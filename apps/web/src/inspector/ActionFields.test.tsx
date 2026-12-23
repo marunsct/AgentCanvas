@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../api/client", () => ({
   ApiError: class extends Error {},
-  apiFetch: vi.fn(async () => [
+  apiFetch: vi.fn(async (path: string) => path.endsWith("/tables") ? [{ id: "tbl_1", name: "Leads", rows: 3, columns: [] }] : [
     { id: "acn_1", name: "Support mailbox", kind: "smtp", kind_label: "E-mail (SMTP server)", steps: ["action.email"], status: "ok", needs: null, config: {} },
     { id: "acn_2", name: "Tickets", kind: "http_auth", kind_label: "Web API sign-in", steps: ["action.http"], status: "failed", needs: null, config: {} },
   ]),
@@ -16,7 +16,7 @@ vi.mock("../editor/store", () => ({
   useEditor: (pick: (s: unknown) => unknown) => pick({ wf: { state: { channels: [{ name: "reply" }, { name: "tags" }] } } }),
 }));
 
-const { ActionConnectionWidget, KeyValuesField, fromRows, toRows } = await import("./ActionFields");
+const { ActionConnectionWidget, DataTableWidget, KeyValuesField, fromRows, toRows } = await import("./ActionFields");
 
 afterEach(cleanup);
 
@@ -68,5 +68,16 @@ describe("fields to send", () => {
     expect(toRows({ a: "1", b: 2 })).toEqual([{ name: "a", value: "1" }, { name: "b", value: "2" }]);
     expect(fromRows([{ name: " a ", value: "1" }, { name: "", value: "x" }])).toEqual({ a: "1" });
     expect(fromRows([])).toBeUndefined();
+  });
+});
+
+describe("an Add row step's table", () => {
+  it("offers the project's tables and takes a new name", async () => {
+    const onChange = vi.fn();
+    const { container } = wrap(<DataTableWidget {...({ id: "t", value: "Prospects", onChange } as unknown as WidgetProps)} />);
+    await screen.findByText("A new table: the first row a live run adds makes it.");
+    expect([...container.querySelectorAll("datalist option")].map((o) => (o as HTMLOptionElement).value)).toEqual(["Leads"]);
+    fireEvent.change(screen.getByPlaceholderText("Leads"), { target: { value: "Leads" } });
+    expect(onChange).toHaveBeenCalledWith("Leads");
   });
 });

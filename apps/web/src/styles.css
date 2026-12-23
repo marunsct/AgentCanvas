@@ -599,6 +599,7 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .memory-table td, .memory-table th { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
 .memory-table th { color: var(--muted); font-weight: 600; font-size: 12px; }
 .memory-table pre { margin: 0; max-height: 120px; overflow: auto; }
+.table-scroll { overflow-x: auto; }
 @media (max-width: 700px) { .memory-layout { grid-template-columns: 1fr; } }
 .subtitle .metrics { color: var(--run); font-variant-numeric: tabular-nums; }
 .budget { margin: 8px 0; }

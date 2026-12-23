@@ -66,6 +66,29 @@ describe("Settings › Connections", () => {
     expect(screen.queryByLabelText("test Tickets")).toBeNull();
   });
 
+  it("adds a Slack webhook: its address is a secret, typed like a password and never shown", async () => {
+    renderIt();
+    await screen.findByText("Tickets");
+    fireEvent.click(screen.getByRole("button", { name: "Add a connection" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Support channel" } });
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "slack_webhook" } });
+    expect(screen.getByText(/Incoming Webhooks/)).toBeTruthy();
+    expect((screen.getByLabelText("Address") as HTMLInputElement).type).toBe("password");
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "https://hooks.slack.com/services/T/B/x" } });
+    fireEvent.change(screen.getByLabelText("Channel (shown only)"), { target: { value: "#support" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add connection" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/action-connections", { method: "POST", json: {
+      name: "Support channel", kind: "slack_webhook", config: { channel: "#support" }, secret: { url: "https://hooks.slack.com/services/T/B/x" } } });
+  });
+
+  it("sends a bot's token, a webhook's token and whether it may reach the company network", () => {
+    expect(toBody({ ...EMPTY, name: "Bot", kind: "slack_bot", channel: " #general ", secret: "xoxb-1", url: "ignored" }))
+      .toEqual({ name: "Bot", kind: "slack_bot", config: { channel: "#general" }, secret: { token: "xoxb-1" } });
+    expect(toBody({ ...EMPTY, name: "Zap", kind: "webhook", url: "https://hooks.zapier.com/x", secret: "t", privateNetwork: true, channel: "x" }))
+      .toEqual({ name: "Zap", kind: "webhook", config: { allow_private_network: true }, secret: { url: "https://hooks.zapier.com/x", token: "t" } });
+    expect(toBody({ ...EMPTY, name: "Teams", kind: "teams_webhook" })).toEqual({ name: "Teams", kind: "teams_webhook", config: {} });
+  });
+
   it("sends only the settings of the sign-in chosen", () => {
     expect(toBody({ ...EMPTY, name: "K", kind: "http_auth", scheme: "api_key", header: "X-Key", hosts: "A.example.com", username: "u", secret: "k" }))
       .toEqual({ name: "K", kind: "http_auth", config: { scheme: "api_key", header: "X-Key", hosts: ["a.example.com"] }, secret: { token: "k" } });
