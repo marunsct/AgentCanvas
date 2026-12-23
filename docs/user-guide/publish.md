@@ -237,6 +237,26 @@ and the client trades the person's sign-in for an access token without a consent
 AgentCanvas side: the token comes from your identity provider and is checked like any other, so name that identity
 provider as the deployment's issuer.
 
+### Limits for each end user
+
+A deployment's rate limit is shared by everyone who calls it, so one heavy user of a public assistant could use up
+what all the others have. Under **Limits for each end user** (Publish, under each deployment; builders), set what each
+end user may use:
+
+| Limit | Counts |
+|---|---|
+| **Calls a minute** | calls that start or continue a run, in one-minute windows |
+| **Runs a day** | runs started since midnight UTC |
+| **USD a day** | what their runs spent since midnight UTC (a run still going counts what it had spent when it last saved) |
+
+An end user is the `user_id` a caller passes to the API (or AG-UI's `forwardedProps.user_id`), the person signed in
+with [OAuth](#sign-in-with-oauth), the end user of the conversation a call continues, or a [share link](#share-as-an-app-or-a-chat-widget)
+visitor. A call over a limit is refused with `429` and `Retry-After` before its run starts, and `limit` says which
+(`enduser:runs_per_day`, …). Calls that name no end user count only against the deployment's own limits, so pass a
+`user_id` for each of your users. A share link visitor who clears their browser's storage starts again as a new
+visitor; the link's limit for each network address still holds. `GET` and `PUT /v1/deployments/{id}/limits` read and
+set the three limits (every field; `null` is no limit).
+
 ## Call a deployment
 
 ```bash

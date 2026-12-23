@@ -20,6 +20,7 @@ from agentcanvas.db.models import (
     Deployment,
     OAuthConnection,
     OrgConnector,
+    Organization,
     Project,
     WorkflowRow,
     WorkflowVersion,
@@ -34,7 +35,7 @@ from agentcanvas.registry import Registry, without_sampling
 from agentcanvas.services import oauth, org_settings
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.settings import Settings
-from agentcanvas.validation import Diagnostic, validate
+from agentcanvas.validation import Diagnostic, allow_lists, validate
 from agentcanvas.validation.engine import SEVERITY_ORDER, warning
 from agentcanvas.validation.policies import Policy
 
@@ -231,6 +232,7 @@ class WorkflowService:
         self.registry_for = registry_for  # project id -> registry incl. workspace custom nodes
         self._policies: dict[str, list[Policy]] = {}  # project id -> its organisation's policies (FR-X-19)
         self._org: dict[str, Settings] = {}  # project id -> the server's settings as its organisation has them
+        self._lists: dict[str, allow_lists.AllowLists] = {}  # project id -> its organisation's approved lists
 
     def registry(self, project_id: str) -> Registry | None:
         from agentcanvas.services import projects
@@ -243,6 +245,16 @@ class WorkflowService:
             rows = await PolicyRepo(self.repo.s).of_project(project_id)
             self._policies[project_id] = [Policy.model_validate(r, from_attributes=True) for r in rows]
         return self._policies[project_id]
+
+    async def allow_lists(self, project_id: str) -> allow_lists.AllowLists:
+        """The organisation's approved models and connectors (AIQ-01)."""
+        if project_id not in self._lists:
+            own = await self.repo.s.scalar(
+                select(Organization.settings).join(Project, Project.org_id == Organization.id)
+                .where(Project.id == project_id)
+            )  # fmt: skip
+            self._lists[project_id] = allow_lists.of(own)
+        return self._lists[project_id]
 
     async def _validate(
         self, wf: Workflow, project_id: str | None = None, *, environment: str | None = None
@@ -262,6 +274,8 @@ class WorkflowService:
             policies=await self.policies(project_id) if project_id else None, environment=environment,
             publishing=environment is not None,
         )  # fmt: skip
+        if project_id:
+            found += allow_lists.check_lists(wf, await self.allow_lists(project_id))
         found += await self._cloud_credentials(wf, project_id, hosted=settings.edition == "hosted")
         found += self._provider_keys(wf, project_id)
         found += await self._connectors(wf, project_id)

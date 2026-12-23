@@ -7,12 +7,15 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.deps import RANK, CurrentUser, current_user, get_session
 from agentcanvas.api.urls import api_url
+from agentcanvas.db.models import Deployment, WorkflowVersion
 from agentcanvas.db.repositories import ProjectRepo
+from agentcanvas.ir.models import Workflow
 from agentcanvas.services import live
 
 router = APIRouter(tags=["projects"])
@@ -24,6 +27,12 @@ class LastRunOut(BaseModel):
     started_at: datetime
     ended_at: datetime | None = None
     error: str | None = Field(None, description="why it failed, cut to a few hundred characters")
+
+
+class PolicyDriftOut(BaseModel):
+    policy: str = Field(description="the policy's name, or Approved models / Approved connectors")
+    mode: Literal["warn", "block"]
+    message: str
 
 
 class LiveDeploymentOut(BaseModel):
@@ -38,6 +47,11 @@ class LiveDeploymentOut(BaseModel):
     a2a_url: str = Field(description="the deployment as an A2A agent")
     share_path: str | None = Field(
         None, description="the public chat page (/s/<token>) when sharing is on; only builders and admins see it"
+    )
+    policy_drift: list[PolicyDriftOut] = Field(
+        default_factory=list,
+        description="organisation policies, approved models or connectors the published version breaks now (they "
+        "changed after it was published): `block` ones refuse its runs, `warn` ones are noted on each run",
     )
 
 
@@ -79,7 +93,9 @@ async def project_live(
     await ProjectRepo(session).require(project_id)
     builder = RANK.get(user.role, -1) >= RANK["builder"]  # a share link is a capability: builders hand it out
     out = []
-    for w in await live.project_live(session, project_id):
+    found = await live.project_live(session, project_id)
+    drift = await _policy_drift(request, session, user.org_id, project_id, [d for w in found for d in w.deployments])
+    for w in found:
         deps = [
             LiveDeploymentOut(
                 id=d.id, environment=d.environment, semver=d.semver, active=d.active, created_at=d.created_at,
@@ -88,6 +104,7 @@ async def project_live(
                 mcp_url=api_url(request, "mcp_endpoint", dep_id=d.id),
                 a2a_url=api_url(request, "a2a_endpoint", dep_id=d.id),
                 share_path=f"/s/{d.share_token}" if builder and d.share_enabled and d.share_token else None,
+                policy_drift=drift.get(d.id, []),
             )
             for d in w.deployments
         ]  # fmt: skip
@@ -110,4 +127,35 @@ async def project_live(
             last_run=LastRunOut(status=last.status, started_at=last.started_at, ended_at=last.ended_at,
                                 error=(last.error or "")[:ERROR_CHARS] or None) if last else None,
         ))  # fmt: skip
+    return out
+
+
+DRIFT_SHOWN = 5  # breaches shown per deployment; the editor's Problems dock has all of them
+
+
+async def _policy_drift(
+    request: Request, session: AsyncSession, org_id: str, project_id: str, deployments: list[live.LiveDeployment]
+) -> dict[str, list[PolicyDriftOut]]:
+    """What each deployment's published version breaks of the organisation's rules as they are now (AIQ-01): the
+    run-start gate's answer, read from its cache when the version was checked already."""
+    gate = getattr(request.app.state, "policy_gate", None)
+    if gate is None or not deployments or (await gate.rules(org_id)).empty:
+        return {}
+    ids = [d.id for d in deployments]
+    rows = (await session.execute(
+        select(Deployment.id, Deployment.environment, WorkflowVersion.ir)
+        .join(WorkflowVersion, WorkflowVersion.id == Deployment.version_id).where(Deployment.id.in_(ids))
+    )).all()  # fmt: skip
+    out: dict[str, list[PolicyDriftOut]] = {}
+    for dep_id, environment, ir in rows:
+        try:
+            wf = Workflow.model_validate(ir)
+        except ValidationError:
+            continue
+        breaches = await gate.check(wf, org_id=org_id, project_id=project_id, environment=environment)
+        if breaches:
+            out[dep_id] = [
+                PolicyDriftOut(policy=b.policy, mode=b.mode, message=b.message)  # type: ignore[arg-type]
+                for b in breaches[:DRIFT_SHOWN]
+            ]
     return out

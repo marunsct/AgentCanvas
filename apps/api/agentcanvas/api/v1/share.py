@@ -50,7 +50,7 @@ from agentcanvas.log import get_logger
 from agentcanvas.observability import counted_stream
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import annotation, approvers, networks
+from agentcanvas.services import annotation, approvers, enduser_limits, networks
 from agentcanvas.services.deployments import DeploymentService
 from agentcanvas.services.disclosure import AI_HEADER
 from agentcanvas.services.files import FileService, ref_of
@@ -519,6 +519,7 @@ async def share_run_stream(
     if thread_id:
         await shares.check_thread(dep.id, thread_id, body.visitor)
         wf, version_id = await _continue_on(session, dep, wf, thread_id)
+    await enduser_limits.check(request, session, dep, visitor_hash(body.visitor), visitor=True)  # AIQ-09
     context = await _visitor_context(session, dep, wf, body.visitor)
     new = thread_id is None
     thread_id = thread_id or new_id("th")
@@ -541,6 +542,7 @@ async def share_resume(
     given here: anyone with the link could approve, so they wait for the builders on the Runs page."""
     share, dep, wf = await _open(request, session, token)
     await ShareService(session).check_thread(dep.id, thread_id, body.visitor)
+    await enduser_limits.check(request, session, dep, visitor_hash(body.visitor), visitor=True)
     pending = await _pending(request, session, thread_id, body.interrupt_id)
     if pending is None:
         raise InvalidInput("this conversation is not waiting for an answer")

@@ -54,6 +54,10 @@ EVENT_TYPES: dict[str, str] = {
     "eval.alert": "An online evaluator's score fell below its threshold.",
     "spend_cap.reached": "An organisation or project reached a spending cap.",
     "version.created": "A version of a workflow was saved.",
+    "runs.held": "An admin held new runs of the organisation, a workflow or a deployment.",
+    "runs.released": "A hold on new runs ended (an admin released it).",
+    "trigger.skipped": "A schedule or webhook did not start its run because new runs are held.",
+    "run.refused": "A run was refused when it started because it breaks an organisation policy.",
 }
 MAX_TYPES = len(EVENT_TYPES)
 MAX_TEXT = 200  # an event's data carries ids, statuses and names only: anything longer is cut

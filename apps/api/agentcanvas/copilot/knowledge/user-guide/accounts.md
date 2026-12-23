@@ -265,6 +265,40 @@ Names you can use: `node` (`type`, `config`, `effects`, `ungated`, `models`, `to
 `env`.
 
 Admins can **Switch off** a policy without deleting it. Broken policies show in the editor's Problems dock (`E095`; `W095` for environment-only rules), steps inside
-subgraphs included. Draft and debug runs still work, but **publishing** is refused until every applicable policy
-holds. Policies check what a workflow is, not what it spends: to limit spending for every run, draft and debug runs
+subgraphs included, and **publishing** is refused until every applicable policy holds.
+
+### Policies when a run starts
+
+Policies are also checked every time a run starts, whatever starts it: the editor, a test, a schedule, a webhook, an
+event, a deployment's API, MCP, A2A or AG-UI endpoint, or a share link. The check uses the workflow as that run
+executes it and the run's environment (a deployment's own, such as `prod`; drafts only meet the policies without
+environments). So a policy added after a version was published applies to that version's next run too. Each policy
+says what happens, under **At run start**:
+
+| Setting | What a run that breaks the policy does |
+|---|---|
+| **block** (the default for a new policy) | It does not start. The answer is `422` with the problem type `policy-refused`, naming the policies (`policies`) and what breaks them (`errors`). Schedules note it on the trigger and count it as a failure. A policy at *warning* severity only warns. A rule that cannot be checked blocks (fail closed). |
+| **warn** | It runs. Its first events include one `ac.policy` event listing each breach (policy, code, message, step). |
+| **off** | Nothing at run start: the editor and publishing only. |
+
+Policies made before this check existed were set to **warn** on upgrade, so no run that worked before is refused;
+switch each to **block** once you have looked at what it would refuse. The **Live** page marks a deployment whose
+published version breaks a policy as it is now (**Policy drift**). Each server reads changed policies within a few
+seconds (the one you saved on at once). A run continued on another server after a restart is not checked again.
+Refused runs also send the `run.refused` [event](events.md).
+
+### Approved models and connectors
+
+Under the policies, **Approved models and connectors** keeps two lists. An empty list approves everything of its kind.
+
+- **Models**: `provider:model` names, or a prefix ending in `*` (`anthropic:*`). Every model a block may call counts:
+  its model, its backup models and the models it may pick the cheapest of.
+- **Connectors**: app connectors and business connectors by their gallery or connector id (`github`, `slack`), or
+  an app connector by the host of its address (`mcp.example.com`, or `*.example.com` for every subdomain). A local
+  (stdio) app connector is approved only by the id of the gallery entry it starts.
+
+Anything not on a list shows in the editor (`E098` for a model, `E099` for a connector), stops publishing, and at run
+start is refused (**Refuse the run**) or noted in the run's `ac.policy` event (**Let it run and note it**, shown as
+`W098`, `W099` in the editor). A business connector that is off the list is refused when it is called, whatever the
+setting. `GET` and `PUT /v1/org/run-policy` read and change the lists (admins change them). Policies check what a workflow is, not what it spends: to limit spending for every run, draft and debug runs
 included, set [spending caps](settings.md#spending-caps) for the organisation or a project.

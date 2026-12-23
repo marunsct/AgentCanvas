@@ -61,6 +61,7 @@ PREFIXES = {
     "rnr",  # where a workflow's results and failure alerts go (HELP-2)
     "rnt",  # one result message or failure alert to send (HELP-2)
     "acn",  # a project's action connection: where its Send email and HTTP request steps send from (HELP-1a)
+    "rhd",  # a hold on new runs (SEC-10)
 }
 
 

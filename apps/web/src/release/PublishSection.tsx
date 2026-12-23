@@ -10,6 +10,7 @@ import { useEditor } from "../editor/store";
 import { ApprovalSection, CheckList } from "./ApprovalSection";
 import { ConnectSection } from "./ConnectSection";
 import { DeploymentKeys } from "./DeploymentKeys";
+import { DeploymentLimits } from "./DeploymentLimits";
 import { DeploymentOAuth } from "./DeploymentOAuth";
 import { EnvironmentLadder } from "./EnvironmentLadder";
 import { SystemRecordSection } from "./SystemRecordSection";
@@ -153,6 +154,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
             </div>
             {d.active && can("builder") && <DeploymentKeys deployment={d} onNewKey={(k) => setKey({ deployment: d.id, key: k })} />}
             {d.active && can("builder") && <DeploymentOAuth deployment={d} />}
+            {d.active && can("builder") && <DeploymentLimits deployment={d} />}
             {d.active && <ConnectSection deployment={d} apiKey={key?.deployment === d.id ? key.key : undefined} />}
             <SystemRecordSection deployment={d} />
           </li>

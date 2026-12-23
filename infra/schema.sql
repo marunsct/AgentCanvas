@@ -409,7 +409,8 @@ CREATE TABLE public.deployment (
     callback_secret text,
     tool_drift jsonb,
     oauth jsonb,
-    system_record jsonb
+    system_record jsonb,
+    limits jsonb
 );
 
 ALTER TABLE ONLY public.deployment FORCE ROW LEVEL SECURITY;
@@ -1159,6 +1160,8 @@ CREATE TABLE public.org_policy (
     enabled boolean DEFAULT true NOT NULL,
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    runtime text DEFAULT 'block'::text NOT NULL,
+    CONSTRAINT org_policy_runtime CHECK ((runtime = ANY (ARRAY['off'::text, 'warn'::text, 'block'::text]))),
     CONSTRAINT org_policy_scope CHECK ((scope = ANY (ARRAY['node'::text, 'resource'::text, 'workflow'::text]))),
     CONSTRAINT org_policy_severity CHECK ((severity = ANY (ARRAY['error'::text, 'warning'::text])))
 );
@@ -1396,6 +1399,27 @@ CREATE TABLE public.run_digest (
 );
 
 ALTER TABLE ONLY public.run_digest FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: run_hold; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.run_hold (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    scope text NOT NULL,
+    target_id text,
+    reason text NOT NULL,
+    until timestamp with time zone,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    released_at timestamp with time zone,
+    released_by text,
+    CONSTRAINT run_hold_scope CHECK ((scope = ANY (ARRAY['org'::text, 'workflow'::text, 'deployment'::text]))),
+    CONSTRAINT run_hold_target CHECK (((scope = 'org'::text) = (target_id IS NULL)))
+);
+
+ALTER TABLE ONLY public.run_hold FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: run_notice; Type: TABLE; Schema: public; Owner: -
@@ -2380,6 +2404,13 @@ ALTER TABLE ONLY public.run_digest
     ADD CONSTRAINT run_digest_pkey PRIMARY KEY (id);
 
 --
+-- Name: run_hold run_hold_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_hold
+    ADD CONSTRAINT run_hold_pkey PRIMARY KEY (id);
+
+--
 -- Name: run_notice run_notice_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2420,6 +2451,7 @@ ALTER TABLE ONLY public.run_search
 
 ALTER TABLE ONLY public.run_search
     ADD CONSTRAINT run_search_run_id_key UNIQUE (run_id);
+
 --
 -- Name: scim_group_member scim_group_member_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
@@ -3035,6 +3067,12 @@ CREATE INDEX run_callback_due_idx ON public.run_callback USING btree (next_at) W
 --
 
 CREATE INDEX run_digest_week_idx ON public.run_digest USING btree (week_start);
+
+--
+-- Name: run_hold_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX run_hold_org_idx ON public.run_hold USING btree (org_id, released_at);
 
 --
 -- Name: run_live_idx; Type: INDEX; Schema: public; Owner: -
@@ -3840,6 +3878,13 @@ ALTER TABLE ONLY public.run_digest
     ADD CONSTRAINT run_digest_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
+-- Name: run_hold run_hold_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_hold
+    ADD CONSTRAINT run_hold_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
 -- Name: run_notice run_notice_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4493,6 +4538,12 @@ CREATE POLICY agentcanvas_tenant ON public.run_digest USING (((current_setting('
   WHERE ((p.id)::text = (run_digest.project_id)::text)))));
 
 --
+-- Name: run_hold agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.run_hold USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: run_notice agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4925,6 +4976,12 @@ ALTER TABLE public.run_callback ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.run_digest ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: run_hold; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.run_hold ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: run_notice; Type: ROW SECURITY; Schema: public; Owner: -

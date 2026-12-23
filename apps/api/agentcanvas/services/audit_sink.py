@@ -62,10 +62,11 @@ SECURITY_ACTIONS = frozenset({
     "decide_by_link",  # an approval decided with the link an approval e-mail carried
     "approval_escalated",  # nobody decided an approval in time: its step handed it to another role
     "edit_state",  # a conversation's state changed by hand, past what was approved
-    "stop_all_runs",  # the organisation's kill switch
+    "stop_all_runs", "hold_runs", "release_run_hold",  # the organisation's kill switch, and holds on new runs
     "set_member", "remove_member", "accept_invitation",  # members and roles (dev and oidc modes)
     "put_project_member", "delete_project_member",  # who works in a project, with what role
     "put_org_settings", "create_policy", "replace_policy", "delete_policy",  # organisation settings and policies
+    "put_run_policy",  # the approved models and connectors every run start checks
     "put_notifications",  # where approval notifications (and what they say) go
     "delete_project", "delete_workflow", "erase",  # deletions that cannot be undone (memory erasure)
     "connect", "disconnect", "push", "push_to_github",  # workflow code sent to a git remote
@@ -83,6 +84,7 @@ SECURITY_ACTIONS = frozenset({
     "scim_create_group", "scim_replace_group", "scim_patch_group", "scim_delete_group",
     "sso_role_sync", "sso_member_removed",  # roles from the sign-in token's groups
     "put_spending_caps", "spend_cap_warning", "spend_cap_reached",  # spending caps, and spending reaching them
+    "put_deployment_limits",  # what each end user of a deployment may call and spend
     "mcp_tool_drift",  # an app connector's server changed tools a deployment pinned (runs leave them out)
     "delete_organization", "cancel_organization_deletion", "purge_organization",  # offboarding (E-7)
     "erase_member", "erase_end_user", "api_erase_end_user",  # data-subject erasure (E-7)

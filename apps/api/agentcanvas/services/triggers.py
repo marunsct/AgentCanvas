@@ -57,7 +57,8 @@ from agentcanvas.expr import render_template
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import webhook_auth
+from agentcanvas.services import outbound, webhook_auth
+from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.webhook_auth import Delivery, HmacSpec, Refused
 
 log = structlog.get_logger()
@@ -709,6 +710,38 @@ class TriggerService:
 FIRE_CONCURRENCY = 8  # cron starts at once per replica
 
 
+def skipped(exc: RunsHeld) -> str:
+    """What a trigger that skipped its run under a hold shows as its last outcome."""
+    return f"skipped: {exc.detail}"[:500]
+
+
+async def mark_skipped(db: Any, trigger_id: str, text: str) -> None:
+    """Show a skip as the trigger's last outcome (not a failure: `failures` stays). Never raises."""
+    try:
+        async with db.sessionmaker() as s:
+            await s.execute(update(Trigger).where(Trigger.id == trigger_id).values(last_error=text))
+            await s.commit()
+    except Exception:
+        log.warning("trigger.skip_not_saved", trigger=trigger_id, exc_info=True)
+
+
+async def note_skipped(db: Any, trig: Trigger, data: dict[str, Any]) -> None:
+    """Send `trigger.skipped` for a trigger that did not start its run under a hold (its own session, never raises:
+    the event must not turn the skip into a failure)."""
+    try:
+        async with db.sessionmaker() as s:
+            found = (await s.execute(
+                select(Project.org_id, Project.id).join(WorkflowRow, WorkflowRow.project_id == Project.id)
+                .where(WorkflowRow.id == trig.workflow_id)
+            )).first()  # fmt: skip
+    except Exception:
+        log.warning("trigger.skip_not_sent", trigger=trig.id, exc_info=True)
+        return
+    if found is not None:
+        payload = {"trigger_id": trig.id, "workflow_id": trig.workflow_id, "kind": trig.kind, **data}
+        await outbound.emit_detached(db, found[0], found[1], "trigger.skipped", payload)
+
+
 def _passing(exc: BaseException) -> bool:
     """A start that may work if tried again soon: the server is restarting (Unavailable), or an error that is not
     the product refusing the run (the database or the network failed). A refusal (the deployment is unpublished,
@@ -827,6 +860,11 @@ class CronScheduler:
                 except asyncio.CancelledError:  # stopped between the claim and the start (a shutdown)
                     await asyncio.shield(self._release(trig.id, minute, previous, seen))
                     raise
+                except RunsHeld as exc:  # an admin holds new runs: the minute is skipped, not failed (SEC-10)
+                    log.info("cron.held", trigger=trig.id, minute=minute)
+                    await mark_skipped(self.db, trig.id, skipped(exc))
+                    await note_skipped(self.db, trig, {"minute": minute})
+                    return None
                 except Exception as exc:  # noqa: BLE001
                     passing = _passing(exc)
                     log.warning("cron.failed", trigger=trig.id, error=str(exc), retried=passing)

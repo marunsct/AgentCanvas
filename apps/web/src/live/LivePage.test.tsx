@@ -53,5 +53,21 @@ describe("LivePage", () => {
     expect(screen.getByTestId("live-trigger-trg_1").textContent).toMatch(/0 9 \* \* \*.*next in 3 hours/);
     expect(screen.getByTestId("live-trigger-trg_1").textContent).toContain("runs v1.2.0");
     expect(card.textContent).toContain("Failed");
+    expect(screen.queryByTestId("live-drift-dep_1")).toBeNull();
+  });
+
+  it("says when a published version breaks the organisation's policies as they are now", async () => {
+    live = [{
+      ...base, id: "wf_d", name: "Drifted",
+      deployments: [{
+        id: "dep_2", environment: "prod", semver: "1.0.0", active: true, created_at: "2026-12-01T00:00:00Z",
+        draft_changed: false, api_url: "https://x/a", mcp_url: "https://x/m", a2a_url: "https://x/2", share_path: null,
+        policy_drift: [{ policy: "Approved models", mode: "block", message: "'m' uses the model 'openai:gpt-5'" }],
+      }],
+    }];
+    renderLive();
+    const note = await screen.findByTestId("live-drift-dep_2");
+    expect(note.textContent).toContain("its runs are refused");
+    expect(note.textContent).toContain("“Approved models”");
   });
 });

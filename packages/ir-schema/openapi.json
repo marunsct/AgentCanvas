@@ -5823,6 +5823,55 @@
         "title": "EndUserIn",
         "type": "object"
       },
+      "EndUserLimits": {
+        "description": "Each end user's limits on one deployment; null: no limit.",
+        "properties": {
+          "requests_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "calls a minute, each end user",
+            "title": "Requests Per Minute"
+          },
+          "runs_per_day": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "runs a UTC day, each end user",
+            "title": "Runs Per Day"
+          },
+          "usd_per_day": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "USD their runs may spend a UTC day, each end user",
+            "title": "Usd Per Day"
+          }
+        },
+        "title": "EndUserLimits",
+        "type": "object"
+      },
       "Endpoint": {
         "additionalProperties": false,
         "properties": {
@@ -10293,6 +10342,14 @@
             "title": "Mcp Url",
             "type": "string"
           },
+          "policy_drift": {
+            "description": "organisation policies, approved models or connectors the published version breaks now (they changed after it was published): `block` ones refuse its runs, `warn` ones are noted on each run",
+            "items": {
+              "$ref": "#/components/schemas/PolicyDriftOut"
+            },
+            "title": "Policy Drift",
+            "type": "array"
+          },
           "semver": {
             "title": "Semver",
             "type": "string"
@@ -13688,6 +13745,34 @@
         "title": "PinnedTool",
         "type": "object"
       },
+      "PolicyDriftOut": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "warn",
+              "block"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "policy": {
+            "description": "the policy's name, or Approved models / Approved connectors",
+            "title": "Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy",
+          "mode",
+          "message"
+        ],
+        "title": "PolicyDriftOut",
+        "type": "object"
+      },
       "PolicyIn": {
         "properties": {
           "description": {
@@ -13728,6 +13813,17 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Require",
+            "type": "string"
+          },
+          "runtime": {
+            "default": "block",
+            "description": "when a run starts: block refuses a run that breaks it, warn lets the run go on and notes the breach, off leaves it to the editor and publishing. Policies from before run-start checks warn",
+            "enum": [
+              "off",
+              "warn",
+              "block"
+            ],
+            "title": "Runtime",
             "type": "string"
           },
           "scope": {
@@ -13832,6 +13928,17 @@
             "title": "Require",
             "type": "string"
           },
+          "runtime": {
+            "default": "block",
+            "description": "when a run starts: block refuses a run that breaks it, warn lets the run go on and notes the breach, off leaves it to the editor and publishing. Policies from before run-start checks warn",
+            "enum": [
+              "off",
+              "warn",
+              "block"
+            ],
+            "title": "Runtime",
+            "type": "string"
+          },
           "scope": {
             "default": "node",
             "description": "what each check is about: every step, every resource, or the workflow once",
@@ -13862,6 +13969,7 @@
           "severity",
           "environments",
           "enabled",
+          "runtime",
           "id",
           "created_at"
         ],
@@ -16892,6 +17000,155 @@
         "title": "RunHit",
         "type": "object"
       },
+      "RunHoldIn": {
+        "properties": {
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "hold only this deployment's runs",
+            "title": "Deployment Id"
+          },
+          "reason": {
+            "description": "why, for the audit log and for whoever's run is refused",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the hold ends by itself; null: when an admin releases it",
+            "title": "Until"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "hold only this workflow's runs (drafts and deployments)",
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RunHoldIn",
+        "type": "object"
+      },
+      "RunHoldOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "released_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released At"
+          },
+          "released_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released By"
+          },
+          "scope": {
+            "enum": [
+              "org",
+              "workflow",
+              "deployment"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the workflow or deployment held; null for the whole organisation",
+            "title": "Target Id"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when it ends by itself; null: when an admin releases it",
+            "title": "Until"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "target_id",
+          "reason",
+          "until",
+          "created_by",
+          "created_at"
+        ],
+        "title": "RunHoldOut",
+        "type": "object"
+      },
       "RunOut": {
         "properties": {
           "callback": {
@@ -16991,6 +17248,109 @@
           "ended_at"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "RunPolicyIn": {
+        "description": "The organisation's approved models and connectors; a field left out keeps its value.",
+        "properties": {
+          "connectors": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "app and business connectors by id (github, slack) or an app connector's host (mcp.example.com, *.example.com); []: every connector",
+            "title": "Connectors"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "warn",
+                  "block"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "block: a run using something not on a list is refused; warn: it goes on and notes it",
+            "title": "Mode"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "provider:model names, or prefixes ending in * (anthropic:*); []: every model",
+            "title": "Models"
+          }
+        },
+        "title": "RunPolicyIn",
+        "type": "object"
+      },
+      "RunPolicyOut": {
+        "properties": {
+          "connectors": {
+            "description": "[]: every connector is approved",
+            "items": {
+              "type": "string"
+            },
+            "title": "Connectors",
+            "type": "array"
+          },
+          "gallery": {
+            "description": "the connector gallery's and the business connectors' ids, to pick from",
+            "items": {
+              "type": "string"
+            },
+            "title": "Gallery",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "warn",
+              "block"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "models": {
+            "description": "[]: every model is approved",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models",
+          "connectors",
+          "mode",
+          "gallery"
+        ],
+        "title": "RunPolicyOut",
         "type": "object"
       },
       "RunRequest": {
@@ -19406,6 +19766,25 @@
             "description": "only the runs of this deployment",
             "title": "Deployment Id"
           },
+          "hold": {
+            "default": false,
+            "description": "also hold new runs of the same scope until an admin releases them (or `hold_until`)",
+            "title": "Hold",
+            "type": "boolean"
+          },
+          "hold_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with `hold`: when the hold ends by itself",
+            "title": "Hold Until"
+          },
           "reason": {
             "description": "why, for the audit log",
             "maxLength": 500,
@@ -19441,6 +19820,17 @@
             },
             "title": "Cancelled",
             "type": "array"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the hold on new runs, when one was asked for"
           },
           "stopping": {
             "description": "runs in flight: each stops within one heartbeat (10 s) on its server",
@@ -22758,7 +23148,7 @@
               "maxLength": 64,
               "type": "string"
             },
-            "maxItems": 15,
+            "maxItems": 19,
             "minItems": 1,
             "title": "Types",
             "type": "array"
@@ -22888,7 +23278,7 @@
                   "maxLength": 64,
                   "type": "string"
                 },
-                "maxItems": 15,
+                "maxItems": 19,
                 "minItems": 1,
                 "type": "array"
               },
@@ -28228,6 +28618,166 @@
           }
         ],
         "summary": "Revoke Deployment Key",
+        "tags": [
+          "deployments"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/limits": {
+      "get": {
+        "description": "The deployment's limits for each of its end users (null: none): API callers by the `user_id` they pass or the\nperson signed in with OAuth, and share link visitors.",
+        "operationId": "get_deployment_limits_v1_deployments__dep_id__limits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndUserLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Deployment Limits",
+        "tags": [
+          "deployments"
+        ]
+      },
+      "put": {
+        "description": "Set the deployment's limits for each end user (every field; null: no limit). A call over one answers 429 with\n`Retry-After` before its run starts.",
+        "operationId": "put_deployment_limits_v1_deployments__dep_id__limits_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndUserLimits"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndUserLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Deployment Limits",
         "tags": [
           "deployments"
         ]
@@ -36458,9 +37008,373 @@
         ]
       }
     },
+    "/v1/org/run-policy": {
+      "get": {
+        "description": "The models and connectors the organisation approves: the editor flags others, publishing refuses them and a\nrun that uses one is refused (or, in warn mode, notes it) when it starts.",
+        "operationId": "get_run_policy_v1_org_run_policy_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPolicyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Run Policy",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "put": {
+        "description": "Change the approved models and connectors (admins). Checked at the next run start on this server, within a\nfew seconds on the others.",
+        "operationId": "put_run_policy_v1_org_run_policy_put",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunPolicyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPolicyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Run Policy",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/runs/holds": {
+      "get": {
+        "description": "The holds on new runs in force now: while one is on, the runs it covers are refused when they start (409\n`runs-held`), and schedules and webhooks skip.",
+        "operationId": "run_holds_v1_org_runs_holds_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunHoldOut"
+                  },
+                  "title": "Response Run Holds V1 Org Runs Holds Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Holds",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "post": {
+        "description": "Hold new runs (admins) without stopping the ones in flight: of the organisation, or of one workflow or\ndeployment. Every server refuses them within 15 seconds (this one at once). Audited with its reason.",
+        "operationId": "hold_runs_v1_org_runs_holds_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunHoldIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunHoldOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Hold Runs",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/runs/holds/{hold_id}": {
+      "delete": {
+        "description": "Release a hold (admins): the runs it held back may start again (on other servers within 15 seconds).\nSchedules catch up only on minutes they have not skipped.",
+        "operationId": "release_run_hold_v1_org_runs_holds__hold_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hold_id",
+            "required": true,
+            "schema": {
+              "title": "Hold Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunHoldOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Release Run Hold",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
     "/v1/org/runs/stop": {
       "post": {
-        "description": "The kill switch (admins): stop every run in flight in the organisation, or of one deployment or workflow.\nAudited with its reason. It does not refuse new runs; stop a deployment on its page for that.",
+        "description": "The kill switch (admins): stop every run in flight in the organisation, or of one deployment or workflow.\nAudited with its reason. With `hold`, new runs of the same scope are also refused until an admin releases the\nhold (`DELETE /v1/org/runs/holds/{hold_id}`) or `hold_until` passes.",
         "operationId": "stop_all_runs_v1_org_runs_stop_post",
         "parameters": [
           {

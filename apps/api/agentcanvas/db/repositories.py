@@ -547,7 +547,7 @@ class ProjectRepo:
 class PolicyRepo:
     """An organisation's workflow policies (FR-X-19)."""
 
-    FIELDS = ("name", "description", "scope", "match", "require", "severity", "environments", "enabled")
+    FIELDS = ("name", "description", "scope", "match", "require", "severity", "environments", "enabled", "runtime")
 
     def __init__(self, s: AsyncSession):
         self.s = s

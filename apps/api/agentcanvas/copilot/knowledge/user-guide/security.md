@@ -81,8 +81,11 @@ security.
   ([Roles](accounts.md#roles), [Roles from groups](accounts.md#roles-from-groups)).
 - **SCIM 2.0** provisioning keeps members in step with your directory: deactivating someone there suspends their
   access and their API tokens at once ([SCIM](accounts.md#provisioning-from-your-directory-scim)).
-- **Policies** an admin writes (for example approved models only, or a person's approval before every external
-  write) are enforced by the editor and at publish ([Policies](accounts.md#policies)).
+- **Policies** an admin writes (for example a person's approval before every external write), and the organisation's
+  **approved models and connectors**, are enforced by the editor, at publish and whenever a run starts, whatever
+  starts it: a breach can refuse the run or be noted on it ([Policies](accounts.md#policies)).
+- **Stop all runs** stops every run in flight and can **hold new runs** of the organisation, a workflow or a
+  deployment until an admin releases the hold; schedules and webhooks skip meanwhile ([Settings](settings.md#settings)).
 - **Programmatic access**: personal API tokens act as their owner with the lower of the two roles; each published
   deployment has its own API key, which can be rotated; public calls are rate-limited per deployment, webhook,
   project and share-link visitor ([API tokens](accounts.md#api-tokens)).

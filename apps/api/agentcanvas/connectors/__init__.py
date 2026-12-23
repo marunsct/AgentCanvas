@@ -34,11 +34,12 @@ from agentcanvas.connectors.executor import (
     pick,
 )
 from agentcanvas.connectors.manifest import Manifest, OAuth2, builtin, get, parse
-from agentcanvas.db.models import OAuthConnection, OrgConnector
+from agentcanvas.db.models import OAuthConnection, Organization, OrgConnector
 from agentcanvas.errors import DomainError, InvalidInput, NotFound, Unavailable
 from agentcanvas.runtime.identity import CURRENT, RunIdentity
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import oauth
+from agentcanvas.validation import allow_lists
 
 __all__ = [
     "ConnectorError", "ConnectorOff", "RateLimited", "Runtime", "acting_as", "browse", "execute", "fetch_item",
@@ -123,9 +124,16 @@ async def setup(org_id: str, connector_id: str) -> tuple[Manifest, dict[str, str
     rt = _runtime()
     async with rt.db.sessionmaker() as s:
         row = await s.get(OrgConnector, (org_id, connector_id))
+        own = await s.scalar(select(Organization.settings).where(Organization.id == org_id))
     manifest = manifest_for(connector_id, row)
     if row is None or not row.enabled:
         raise ConnectorOff(f"{manifest.title} is not switched on: an admin switches it on in Settings > Connectors")
+    lists = allow_lists.of(own)  # AIQ-01: the organisation's approved connectors, when it keeps a list
+    if lists.mode == "block" and not allow_lists.connector_approved({connector_id.lower()}, lists.connectors):
+        raise ConnectorOff(
+            f"{manifest.title} is not one of the organisation's approved connectors: an admin adds it in "
+            "Settings > Policies"
+        )
     return manifest, check_params(manifest, row.params)
 
 

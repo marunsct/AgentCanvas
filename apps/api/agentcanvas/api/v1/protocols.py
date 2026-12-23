@@ -68,7 +68,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import nesting
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import approvers, deployment_oauth, networks
+from agentcanvas.services import approvers, deployment_oauth, enduser_limits, networks
 from agentcanvas.services.disclosure import AI_HEADER
 from agentcanvas.services.run_results import ResultRepo
 from agentcanvas.settings import Settings
@@ -260,7 +260,8 @@ async def _resume_run(
     labels: dict[str, str] | None = None,
 ) -> RunHandle:
     """Answer a pause of the deployment's conversation: the run that goes on (no connection held while it works)."""
-    await own_thread(session, dep, thread_id, bound_end_user(request, dep))
+    thread = await own_thread(session, dep, thread_id, bound_end_user(request, dep))
+    await enduser_limits.check(request, session, dep, thread.end_user)  # AIQ-09
     iid = await approvers.check_pending(session, thread_id, iid, approvers.CALLER)
     wf, version_id = await _continue_on(session, dep, wf, thread_id)
     h = await request.app.state.runner.start(

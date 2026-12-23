@@ -36,7 +36,9 @@ from agentcanvas.validation.engine import Diagnostic
 Scope = Literal["node", "resource", "workflow"]
 
 VIOLATED, VIOLATED_WARNING, UNEVALUABLE = "E095", "W095", "E096"
-CODES = {VIOLATED, VIOLATED_WARNING, UNEVALUABLE}
+# with the approved models and connectors (validation/allow_lists.py): enforced at publish and at run start, not by
+# the checks that refuse a draft with errors
+CODES = {VIOLATED, VIOLATED_WARNING, UNEVALUABLE, "E098", "W098", "E099", "W099"}
 
 
 class Policy(BaseModel):
@@ -49,6 +51,7 @@ class Policy(BaseModel):
     severity: Literal["error", "warning"] = "error"
     environments: list[str] = Field(default_factory=list)
     enabled: bool = True
+    runtime: Literal["off", "warn", "block"] = "block"  # at run start (services/policy_gate.py)
 
 
 def check_policy(match: str, require: str) -> None:
@@ -155,6 +158,13 @@ def check_policies(
     `environment=None` is the editor: environment-specific policies are reported as warnings. With an
     environment (publishing), the policies for that environment and the general ones are enforced as written.
     """
+    return [d for _, d in breaches(wf, policies, registry, environment=environment)]
+
+
+def breaches(
+    wf: Workflow, policies: list[Policy], registry: Registry | None = None, *, environment: str | None = None
+) -> list[tuple[Policy, Diagnostic]]:
+    """`check_policies`, each diagnostic with the policy it comes from (the run-start gate names the policy)."""
     active = [p for p in policies if p.enabled and (not p.environments or environment is None
                                                     or environment in p.environments)]  # fmt: skip
     if not active:
@@ -165,7 +175,7 @@ def check_policies(
     env = to_cel(environment or "")
     node_views = [to_cel(e.view) for e in nodes] if any(p.scope == "node" for p in active) else []
     resource_views = [to_cel(e.view) for e in resources] if any(p.scope == "resource" for p in active) else []
-    out: list[Diagnostic] = []
+    out: list[tuple[Policy, Diagnostic]] = []
     for p in active:
         early = environment is None and bool(p.environments)  # shown in the editor, enforced at publish
         severity = "warning" if early else p.severity
@@ -185,10 +195,8 @@ def check_policies(
                 message = f"'{name}' breaks policy '{p.name}'" + (f": {p.description}" if p.description else "")
             except ExpressionError as exc:
                 code, message = UNEVALUABLE, f"policy '{p.name}' cannot be checked on '{name}': {exc}"
-            out.append(
-                Diagnostic(
-                    code=code, severity=severity, message=message + when, node_id=element_id,
-                    hint=f"policy requires: {p.require}",
-                )
-            )  # fmt: skip
+            out.append((p, Diagnostic(
+                code=code, severity=severity, message=message + when, node_id=element_id,
+                hint=f"policy requires: {p.require}",
+            )))  # fmt: skip
     return out
