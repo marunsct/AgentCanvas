@@ -1,28 +1,32 @@
-"""Triggers (M6-T5): manage webhook/cron triggers of a workflow; the signed webhook endpoint."""
+"""Triggers (M6-T5, HELP-3): manage webhook/cron triggers of a workflow; the webhook endpoints (signed by
+AgentCanvas or by the sending app, or a secret address); the webhook presets; listening for a sample delivery."""
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.deps import get_session
+from agentcanvas.api.urls import api_base
 from agentcanvas.db.models import Run, Trigger
 from agentcanvas.errors import InvalidInput
 from agentcanvas.expr import ExpressionError
+from agentcanvas.services import webhook_auth
 from agentcanvas.services.triggers import (
     MINUTE,
-    SIGNATURE_HEADER,
-    TIMESTAMP_HEADER,
     Cron,
     TriggerIn,
+    TriggerPatch,
     TriggerService,
     map_input,
+    public_headers,
+    sample_of,
     zone,
 )
 
@@ -35,8 +39,14 @@ class TriggerOut(BaseModel):
     kind: str
     deployment_id: str | None
     enabled: bool
-    config: dict[str, Any]  # without the webhook secret
-    url: str | None = None  # webhooks: where to POST
+    config: dict[str, Any]  # without the webhook's secret, token or password (their hashes neither)
+    url: str | None = Field(
+        default=None,
+        description="webhooks: where to POST (a secret address shows its token only when made: `secret_url`)",
+    )
+    secret_set: bool = Field(default=False, description="webhooks: it has what it checks deliveries with")
+    listening_until: datetime | None = Field(default=None, description="webhooks: keeps the next delivery until then")
+    sample_at: datetime | None = Field(default=None, description="webhooks: when the kept sample delivery arrived")
     created_at: datetime
     warnings: list[str] = Field(default_factory=list, description="what would stop this trigger's runs from working")
     last_run_id: str | None = Field(default=None, description="cron: the run it last started")
@@ -50,11 +60,28 @@ class TriggerOut(BaseModel):
 
 
 class TriggerCreated(TriggerOut):
-    secret: str | None = None  # webhooks: the signing secret, shown once
+    # webhooks: shown once — the signing secret AgentCanvas made, the secret address's token, or Postmark's password
+    secret: str | None = None
+    secret_url: str | None = Field(default=None, description="a secret address (auth=token): the path to POST, once")
 
 
-class EnabledIn(BaseModel):
-    enabled: bool
+class PresetOut(BaseModel):
+    id: str
+    label: str
+    scheme: str
+    secret: str = Field(description="generated: AgentCanvas makes it, to paste into the app; vendor: the app shows it")
+    secret_label: str
+    setup: str
+    docs: str
+    configurable: bool
+
+
+class SampleOut(BaseModel):
+    listening_until: datetime | None = None
+    received_at: datetime | None = None
+    content_type: str | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: Any = None
 
 
 def next_runs(schedule: str, timezone: str | None, after: datetime, n: int = 3) -> list[datetime]:
@@ -83,12 +110,19 @@ def next_runs(schedule: str, timezone: str | None, after: datetime, n: int = 3) 
     return sorted(found)[:n]
 
 
+PRIVATE = ("secret", "token_hash", "password_hash")
+
+
 def _out(t: Trigger, now: datetime | None = None) -> dict[str, Any]:
     cron = t.kind == "cron"
+    auth = t.config.get("auth", "agentcanvas")
+    listening = t.listen_until if t.listen_until and t.listen_until > (now or datetime.now(UTC)) else None
     return {
         "id": t.id, "kind": t.kind, "deployment_id": t.deployment_id, "enabled": t.enabled,
-        "config": {k: v for k, v in t.config.items() if k != "secret"}, "created_at": t.created_at,
-        "url": f"/v1/hooks/{t.id}" if t.kind == "webhook" else None,
+        "config": {k: v for k, v in t.config.items() if k not in PRIVATE}, "created_at": t.created_at,
+        "url": f"/v1/hooks/{t.id}" if t.kind == "webhook" and auth != "token" else None,
+        "secret_set": any(k in t.config for k in PRIVATE), "listening_until": listening,
+        "sample_at": t.sample_at if t.sample_enc else None,
         "last_run_id": t.last_run_id, "last_error": t.last_error, "failures": t.failures or 0,
         "last_fired": datetime.strptime(t.last_fired, MINUTE).replace(tzinfo=UTC) if cron and t.last_fired else None,
         "next_runs": next_runs(str(t.config.get("schedule", "")), t.config.get("timezone"), now or datetime.now(UTC))
@@ -102,8 +136,22 @@ def svc(request: Request, session: AsyncSession = Depends(get_session)):
 
 @router.post("/workflows/{wf_id}/triggers", response_model=TriggerCreated, status_code=201)
 async def create_trigger(wf_id: str, body: TriggerIn, s: TriggerService = Depends(svc)) -> TriggerCreated:
+    """Make a trigger. A webhook's secret (AgentCanvas's signing secret, a secret address's token, Postmark's
+    password) is in this answer only."""
     trig, secret = await s.create(wf_id, body)
-    return TriggerCreated(**_out(trig), warnings=await s.warnings(wf_id), secret=secret)
+    return TriggerCreated(**_out(trig), warnings=await s.warnings(wf_id), **_shown(trig, secret))
+
+
+def _shown(trig: Trigger, secret: str | None) -> dict[str, Any]:
+    if secret is not None and trig.config.get("auth") == "token":
+        return {"secret": secret, "secret_url": f"/v1/hooks/{trig.id}/{secret}"}
+    return {"secret": secret}
+
+
+@router.get("/webhook-presets", response_model=list[PresetOut])
+async def webhook_presets() -> list[PresetOut]:
+    """The apps whose own webhook signatures a webhook trigger can check (auth=preset), with how to set each up."""
+    return [PresetOut(**p.model_dump(include=set(PresetOut.model_fields))) for p in webhook_auth.presets().values()]
 
 
 @router.get("/workflows/{wf_id}/triggers", response_model=list[TriggerOut])
@@ -122,10 +170,31 @@ async def list_triggers(
     return [TriggerOut(**_out(t), warnings=warnings, last_run_status=status.get(t.last_run_id or "")) for t in triggers]
 
 
-@router.patch("/triggers/{trigger_id}", response_model=TriggerOut)
-async def enable_trigger(trigger_id: str, body: EnabledIn, s: TriggerService = Depends(svc)) -> TriggerOut:
-    trig = await s.set_enabled(trigger_id, body.enabled)
+@router.patch("/triggers/{trigger_id}", response_model=TriggerCreated)
+async def enable_trigger(trigger_id: str, body: TriggerPatch, s: TriggerService = Depends(svc)) -> TriggerCreated:
+    """Switch a trigger on or off; for a webhook, set the app's signing secret, make a new secret (shown in this
+    answer only), or change its input mapping."""
+    trig, secret = await s.update(trigger_id, body)
+    return TriggerCreated(**_out(trig), warnings=await s.warnings(trig.workflow_id), **_shown(trig, secret))
+
+
+class ListenIn(BaseModel):
+    on: bool = True
+
+
+@router.post("/triggers/{trigger_id}/listen", response_model=TriggerOut)
+async def listen_trigger(trigger_id: str, body: ListenIn, s: TriggerService = Depends(svc)) -> TriggerOut:
+    """Keep the webhook's next delivery (for ten minutes) as a sample instead of running it, or stop listening."""
+    trig = await s.listen(trigger_id, body.on)
     return TriggerOut(**_out(trig), warnings=await s.warnings(trig.workflow_id))
+
+
+@router.get("/triggers/{trigger_id}/sample", response_model=SampleOut)
+async def trigger_sample(trigger_id: str, s: TriggerService = Depends(svc)) -> SampleOut:
+    """The delivery "Listen" kept (for a day), and whether it is still listening."""
+    trig = await s.require(trigger_id)
+    out = _out(trig)
+    return SampleOut(listening_until=out["listening_until"], **(await s.sample(trig) or {}))
 
 
 @router.delete("/triggers/{trigger_id}", status_code=204)
@@ -135,29 +204,55 @@ async def delete_trigger(trigger_id: str, s: TriggerService = Depends(svc)) -> R
 
 
 @public_router.post("/hooks/{trigger_id}", status_code=202)
-async def webhook(
-    trigger_id: str,
-    request: Request,
-    signature: str | None = Header(None, alias=SIGNATURE_HEADER),
-    timestamp: str | None = Header(None, alias=TIMESTAMP_HEADER),
-    s: TriggerService = Depends(svc),
-) -> dict[str, Any]:
-    """Start a run from a signed webhook delivery (401 on a bad, stale or missing signature, before anything else
-    happens)."""
+async def webhook(trigger_id: str, request: Request, s: TriggerService = Depends(svc)) -> Any:
+    """Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a
+    bad, stale or missing signature, before anything else happens; 409 for a delivery already received)."""
+    return await _deliver(trigger_id, None, request, s)
+
+
+@public_router.post("/hooks/{trigger_id}/{token}", status_code=202)
+async def webhook_token(trigger_id: str, token: str, request: Request, s: TriggerService = Depends(svc)) -> Any:
+    """Start a run from a delivery to a webhook's secret address: anyone with the address may call it, so keep it
+    like a password (401 for a wrong one, the same as an unknown trigger)."""
+    return await _deliver(trigger_id, token, request, s)
+
+
+async def _deliver(trigger_id: str, token: str | None, request: Request, s: TriggerService) -> Any:
     raw = await request.body()
-    trig = await s.verify(trigger_id, raw, signature, timestamp)
+    url = api_base(request) + request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    delivery = webhook_auth.Delivery(body=raw, headers=dict(request.headers), url=url)
+    accepted = await s.authenticate(trigger_id, delivery, token)
+    trig = accepted.trigger
     project = await s.project_of(trig)
     settings = await request.app.state.org_settings.for_project(request.app.state.settings, project)
     await request.app.state.ratelimit.hit(
         (f"hook:{trig.id}", settings.rate_limit_per_webhook),
         (f"project:{project}", settings.rate_limit_per_project),
     )
+    p = accepted.preset
     try:
-        body = json.loads(raw or b"{}")
-        payload = map_input(trig.config.get("input_mapping"), body)
+        body = webhook_auth.parse_body(delivery, p.form_json_field if p else None)
+    except ValueError as exc:
+        if not trig.listen_until:
+            raise InvalidInput(f"cannot read the webhook body: send JSON or a URL-encoded form ({exc})") from None
+        body = None
+    if p is not None and p.challenge == "slack" and isinstance(body, dict) and body.get("type") == "url_verification":
+        return JSONResponse({"challenge": str(body.get("challenge", ""))}, status_code=200)  # Slack's URL check
+    now = datetime.now(UTC)
+    if trig.listen_until and trig.listen_until > now:
+        kept = await s.keep_sample(trig, sample_of(body, raw, delivery.content_type, delivery.headers, now), now)
+        if kept:
+            return {"run_id": None, "thread_id": None, "sample": True}
+    if body is None:
+        raise InvalidInput("cannot read the webhook body: send JSON or a URL-encoded form")
+    try:
+        payload = map_input(
+            trig.config.get("input_mapping"), body,
+            keep_types=bool(trig.config.get("keep_types")), headers=public_headers(delivery.headers),
+        )  # fmt: skip
     except (ValueError, ExpressionError) as exc:
         raise InvalidInput(f"cannot map the webhook body to the workflow input: {exc}") from None
-    claim = await s.claim_delivery(trig, signature or "")
+    claim = await s.claim_delivery(trig, accepted.dedup, accepted.window_s)
     try:
         wf, kw = await s.target(trig)
         h = await request.app.state.runner.start(wf, input=payload, origin="trigger", **kw)

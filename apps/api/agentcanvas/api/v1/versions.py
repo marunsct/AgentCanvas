@@ -459,7 +459,13 @@ async def get_contract(
         out.surfaces.append(Surface(kind="http", detail=f"{environment} v{semver or '?'}: "
                                     f"POST /v1/deployments/{dep_id}/runs/wait|stream (Bearer key)"))  # fmt: skip
     for t in (await session.scalars(select(Trigger).where(Trigger.workflow_id == wf_id, Trigger.enabled))).all():
-        detail = f"POST /v1/hooks/{t.id} (HMAC signed)" if t.kind == "webhook" else f"cron {t.config.get('schedule')}"
+        auth = t.config.get("auth", "agentcanvas")
+        detail = (
+            f"cron {t.config.get('schedule')}" if t.kind != "webhook"
+            else f"POST /v1/hooks/{t.id}/<token> (secret address)" if auth == "token"
+            else f"POST /v1/hooks/{t.id} ({t.config.get('preset')} signature)" if auth == "preset"
+            else f"POST /v1/hooks/{t.id} (HMAC signed)"
+        )  # fmt: skip
         out.surfaces.append(Surface(kind=t.kind, detail=detail))
     out.surfaces.append(Surface(kind="export", detail=f"GET /v1/workflows/{wf_id}/export.zip (Python project)"))
     return out
