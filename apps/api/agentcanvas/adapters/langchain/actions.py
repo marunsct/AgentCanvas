@@ -491,7 +491,8 @@ def context(node_id: str, name: str, resources: Any) -> ActionContext:
         name=name,
         gateway=getattr(resources, "actions", None) or _local(resources),
         mode=run_mode(resources, cfg),
-        run_id=(cfg.get("metadata") or {}).get("run_id"),
+        # the server's run id; an exported app's ("ac_run"): a run's cap counts that run's actions, not the process's
+        run_id=(cfg.get("metadata") or {}).get("run_id") or (cfg.get("metadata") or {}).get("ac_run"),
         thread_id=configurable.get("thread_id"),
         task=configurable.get("checkpoint_ns") or configurable.get("__pregel_task_id"),
         files=getattr(resources, "files", None),

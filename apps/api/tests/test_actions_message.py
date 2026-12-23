@@ -221,3 +221,25 @@ def test_a_long_message_is_split_into_sections_slack_takes():
          "link": "", "label": "Open"}  # fmt: skip
     blocks = slack_payload(p)["blocks"]
     assert [len(b["text"]["text"]) for b in blocks] == [3000, 3000, 1000]
+
+
+def test_an_exported_app_s_run_is_the_one_its_actions_are_counted_against(monkeypatch):
+    """The exported service names its run "ac_run": without it every action of the process would count towards one
+    run's cap, and the service would refuse every action after the first 50."""
+    from agentcanvas.adapters.langchain import actions as acts
+
+    config = {"metadata": {"ac_run": "run_7"}, "configurable": {"thread_id": "t"}}
+    monkeypatch.setattr(acts, "_run_config", lambda: config)
+    assert acts.context("n", "post", None).run_id == "run_7"
+
+
+def test_posting_ai_written_text_without_an_approval_is_warned_about():
+    from test_actions import AI, MODEL, _wf
+
+    from agentcanvas.validation import validate
+
+    unchecked = _wf(AI, post_step("Support channel", fields={}, link_url=""),
+                    edges=[("START", "n_ai"), ("n_ai", "n_post"), ("n_post", "END")], resources=MODEL,
+                    wiring=[("r_m", "n_ai", "model")])  # fmt: skip
+    [w] = [d for d in validate(unchecked) if d.code == "W130"]
+    assert w.node_id == "n_post" and "'reply' (written by 'write')" in w.message
