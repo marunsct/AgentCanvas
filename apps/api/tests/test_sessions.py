@@ -174,8 +174,9 @@ async def test_writes_with_the_session_cookie_need_its_csrf_value(app, idp):
         await sign_in(b, idp)
         refused = await b.put("/v1/me/preferences", json={"theme": "dark"})
         assert refused.status_code == 403 and "X-CSRF-Token" in refused.json()["detail"]
-        wrong = await b.put("/v1/me/preferences", json={"theme": "dark"}, headers={"X-CSRF-Token": "guess"})
-        assert wrong.status_code == 403
+        for guess in (b"guess", "gu\u00e9ss".encode("latin-1")):  # a non-ASCII header is refused too, not a 500
+            wrong = await b.put("/v1/me/preferences", json={"theme": "dark"}, headers={"X-CSRF-Token": guess})
+            assert wrong.status_code == 403
         ok = await b.put("/v1/me/preferences", json={"theme": "dark"}, headers=csrf(b))
         assert ok.status_code == 200, ok.text
         # the CSRF value is tied to the session: another session's value does not do
@@ -200,6 +201,8 @@ async def test_the_callback_refuses_a_sign_in_it_did_not_start(app, idp):
         back = idp.authorize(r.headers["location"])
         wrong_state = await b.get("/v1/auth/callback", params={"code": back["code"], "state": "forged"})
         assert wrong_state.status_code == 401 and "state" in wrong_state.text
+        odd = await b.get("/v1/auth/callback", params={"code": back["code"], "state": "f\u00f6rged"})
+        assert odd.status_code == 401
         assert "text/html" in wrong_state.headers["content-type"] and "Try again" in wrong_state.text
     async with browser(app) as fresh:  # no sign-in cookie: a code from someone else's attempt (login CSRF)
         r = await fresh.get("/v1/auth/callback", params={"code": "code_x", "state": back["state"]})

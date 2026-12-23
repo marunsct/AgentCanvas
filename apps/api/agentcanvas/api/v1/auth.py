@@ -262,7 +262,7 @@ async def auth_callback(
     _cookie_mode(settings)
     try:
         started = sessions.open_login(settings, request.cookies.get(sessions.cookie_name(settings, sessions.LOGIN)))
-        if not state or not secrets.compare_digest(state, str(started.get("state", ""))):
+        if not state or not secrets.compare_digest(state.encode(), str(started.get("state", "")).encode()):
             raise Unauthorized("this sign-in was not started here (state): start again")
         if error:
             raise Unauthorized(f"the identity provider did not sign you in: {error_description or error}")

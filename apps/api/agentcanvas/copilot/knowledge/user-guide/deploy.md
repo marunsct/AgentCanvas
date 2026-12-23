@@ -364,8 +364,9 @@ sessions. It keeps no token of the provider: no refresh token is asked for or st
 to the provider's end-session page when its discovery document names one.
 
 Every change the web app makes carries the `X-CSRF-Token` header, whose value is in the readable `__Host-ac_csrf`
-cookie (an HMAC of the session cookie, so another site cannot forge the pair). The web container's nginx passes
-cookies to the API and back unchanged, run streams included. Over plain `http` (local development only) the cookies
+cookie (an HMAC of the session cookie, so another site cannot forge the pair). The web app and the API must share one
+address, as the web image serves them (`/` and `/api`): its nginx passes cookies to the API and back unchanged, run
+streams included. Over plain `http` (local development only) the cookies
 lose `Secure` and the `__Host-` prefix. The mode needs `AGENTCANVAS_AUTH_MODE=oidc` (not Matura); the API refuses
 to start without the client secret.
 

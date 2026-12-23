@@ -181,7 +181,7 @@ def _decode(settings: Settings, token: str, key: Any, require: list[str]) -> dic
 async def verify_id_token(auth: Authenticator, settings: Settings, id_token: str, nonce: str) -> dict[str, Any]:
     """The ID token's claims, verified: signature, issuer, audience (our client id), expiry and the nonce we sent."""
     claims = _decode(settings, id_token, await auth.signing_key(id_token), ["exp", "iat", "iss", "sub", "aud"])
-    if not hmac.compare_digest(str(claims.get("nonce", "")), nonce):
+    if not hmac.compare_digest(str(claims.get("nonce", "")).encode(), nonce.encode()):
         raise Unauthorized("the ID token is not for this sign-in (nonce)")
     aud = claims.get("aud")
     if isinstance(aud, list) and len(aud) > 1 and claims.get("azp") != settings.oidc_client_id:

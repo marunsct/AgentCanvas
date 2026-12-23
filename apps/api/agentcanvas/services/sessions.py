@@ -80,7 +80,7 @@ def check_csrf(settings: Settings, raw: str, method: str, header: str | None) ->
     browser send the cookie, not read the value."""
     if method in SAFE_METHODS:
         return
-    if not header or not hmac.compare_digest(header, csrf_token(settings, raw)):
+    if not header or not hmac.compare_digest(header.encode(), csrf_token(settings, raw).encode()):
         raise Forbidden(f"missing or wrong {CSRF_HEADER}: send the value of the {CSRF} cookie with every change")
 
 
