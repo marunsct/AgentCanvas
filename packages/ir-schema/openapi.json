@@ -15705,6 +15705,18 @@
             "description": "that secret exists, or the server has the variable",
             "title": "Key Set",
             "type": "boolean"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the default model cannot answer yet (a hosted one's key)",
+            "title": "Warning"
           }
         },
         "required": [

@@ -21,7 +21,7 @@ describe("Settings › Secrets", () => {
     fireEvent.change(screen.getByLabelText("secret name"), { target: { value: "ANTHROPIC_API_KEY" } });
     fireEvent.change(screen.getByLabelText("secret value"), { target: { value: "sk-ant-x" } });
     fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
-    const keys = () => invalidated.mock.calls.map(([f]) => (f?.queryKey as string[])[0]);
+    const keys = () => invalidated.mock.calls.map(([f]) => ((f?.queryKey ?? []) as string[])[0]);
     await waitFor(() => expect(keys()).toEqual(expect.arrayContaining(["secrets", "chat-models", "embedding-models", "copilot-models", "model-health", "setup"])));
     invalidated.mockClear();
     fireEvent.click(await screen.findByLabelText("delete secret OLD_KEY"));

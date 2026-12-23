@@ -4038,6 +4038,10 @@ export type KeySecret = string | null;
  * that secret exists, or the server has the variable
  */
 export type KeySet = boolean;
+/**
+ * why the default model cannot answer yet (a hosted one's key)
+ */
+export type Warning = string | null;
 export type Comment5 = string;
 export type Rating1 = "up" | "down";
 /**
@@ -9664,6 +9668,7 @@ export interface SetupOut {
   done: Done1;
   key_secret?: KeySecret;
   key_set?: KeySet;
+  warning?: Warning;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema

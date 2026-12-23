@@ -5,7 +5,7 @@ import { maturaMode } from "./auth";
 import { apiFetch } from "./client";
 import { canOrg, setProjectRole, type Role } from "./session";
 import type { AdapterManifest, AgentFrameworkOut, ModelInfo, NodeManifest, ProviderInfo, SetupOut, TemplateInfo, WorkflowPage } from "./types";
-import type { InterruptOut, McpConnector, ModelOption, WorkspaceOut } from "./generated";
+import type { InterruptOut, McpConnector, ModelHealth, ModelOption, WorkspaceOut } from "./generated";
 
 /** The project the app works in, chosen at startup (see `chooseProject`); a live binding, so pages read the choice. */
 export let PROJECT_ID = "prj_default";
@@ -160,6 +160,15 @@ export function useChatModels() {
   return useQuery({
     queryKey: ["chat-models", PROJECT_ID], staleTime: 30_000,
     queryFn: () => apiFetch<ModelOption[]>(`/projects/${PROJECT_ID}/chat-models`),
+  });
+}
+
+/** Whether a model can answer in the current project now (the project's model when `model` is omitted): ready,
+ * no_key, unreachable, unknown or not_set, with why. The server keeps local answers 30 s. */
+export function useModelHealth(model?: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["model-health", PROJECT_ID, model ?? null], staleTime: 30_000, enabled,
+    queryFn: () => apiFetch<ModelHealth>(`/projects/${PROJECT_ID}/model-health${model ? `?model=${encodeURIComponent(model)}` : ""}`),
   });
 }
 

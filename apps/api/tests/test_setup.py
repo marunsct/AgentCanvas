@@ -30,6 +30,19 @@ async def test_setup_saves_the_model_and_key(api_client, app):
     assert models and all(c["model"] == "mistralai:mistral-small-latest" for c in models)
 
 
+async def test_a_hosted_default_without_its_key_says_runs_will_fail(api_client, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    out = (await api_client.put(URL, json={"model": "anthropic:claude-haiku-5-5"})).json()
+    assert not out["key_set"] and out["warning"] == (
+        "ANTHROPIC_API_KEY is not set, so runs with anthropic:claude-haiku-5-5 fail until it is added in "
+        "Settings > Secrets"
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "on-the-server")
+    assert (await api_client.get(URL)).json()["warning"] is None
+    out = (await api_client.put(URL, json={"model": "ollama:llama3.3"})).json()
+    assert out["warning"] is None  # a local server needs no key
+
+
 async def test_local_and_compatible_servers(api_client):
     r = await api_client.put(URL, json={"model": "ollama:llama3.3", "base_url": "http://localhost:11434"})
     assert r.json()["default_model"]["base_url"] is None  # the provider's default is not stored
@@ -47,7 +60,7 @@ async def test_local_and_compatible_servers(api_client):
 
 async def test_skip_and_connection_test(api_client, app):
     assert (await api_client.post(f"{URL}/skip")).json() == {
-        "done": True, "default_model": None, "key_secret": None, "key_set": False,
+        "done": True, "default_model": None, "key_secret": None, "key_set": False, "warning": None,
     }  # fmt: skip
     app.state.projects.resources_class = DemoResources
     r = await api_client.post(f"{URL}/test", json={"model": "groq:llama-3.3-70b-versatile", "api_key": "g-key-123"})
@@ -167,7 +180,8 @@ def test_openai_client_models_ask_for_their_streamed_usage():
         assert chat_model_args(model, params, {"OPENAI_API_KEY": "sk-1234567"})[1]["stream_usage"] is True, model
     off = chat_model_args("lmstudio:m", {"stream_usage": False}, {})[1]
     assert off["stream_usage"] is False  # a workflow that turns it off keeps it off
-    assert "stream_usage" not in chat_model_args("anthropic:claude-haiku-5-5", {}, {})[1]  # reports usage anyway
+    anthropic = chat_model_args("anthropic:claude-haiku-5-5", {}, {"ANTHROPIC_API_KEY": "k"})[1]
+    assert "stream_usage" not in anthropic  # reports usage anyway
 
 
 async def test_the_hosted_edition_lists_models_from_public_addresses_only(api_client, app, monkeypatch):

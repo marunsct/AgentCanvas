@@ -3,18 +3,23 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
-import { PROJECT_ID, useModelProviders, useModels, useSetup } from "../api/queries";
+import { PROJECT_ID, useChatModels, useModelHealth, useModelProviders, useModels, useSecretNames, useSetup } from "../api/queries";
 import { can } from "../api/session";
 import type { ServerModelsOut, TestOut } from "../api/generated";
 import type { SetupOut } from "../api/types";
 import { QueryStatus } from "../ui/QueryStatus";
-import { toast } from "../ui/dialog";
+import { confirmDialog, toast } from "../ui/dialog";
+import { ModelStatus } from "../ui/ModelStatus";
 import { providerHint } from "../inspector/widgets";
 
 export function SetupPage() {
   const providers = useModelProviders();
   const models = useModels();
   const setup = useSetup();
+  const saved = setup.data?.default_model?.model;
+  const health = useModelHealth(null, Boolean(saved));
+  const secretNames = useSecretNames();
+  const ready = useChatModels(); // a hosted provider's models are listed only when its key is set somewhere
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [providerId, setProviderId] = useState("anthropic");
@@ -60,7 +65,7 @@ export function SetupPage() {
   const done = (out: SetupOut) => {
     const first = !setup.data?.done;
     qc.setQueryData(["setup", PROJECT_ID], out);
-    void qc.invalidateQueries({ queryKey: ["secrets"] });
+    for (const key of ["secrets", "model-health", "chat-models", "embedding-models", "copilot-models"]) void qc.invalidateQueries({ queryKey: [key] });
     if (first) navigate("/"); else toast(`New workflows use ${out.default_model?.model ?? "no default model"}`);
   };
   const save = useMutation({
@@ -74,6 +79,8 @@ export function SetupPage() {
   const keyOptional = !provider?.key_env && Boolean(keyName);
   const needsKey = Boolean(keyName);
   const keySaved = setup.data?.key_secret === keyName && setup.data?.key_set;
+  const keyKnown = keySaved || Boolean(keyName && secretNames.data?.some((x) => x.name === keyName))
+    || Boolean(ready.data?.some((m) => m.id.startsWith(`${providerId}:`) && !m.local));
   const showUrl = Boolean(provider?.local || provider?.base_url_required || provider?.id === "azure_openai");
   const hosted = (providers.data ?? []).filter((p) => !p.local);
   const local = (providers.data ?? []).filter((p) => p.local);
@@ -85,10 +92,20 @@ export function SetupPage() {
         The model this project's workflows use unless a block chooses another. Pick any hosted provider or a model running on your own machine. New workflows from templates will use it, and you can
         still choose another model on any Chat model box on the canvas.
       </p>
+      {saved && <p data-testid="setup-current">The project's model now: <code>{saved}</code> <ModelStatus health={health.data} /></p>}
       <QueryStatus q={providers} what="model providers" />
       {!can("builder") && <p className="muted">Your role cannot change the project's model.</p>}
       {providers.data && can("builder") && (
-        <form className="setup-form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <form className="setup-form" onSubmit={async (e) => {
+          e.preventDefault();
+          // a hosted provider with no key typed and none saved: every run with it would fail, so say so first
+          if (needsKey && !keyOptional && !apiKey.trim() && !keyKnown && !(await confirmDialog({
+            title: `Save ${provider?.label ?? "this model"} without an API key?`,
+            body: `No ${keyName} is saved for this project or set on the server, so runs with this model fail until it is added (Settings › Secrets).`,
+            confirm: "Save without a key",
+          }))) return;
+          save.mutate();
+        }}>
           <label htmlFor="setup-provider">Provider</label>
           <select id="setup-provider" value={providerId} onChange={(e) => pick(e.target.value)} aria-label="provider">
             <optgroup label="Hosted">{hosted.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>
