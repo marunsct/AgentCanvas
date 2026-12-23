@@ -560,7 +560,7 @@ async def test_operators_can_see_the_queue(app, api_client, limited):
     await runner.cancel(third)
 
     rows = {r["env"]: r["value"] for r in (await api_client.get("/v1/server/settings")).json()}
-    assert rows["AGENTCANVAS_MAX_CONCURRENT_RUNS"] == "50"  # the server's default; the organisation set 1
+    assert rows["AGENTCANVAS_MAX_CONCURRENT_RUNS"] == "no limit"  # the server's; the organisation set 1
     assert rows["AGENTCANVAS_MAX_QUEUE_WAIT_S"] == "3600 seconds"
 
 
@@ -590,3 +590,13 @@ async def test_a_run_given_its_slot_as_the_server_drains_is_still_handed_over_wi
     [again] = [r for r in resumed if runner.handles[r].thread_id == thread_id]
     h = await asyncio.wait_for(runner.wait(again), 10)
     assert h.status == "success" and any(e["type"] == "STEP_STARTED" for e in h.events)
+
+
+def test_a_server_limits_runs_at_once_unless_told_otherwise(monkeypatch):
+    """With no limit one organisation could start enough streaming runs to stall every API server's event loop."""
+    from agentcanvas.settings import Settings
+
+    monkeypatch.delenv("AGENTCANVAS_MAX_CONCURRENT_RUNS", raising=False)
+    assert Settings(env="test").max_concurrent_runs == 50
+    monkeypatch.setenv("AGENTCANVAS_MAX_CONCURRENT_RUNS", "0")
+    assert Settings(env="test").max_concurrent_runs == 0  # no limit, still

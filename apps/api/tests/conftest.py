@@ -94,7 +94,10 @@ async def settings(tmp_path) -> Settings:
         url = TEST_DATABASE_URL
     else:
         url = f"sqlite+aiosqlite:///{tmp_path / 'test.db'}"
-    return Settings(env="test", database_url=url, workspaces_dir=str(tmp_path / "workspaces"))
+    # no runs-at-once limit (the server's default is 50): the suites start runs freely, and a test that stops a
+    # server's queue (a drain) and plays the next server with the same app would wait for it; test_run_queue.py
+    # covers limits
+    return Settings(env="test", database_url=url, workspaces_dir=str(tmp_path / "workspaces"), max_concurrent_runs=0)
 
 
 @pytest.fixture
