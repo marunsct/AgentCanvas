@@ -1,16 +1,18 @@
-"""Flow steps that act, on the server (HELP-1a): action connections, the server's action gateway, and the registry of
-kinds of action other parts of the server extend.
+"""Flow steps that act, on the server (HELP-1a, HELP-1b): action connections, the server's action gateway, and the
+registry of kinds of action other parts of the server extend.
 
 **Providers (the SPI).** A kind of action is an `ActionProvider` (adapters/langchain/actions.py) registered with
-`register_provider`; a step type runs one with `register_step_type`. The built-ins are `http` (the HTTP request step)
-and `email` (Send email). App connectors (COMP-3) register a provider whose `send` calls their connector; it gets the
-step's connection and the run (`ActionContext`) like the built-ins, and the same preview, once-only claims, per-run
-cap, kill switch and audit around it.
+`register_provider`; a step type runs one with `register_step_type`. The built-ins are `http` (the HTTP request step),
+`email` (Send email), `message` (Post message) and `row` (Add row). App connectors (COMP-3) register the provider
+`connector` (connectors/blocks.py), whose `send` calls their connector; it gets the run (`ActionContext`) like the
+built-ins, and the same preview, once-only claims, per-run cap, kill switch and audit around it.
 
-**Connections.** A project's `connection` rows are where its steps send from: an SMTP server (`smtp`) or how to sign
-in to a web API (`http_auth`: an API key, a bearer token or a user name and password, for the hosts it lists only).
-What may be shown is kept in `config`; the secret part in `secret_enc`, encrypted with the organisation's data key.
-Builders manage them (api/v1/action_connections.py); nobody reads a secret back.
+**Connections.** A project's `connection` rows are where its steps send from: an SMTP server (`smtp`), how to sign
+in to a web API (`http_auth`: an API key, a bearer token or a user name and password, for the hosts it lists only),
+a Slack incoming webhook (`slack_webhook`) or bot (`slack_bot`), a Teams workflow webhook (`teams_webhook`), or any
+webhook (`webhook`, which takes messages and rows). What may be shown is kept in `config`; the secret part (a
+password, a token, a webhook's address) in `secret_enc`, encrypted with the organisation's data key. Builders manage
+them (api/v1/action_connections.py); nobody reads a secret back.
 
 **The gateway.** `ServerActions` is a project's: it reads and decrypts its connections, claims each live send in
 `event_dedup` (handler "action", value the send's key, event id the run), counts a run's live actions there, sees the
@@ -36,6 +38,7 @@ from agentcanvas.adapters.langchain.actions import (
     Connection,
     Policy,
 )
+from agentcanvas.connectors import blocks as _blocks  # noqa: F401 - registers the business app provider ("connector")
 from agentcanvas.db.models import AuditLog, EventDedup, Project, Run
 from agentcanvas.db.models import Connection as ConnectionRow
 from agentcanvas.db.repositories import AuditRepo
@@ -83,7 +86,32 @@ KINDS: dict[str, dict[str, Any]] = {
         "secret": ("token", "password"),
         "steps": ("action.http",),
     },
+    "slack_webhook": {
+        "label": "Slack (incoming webhook)",
+        "config": ("channel", "host"),
+        "secret": ("url",),
+        "steps": ("action.message",),
+    },
+    "slack_bot": {
+        "label": "Slack (bot token)",
+        "config": ("channel",),
+        "secret": ("token",),
+        "steps": ("action.message",),
+    },
+    "teams_webhook": {
+        "label": "Microsoft Teams (workflow webhook)",
+        "config": ("channel", "host"),
+        "secret": ("url",),
+        "steps": ("action.message",),
+    },
+    "webhook": {
+        "label": "Webhook (Zapier, Make, Power Automate…)",
+        "config": ("allow_private_network", "host"),
+        "secret": ("url", "token"),
+        "steps": ("action.message", "action.add_row"),
+    },
 }
+URL_KINDS = ("slack_webhook", "teams_webhook", "webhook")  # their address is their secret
 
 
 def _text(value: Any, what: str, *, required: bool = False, limit: int = 500) -> str | None:
@@ -132,6 +160,8 @@ def check_connection(kind: str, config: dict[str, Any], secret: dict[str, Any]) 
         if security == "none" and out["username"]:
             raise InvalidInput("a password is never sent without encryption: choose starttls or tls")
         return {k: v for k, v in out.items() if v is not None}, {k: v for k, v in secret.items() if v}
+    if kind in URL_KINDS or kind == "slack_bot":
+        return _check_messaging(kind, config, secret)
     scheme = config.get("scheme") or "bearer"
     if scheme not in acts.HTTP_AUTH_SCHEMES:
         raise InvalidInput(f"the sign-in is one of: {', '.join(acts.HTTP_AUTH_SCHEMES)}")
@@ -163,8 +193,53 @@ def check_connection(kind: str, config: dict[str, Any], secret: dict[str, Any]) 
     return out, {k: v for k, v in secret.items() if v}
 
 
+def _check_messaging(kind: str, config: dict[str, Any], secret: dict[str, Any]) -> tuple[dict[str, Any], dict]:
+    """A Slack, Teams or webhook connection's settings: its address (the secret) is checked when given; `host` is
+    kept from it, to show where it goes."""
+    from urllib.parse import urlsplit
+
+    from agentcanvas.services.notifier import check_slack_url, check_webhook_url
+
+    out: dict[str, Any] = {}
+    kept = {k: v for k, v in secret.items() if v}
+    channel = _text(config.get("channel"), "the channel", limit=80)
+    if channel:
+        if kind == "slack_bot" and not acts.SLACK_CHANNEL.match(channel):
+            raise InvalidInput(f"'{channel}' is not a Slack channel: #support, or its ID (C0…)")
+        out["channel"] = channel
+    if kind == "webhook" and config.get("allow_private_network") is not None:
+        if not isinstance(config["allow_private_network"], bool):
+            raise InvalidInput("allow_private_network is true or false")
+        out["allow_private_network"] = config["allow_private_network"]
+    url = kept.get("url")
+    if url is not None:
+        url = _text(url, "the address", required=True, limit=2000)
+        assert url is not None
+        if kind == "slack_webhook":
+            url = check_slack_url(url)
+        elif kind == "teams_webhook":
+            parts = urlsplit(url)
+            if parts.scheme != "https" or not acts._host_allowed(parts.hostname or "", acts.TEAMS_HOSTS):
+                raise InvalidInput(
+                    "a Teams workflow webhook address looks like https://….logic.azure.com/workflows/… or "
+                    "https://….api.powerplatform.com/…: in Teams, add the workflow “Post to a channel when a webhook "
+                    "request is received” and copy its address"
+                )
+        else:
+            url = check_webhook_url(url, allow_private=bool(out.get("allow_private_network")))
+        kept["url"] = url
+        out["host"] = urlsplit(url).hostname
+    if kind == "slack_bot" and kept.get("token") and not str(kept["token"]).startswith("xox"):
+        raise InvalidInput("a Slack bot token starts with xoxb- (in the Slack app: OAuth & Permissions)")
+    return out, kept
+
+
 def missing_secret(kind: str, config: dict[str, Any], secret: dict[str, Any]) -> str | None:
     """What a connection still needs before it can be used (for its status), or None."""
+    if kind in URL_KINDS:
+        return None if secret.get("url") else "its address (the webhook URL)"
+    if kind == "slack_bot":
+        return None if secret.get("token") else "its bot token"
     if kind == "http_auth":
         need = "password" if config.get("scheme") == "basic" else "token"
         return None if secret.get(need) else f"its {need.replace('token', 'key or token')}"
@@ -221,7 +296,65 @@ async def test_connection(conn: Connection, *, public_only: bool, transport: Any
         except Exception as exc:  # noqa: BLE001 - a network failure, said plainly
             raise ActionError(f"{type(exc).__name__}: {str(exc)[:200]}") from None
         return
+    if conn.kind == "slack_bot":
+        await _test_slack_bot(conn, transport)
+        return
+    if conn.kind in URL_KINDS:
+        await _test_webhook(conn, public_only=public_only, transport=transport)
+        return
     raise ActionError(f"no test for {conn.kind} connections")
+
+
+async def _test_slack_bot(conn: Connection, transport: Any) -> None:
+    """Ask Slack who the token is (auth.test): nothing is posted."""
+    from agentcanvas.adapters.langchain.nodes import ToolException, http_request
+
+    try:
+        answer = await http_request(
+            "POST", "https://slack.com/api/auth.test", allowed=["slack.com"], who=f"the connection '{conn.name}'",
+            headers={"Authorization": f"Bearer {conn.secret.get('token') or ''}"}, timeout=15, max_bytes=4000,
+            transport=transport,
+        )  # fmt: skip
+        got = json.loads(answer.text())
+    except ToolException as exc:
+        raise ActionError(str(exc)) from None
+    except Exception as exc:  # noqa: BLE001 - a network failure, said plainly
+        raise ActionError(f"{type(exc).__name__}: {str(exc)[:200]}") from None
+    if not got.get("ok"):
+        why = str(got.get("error") or "unknown_error")
+        raise ActionError(f"Slack: {acts.SLACK_ERRORS.get(why, why)}")
+
+
+async def _test_webhook(conn: Connection, *, public_only: bool, transport: Any) -> None:
+    """A webhook is not called (that would post something): its address is checked and its host resolved. A Slack
+    incoming webhook is sent an empty message, which Slack refuses without posting when the address is right."""
+    from urllib.parse import urlsplit
+
+    from agentcanvas.adapters.langchain.nodes import ToolException, _reachable_address, http_request
+
+    url = str(conn.secret.get("url") or "")
+    host = urlsplit(url).hostname or ""
+    if not host:
+        raise ActionError("the connection has no address yet")
+    private_ok = bool(conn.config.get("allow_private_network")) and not public_only
+    try:
+        if conn.kind == "slack_webhook":
+            answer = await http_request(
+                "POST", url, allowed=list(acts.SLACK_HOSTS), who=f"the connection '{conn.name}'", json_body={},
+                timeout=15, max_bytes=2000, transport=transport,
+            )  # fmt: skip
+            text = answer.text(200)
+            if answer.status_code < 300 or (answer.status_code == 400 and ("no_text" in text or "payload" in text)):
+                return
+            raise ActionError(f"Slack answered HTTP {answer.status_code}: {text[:100]}")
+        if transport is None:
+            await _reachable_address(host, urlsplit(url).port or 443, private_ok=private_ok)
+    except ToolException as exc:
+        raise ActionError(str(exc)) from None
+    except ActionError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a network failure, said plainly
+        raise ActionError(f"{type(exc).__name__}: {str(exc)[:200]}") from None
 
 
 # ------------------------------------------------------------------------------------------------- gateway ---
@@ -327,6 +460,16 @@ class ServerActions(ActionGateway):
             return False
         async with self.service.db.sessionmaker() as s:
             return bool(await s.scalar(select(Run.stop_requested).where(Run.id == run_id)))
+
+    async def add_row(self, table: str, row: dict[str, str], ctx: acts.ActionContext) -> dict[str, Any]:
+        """Add a row to one of the project's tables (services/tables.py), made with its first row."""
+        from agentcanvas.services import tables
+
+        try:
+            async with self.service.db.sessionmaker() as s:
+                return await tables.add_row(s, self.project_id, table, row, run_id=ctx.run_id, step=ctx.name)
+        except (tables.TableFull, InvalidInput) as exc:
+            raise ActionError(f"'{ctx.name}': {exc}", sent=False) from None
 
     async def record(self, entry: dict[str, Any]) -> None:
         detail = {k: acts.shown(v) for k, v in entry.items() if v is not None and k != "canvas_node_id"}

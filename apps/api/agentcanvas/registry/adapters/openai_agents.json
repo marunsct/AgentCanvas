@@ -27,6 +27,8 @@
     "core.wait": "unsupported",
     "action.http": "unsupported",
     "action.email": "unsupported",
+    "action.message": "unsupported",
+    "action.add_row": "unsupported",
     "*": "unsupported"
   },
   "notes": {
@@ -43,7 +45,9 @@
     "core.decide": "an Agent with the block's model is asked once (Runner.run) to pick a path and say how sure it is; the decision {choice, confidence, reason} is saved and the flow follows the choice (the default path when there is none or it is below the minimum confidence)",
     "connector.app": "business app blocks run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings); an Agent block designed for this framework there can still use the app's actions",
     "connector.action": "business app steps run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings)",
-    "action.http": "a step that acts (sends e-mail, calls a web API) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
-    "action.email": "a step that acts (sends e-mail, calls a web API) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)"
+    "action.http": "a step that acts (sends e-mail, posts a message, calls a web API, adds a row) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.email": "a step that acts (sends e-mail, posts a message, calls a web API, adds a row) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.message": "a step that acts (sends e-mail, posts a message, calls a web API, adds a row) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.add_row": "a step that acts (sends e-mail, posts a message, calls a web API, adds a row) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)"
   }
 }

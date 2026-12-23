@@ -1,4 +1,4 @@
-"""Rules for flow steps that act (HELP-1a: Send email, HTTP request; `action.*`).
+"""Rules for flow steps that act (HELP-1a, HELP-1b: Send email, HTTP request, Post message, Add row; `action.*`).
 
 * W130 warning — a step that acts sends what an AI step wrote, and the flow can get from that AI step to it without
   passing an "Ask for approval" (or "Ask a person") step: AI-written text would leave the organisation unchecked.
@@ -7,6 +7,7 @@
 * W131 warning — an HTTP request step that signs in with a connection over plain http (the key travels unencrypted).
 * E131 error — a step names a connection the project does not have, or one of a kind it cannot use (checked by the
   server with the project's connections: `connection_problems`).
+* E132 error — an Add row step names neither a table nor a connection, or both.
 """
 
 from __future__ import annotations
@@ -20,7 +21,12 @@ from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, 
 
 GATES = {"core.approval", "core.human_input"}
 # the connection kinds each step type takes (services/actions.KINDS says the same the other way round)
-CONNECTION_KINDS = {"action.email": ("smtp",), "action.http": ("http_auth",)}
+CONNECTION_KINDS = {
+    "action.email": ("smtp",),
+    "action.http": ("http_auth",),
+    "action.message": ("slack_webhook", "slack_bot", "teams_webhook", "webhook"),
+    "action.add_row": ("webhook",),
+}
 
 
 def _ai_writers(ctx: ValidationContext) -> dict[str, set[str]]:
@@ -100,6 +106,24 @@ def http_action_settings(ctx: ValidationContext) -> Iterator[Diagnostic]:
                 path="config.url",
                 hint="use the https address of the service",
             )
+
+
+@rule
+def add_row_destination(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    for n in ctx.wf.nodes:
+        if n.type != "action.add_row" or n.disabled:
+            continue
+        table = str(n.config.get("table") or "").strip()
+        connection = str(n.config.get("connection") or "").strip()
+        if bool(table) != bool(connection):
+            continue
+        yield error(
+            "E132",
+            f"'{n.name}' adds its row to {'both a table and a connection' if table else 'nowhere'}: choose one",
+            node_id=n.id,
+            path="config.table",
+            hint="pick a table of this project (or type a new name), or a webhook connection, not both",
+        )
 
 
 def connection_problems(wf: Workflow, known: dict[str, str]) -> list[Diagnostic]:

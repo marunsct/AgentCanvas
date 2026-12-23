@@ -1,0 +1,95 @@
+{
+  "type": "action.message",
+  "kind": "runtime",
+  "label": "Post message",
+  "category": "Actions",
+  "icon": "message-square",
+  "color": "#0F766E",
+  "description": "Posts a message to Slack, a Microsoft Teams channel or a webhook as a step of the flow, for example a summary an AI step wrote once a person approved it. Test runs only say what it would post. Put an “Ask for approval” step before it when AI writes the text.",
+  "outputs": [
+    {
+      "name": "next",
+      "type": "Flow",
+      "description": "Where to go once the message is posted: connect the next step, or Finish."
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["connection", "text", "output"],
+    "properties": {
+      "connection": {
+        "type": "string",
+        "title": "Post to",
+        "format": "action_connection",
+        "maxLength": 100,
+        "description": "A Slack, Teams or webhook connection (Settings › Connections)."
+      },
+      "channel": {
+        "type": "string",
+        "title": "Slack channel",
+        "format": "template",
+        "maxLength": 200,
+        "description": "For a Slack bot: the channel to post in, e.g. #support or its ID (C0…). Empty: the connection's channel. A webhook posts where it was made for."
+      },
+      "title": {
+        "type": "string",
+        "title": "Title",
+        "format": "template",
+        "maxLength": 1000,
+        "description": "Optional: a bold first line, e.g. New ticket from {{ state.customer }}"
+      },
+      "text": {
+        "type": "string",
+        "title": "Message",
+        "format": "prompt",
+        "maxLength": 100000,
+        "description": "The text to post. Insert data fields with the buttons below, e.g. the summary an AI step wrote."
+      },
+      "fields": {
+        "type": "object",
+        "title": "Details",
+        "format": "key_values",
+        "additionalProperties": {"type": "string", "format": "template"},
+        "maxProperties": 25,
+        "description": "Optional: short facts shown under the text, each a name and a value (text, or a data field), e.g. Priority: {{ state.priority }}"
+      },
+      "link_url": {
+        "type": "string",
+        "title": "Button link",
+        "format": "url_template",
+        "maxLength": 2000,
+        "description": "Optional: a button under the message that opens this address, e.g. the ticket."
+      },
+      "link_label": {
+        "type": "string",
+        "title": "Button text",
+        "maxLength": 75,
+        "default": "Open"
+      },
+      "thread": {
+        "type": "string",
+        "title": "Reply in thread (Slack bot)",
+        "format": "template",
+        "maxLength": 200,
+        "description": "Optional: the ts of a Slack message to answer under, e.g. {{ state.posted.ts }} from an earlier Post message step."
+      },
+      "output": {
+        "type": "string",
+        "title": "Save the result in",
+        "format": "channel",
+        "default": "posted",
+        "description": "Gets {ok, status, summary} and, for a Slack bot, channel and ts: status is sent, preview (a test run), duplicate (not posted twice) or failed."
+      },
+      "on_error": {
+        "enum": ["stop", "continue"],
+        "title": "If it fails",
+        "default": "stop",
+        "description": "stop = the run stops with the error; continue = the error is saved in the result field ({ok: false, error}) and the flow goes on."
+      }
+    }
+  },
+  "channel_fields": ["output"],
+  "template_fields": ["channel", "title", "text", "link_url", "thread"],
+  "side_effects": ["message_send"]
+}
