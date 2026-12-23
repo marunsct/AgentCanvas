@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { apiFetch } from "../api/client";
 import { type InboxItem, PROJECT_ID, useInbox, useWithdrawn } from "../api/queries";
 import { can } from "../api/session";
+import { ReleaseRequestCard, usePendingReleases } from "../release/ApprovalSection";
 import { DecisionCard } from "./DecisionCard";
 import { WhoDecides } from "./WhoDecides";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -20,6 +21,7 @@ const WITHDRAWN_WHY = "The conversation moved on past these questions (its state
 
 export function InboxPage() {
   const inbox = useInbox();
+  const releases = usePendingReleases();
   // the last week's withdrawn items: a reviewer who saw one waiting (or follows a notification) learns what became of it
   const withdrawnQ = useWithdrawn();
   const since = Date.now() - WEEK_MS;
@@ -30,6 +32,10 @@ export function InboxPage() {
   // a notification's link names the item: it is shown first in view, or said to be gone
   const [params] = useSearchParams();
   const linked = params.get("item");
+  const linkedRelease = params.get("release");
+  useEffect(() => {
+    if (linkedRelease && releases.data?.some((r) => r.id === linkedRelease)) document.getElementById(`release-${linkedRelease}`)?.scrollIntoView?.({ block: "center" });
+  }, [linkedRelease, releases.data]);
   const linkedWithdrawn = Boolean(linked && withdrawn.some((i) => i.id === linked));
   const gone = Boolean(linked && inbox.data && !withdrawnQ.isPending && !inbox.data.some((i) => i.id === linked) && !linkedWithdrawn);
   useEffect(() => {
@@ -81,7 +87,19 @@ export function InboxPage() {
       {linkedWithdrawn && (
         <p className="callout small" data-testid="inbox-gone">That item was withdrawn: its conversation moved on past the question, so it can no longer be answered (below).</p>
       )}
-      {inbox.data?.length === 0 && (
+      {(releases.data ?? []).length > 0 && (
+        <section aria-labelledby="inbox-releases-title" data-testid="inbox-releases">
+          <h2 id="inbox-releases-title">Releases waiting for approval</h2>
+          <p className="small muted">A version waits to go live in an environment whose rule asks for approvals. Check the evidence, then approve or reject it.</p>
+          <div className="inbox-list">
+            {(releases.data ?? []).map((r) => <ReleaseRequestCard key={r.id} req={r} showWorkflow highlighted={r.id === linkedRelease} />)}
+          </div>
+        </section>
+      )}
+      {linkedRelease && releases.data && !releases.data.some((r) => r.id === linkedRelease) && (
+        <p className="callout small" data-testid="inbox-release-gone">That release is no longer waiting: someone decided it, or it expired.</p>
+      )}
+      {inbox.data?.length === 0 && !(releases.data ?? []).length && (
         <EmptyState icon={Inbox} title="Nothing is waiting for you" testId="inbox-empty">
           When a run pauses for an approval or an answer, it shows here for anyone with the reviewer role.
         </EmptyState>
