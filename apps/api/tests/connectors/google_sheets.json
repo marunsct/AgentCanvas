@@ -1,0 +1,585 @@
+{
+ "connector": "google_sheets",
+ "params": {},
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/oauth2/v3/userinfo",
+      "query": {}
+     },
+     "response": {
+      "json": {
+       "sub": "1099",
+       "email": "ana@example.com",
+       "email_verified": true,
+       "picture": "https://x"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "sub": "1099",
+    "email": "ana@example.com"
+   }
+  },
+  {
+   "name": "describe a spreadsheet",
+   "action": "get_spreadsheet",
+   "args": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+      "query": {
+       "fields": "spreadsheetId,properties.title,sheets.properties(sheetId,title,index,gridProperties(rowCount,columnCount))"
+      }
+     },
+     "response": {
+      "json": {
+       "spreadsheetId": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+       "properties": {
+        "title": "Leads"
+       },
+       "sheets": [
+        {
+         "properties": {
+          "sheetId": 0,
+          "title": "Sheet1",
+          "index": 0,
+          "gridProperties": {
+           "rowCount": 1000,
+           "columnCount": 26
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "spreadsheetId": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "properties": {
+     "title": "Leads"
+    }
+   }
+  },
+  {
+   "name": "read a range: the range stays inside its path segment",
+   "action": "read_range",
+   "args": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "range": "Sheet1!A1:B2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/Sheet1%21A1%3AB2",
+      "query": {
+       "majorDimension": "ROWS",
+       "valueRenderOption": "FORMATTED_VALUE"
+      }
+     },
+     "response": {
+      "json": {
+       "range": "Sheet1!A1:B2",
+       "majorDimension": "ROWS",
+       "values": [
+        [
+         "Name",
+         "Email"
+        ],
+        [
+         "Ana",
+         "ana@example.com"
+        ]
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "range": "Sheet1!A1:B2",
+    "values": [
+     [
+      "Name",
+      "Email"
+     ],
+     [
+      "Ana",
+      "ana@example.com"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "a range with a slash cannot climb out",
+   "action": "read_range",
+   "args": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "range": "../../drive/v3/files"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/..%2F..%2Fdrive%2Fv3%2Ffiles",
+      "query": {
+       "majorDimension": "ROWS",
+       "valueRenderOption": "FORMATTED_VALUE"
+      }
+     },
+     "response": {
+      "status": 400,
+      "json": {
+       "error": {
+        "code": 400,
+        "message": "Unable to parse range: ../../drive/v3/files",
+        "status": "INVALID_ARGUMENT"
+       }
+      }
+     }
+    }
+   ],
+   "error": "400: Unable to parse range"
+  },
+  {
+   "name": "read rows as records named by the header",
+   "action": "read_rows",
+   "args": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "sheet": "Leads 2026"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/'Leads 2026'",
+      "query": {
+       "majorDimension": "ROWS",
+       "valueRenderOption": "FORMATTED_VALUE"
+      }
+     },
+     "response": {
+      "json": {
+       "range": "'Leads 2026'!A1:Z1000",
+       "majorDimension": "ROWS",
+       "values": [
+        [
+         "Name",
+         "Email",
+         ""
+        ],
+        [
+         "Ana",
+         "ana@example.com"
+        ],
+        [],
+        [
+         "Bo",
+         "bo@example.com",
+         "x"
+        ]
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "header": [
+     "Name",
+     "Email",
+     "column_3"
+    ],
+    "rows": [
+     {
+      "row": 2,
+      "values": [
+       "Ana",
+       "ana@example.com"
+      ],
+      "fields": {
+       "Name": "Ana",
+       "Email": "ana@example.com",
+       "column_3": ""
+      }
+     },
+     {
+      "row": 4,
+      "values": [
+       "Bo",
+       "bo@example.com",
+       "x"
+      ],
+      "fields": {
+       "Name": "Bo",
+       "Email": "bo@example.com",
+       "column_3": "x"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "add a row",
+   "action": "append_row",
+   "args": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "range": "Sheet1",
+    "values": [
+     "Cy",
+     "cy@example.com",
+     3,
+     true
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/Sheet1:append",
+      "query": {
+       "valueInputOption": "USER_ENTERED",
+       "insertDataOption": "INSERT_ROWS"
+      },
+      "json": {
+       "majorDimension": "ROWS",
+       "values": [
+        [
+         "Cy",
+         "cy@example.com",
+         3,
+         true
+        ]
+       ]
+      }
+     },
+     "response": {
+      "json": {
+       "spreadsheetId": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+       "tableRange": "Sheet1!A1:D4",
+       "updates": {
+        "spreadsheetId": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+        "updatedRange": "Sheet1!A5:D5",
+        "updatedRows": 1,
+        "updatedColumns": 4,
+        "updatedCells": 4
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "updatedRange": "Sheet1!A5:D5",
+    "updatedRows": 1,
+    "updatedCells": 4
+   }
+  },
+  {
+   "name": "update cells",
+   "action": "update_range",
+   "args": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "range": "Sheet1!B2:C3",
+    "values": [
+     [
+      1,
+      2
+     ],
+     [
+      3,
+      "=A1"
+     ]
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/Sheet1%21B2%3AC3",
+      "query": {
+       "valueInputOption": "USER_ENTERED"
+      },
+      "json": {
+       "majorDimension": "ROWS",
+       "values": [
+        [
+         1,
+         2
+        ],
+        [
+         3,
+         "=A1"
+        ]
+       ]
+      }
+     },
+     "response": {
+      "json": {
+       "spreadsheetId": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+       "updatedRange": "Sheet1!B2:C3",
+       "updatedRows": 2,
+       "updatedColumns": 2,
+       "updatedCells": 4
+      }
+     }
+    }
+   ],
+   "expect": {
+    "updatedRange": "Sheet1!B2:C3",
+    "updatedRows": 2,
+    "updatedColumns": 2,
+    "updatedCells": 4
+   }
+  },
+  {
+   "name": "a missing spreadsheet says why",
+   "action": "update_range",
+   "args": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYzGONE",
+    "range": "A1",
+    "values": [
+     [
+      1
+     ]
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYzGONE/values/A1"
+     },
+     "response": {
+      "status": 404,
+      "json": {
+       "error": {
+        "code": 404,
+        "message": "Requested entity was not found.",
+        "status": "NOT_FOUND"
+       }
+      }
+     }
+    }
+   ],
+   "error": "404: Requested entity was not found."
+  }
+ ],
+ "triggers": [
+  {
+   "name": "new rows at the end of a sheet, by row number",
+   "trigger": "new_row",
+   "inputs": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "sheet": "Sheet1"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/'Sheet1'",
+        "query": {
+         "majorDimension": "ROWS",
+         "valueRenderOption": "FORMATTED_VALUE"
+        }
+       },
+       "response": {
+        "json": {
+         "range": "Sheet1!A1:Z1000",
+         "values": [
+          [
+           "Name",
+           "Email"
+          ],
+          [
+           "Ana",
+           "a@example.com"
+          ],
+          [
+           "Bo",
+           "b@example.com"
+          ]
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "2",
+      "3"
+     ],
+     "next_cursor": 3
+    },
+    {
+     "cursor": 3,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/'Sheet1'",
+        "query": {
+         "majorDimension": "ROWS",
+         "valueRenderOption": "FORMATTED_VALUE"
+        }
+       },
+       "response": {
+        "json": {
+         "range": "Sheet1!A1:Z1000",
+         "values": [
+          [
+           "Name",
+           "Email"
+          ],
+          [
+           "Ana",
+           "a@example.com"
+          ],
+          [
+           "Bo",
+           "b@example.com"
+          ],
+          [
+           "Cy",
+           "c@example.com"
+          ],
+          [
+           "Di",
+           "d@example.com"
+          ]
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "4",
+      "5"
+     ],
+     "next_cursor": 5
+    },
+    {
+     "cursor": 5,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/'Sheet1'",
+        "query": {
+         "majorDimension": "ROWS",
+         "valueRenderOption": "FORMATTED_VALUE"
+        }
+       },
+       "response": {
+        "json": {
+         "range": "Sheet1!A1:Z1000",
+         "values": [
+          [
+           "Name",
+           "Email"
+          ],
+          [
+           "Ana",
+           "a@example.com"
+          ],
+          [
+           "Bo",
+           "b@example.com"
+          ],
+          [
+           "Cy",
+           "c@example.com"
+          ],
+          [
+           "Di",
+           "d@example.com"
+          ]
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [],
+     "next_cursor": 5
+    }
+   ]
+  },
+  {
+   "name": "an empty sheet starts after its header row, so the first row added is new",
+   "trigger": "new_row",
+   "inputs": {
+    "spreadsheet_id": "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "sheet": "Sheet2"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/'Sheet2'",
+        "query": {
+         "majorDimension": "ROWS",
+         "valueRenderOption": "FORMATTED_VALUE"
+        }
+       },
+       "response": {
+        "json": {
+         "range": "Sheet2!A1:Z1000",
+         "majorDimension": "ROWS"
+        }
+       }
+      }
+     ],
+     "ids": [],
+     "next_cursor": 1
+    },
+    {
+     "cursor": 1,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/values/'Sheet2'",
+        "query": {
+         "majorDimension": "ROWS",
+         "valueRenderOption": "FORMATTED_VALUE"
+        }
+       },
+       "response": {
+        "json": {
+         "range": "Sheet2!A1:Z1000",
+         "values": [
+          [
+           "Name"
+          ],
+          [
+           "Ana"
+          ]
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "2"
+     ],
+     "next_cursor": 2
+    }
+   ]
+  }
+ ]
+}
