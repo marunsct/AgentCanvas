@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Command } from "../ir/commands";
 import { normalize } from "../ir/model";
-import { dependencies, describe as say, preview, toggle } from "./review";
+import { dependencies, describe as say, lineDiff, preview, settingChanges, shortValue, toggle } from "./review";
 
 const base = normalize({
   id: "wf_1", name: "Base",
@@ -41,5 +41,42 @@ describe("reviewing a proposal", () => {
     expect(diff.removed.sort()).toEqual(["e_old", "n_old"]);
     expect(workflow.nodes.map((n) => n.id)).toEqual(["n_greet", "n_old"]); // the removed step is still drawn
     expect(preview(base, cmds, new Set()).diff).toEqual({ added: [], changed: [], removed: [] });
+  });
+
+  it("treats a field as something a step needs: unticking the fields unticks the steps that use them (C6)", () => {
+    const greeter: Command[] = [
+      { op: "SetChannels", channels: [{ name: "who", io: "in" }, { name: "greeting", io: "out" }] },
+      { op: "AddNode", node: { id: "n_g", type: "core.llm", name: "g", config: { prompt: "Hi {{ state.who }}", output: "greeting" } } },
+      { op: "AddNode", node: { id: "n_x", type: "core.passthrough", name: "x", config: {} } },
+    ] as Command[];
+    const deps = dependencies(greeter);
+    expect(deps).toEqual([[], [0], []]);
+    expect([...toggle(new Set([0, 1, 2]), 0, deps)]).toEqual([2]);
+  });
+
+  it("names what a workflow change does instead of \"Change the layout\" (C5)", () => {
+    const meta = (c: Record<string, unknown>) => say({ op: "UpdateMeta", ...c } as Command, base, { crewai: "CrewAI" });
+    expect(meta({ name: "Greeter" })).toBe("Rename the workflow to “Greeter”");
+    expect(meta({ framework: "crewai" })).toBe("Switch the workflow to CrewAI");
+    expect(meta({ description: "Greets", name: "Base" })).toBe("Change the workflow's description");
+  });
+
+  it("lists a settings change value by value, before and after (C5)", () => {
+    const wf = normalize({ id: "wf_1", name: "B", nodes: [
+      { id: "n_a", type: "core.llm", name: "a", config: { prompt: "old prompt", output: "x", temperature: 0.2 } },
+    ], edges: [] } as never);
+    const change = { op: "UpdateNode", id: "n_a", patch: { config: { prompt: "new prompt", output: "x", temperature: null } } } as Command;
+    expect(settingChanges(change, wf)).toEqual([
+      { path: "config.prompt", before: "old prompt", after: "new prompt" },
+      { path: "config.temperature", before: 0.2, after: null },
+    ]);
+    expect(shortValue(null)).toBe("(not set)");
+    expect(shortValue("a".repeat(100), 10)).toBe("aaaaaaaaa…");
+  });
+
+  it("diffs a changed file line by line (C5)", () => {
+    expect(lineDiff("a\nb\nc", "a\nB\nc\nd")).toEqual([
+      { kind: " ", text: "a" }, { kind: "-", text: "b" }, { kind: "+", text: "B" }, { kind: " ", text: "c" }, { kind: "+", text: "d" },
+    ]);
   });
 });

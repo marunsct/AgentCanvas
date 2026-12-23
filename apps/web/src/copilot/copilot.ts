@@ -46,6 +46,7 @@ export interface Proposal {
   base_version: number;
   status: "pending" | "accepted" | "rejected" | "superseded";
   errors: number;
+  problems?: { code: string; message: string; node_id?: string }[]; // the first ten errors left, when it was made
   diff?: ProposalDiff;
   preview?: G.Workflow;
   stale?: boolean;

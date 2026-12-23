@@ -128,3 +128,15 @@ async def test_accepting_needs_the_version_and_a_builder(app, api_client):
         app.dependency_overrides.clear()
     bad = await api_client.post(url, json={"commands": [9]}, headers={"If-Match": "1"})
     assert bad.status_code == 422 and "keep indices" in bad.json()["detail"]
+
+
+async def test_a_proposal_lists_the_problems_it_leaves(app, api_client):
+    """C5: the card said "it still has 2 problems" without saying which; Accept now asks first, naming them."""
+    await api_client.put(SETTINGS, json={"source": "separate", "model": "anthropic:claude-haiku-4-5"})
+    wf_id = (await new_workflow(api_client))["id"]
+    script(app, call("propose_changes", summary="Half a greeter", commands=GREETER), "Not finished.")
+    proposal = of(await ask(api_client, wf_id, "make a greeter"), "proposal")[0]["proposal"]
+    assert proposal["errors"] > 0 and len(proposal["problems"]) == min(proposal["errors"], 10)
+    assert all(p["code"] and p["message"] for p in proposal["problems"])
+    pending = (await api_client.get(f"/v1/workflows/{wf_id}/copilot")).json()["pending"]
+    assert pending["problems"] == proposal["problems"]

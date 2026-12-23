@@ -1253,6 +1253,10 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border: 1px s
 .menu-list > button[role="menuitemradio"][aria-checked="true"]::before { content: "✓"; color: var(--accent); }
 ul.plain.files { max-height: none; }
 .file-preview pre { max-height: 240px; overflow: auto; white-space: pre; margin: 4px 0; }
+.file-diff .diff-add { color: var(--ok); }
+.file-diff .diff-del { color: var(--err); }
+.copilot-proposal .setting-changes { margin: 0 0 4px 24px; }
+.copilot-proposal .proposal-problems { margin: 0 0 6px; padding-left: 18px; }
 
 /* file fields: attach by drop or picker (G-5) */
 .file-picker { border: 1px dashed var(--border); border-radius: 8px; padding: 8px; margin: 6px 0; }

@@ -569,6 +569,12 @@ class CopilotTurn:
             "base_version": self.base_version,
             "status": "pending",
             "errors": sum(1 for d in diags if d.severity == "error"),
+            # what is still wrong, shown on the proposal so the person decides knowing it (the first ten)
+            "problems": [
+                {k: v for k, v in (("code", d.code), ("message", d.message), ("node_id", d.node_id)) if v}
+                for d in diags
+                if d.severity == "error"
+            ][:10],
             "created_at": _now(),
         }
         if self.ctx.carried:  # dropped from it if the person accepts that one while this turn runs

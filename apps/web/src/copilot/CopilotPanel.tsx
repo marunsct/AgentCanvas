@@ -6,14 +6,14 @@ import { useEditor } from "../editor/store";
 import { useQuery } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { apiFetch } from "../api/client";
-import { useModels } from "../api/queries";
 import type { ModelOption, CopilotThreadOut, GuidePageRef } from "../api/generated";
 import { confirmDialog } from "../ui/dialog";
 import { Markdown, slug } from "../ui/Markdown";
 import { Menu } from "../ui/Menu";
 import { useFollowBottom } from "../ui/useFollowBottom";
 import { billedTokens, type Brief, type ChatMessage, type Conversation, type Mode, type Proposal, type Selection, type Todo, toolLabel, useCopilot } from "./copilot";
-import { describe, preview } from "./review";
+import { useFrameworks, useModels } from "../api/queries";
+import { describe, lineDiff, preview, settingChanges, shortValue } from "./review";
 
 const STARTERS = [
   "Build a workflow that classifies support emails and drafts a reply",
@@ -112,6 +112,17 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
   const kept = sel.changes.size + sel.tests.size + sel.files.size + (sel.notes && pending.notes?.length ? 1 : 0);
   const partial = sel.changes.size < cmds.length || sel.tests.size < (pending.tests?.length ?? 0) || sel.files.size < files.length;
   const { toggleChange, toggleTest, toggleNotes, toggleFile } = useCopilot.getState();
+  const { data: frameworks = [] } = useFrameworks();
+  const labels = Object.fromEntries(frameworks.map((f) => [f.id, f.label]));
+  const problems = pending.problems ?? [];
+  const accept = async () => {
+    if (pending.errors > 0 && !(await confirmDialog({
+      title: `Accept with ${pending.errors} problem${pending.errors > 1 ? "s" : ""} left?`,
+      body: "The workflow will not run until they are fixed. You can ask the Copilot to fix them after accepting.",
+      confirm: "Accept anyway",
+    }))) return;
+    await useCopilot.getState().accept();
+  };
   return (
     <section className="copilot-proposal" data-testid="copilot-proposal" aria-label="Proposed changes">
       <strong>Proposed: {pending.summary}</strong>
@@ -119,8 +130,14 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
         ? <p className="warn-text small">{pending.problem ?? "The workflow changed since; ask again."}</p>
         : <p className="small muted">
             On the canvas: green is new, amber is changed, red dashed is removed.
-            {pending.errors > 0 && ` It still has ${pending.errors} problem${pending.errors > 1 ? "s" : ""}.`}
+            {pending.errors > 0 && ` It still has ${pending.errors} problem${pending.errors > 1 ? "s" : ""}:`}
           </p>}
+      {!pending.stale && problems.length > 0 && (
+        <ul className="small warn-text proposal-problems" data-testid="copilot-proposal-problems">
+          {problems.map((d, i) => <li key={i}><code>{d.code}</code> {d.message}</li>)}
+          {pending.errors > problems.length && <li className="muted">and {pending.errors - problems.length} more</li>}
+        </ul>
+      )}
       {!pending.stale && cmds.length > 0 && named && (
         <details className="change-list" open={cmds.length <= 8}>
           <summary className="small">{sel.changes.size} of {cmds.length} change{cmds.length > 1 ? "s" : ""} kept</summary>
@@ -129,8 +146,9 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
               <li key={i}>
                 <label className="row">
                   <input type="checkbox" checked={sel.changes.has(i)} disabled={busy} onChange={() => toggleChange(i)} />
-                  <span>{describe(c, named)}</span>
+                  <span>{describe(c, c.op === "UpdateMeta" && wf ? wf : named, labels)}</span>
                 </label>
+                {wf && <SettingChanges changes={settingChanges(c, wf)} />}
               </li>
             ))}
           </ul>
@@ -154,8 +172,7 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
               <li key={f.path}>
                 <label className="row"><input type="checkbox" checked={sel.files.has(i)} disabled={busy} onChange={() => toggleFile(i)} />
                   <code>{f.path}</code> <span className="muted">{f.before == null ? "new" : "changed"}</span></label>
-                <details className="file-preview"><summary className="small">Show the code</summary>
-                  <pre className="json small">{f.content}</pre></details>
+                <FilePreview before={f.before} content={f.content} />
               </li>
             ))}
           </ul>
@@ -167,11 +184,41 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
       )}
       <div className="row gap proposal-actions">
         <button type="button" className="primary" disabled={busy || pending.stale || !canBuild || kept === 0}
-          onClick={() => void useCopilot.getState().accept()}>{partial ? "Accept the ticked changes" : "Accept"}</button>
+          onClick={() => void accept()}>{partial ? "Accept the ticked changes" : "Accept"}</button>
         <button type="button" disabled={busy} onClick={() => void useCopilot.getState().reject()}>Reject</button>
       </div>
       <p className="small muted">After accepting, Undo (Ctrl/⌘+Z) takes it back in one step.</p>
     </section>
+  );
+}
+
+/** What a settings change sets, value by value: before → after. */
+function SettingChanges({ changes }: { changes: { path: string; before: unknown; after: unknown }[] }) {
+  if (!changes.length) return null;
+  return (
+    <ul className="plain setting-changes small muted" data-testid="copilot-setting-changes">
+      {changes.slice(0, 8).map((c) => (
+        <li key={c.path} title={`${c.path}: ${shortValue(c.before, 2000)} → ${shortValue(c.after, 2000)}`}>
+          <code>{c.path.replace(/^config\./, "")}</code>: <s>{shortValue(c.before, 40)}</s> → {shortValue(c.after, 40)}
+        </li>
+      ))}
+      {changes.length > 8 && <li>and {changes.length - 8} more</li>}
+    </ul>
+  );
+}
+
+/** A proposed file: a new one whole, a changed one as the lines it removes and adds. */
+function FilePreview({ before, content }: { before: string | null; content: string }) {
+  const lines = before == null ? null : lineDiff(before, content);
+  return (
+    <details className="file-preview">
+      <summary className="small">{lines ? "Show the changes" : "Show the code"}</summary>
+      {lines
+        ? <pre className="json small file-diff">{lines.map((l, i) => (
+            <span key={i} className={l.kind === "+" ? "diff-add" : l.kind === "-" ? "diff-del" : undefined}>{l.kind} {l.text}{"\n"}</span>
+          ))}</pre>
+        : <pre className="json small">{content}</pre>}
+    </details>
   );
 }
 
