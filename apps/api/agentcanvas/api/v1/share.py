@@ -13,6 +13,8 @@ with the deployment's key, plus a per-client-address limit on each link; their e
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
@@ -179,6 +181,22 @@ class ShareInfo(BaseModel):
 
 
 MAX_VISITOR_FILES = 30  # files one visitor keeps on one link
+# Visitors choose their own visitor id, so the limits that hold are per client network and per link (M4/M5):
+SHARE_FILES_PART = 4  # a link's visitors keep at most a quarter of the project's file quota (else SHARE_FILES_MB)
+SHARE_FILES_MB = 256
+CLIENT_FILES_MB = 50  # what one client network keeps on one link
+SHARE_RATE_PART = 2  # a link takes at most half of its deployment's and project's requests a minute
+
+
+def client_network(request: Request) -> str:
+    """Whom a share link's per-client limits count: the caller's IPv4 address, or its IPv6 /64 (one subscriber
+    holds a whole /64, and would otherwise have 2^64 budgets)."""
+    ip = networks.client_ip(request)
+    if ip is None:
+        return "unknown"
+    if isinstance(ip, ipaddress.IPv6Address):
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip)
 
 
 class ShareRunIn(BaseModel):
@@ -201,16 +219,26 @@ class ShareFeedbackIn(FeedbackIn):
     visitor: Visitor
 
 
+def _part(limit: int) -> int:
+    """A share link's part of a limit a minute; 0 (no limit) stays 0."""
+    return max(1, limit // SHARE_RATE_PART) if limit > 0 else 0
+
+
 async def _open(request: Request, session: AsyncSession, token: str, count: bool = True):
     share, dep, wf = await ShareService(session).open(token)
     await networks.check_deployment(request, session, dep.id, "share link")
     if count:  # the deployment's and project's limits, and this link's per-client one (visitor secrets are free)
-        client = request.client.host if request.client else "unknown"
         row = await session.get(WorkflowRow, dep.workflow_id)
         server = request.app.state.settings
         org = await request.app.state.org_settings.for_project(server, row.project_id if row else None)
         per_client = org.rate_limit_per_share_client
-        await count_call(request, session, dep, wf, (f"visitor:{dep.id}:{client}", per_client))
+        per_key = org.rate_limit_by_environment.get(dep.environment, org.rate_limit_per_deployment)
+        project = row.project_id if row else dep.workflow_id
+        await count_call(
+            request, session, dep, wf, (f"visitor:{dep.id}:{client_network(request)}", per_client),
+            # a sub-budget: visitors of the link (anyone) leave the rest for the deployment's own callers (M5)
+            (f"link:{dep.id}", _part(per_key)), (f"link:project:{project}", _part(org.rate_limit_per_project)),
+        )  # fmt: skip
     return share, dep, wf
 
 
@@ -306,9 +334,25 @@ async def share_upload(
     )
     if (kept or 0) >= MAX_VISITOR_FILES:
         raise InvalidInput(f"at most {MAX_VISITOR_FILES} files can be attached on one link")
+    data = await read_upload(file, files)
+    # the client network, by a hash: what it keeps on this link is counted whatever visitor ids it makes up
+    client = "share-client:" + hashlib.sha256(f"{dep.id}:{client_network(request)}".encode()).hexdigest()[:32]
+    shared = select(func.coalesce(func.sum(StoredFile.size), 0)).where(
+        StoredFile.deployment_id == dep.id, StoredFile.source == "share"
+    )
+    link_budget = files.quota_bytes // SHARE_FILES_PART if files.quota_bytes else SHARE_FILES_MB * 1024 * 1024
+    if (await session.scalar(shared) or 0) + len(data) > link_budget:
+        raise InvalidInput(
+            "this link's visitors have attached as many files as it keeps; they are deleted when no conversation "
+            "has used them for the retention time"
+        )
+    if (await session.scalar(shared.where(StoredFile.created_by == client)) or 0) + len(data) > (
+        CLIENT_FILES_MB * 1024 * 1024
+    ):
+        raise InvalidInput(f"at most {CLIENT_FILES_MB} MB of files can be attached on one link from one network")
     row = await files.add(
-        await _project_of(session, dep), file.filename, await read_upload(file, files), source="share",
-        deployment_id=dep.id, visitor_hash=who, accept=shape.accept,
+        await _project_of(session, dep), file.filename, data, source="share", deployment_id=dep.id,
+        visitor_hash=who, accept=shape.accept, created_by=client,
     )  # fmt: skip
     return file_out(row)
 

@@ -171,13 +171,41 @@ async def test_settings_validation_and_roles(api_client, app):
 
 
 async def test_share_calls_count_against_the_deployment_limit(api_client, limits):  # noqa: F811
-    limits.rate_limit_per_deployment, limits.rate_limit_per_project = 2, 0
-    _, dep, _ = await publish(api_client)
+    """M5: and a link has half of it, so anonymous visitors cannot take the whole budget of the deployment's own
+    callers (nor of its project's)."""
+    limits.rate_limit_per_deployment, limits.rate_limit_per_project = 4, 0
+    _, dep, key = await publish(api_client)
     token = (await share_on(api_client, dep))["token"]
-    for _ in range(2):
-        assert (await say(api_client, token, "Ada")).status_code == 200
-    refused = await say(api_client, token, "Ada")
-    assert refused.status_code == 429
+    for visitor in (ADA, BO):
+        assert (await say(api_client, token, "Ada", visitor=visitor)).status_code == 200
+    refused = await say(api_client, token, "Ada", visitor="visitor-cy-0123456789ab")
+    assert refused.status_code == 429 and "this link" in refused.text
+    for _ in range(2):  # the deployment's callers still have their half
+        run = await api_client.post(f"/v1/deployments/{dep}/runs/wait", json={"input": {"who": "Cy"}},
+                                    headers=bearer(key))  # fmt: skip
+        assert run.status_code == 200
+    limits.rate_limit_per_deployment, limits.rate_limit_per_project = 0, 4  # the same, for the project's limit
+    _, dep2, key2 = await publish(api_client)
+    token2 = (await share_on(api_client, dep2))["token"]
+    assert [(await say(api_client, token2, "Ada", visitor=v)).status_code for v in (ADA, BO, ADA)] == [200, 200, 429]
+    run = await api_client.post(f"/v1/deployments/{dep2}/runs/wait", json={"input": {"who": "Cy"}},
+                                headers=bearer(key2))  # fmt: skip
+    assert run.status_code == 200
+
+
+def test_a_share_links_client_is_its_ipv4_address_or_its_ipv6_64():
+    """M5: an IPv6 subscriber holds a whole /64; counted per address, each of its 2^64 addresses had a budget."""
+    from starlette.requests import Request
+
+    from agentcanvas.api.v1.share import client_network
+
+    def of(host: str) -> str:
+        return client_network(Request({"type": "http", "client": (host, 1234), "headers": []}))
+
+    assert of("2001:db8:1:2::5") == of("2001:db8:1:2:ffff:ffff:ffff:1") == "2001:db8:1:2::/64"
+    assert of("2001:db8:1:3::5") != of("2001:db8:1:2::5")
+    assert of("203.0.113.7") == "203.0.113.7" != of("203.0.113.8")
+    assert of("::ffff:203.0.113.7") == "203.0.113.7"
 
 
 async def test_a_paused_conversation_waits_for_the_builders_approval(app, api_client):
