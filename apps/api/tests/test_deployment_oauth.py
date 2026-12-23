@@ -382,7 +382,7 @@ def test_the_web_server_passes_the_metadata_path_to_the_api_whole():
 
     template = (ROOT / "infra" / "nginx.conf").read_text()
     block = template.split("location ^~ /.well-known/oauth-protected-resource/ {", 1)[1].split("\n  }", 1)[0]
-    assert "proxy_pass ${API_UPSTREAM};" in block  # no URI: nginx keeps the whole path
+    assert "proxy_pass ${API_UPSTREAM_SCHEME}://agentcanvas_api${API_UPSTREAM_PATH};" in block  # no URI: the whole path
     assert "proxy_set_header X-Forwarded-Prefix /api;" in block
     assert "proxy_set_header X-Forwarded-Proto $forwarded_proto;" in block
 

@@ -465,7 +465,7 @@ credential's kind and first characters (`personal token act_AbCdEf`, as the app 
 
 ## Observability
 
-- **Health:** `/healthz` (process up) and `/readyz` (database and run store reachable).
+- **Health:** `/healthz` (process up) and `/readyz` (database and run store reachable, workspaces volume writable; `?verbose=1` lists each check, the sandbox service's included).
 - **Version:** which release and commit a server runs: `GET /v1/version` (signed in; Settings › You › About shows
   it), the `agentcanvas_build_info{version,commit}` metric, the `api.started` log line, and the images' labels
   (`docker inspect --format '{{json .Config.Labels}}' <image>`). The commit is known when the image was built with

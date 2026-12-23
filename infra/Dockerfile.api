@@ -168,8 +168,11 @@ ENV PATH=/app/.venv/bin:/opt/mastra/bin:$PATH \
     FORWARDED_ALLOW_IPS=127.0.0.1
 USER 10001
 EXPOSE 8000
-HEALTHCHECK --interval=15s --timeout=3s --start-period=20s \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)" || exit 1
+# ready, not only alive: the database, the run store and the workspaces volume answer (GET /readyz), so Compose's
+# `depends_on: service_healthy` and `up --wait` wait for them. The sandbox and egress services run from this image too,
+# with health checks of their own in the compose files
+HEALTHCHECK --interval=15s --timeout=8s --start-period=20s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=7)" || exit 1
 # --timeout-graceful-shutdown: SIGTERM lets open streams finish for up to 30 s while the runs drain (the orchestrator
 # waits longer: agentcanvas/api/shutdown.py has the budget)
 CMD ["uvicorn", "agentcanvas.api.main:app", "--host", "0.0.0.0", "--port", "8000", \

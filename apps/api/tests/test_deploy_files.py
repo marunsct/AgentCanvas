@@ -872,3 +872,56 @@ def test_make_docker_up_takes_the_frameworks_from_the_local_settings(tmp_path, g
     assert done.returncode == 0, done.stderr
     assert f'FRAMEWORKS="{frameworks}"' in done.stdout and f"WITH_MASTRA={mastra}" in done.stdout
     assert "port web 8080" in done.stdout  # the address it prints is the port Docker published
+
+
+def api_upstream(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """The web image's start-up step that splits API_UPSTREAM for nginx's upstream block, and what it exports."""
+    script = ROOT / "infra" / "web" / "18-api-upstream.envsh"
+    names = "API_UPSTREAM_SCHEME API_UPSTREAM_SERVER API_UPSTREAM_PATH API_UPSTREAM_RESOLVE API_RESOLVER_DIRECTIVE"
+    show = " ".join(f'"${n}"' for n in names.split())
+    return subprocess.run(
+        ["sh", "-c", f'. "{script}" && printf "%s|" {show}'],
+        capture_output=True, text=True, timeout=10, check=False,
+        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")} | env,
+    )  # fmt: skip
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+@pytest.mark.parametrize(
+    ("env", "exported"),
+    [
+        ({"API_UPSTREAM": "http://api:8000", "API_RESOLVER": "127.0.0.11"},
+         "http|api:8000|| resolve|resolver 127.0.0.11 valid=10s ipv6=off;|"),
+        ({"API_UPSTREAM": "http://api:8000", "API_RESOLVER": "off"}, "http|api:8000||||"),
+        ({"API_UPSTREAM": "https://api.internal/prefix/", "API_RESOLVER": "off"}, "https|api.internal:443|/prefix|||"),
+        ({"API_UPSTREAM": "http://[fd00::5]:8000", "API_RESOLVER": "off"}, "http|[fd00::5]:8000||||"),
+        ({"API_UPSTREAM": "http://agentcanvas-api.default.svc:80", "API_RESOLVER": "off"},
+         "http|agentcanvas-api.default.svc:80||||"),
+    ],
+)  # fmt: skip
+def test_the_web_image_reaches_the_api_through_an_upstream_that_compose_re_resolves(env, exported):
+    """nginx kept the API's address from its own start: an API container recreated on its own (a new image, a changed
+    setting) got a new address, and every request answered 502 until the web container was restarted too. Under
+    Docker's DNS the upstream is looked up again every 10 s; elsewhere (Kubernetes Services) once, as before."""
+    done = api_upstream(env)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == exported
+    template = (ROOT / "infra" / "nginx.conf").read_text()
+    assert "${API_UPSTREAM}" not in template and template.count("${API_UPSTREAM_SCHEME}://agentcanvas_api") == 3
+    assert "server ${API_UPSTREAM_SERVER}${API_UPSTREAM_RESOLVE};" in template and "zone agentcanvas_api" in template
+    docker = (ROOT / "infra" / "Dockerfile.web").read_text()
+    assert "infra/web/18-api-upstream.envsh /docker-entrypoint.d/18-api-upstream.envsh" in docker
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+@pytest.mark.parametrize("bad", ["api:8000", "ftp://api", "http://api;evil", "http://api:8000/a b", "http://"])
+def test_an_api_upstream_that_is_not_an_address_stops_the_web_image(bad):
+    done = api_upstream({"API_UPSTREAM": bad, "API_RESOLVER": "off"})
+    assert done.returncode != 0 and "API_UPSTREAM" in done.stderr
+
+
+def test_compose_waits_for_the_api_to_be_ready_not_only_alive():
+    """The API image's health check is what Compose's `depends_on: service_healthy` and `up --wait` use."""
+    dockerfile = (ROOT / "infra" / "Dockerfile.api").read_text()
+    check = dockerfile.split("\nHEALTHCHECK ", 1)[1].split("\nCMD [", 1)[0]
+    assert "http://127.0.0.1:8000/readyz" in check and "/healthz" not in check

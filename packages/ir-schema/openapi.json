@@ -20111,8 +20111,20 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s.",
+        "description": "Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the\nworkspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) is checked too but\ndoes not make the server unready: everything but workspace code still works, and taking every replica out of\nthe load balancer for it would stop all of that as well; it is listed in `degraded`. `?verbose=1` lists each\ncheck's result.",
         "operationId": "readyz_readyz_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "verbose",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Verbose",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -20121,6 +20133,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
           },
           "503": {
             "description": "a dependency does not answer"
