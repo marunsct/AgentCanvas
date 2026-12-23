@@ -56,6 +56,9 @@ export async function authFetch(url: string, init: RequestInit = {}): Promise<Re
 /** How long a plain (non-streaming) call may take before the page stops waiting: a server that never answers must
  * end in an error the person can see, not a spinner for ever. Exports and uploads can be slow, hence generous. */
 export const REQUEST_TIMEOUT_MS = 120_000;
+/** For calls that read a lot before they answer (knowledge uploads, web pages and sitemaps: extracting, splitting and
+ * embedding every document): `timeoutMs` for them. */
+export const SLOW_REQUEST_TIMEOUT_MS = 10 * 60_000;
 
 export async function apiFetch<T>(
   path: string, init: RequestInit & { version?: number; json?: unknown; timeoutMs?: number } = {},

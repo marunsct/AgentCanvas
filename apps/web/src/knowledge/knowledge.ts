@@ -77,3 +77,14 @@ export function crawlSummary(last: Crawl): string {
   const failed = last.failed.length;
   return `${parts.join(", ")}${failed ? `; ${failed} page${failed === 1 ? "" : "s"} failed` : ""}`;
 }
+
+/** What a mutation of the page looks like to `latestFailure`: react-query's own fields. */
+export interface Attempt { isError: boolean; isSuccess: boolean; submittedAt: number; error: unknown }
+
+/** The error to show: the newest failure among the page's actions, unless an action that started later succeeded —
+ * one failed upload must not stay on screen after the next page or file goes in. */
+export function latestFailure(attempts: Attempt[]): unknown {
+  const lastOk = Math.max(0, ...attempts.filter((a) => a.isSuccess).map((a) => a.submittedAt));
+  const failed = attempts.filter((a) => a.isError && a.submittedAt > lastOk).sort((a, b) => b.submittedAt - a.submittedAt);
+  return failed[0]?.error ?? null;
+}
