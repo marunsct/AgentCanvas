@@ -16,20 +16,24 @@ whole catalogue.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
+import time
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import cloudmodels
 from agentcanvas.api.deps import get_session
+from agentcanvas.api.v1 import setup
 from agentcanvas.api.v1.setup import list_server_models
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.registry import ProviderInfo, Registry, default_registry, installed_providers
 from agentcanvas.services import model_defaults
+from agentcanvas.services.secrets import redact
 
 router = APIRouter(tags=["catalog"])
 LOCAL_LIST_TIMEOUT_S = 3.0  # a local model server that does not answer this fast is left out
@@ -161,3 +165,133 @@ async def embedding_models(
     """The embedding models a knowledge base can use here (chat models cannot embed, so they are left out)."""
     settings = (await ProjectRepo(session).require(project_id)).settings or {}
     return await ready_embedding_models(request, project_id, settings)
+
+
+# ---------------------------------------------------------------------------------------------- model health ----
+# "Can this model answer here?", for the project's model on Home and in Settings > Models, and for a model block. A
+# hosted model is ready when its provider's key is set (no call is made: a call costs money); a model in your own
+# cloud account when it has credentials and a region; a local or OpenAI-compatible server when it answers its model
+# list. Only that list is asked, never a completion: a local server busy with queued requests still answers it, and
+# a slow answer is not a failure. Answers are kept a short while, so pages that ask often do not ask the server.
+
+HealthStatus = Literal["ready", "no_key", "unreachable", "unknown", "not_set"]
+HEALTH_TTL_S = 30.0
+HEALTH_LIST_TIMEOUT_S = 5.0
+_health: dict[tuple[str, ...], tuple[float, ModelHealth]] = {}
+
+
+class ModelHealth(BaseModel):
+    model: str | None = Field(default=None, description="provider:model; None when the project has no model yet")
+    status: HealthStatus
+    detail: str = Field(description="why, in a sentence: the key looked for, the server asked, what it said")
+    provider: str | None = Field(default=None, description="the provider's name, e.g. LM Studio (local)")
+    local: bool = False
+    base_url: str | None = Field(default=None, description="the server asked (local and OpenAI-compatible models)")
+
+
+class ModelTestIn(BaseModel):
+    model: str = Field(pattern=r"^[a-z0-9_\-]+:.+$", max_length=300)
+    base_url: str | None = Field(None, max_length=500)
+    api_key: dict[str, str] | None = Field(None, description='{"$secret": NAME}: the key the block names')
+
+
+async def model_health(
+    request: Request,
+    project_id: str,
+    model: str | None,
+    base_url: str | None = None,
+    own_key: bool = False,
+) -> ModelHealth:
+    """Whether `model` can answer in this project now (see above). `base_url`: the provider's own address or the one
+    saved with the project's model, where its stored key may go. `own_key`: the block names a key of its own."""
+    if not model:
+        return ModelHealth(status="not_set", detail="no model is chosen for this project yet")
+    p = default_registry().provider(model.partition(":")[0])
+    if p is None:
+        return ModelHealth(model=model, status="unknown", detail=f"'{model.partition(':')[0]}' is not a known provider")
+    out = ModelHealth(model=model, status="unknown", detail="", provider=p.label, local=p.local)
+    installed = next((x for x in installed_providers() if x.id == p.id), p)
+    if not installed.installed:
+        return out.model_copy(update={"detail": f"{p.label} is not installed on this server ({p.package})"})
+    if getattr(request.app.state, "demo_models", False):
+        return out.model_copy(update={"status": "ready", "detail": "the demo server answers every model"})
+    secrets = request.app.state.projects.secrets.get(project_id, {})
+    hosted = request.app.state.settings.edition == "hosted"
+    if cloudmodels.cloud_of(model):
+        problem = cloudmodels.credentials_problem(model, secrets, hosted=hosted)
+        problem = problem or cloudmodels.region_problem(model, {})
+        detail = problem or "credentials and a region are set"
+        return out.model_copy(update={"status": "no_key" if problem else "ready", "detail": detail})
+    if p.key_env and not (p.local or p.base_url_required):
+        if own_key or _has_key(p, secrets):
+            detail = "the block's own key" if own_key else f"{p.key_env} is set"
+            return out.model_copy(update={"status": "ready", "detail": detail})
+        detail = f"{p.key_env} is not set: add it in Settings > Secrets"
+        return out.model_copy(update={"status": "no_key", "detail": detail})
+    base = (base_url or "").strip() or installed.base_url
+    if not base:
+        return out.model_copy(update={"status": "unknown", "detail": f"{p.label} needs a base URL"})
+    name = p.optional_key_env or (setup.COMPATIBLE_KEY if p.base_url_required else None)
+    key = (secrets.get(name) or os.environ.get(name)) if name else None
+    cache = (project_id, model, base, hashlib.sha256((key or "").encode()).hexdigest()[:12])
+    now = time.monotonic()
+    if (hit := _health.get(cache)) and now - hit[0] < HEALTH_TTL_S:
+        return hit[1]
+    found = await list_server_models(request, installed, base, key, timeout=HEALTH_LIST_TIMEOUT_S)
+    wanted = model.partition(":")[2]
+    if not found.ok:
+        status, detail = "unreachable", f"{base} does not answer: {found.error}"
+    elif found.models and wanted not in found.models:
+        listed = ", ".join(found.models[:5]) + ("…" if len(found.models) > 5 else "")
+        status, detail = "unknown", f"the server answers but does not list '{wanted}' (it has {listed})"
+    else:
+        status, detail = "ready", f"the server at {base} answers"
+    result = out.model_copy(update={"status": status, "base_url": base, "detail": detail})
+    _health[cache] = (now, result)
+    while len(_health) > 500:  # projects by models asked: bounded
+        _health.pop(next(iter(_health)))
+    return result
+
+
+@router.get("/projects/{project_id}/model-health", response_model=ModelHealth)
+async def project_model_health(
+    project_id: str,
+    request: Request,
+    model: str | None = Query(None, max_length=300, description="another model than the project's"),
+    session: AsyncSession = Depends(get_session),
+) -> ModelHealth:
+    """Whether the project's model (or `model`, at its provider's own address or the project model's) can answer
+    here now: ready, no_key, unreachable, unknown or not_set. A block's own address is tried with Test connection."""
+    project = await ProjectRepo(session).require(project_id)
+    default = (project.settings or {}).get("default_model") or {}
+    model = model or default.get("model")
+    same = model == default.get("model") or str(model).partition(":")[0] == str(default.get("model")).partition(":")[0]
+    return await model_health(request, project_id, model, default.get("base_url") if same else None)
+
+
+@router.post("/projects/{project_id}/model-health/test", response_model=setup.TestOut)
+async def test_model_block(
+    project_id: str, body: ModelTestIn, request: Request, session: AsyncSession = Depends(get_session)
+) -> setup.TestOut:
+    """Test connection on a model block: one short message with the block's model, address and key (a project
+    secret it names), as a run would send it. Nothing is saved. A slow answer from a busy local server is reported
+    as such, not as a failure."""
+    await ProjectRepo(session).require(project_id)
+    projects = request.app.state.projects
+    secrets = projects.secrets.get(project_id, {})
+    config: dict[str, Any] = {k: v for k, v in {"base_url": body.base_url, "api_key": body.api_key}.items() if v}
+    resources = projects.adapter.new_resources(secrets=secrets, resources_class=projects.resources_class)
+    try:
+        reply = await asyncio.wait_for(
+            request.app.state.models.complete(
+                resources, body.model, "You are a connection test.", "Reply with: OK", config=config
+            ),
+            setup.TEST_TIMEOUT_S,
+        )
+    except TimeoutError:
+        return setup.TestOut(ok=False, error=f"no answer within {setup.TEST_TIMEOUT_S} s: a busy local server may "
+                             "still be working through its queue (runs wait for it)")  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - any provider error is the answer to "does this work?"
+        hidden = [v for v in secrets.values() if len(v) >= 6]
+        return setup.TestOut(ok=False, error=redact(f"{type(exc).__name__}: {exc}", hidden)[:300])
+    return setup.TestOut(ok=True, reply=reply[:200])

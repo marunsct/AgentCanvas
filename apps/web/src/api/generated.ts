@@ -2159,6 +2159,24 @@ export type Purpose = string;
  * every purpose: its model and where it comes from
  */
 export type Resolved = Resolved1[];
+/**
+ * the server asked (local and OpenAI-compatible models)
+ */
+export type BaseUrl3 = string | null;
+/**
+ * why, in a sentence: the key looked for, the server asked, what it said
+ */
+export type Detail6 = string;
+export type Local2 = boolean;
+/**
+ * provider:model; None when the project has no model yet
+ */
+export type Model10 = string | null;
+/**
+ * the provider's name, e.g. LM Studio (local)
+ */
+export type Provider1 = string | null;
+export type Status15 = "ready" | "no_key" | "unreachable" | "unknown" | "not_set";
 export type ContextWindow = number | null;
 export type Id56 = string;
 export type Label16 = string;
@@ -2169,7 +2187,7 @@ export type PriceInAbovePerMtok = number | null;
 export type PriceInPerMtok = number | null;
 export type PriceOutAbovePerMtok = number | null;
 export type PriceOutPerMtok = number | null;
-export type Provider1 = string;
+export type Provider2 = string;
 export type Reasoning = boolean;
 export type Retires = string | null;
 export type Sampling1 = boolean;
@@ -2181,11 +2199,19 @@ export type Vision = boolean;
  */
 export type Id57 = string;
 export type Label17 = string;
-export type Local2 = boolean;
+export type Local3 = boolean;
 /**
  * the provider's name, e.g. LM Studio (local)
  */
-export type Provider2 = string;
+export type Provider3 = string;
+/**
+ * {"$secret": NAME}: the key the block names
+ */
+export type ApiKey5 = {
+  [k: string]: string;
+} | null;
+export type BaseUrl4 = string | null;
+export type Model11 = string;
 /**
  * the model server's address when the block sets one
  */
@@ -2197,8 +2223,8 @@ export type Block = string;
 /**
  * provider:model
  */
-export type Model10 = string;
-export type Provider3 = string;
+export type Model12 = string;
+export type Provider4 = string;
 export type ProviderLabel = string;
 export type Role8 = "model" | "backup" | "cheapest of" | "project default";
 /**
@@ -2619,7 +2645,7 @@ export type Scopes2 = string[];
 export type Calls = ToolCall2[] | null;
 export type Error8 = string | null;
 export type ExpectedTrajectory = (string | ToolCall2)[] | null;
-export type Status15 = string;
+export type Status16 = string;
 /**
  * tool calls the run made, in order
  */
@@ -3054,19 +3080,19 @@ export type Files5 = number[] | null;
  * accepted: add the proposal's notes to the project's Copilot notes
  */
 export type Notes2 = boolean;
-export type Status16 = "accepted" | "rejected";
+export type Status17 = "accepted" | "rejected";
 /**
  * accepted: the indices of the tests to save; null = all
  */
 export type Tests1 = number[] | null;
-export type BaseUrl3 = string | null;
+export type BaseUrl5 = string | null;
 export type BaseUrlRequired = boolean;
 export type Example2 = string;
 export type Id62 = string;
 export type Installed1 = boolean;
 export type KeyEnv = string | null;
 export type Label20 = string;
-export type Local3 = boolean;
+export type Local4 = boolean;
 export type Module = string;
 export type Notes3 = string;
 export type OptionalKeyEnv = string | null;
@@ -3080,7 +3106,7 @@ export type OverrideReason = string | null;
 /**
  * shown once: when the deployment is created, or published again after an unpublish
  */
-export type ApiKey5 = string | null;
+export type ApiKey6 = string | null;
 export type Checklist = Check[];
 /**
  * replace the draft even though it changed since the last sync
@@ -3654,7 +3680,7 @@ export type Interruptid = string;
 export type Metadata14 = {
   [k: string]: unknown;
 } | null;
-export type Status17 = "resolved" | "cancelled";
+export type Status18 = "resolved" | "cancelled";
 export type DryRun1 = boolean;
 /**
  * the pause this answers (an id from the run's interrupts); may be left out only while one waits
@@ -3739,7 +3765,7 @@ export type Answer = string;
  */
 export type CostUsd6 = number | null;
 export type Error10 = string | null;
-export type Model11 = string;
+export type Model13 = string;
 /**
  * the runs its searches returned, in the order they were found
  */
@@ -3764,7 +3790,7 @@ export type NextAt = string | null;
 /**
  * pending, delivered or failed (given up after its last attempt)
  */
-export type Status18 = string;
+export type Status19 = string;
 export type Url3 = string;
 export type CreatedAt32 = string | null;
 /**
@@ -3797,7 +3823,7 @@ export type Mode3 = string;
  */
 export type Queued = boolean;
 export type StartedAt2 = string;
-export type Status19 = string;
+export type Status20 = string;
 export type ThreadId11 = string;
 export type TokensIn1 = number;
 export type TokensOut1 = number;
@@ -3827,7 +3853,7 @@ export type Indexed = number;
 /**
  * the embedding model that ranked them
  */
-export type Model12 = string;
+export type Model14 = string;
 /**
  * runs indexed with another model or not yet: reindex to include them
  */
@@ -3921,7 +3947,7 @@ export type Name70 = string;
 export type RunId12 = string;
 export type Scores4 = ScoreOut[];
 export type StartedAt3 = string;
-export type Status20 = string;
+export type Status21 = string;
 export type ThreadId14 = string;
 /**
  * 0-1 in every mode (see the guide)
@@ -3949,9 +3975,9 @@ export type Name71 = string;
 /**
  * used for this request only; omit to use the saved key
  */
-export type ApiKey6 = string | null;
-export type BaseUrl4 = string | null;
-export type Provider4 = string;
+export type ApiKey7 = string | null;
+export type BaseUrl6 = string | null;
+export type Provider5 = string;
 export type Error14 = string | null;
 /**
  * model names, without the provider prefix
@@ -3968,19 +3994,19 @@ export type Value10 = string;
 /**
  * {"$secret": NAME}
  */
-export type ApiKey7 = {
+export type ApiKey8 = {
   [k: string]: string;
 } | null;
 /**
  * split mode: a cheaper model for Ask-mode questions
  */
 export type AskModel1 = string | null;
-export type BaseUrl5 = string | null;
+export type BaseUrl7 = string | null;
 export type Enabled10 = boolean;
 /**
  * provider:model when separate
  */
-export type Model13 = string | null;
+export type Model15 = string | null;
 /**
  * project conventions the Copilot always reads
  */
@@ -3997,12 +4023,12 @@ export type TokenCap2 = number;
 /**
  * stored as a project secret; omit to keep
  */
-export type ApiKey8 = string | null;
-export type BaseUrl6 = string | null;
+export type ApiKey9 = string | null;
+export type BaseUrl8 = string | null;
 /**
  * provider:model, e.g. ollama:llama3.3
  */
-export type Model14 = string;
+export type Model16 = string;
 export type Done1 = boolean;
 /**
  * the project secret the default model's key is read from
@@ -4402,7 +4428,7 @@ export type LastError2 = string | null;
 export type LastRunId = string | null;
 export type LastStartedAt = string | null;
 export type Runs14 = number;
-export type Status21 = string;
+export type Status22 = string;
 export type Title9 = string | null;
 export type Tokens5 = number;
 export type UpdatedAt14 = string;
@@ -4415,7 +4441,7 @@ export type Children = TrajectoryNode[];
 /**
  * what the row shows when opened: arguments, replies, …
  */
-export type Detail6 = {
+export type Detail7 = {
   [k: string]: unknown;
 } | null;
 export type DurationMs2 = number | null;
@@ -4434,7 +4460,7 @@ export type StartedAt4 = string | null;
 /**
  * steps and runs: running, ok, error, interrupted, success, …
  */
-export type Status22 = string | null;
+export type Status23 = string | null;
 export type Tokens6 = number;
 /**
  * one per run of the conversation, oldest first
@@ -4487,7 +4513,7 @@ export type UserId7 = string;
 /**
  * Phoenix API key, as a secret (optional)
  */
-export type ApiKey9 = {
+export type ApiKey10 = {
   [k: string]: string;
 } | null;
 export type Enabled13 = boolean;
@@ -4585,7 +4611,7 @@ export type IrHash5 = string;
 export type Message16 = string;
 export type Semver3 = string;
 export type WorkspaceCommit2 = string | null;
-export type Model15 = string | null;
+export type Model17 = string | null;
 export type Name84 = string;
 export type SystemPrompt1 = string;
 export type Temperature1 = number | null;
@@ -4772,7 +4798,7 @@ export type Version23 = string | null;
 export type Error16 = string | null;
 export type Ok6 = boolean;
 export type Reply1 = string | null;
-export type Detail7 = string;
+export type Detail8 = string;
 export type Ok7 = boolean;
 
 export interface ApiSchemas {
@@ -4983,9 +5009,11 @@ export interface ApiSchemas {
   MessageIn?: MessageIn;
   ModelDefaultsIn?: ModelDefaultsIn;
   ModelDefaultsOut?: ModelDefaultsOut;
+  ModelHealth?: ModelHealth;
   ModelInfo?: ModelInfo;
   ModelInfoOut?: ModelInfoOut;
   ModelOption?: ModelOption;
+  ModelTestIn?: ModelTestIn;
   ModelUse?: ModelUse;
   NamespaceOut?: NamespaceOut;
   NewScript?: NewScript;
@@ -8294,6 +8322,18 @@ export interface Resolved1 {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ModelHealth".
+ */
+export interface ModelHealth {
+  base_url?: BaseUrl3;
+  detail: Detail6;
+  local?: Local2;
+  model?: Model10;
+  provider?: Provider1;
+  status: Status15;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "ModelInfo".
  */
 export interface ModelInfo {
@@ -8307,7 +8347,7 @@ export interface ModelInfo {
   price_in_per_mtok?: PriceInPerMtok;
   price_out_above_per_mtok?: PriceOutAbovePerMtok;
   price_out_per_mtok?: PriceOutPerMtok;
-  provider: Provider1;
+  provider: Provider2;
   reasoning?: Reasoning;
   retires?: Retires;
   sampling?: Sampling1;
@@ -8322,8 +8362,17 @@ export interface ModelInfo {
 export interface ModelOption {
   id: Id57;
   label: Label17;
-  local?: Local2;
-  provider: Provider2;
+  local?: Local3;
+  provider: Provider3;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ModelTestIn".
+ */
+export interface ModelTestIn {
+  api_key?: ApiKey5;
+  base_url?: BaseUrl4;
+  model: Model11;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -8332,8 +8381,8 @@ export interface ModelOption {
 export interface ModelUse {
   address?: Address;
   block: Block;
-  model: Model10;
-  provider: Provider3;
+  model: Model12;
+  provider: Provider4;
   provider_label: ProviderLabel;
   role?: Role8;
   used_by?: UsedBy;
@@ -8494,7 +8543,7 @@ export interface Observation {
   input?: Input6;
   output?: Output4;
   reference?: Reference4;
-  status?: Status15;
+  status?: Status16;
   trajectory?: Trajectory3;
 }
 export interface Input6 {
@@ -8900,7 +8949,7 @@ export interface ProposalDecision {
   commands?: Commands1;
   files?: Files5;
   notes?: Notes2;
-  status: Status16;
+  status: Status17;
   tests?: Tests1;
 }
 /**
@@ -8910,14 +8959,14 @@ export interface ProposalDecision {
  * via the `definition` "ProviderInfo".
  */
 export interface ProviderInfo {
-  base_url?: BaseUrl3;
+  base_url?: BaseUrl5;
   base_url_required?: BaseUrlRequired;
   example?: Example2;
   id: Id62;
   installed?: Installed1;
   key_env?: KeyEnv;
   label: Label20;
-  local?: Local3;
+  local?: Local4;
   module: Module;
   notes?: Notes3;
   optional_key_env?: OptionalKeyEnv;
@@ -8937,7 +8986,7 @@ export interface PublishIn {
  * via the `definition` "PublishOut".
  */
 export interface PublishOut {
-  api_key?: ApiKey5;
+  api_key?: ApiKey6;
   checklist: Checklist;
   deployment: DeploymentOut;
   /**
@@ -9142,7 +9191,7 @@ export interface ResumeEntry {
   interruptId: Interruptid;
   metadata?: Metadata14;
   payload?: unknown;
-  status: Status17;
+  status: Status18;
   [k: string]: unknown;
 }
 /**
@@ -9295,7 +9344,7 @@ export interface RunAskOut {
   answer: Answer;
   cost_usd?: CostUsd6;
   error?: Error10;
-  model: Model11;
+  model: Model13;
   runs: Runs7;
   searches: Searches;
   usage: Usage3;
@@ -9313,7 +9362,7 @@ export interface RunCallbackOut {
   last_error?: LastError1;
   last_status?: LastStatus;
   next_at?: NextAt;
-  status: Status18;
+  status: Status19;
   url: Url3;
 }
 /**
@@ -9357,7 +9406,7 @@ export interface RunOut {
   mode: Mode3;
   queued?: Queued;
   started_at: StartedAt2;
-  status: Status19;
+  status: Status20;
   thread_id: ThreadId11;
   tokens_in?: TokensIn1;
   tokens_out?: TokensOut1;
@@ -9393,7 +9442,7 @@ export interface Input7 {
 export interface RunSearchResult {
   hits: Hits;
   indexed: Indexed;
-  model: Model12;
+  model: Model14;
   stale: Stale1;
 }
 /**
@@ -9503,7 +9552,7 @@ export interface ScoredRunOut {
   run_id: RunId12;
   scores: Scores4;
   started_at: StartedAt3;
-  status: Status20;
+  status: Status21;
   thread_id: ThreadId14;
 }
 /**
@@ -9558,9 +9607,9 @@ export interface SecretOut {
  * via the `definition` "ServerModelsIn".
  */
 export interface ServerModelsIn {
-  api_key?: ApiKey6;
-  base_url?: BaseUrl4;
-  provider: Provider4;
+  api_key?: ApiKey7;
+  base_url?: BaseUrl6;
+  provider: Provider5;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -9586,11 +9635,11 @@ export interface ServerSetting {
  * via the `definition` "SettingsOut".
  */
 export interface SettingsOut {
-  api_key?: ApiKey7;
+  api_key?: ApiKey8;
   ask_model?: AskModel1;
-  base_url?: BaseUrl5;
+  base_url?: BaseUrl7;
   enabled?: Enabled10;
-  model?: Model13;
+  model?: Model15;
   notes?: Notes4;
   privacy?: Privacy1;
   resolved?: ModelInfoOut | null;
@@ -9602,9 +9651,9 @@ export interface SettingsOut {
  * via the `definition` "SetupIn".
  */
 export interface SetupIn {
-  api_key?: ApiKey8;
-  base_url?: BaseUrl6;
-  model: Model14;
+  api_key?: ApiKey9;
+  base_url?: BaseUrl8;
+  model: Model16;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -10086,7 +10135,7 @@ export interface ThreadOut {
   last_run_id?: LastRunId;
   last_started_at?: LastStartedAt;
   runs?: Runs14;
-  status: Status21;
+  status: Status22;
   title: Title9;
   tokens?: Tokens5;
   updated_at: UpdatedAt14;
@@ -10117,14 +10166,14 @@ export interface ThreadTrajectory {
 export interface TrajectoryNode {
   canvas_node_id?: CanvasNodeId1;
   children?: Children;
-  detail?: Detail6;
+  detail?: Detail7;
   duration_ms?: DurationMs2;
   id: Id80;
   kind: Kind15;
   label: Label24;
   start_ms?: StartMs;
   started_at?: StartedAt4;
-  status?: Status22;
+  status?: Status23;
   tokens?: Tokens6;
 }
 /**
@@ -10176,7 +10225,7 @@ export interface TokenOut {
  * via the `definition` "TraceExport".
  */
 export interface TraceExport {
-  api_key?: ApiKey9;
+  api_key?: ApiKey10;
   enabled?: Enabled13;
   endpoint?: Endpoint2;
   headers?: Headers1;
@@ -10320,7 +10369,7 @@ export interface VersionOut {
  * via the `definition` "WorkflowIn".
  */
 export interface WorkflowIn {
-  model?: Model15;
+  model?: Model17;
   name?: Name84;
   system_prompt?: SystemPrompt1;
   temperature?: Temperature1;
@@ -10429,6 +10478,6 @@ export interface TestOut {
  * via the `definition` "agentcanvas__api__v1__traces__TestOut".
  */
 export interface TestOut1 {
-  detail: Detail7;
+  detail: Detail8;
   ok: Ok7;
 }

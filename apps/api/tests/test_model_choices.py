@@ -88,3 +88,34 @@ def test_an_openai_compatible_server_is_sent_text_not_token_ids(monkeypatch):
     assert made[0][0] == "openai:text-embedding-nomic-embed-text-v1.5"
     assert made[0][1]["check_embedding_ctx_length"] is False  # LM Studio refuses OpenAI's token-id input
     assert "check_embedding_ctx_length" not in made[1][1]  # OpenAI itself keeps it
+
+
+async def test_model_health_says_whether_the_projects_model_can_answer(api_client, servers, monkeypatch):
+    """A keyless default and a dead local server were silent until a run failed."""
+    from agentcanvas.api.v1 import model_choices
+
+    monkeypatch.setattr(model_choices, "_health", {})
+    secrets, seen = servers
+    health = lambda **q: api_client.get(f"{P}/model-health", params=q)  # noqa: E731
+    assert (await health()).json()["status"] == "not_set"
+    r = (await health(model="anthropic:claude-haiku-5-5")).json()
+    assert (r["status"], r["detail"]) == ("no_key", "ANTHROPIC_API_KEY is not set: add it in Settings > Secrets")
+    monkeypatch.setitem(secrets, "ANTHROPIC_API_KEY", "sk-ant-test")
+    assert (await health(model="anthropic:claude-haiku-5-5")).json()["status"] == "ready"  # no call is made
+    r = (await health(model="ollama:qwen3:8b")).json()
+    assert r["status"] == "ready" and r["local"] and r["base_url"] == "http://localhost:11434"
+    asked = len(seen)
+    assert (await health(model="ollama:qwen3:8b")).json()["status"] == "ready" and len(seen) == asked  # kept 30 s
+    assert (await health(model="ollama:llama9")).json()["status"] == "unknown"  # answers, but lacks the model
+    r = (await health(model="vllm:m")).json()
+    assert r["status"] == "unreachable" and "does not answer" in r["detail"]
+    # the project's model, at the address saved with it
+    put = await api_client.put(f"{P}/setup", json={"model": "lmstudio:openai/gpt-oss-20b"})
+    assert put.status_code == 200, put.text
+    r = (await health()).json()
+    assert (r["model"], r["status"]) == ("lmstudio:openai/gpt-oss-20b", "ready")
+
+
+async def test_a_model_block_can_test_its_connection(api_client, servers):
+    r = (await api_client.post(f"{P}/model-health/test", json={"model": "anthropic:claude-haiku-5-5"})).json()
+    assert not r["ok"] and "needs ANTHROPIC_API_KEY: add it in Settings > Secrets" in r["error"]
