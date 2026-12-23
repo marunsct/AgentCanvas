@@ -17,7 +17,6 @@ from agentcanvas.runtime.runner import periods, workflow_spend
 
 # small tables, or parents deleted rarely (a person, a dataset): a scan per deleted row costs nothing there
 SMALL = {
-    ("membership", "user_id"),
     ("personal_token", "user_id"),
     ("scim_group_member", "user_id"),
     ("experiment", "dataset_id"),
@@ -127,3 +126,15 @@ async def test_a_budget_counts_this_months_runs_of_older_conversations(app, api_
         await s.commit()
         today, this_month = await workflow_spend(s, wf)
     assert (today, this_month) == (4, 4)  # th_back's two runs, not th_old's
+
+
+async def test_a_persons_memberships_are_read_through_an_index(app, sqlite_only):
+    """Every signed-in request reads the caller's memberships by user alone; the primary key leads with the
+    organisation, so that read walked the whole table."""
+    from agentcanvas.db.repositories import DEV_USER, UserRepo
+
+    with executed(app) as seen:
+        async with app.state.db.sessionmaker() as s:
+            assert await UserRepo(s).memberships(DEV_USER)
+    [(q, args)] = [(q, a) for q, a in seen if "FROM membership" in q]
+    assert "membership_user_idx (user_id=?)" in await plan(app, q, args)

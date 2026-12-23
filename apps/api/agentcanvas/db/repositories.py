@@ -598,7 +598,9 @@ class WorkflowRepo:
         return row
 
     async def list(self, project_id: str, limit: int, cursor: str | None) -> list[WorkflowRow]:
-        q = select(WorkflowRow).where(WorkflowRow.project_id == project_id)
+        """A page of the project's workflows, without their documents and layouts (the list shows neither)."""
+        q = select(WorkflowRow).options(defer(WorkflowRow.draft_ir), defer(WorkflowRow.layout))
+        q = q.where(WorkflowRow.project_id == project_id)
         if cursor:
             q = q.where(WorkflowRow.id < cursor)
         q = q.order_by(WorkflowRow.id.desc()).limit(limit)
@@ -650,6 +652,8 @@ class WorkflowRepo:
 
 # a run as lists show it: without its recording (every model reply and tool output), context and events (F-2)
 LIGHT_RUN = (defer(Run.recording), defer(Run.context), defer(Run.events))
+# a run as replays and reviews read it: its recording and context, without its events (the Run panel's stream)
+RECORDED_RUN = (defer(Run.events),)
 
 
 async def delete_thread_rows(session: AsyncSession, thread_id: str) -> None:

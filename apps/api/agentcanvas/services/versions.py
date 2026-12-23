@@ -8,6 +8,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from agentcanvas.db.models import AppUser, CopilotConversation, WorkflowRow, WorkflowVersion
 from agentcanvas.db.repositories import WorkflowRepo
@@ -18,6 +19,8 @@ from agentcanvas.ir.models import Workflow
 
 Bump = Literal["major", "minor", "patch"]
 FIRST = "1.0.0"
+# a version as lists show it: without the workflow document and layout it snapshots
+LIGHT_VERSION = (defer(WorkflowVersion.ir), defer(WorkflowVersion.layout))
 
 
 def next_semver(latest: str | None, bump: Bump) -> str:
@@ -36,10 +39,14 @@ class VersionService:
         self.s = session
         self.workflows = WorkflowRepo(session)
 
-    async def list(self, wf_id: str) -> list[WorkflowVersion]:
+    async def list(self, wf_id: str, limit: int | None = None, before: str | None = None) -> list[WorkflowVersion]:
+        """Newest first, without each version's IR and layout (the list shows neither); a page of `limit` older
+        than the version `before` when asked."""
         await self.workflows.require(wf_id)
-        q = select(WorkflowVersion).where(WorkflowVersion.workflow_id == wf_id).order_by(WorkflowVersion.id.desc())
-        return list((await self.s.scalars(q)).all())
+        q = select(WorkflowVersion).options(*LIGHT_VERSION).where(WorkflowVersion.workflow_id == wf_id)
+        if before is not None:
+            q = q.where(WorkflowVersion.id < before)
+        return list((await self.s.scalars(q.order_by(WorkflowVersion.id.desc()).limit(limit))).all())
 
     async def latest(self, wf_id: str) -> WorkflowVersion | None:
         q = (

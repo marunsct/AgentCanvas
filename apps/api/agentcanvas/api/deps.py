@@ -5,23 +5,22 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
 from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.db import rls
-from agentcanvas.db.models import Organization
 from agentcanvas.db.repositories import DEV_ORG, DEV_USER, ScopeRepo, UserRepo
 from agentcanvas.db.session import Database
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, PreconditionRequired, Unauthorized
 from agentcanvas.log import get_logger
 from agentcanvas.security.auth import Authenticator
-from agentcanvas.services import matura, mfa, networks, offboarding, sso_groups, tokens
+from agentcanvas.services import auth_cache, matura, mfa, networks, offboarding, sso_groups, tokens
 from agentcanvas.services import project_access as project_access_
 from agentcanvas.settings import Settings
 
@@ -99,17 +98,34 @@ async def current_user(
     (`WHILE_DELETING`).
     """
     user = await _signed_in(request, credentials, org, session)
-    own = await session.scalar(select(Organization.settings).where(Organization.id == user.org_id))
+    own, state = await org_state(request, session, user.org_id)
     networks.check(request, user.org_id, own, "API token" if user.token_id else "sign-in")
     if user.claims is not None:  # the organisation may require multi-factor sign-in (services/mfa.py)
         mfa.check_org(request.app.state.settings, own, user.claims)
-    state = await offboarding.closed(session, user.org_id)
     if state is not None:
         route = getattr(request.scope.get("route"), "path", request.url.path).removeprefix("/v1")
         deleting = state.deleted_at is None and state.by_matura is None  # what an admin may still do is only then
         if not deleting or user.role != "admin" or (request.method, route) not in WHILE_DELETING:
             raise offboarding.refusal(state)
     return user
+
+
+async def org_state(
+    request: Request, session: AsyncSession, org_id: str
+) -> tuple[dict[str, Any] | None, offboarding.Closed | None]:
+    """The organisation's settings and why it refuses access (None when open): read once per request, and kept
+    for a few seconds (`services/auth_cache.py`)."""
+    found = getattr(request.state, "org_state", None)
+    if found is not None and found[0] == org_id:
+        return found[1]
+    cache = auth_cache.of(request.app.state)
+    state = cache.get("org", org_id)
+    if state is None:
+        read_at = cache.generation
+        state = await offboarding.state(session, org_id)
+        cache.put("org", org_id, state, read_at)
+    request.state.org_state = (org_id, state)
+    return state
 
 
 # what an admin of an organisation being deleted may still do: see who they are, read, take back or carry out the
@@ -130,7 +146,7 @@ async def _signed_in(
 ) -> CurrentUser:
     settings: Settings = request.app.state.settings
     if credentials is not None and tokens.is_personal(credentials.credentials):
-        caller = await tokens.TokenService(session).authenticate(credentials.credentials)
+        caller = await _token_caller(request, session, credentials.credentials)
         if org and org != caller.org_id:
             raise Forbidden(f"this API token acts in organisation '{caller.org_id}' only")
         if settings.auth_mode == "matura":
@@ -154,6 +170,33 @@ async def _signed_in(
         return CurrentUser(
             id=uid, org_id=org_id, role=role, email=email, memberships=memberships, claims=identity.claims
         )
+    cache = auth_cache.of(request.app.state)
+    key = (auth_cache.token_key(credentials.credentials), org)
+    if (known := cache.get("sign_in", key)) is not None:
+        return replace(known, memberships=dict(known.memberships), claims=identity.claims)
+    read_at = cache.generation
+    user = await _provisioned(request, session, identity, org)
+    cache.put("sign_in", key, replace(user, claims=None), read_at)
+    return user
+
+
+async def _token_caller(request: Request, session: AsyncSession, token: str) -> tokens.TokenCaller:
+    """Who a personal API token acts as, kept for a few seconds (`services/auth_cache.py`); its expiry is checked
+    every time."""
+    cache = auth_cache.of(request.app.state)
+    key = auth_cache.token_key(token)
+    known: tokens.TokenCaller | None = cache.get("token", key)
+    if known is not None and (known.expires_at is None or known.expires_at > datetime.now(UTC)):
+        return known
+    read_at = cache.generation
+    caller = await tokens.TokenService(session).authenticate(token)
+    cache.put("token", key, caller, read_at)
+    return caller
+
+
+async def _provisioned(request: Request, session: AsyncSession, identity: Any, org: str | None) -> CurrentUser:
+    """The OIDC caller from the database: provisioned on first sign-in, roles from the provider's groups."""
+    settings: Settings = request.app.state.settings
     repo = UserRepo(session)
     # only a verified email is stored: invitations and the admin bootstrap match people by it
     email = identity.email if identity.email_verified else ""
@@ -222,12 +265,21 @@ SCOPED_PARAMS = {
 
 
 async def project_access(request: Request, session: AsyncSession, user: CurrentUser) -> project_access_.Access:
-    """The caller's access to the organisation's projects, looked up once per request."""
+    """The caller's access to the organisation's projects, looked up once per request and kept for a few seconds
+    (`services/auth_cache.py`)."""
     found = getattr(request.state, "project_access", None)
     if found is None:
-        found = request.state.project_access = await project_access_.load(
-            session, user.org_id, user.id, user.member_role, user.token_role
-        )
+        cache = auth_cache.of(request.app.state)
+        key = (user.org_id, user.id, user.member_role, user.token_role)
+        found = cache.get("access", key)
+        if found is None:
+            read_at = cache.generation
+            own, _ = await org_state(request, session, user.org_id)
+            found = await project_access_.load(
+                session, user.org_id, user.id, user.member_role, user.token_role, private=project_access_.private(own)
+            )
+            cache.put("access", key, found, read_at)
+        request.state.project_access = found
     return found
 
 

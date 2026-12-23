@@ -375,7 +375,7 @@ async def start_run(
 
 @router.get("/runs/{run_id}", response_model=RunOut)
 async def get_run(run_id: str, session: AsyncSession = Depends(get_session)) -> RunOut:
-    run = await session.get(Run, run_id)
+    run = await session.get(Run, run_id, options=LIGHT_RUN)
     if run is None:
         raise NotFound(f"run '{run_id}' not found")
     out = _run_out(run)

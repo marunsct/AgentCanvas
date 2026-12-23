@@ -157,3 +157,47 @@ def test_a_failed_run_keeps_only_its_input():
     assert _recording(h, "error") == {"input": {"who": "Ada"}, "status": "error"}  # type: ignore[arg-type]
     assert _recording(h, "cancelled") is None  # type: ignore[arg-type]
     assert _recording(SimpleNamespace(input=None, events=[]), "error") is None  # type: ignore[arg-type]
+
+
+def test_a_recording_too_big_to_keep_drops_its_replies_then_its_output_and_says_so(monkeypatch):
+    """A run's recording had no limit: a long agent with big tool answers wrote megabytes onto its row."""
+    from types import SimpleNamespace
+
+    from agentcanvas.runtime import runner
+    from agentcanvas.runtime.runner import _recording
+
+    monkeypatch.setattr(runner, "RECORDING_BYTES", 1024 * 1024)
+    reply = {"type": "CUSTOM", "name": "ac.model_reply", "value": {"resource": "m", "reply": "x" * 300_000}}
+    done = {"type": "RUN_FINISHED", "output": {"answer": "ok"}}
+    small = _recording(SimpleNamespace(input={"q": "hi"}, events=[reply, done], held=[]), "success")  # type: ignore[arg-type]
+    assert small is not None and small["mocks"] == {"m": ["x" * 300_000]} and "truncated" not in small
+    big = SimpleNamespace(input={"q": "hi"}, events=[reply] * 4 + [done], held=[])
+    rec = _recording(big, "success")  # type: ignore[arg-type]
+    assert rec is not None and rec["mocks"] == {} and rec["output"] == {"answer": "ok"} and rec["input"] == {"q": "hi"}
+    assert "cannot be replayed" in rec["truncated"] and "1 MB" in rec["truncated"]
+    huge = SimpleNamespace(input={"q": "hi"}, events=[{**done, "output": {"answer": "y" * 2_000_000}}], held=[])
+    rec = _recording(huge, "success")  # type: ignore[arg-type]
+    assert rec is not None and rec["output"] == {} and rec["truncated"].endswith("nor was its output")
+
+
+async def test_a_run_whose_replies_were_not_kept_does_not_become_a_test_case(app, api_client):
+    from sqlalchemy import update
+    from test_runs_v1 import triage_resources
+    from test_versions import new_triage
+
+    from agentcanvas.db.models import Run
+
+    app.state.resources_factory = triage_resources()
+    wf = await new_triage(api_client)
+    await api_client.post(f"/v1/workflows/{wf['id']}/runs/stream",
+                          json={"input": {"ticket": "Invoice?"}, "thread_id": "th_big"})  # fmt: skip
+    [run] = (await api_client.get("/v1/threads/th_big/runs")).json()
+    note = "the recording was 9.0 MB, over 8 MB: its model replies and tool outputs were not kept"
+    async with app.state.db.sessionmaker() as s:
+        rec = (await s.get(Run, run["id"])).recording  # type: ignore[union-attr]
+        await s.execute(
+            update(Run).where(Run.id == run["id"]).values(recording={**rec, "mocks": {}, "truncated": note})
+        )
+        await s.commit()
+    r = await api_client.post(f"/v1/runs/{run['id']}/test-case", json={"name": "big"})
+    assert r.status_code == 422 and "were not kept" in r.json()["detail"], r.text

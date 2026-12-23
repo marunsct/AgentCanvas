@@ -245,3 +245,23 @@ async def test_a_long_runs_large_step_outputs_are_trimmed_too_and_each_event_is_
     assert first["trimmed"] and first["task_id"] == "t0" and len(first["output"]["text"]) < 300
     assert all(e["output"]["text"] == "y" * 2000 for e in h.events[-100:])  # the newest stay whole
     assert len(seen) == len(set(seen))  # no event shrunk (or looked at) twice
+
+
+async def test_an_event_is_written_out_once_to_be_masked_and_counted(app, monkeypatch):
+    """Each event of a run was turned into JSON text to look for secrets, then again to count its size."""
+    import json as json_module
+
+    from agentcanvas.runtime import runner as runner_module
+    from agentcanvas.services.secrets import sizing_masker
+
+    hide = sizing_masker(["sk-secret-value"])
+    event = {"type": "TEXT_MESSAGE_CONTENT", "delta": "the key is sk-secret-value"}
+    masked, size = hide(event)
+    assert masked["delta"] == "the key is ***" and size == len(json_module.dumps(event))
+    plain, size = sizing_masker([])({"type": "STEP_STARTED"})
+    assert plain == {"type": "STEP_STARTED"} and size == len('{"type": "STEP_STARTED"}')
+    h = runner_module.RunHandle(run_id="run_sized", thread_id="th_sized", workflow_id="wf")
+    dumps, real = [], json_module.dumps
+    monkeypatch.setattr(runner_module.json, "dumps", lambda *a, **kw: dumps.append(a) or real(*a, **kw))
+    await app.state.runner._emit(h, masked, size)
+    assert dumps == [] and h.size == size + runner_module.SEQ_BYTES

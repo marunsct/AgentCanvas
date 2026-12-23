@@ -114,7 +114,10 @@ class AppUser(Base):
 
 class Membership(Base):
     __tablename__ = "membership"
-    __table_args__ = (CheckConstraint("role IN ('admin','builder','reviewer','viewer')", name="membership_role"),)
+    __table_args__ = (
+        CheckConstraint("role IN ('admin','builder','reviewer','viewer')", name="membership_role"),
+        Index("membership_user_idx", "user_id"),  # a person's memberships, read on every signed-in request
+    )
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True)
     role: Mapped[str] = mapped_column(Text)

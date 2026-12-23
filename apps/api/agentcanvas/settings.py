@@ -187,8 +187,9 @@ class Settings(BaseSettings):
     # project's limits, so one anonymous visitor cannot use up a deployment's whole budget
     rate_limit_per_share_client: int = 30
     # runs in flight at once in one organisation, across every server; past it a run waits in the organisation's
-    # queue (highest priority, then oldest, first). 0 = no limit. An organisation may set a lower one.
-    max_concurrent_runs: int = Field(default=0, ge=0)
+    # queue (highest priority, then oldest, first). 50 by default, so one organisation cannot pile runs onto the API
+    # servers' event loops; raise it with more replicas. 0 = no limit. An organisation may set a lower one.
+    max_concurrent_runs: int = Field(default=50, ge=0)
     # spending caps for each organisation, in USD per UTC day and per calendar month (UTC): what all its runs (drafts,
     # debug runs, experiments, deployments, triggers), the Copilot and AI judges spent on models with a price. At a
     # cap, new runs are refused (429) and runs in flight stop. 0 = no cap. An organisation may set a lower one, and

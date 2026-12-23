@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from agentcanvas.adapters.spi import ThreadStateAbility, require
 from agentcanvas.db.models import Run, Thread, WorkflowVersion
+from agentcanvas.db.repositories import LIGHT_RUN, RECORDED_RUN
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
@@ -102,6 +103,7 @@ class RunAccess:
         async with self.sessionmaker() as s:
             q = (
                 select(Run)
+                .options(*LIGHT_RUN)
                 .join(Thread, Thread.id == Run.thread_id)
                 .where(Thread.workflow_id == self.workflow.id)
                 .order_by(Run.started_at.desc())
@@ -118,6 +120,7 @@ class RunAccess:
         async with self.sessionmaker() as s:
             q = (
                 select(Run)
+                .options(*RECORDED_RUN)
                 .join(Thread, Thread.id == Run.thread_id)
                 .where(Run.id == run_id, Thread.workflow_id == self.workflow.id)
             )

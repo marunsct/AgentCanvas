@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from agentcanvas.db.models import Dataset, DatasetVersion, Run, TestCase, Thread, WorkflowRow
+from agentcanvas.db.repositories import RECORDED_RUN
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.evaluation import ExpectedCall
 from agentcanvas.ids import new_id
@@ -336,6 +337,7 @@ class DatasetService:
         ds = await self.get(ds_id)
         q = (
             select(Run)
+            .options(*RECORDED_RUN)
             .join(Thread, Thread.id == Run.thread_id)
             .where(Run.id.in_(run_ids), Thread.workflow_id == ds.workflow_id)
         )

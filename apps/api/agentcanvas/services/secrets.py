@@ -21,7 +21,7 @@ from agentcanvas.db.models import Project, Secret
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.runtime.masking import mask_strings
+from agentcanvas.runtime.masking import Prepared, mask_strings
 from agentcanvas.security.kms import Keyring
 
 log = get_logger(__name__)
@@ -123,6 +123,8 @@ class SecretCache:
     ):
         self.db, self.keyring, self.cache, self.interval_s = db, keyring, cache, interval_s
         self.versions: dict[str, int] = {}
+        self._masked: Prepared | None = None  # every value's encoded forms, ready to mask with; None: to work out
+        self._masked_count = 0  # how many values `_masked` was worked out from
         self._task: asyncio.Task | None = None
         self._reported: set[str] = set()  # organisations whose unreadable data key was logged
 
@@ -189,7 +191,18 @@ class SecretCache:
         if current != values:
             current.clear()
             current.update(values)
+            self._masked = None
         self.versions[project_id] = version
+
+    def masked(self) -> Prepared:
+        """Every project's secret values in all their encoded forms, longest first, for masking traces (S-9):
+        worked out again only after a change (`_set`, or values added or removed some other way), not on every
+        masking call."""
+        count = sum(len(values) for values in self.cache.values())
+        if self._masked is None or self._masked_count != count:
+            forms = (f for values in self.cache.values() for v in values.values() for f in encoded_forms(v))
+            self._masked, self._masked_count = Prepared.of(forms), count
+        return self._masked
 
 
 async def migrate_legacy(session: AsyncSession, keyring: Keyring) -> int:
@@ -247,8 +260,20 @@ def masker(values: list[str]) -> Callable[[Any], Any]:
     return (lambda payload: _hide(payload, forms)) if forms else (lambda payload: payload)
 
 
-def _hide(payload: Any, values: list[str]) -> Any:
-    text = json.dumps(payload, default=str, ensure_ascii=False)
+def sizing_masker(values: list[str]) -> Callable[[Any], tuple[Any, int]]:
+    """`masker` that also says how long the payload is as JSON text (characters): the length it measures anyway,
+    so a run's events are written out once to be masked and counted, not twice. A masked payload is no longer."""
+    forms = _all_forms([v for v in values if len(v) >= MIN_SECRET])
+
+    def hide(payload: Any) -> tuple[Any, int]:
+        text = json.dumps(payload, default=str, ensure_ascii=False)
+        return _hide(payload, forms, text) if forms else payload, len(text)
+
+    return hide
+
+
+def _hide(payload: Any, values: list[str], text: str | None = None) -> Any:
+    text = json.dumps(payload, default=str, ensure_ascii=False) if text is None else text
     if not any(v in text for v in values):  # the usual case (a token, a step event): one pass, no copy (F-1)
         return payload
     plain = json.loads(text)
