@@ -410,13 +410,40 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
 # Providers built on the OpenAI SDK, which takes the hosted edition's public-address client (`pinned.py`).
 PINNABLE = ("openai", "azure_openai")
 ADDRESS_HINTS = ("url", "endpoint", "api_base", "host", "client", "proxy")  # config keys that choose where to connect
+# LangChain's other AWS Bedrock integrations (langchain-aws's ChatBedrock and BedrockEmbeddings, ChatAnthropicBedrock):
+# boto3 signs their calls with whatever identity the server has unless the block gives its own keys
+AWS_LEGACY = ("bedrock", "anthropic_bedrock")
+
+
+def hosted_providers() -> frozenset[str]:
+    """The providers a hosted model or embedder may use, after `chat_model_args` (whose OpenAI-compatible servers are
+    `openai:` and Vertex AI's Gemini is `google_genai:`): the registry's, plus LangChain's own Bedrock ids, which must
+    bring their own keys. Any other LangChain provider (Hugging Face runs the model on this server, Cohere,
+    Fireworks, …) was never checked for where it connects or whose identity it uses."""
+    return frozenset((*PROVIDER_KEYS, *OPENAI_COMPATIBLE, *cloudmodels.CLOUD, "ollama", *AWS_LEGACY))
 
 
 def public_only_args(model_id: str, args: dict[str, Any], what: str) -> dict[str, Any]:
     """The hosted edition (S-5): a model or embedder connects to public addresses only. An OpenAI SDK client gets
     the connection-pinned HTTP client; any other provider is refused an address of its own (or a local default,
-    like Ollama's), because its client cannot be pinned."""
+    like Ollama's), because its client cannot be pinned. Only the registry's providers are taken."""
     provider = model_id.partition(":")[0]
+    if provider not in hosted_providers():
+        raise ValueError(
+            f"{what} '{model_id}': the provider '{provider}' is not available in the hosted edition; use one of "
+            "the listed providers (or openai_compatible:<model> with its base URL)"
+        )
+    if provider in AWS_LEGACY:
+        # the project's own keys, named in the block; a profile or an address of its own would pick the server's
+        chosen = [k for k in args if "profile" in k.lower() or any(h in k.lower() for h in ADDRESS_HINTS)]
+        own = args.get("aws_access_key_id") and args.get("aws_secret_access_key")
+        region = str(args.get("region_name") or "")
+        if chosen or not own or (region and not cloudmodels.REGION["aws"].fullmatch(region)):
+            raise ValueError(
+                f"{what} '{model_id}': {cloudmodels.hosted_problem('aws')}, with bedrock_converse:<model> (or set "
+                "this block's aws_access_key_id and aws_secret_access_key, and no profile or address of its own)"
+            )
+        return args
     cloud = {cloudmodels.BEDROCK: "aws", cloudmodels.CLAUDE_VERTEX: "gcp"}.get(provider)
     if cloud or args.get("vertexai"):
         # the provider's own address, from a checked region; the server's cloud identity is the operator's, not a

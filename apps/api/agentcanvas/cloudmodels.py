@@ -261,7 +261,9 @@ def has_own_credentials(init_id: str, args: Mapping[str, Any]) -> bool:
     provider = init_id.partition(":")[0]
     if provider == BEDROCK:
         return bool(args.get("api_key") or args.get("aws_access_key_id"))
-    return args.get("credentials") is not None
+    # a credentials object `_gcp_credentials` made, never a value a block's config wrote (a path, a dict)
+    creds = args.get("credentials")
+    return creds is not None and not isinstance(creds, (str, bytes, dict, list, int, float))
 
 
 def host(model_id: str, config: Mapping[str, Any], env: Mapping[str, str] = os.environ) -> str | None:
