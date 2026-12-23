@@ -32,7 +32,8 @@ ROUTINE = {
     # projects and their files, defaults and first-run setup
     "create_project", "rename_project", "save_file", "delete_file", "move_file", "new_script", "upload_file",
     "put_copilot_settings", "put_knowledge_defaults", "put_model_defaults", "put_setup", "skip_setup", "test_model",
-    "server_models", "test_trace_export", "test_notifications",
+    "test_model_block", "workflow_uses_project_model", "project_uses_project_model", "server_models",
+    "test_trace_export", "test_notifications",
     "index_runs",
     # running, conversations, feedback (approvals are security events, above)
     "start_run", "cancel_run", "api_run_cancel", "continue_thread", "fork_thread", "delete_thread", "api_feedback",
@@ -51,8 +52,8 @@ ROUTINE = {
     "create_knowledge_base", "update_knowledge_base", "delete_knowledge_base", "add_text", "add_url", "add_sitemap",
     "upload_documents", "delete_document", "reindex_knowledge_base", "recrawl_now", "set_recrawl", "search_knowledge",
     # the Copilot, presence, the person's own preferences and invitations, memory items
-    "send_message", "stop_turn", "code_help", "decide_proposal", "choose_chat_model", "new_chat", "open_thread",
-    "rename_thread", "heartbeat", "leave", "put_preferences", "decline_invitation", "delete_item",
+    "send_message", "stop_turn", "code_help", "decide_proposal", "accept_proposal", "choose_chat_model", "new_chat",
+    "open_thread", "rename_thread", "heartbeat", "leave", "put_preferences", "decline_invitation", "delete_item",
     # starting an OAuth sign-in (the connection itself is made by `callback`)
     "authorize",
     # Matura's own feed of changes (its rows are audited by what they change)
