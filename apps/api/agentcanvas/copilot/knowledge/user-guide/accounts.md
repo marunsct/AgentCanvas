@@ -14,6 +14,25 @@ person or organisation does not see it (and it is not sent to their model).
 In local mode (`make dev-fake` / `make dev-api` without OIDC) there is no sign-in: you are the built-in admin
 `dev@localhost`.
 
+## Sessions
+
+**Settings > You > Sessions** lists where you are signed in to the web app: the browser, the address, when you signed
+in and when each session was last used. **End** signs one out (a computer you no longer use); **Sign out
+everywhere** ends all of them, this one too, and **Sign out other sessions** all but this one. Signing out everywhere
+also refuses the identity provider's tokens issued before it, so other browsers and scripts that use them must sign
+in again. Your API tokens keep working: revoke them under API tokens.
+
+The list is filled when the server keeps sessions itself ([cookie sessions](deploy.md#cookie-sessions)). Then a
+session also ends after a while without use and at a maximum age, which the server sets and an organisation admin
+may shorten (**Settings > Organisation > General > Limits**: *Sign-in idle time* and *Longest sign-in*), and when
+you sign out at the identity provider, if it tells AgentCanvas. In token sessions (the default) the provider's own
+session decides how long you stay signed in.
+
+An admin signs a member out from **Settings > Organisation > Members** (**Sign out** on their row), say for a lost
+laptop: every web session of theirs ends at once and their tokens issued before are refused. They can sign in again
+unless they are also removed here or blocked at the identity provider. It is in the audit log
+(`sign_out_member`), as is every web sign-in (`sign_in`).
+
 ## Organisations
 
 Everything (projects, workflows, runs, secrets, memory, deployments, policies, audit log) belongs to an
