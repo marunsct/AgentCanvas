@@ -175,7 +175,31 @@ def test_portability_rules(monkeypatch):
     })  # fmt: skip
     found = {(d.code, d.node_id) for d in validate(lc, default_registry())}
     assert ("P004", "n_ai") in found  # designed for Echo, runs on LangGraph for now
-    assert [p["ok"] for p in portability(wf)] == [True, True]
+    fits = portability(wf)  # the set step naming an engine stops it on either framework (only AI blocks may)
+    assert [p["ok"] for p in fits] == [False, False] and {b["id"] for p in fits for b in p["blockers"]} == {"n_set"}
+    assert "n_ai" in [b["id"] for b in fits[1]["emulated"]]
+
+
+def test_the_portability_claim_is_what_switching_framework_gives_for_every_template():
+    """A1: it counted block types only, so `mixed_team` (agents designed for the OpenAI Agents SDK and CrewAI) was
+    claimed to run on every framework and failed with P001 on every switch but LangGraph."""
+    from agentcanvas.registry import adapters
+    from agentcanvas.services.workflows import list_templates
+    from agentcanvas.settings import Settings
+
+    registry = default_registry()
+    for name, doc in list_templates(Settings(env="test")).items():
+        wf = Workflow.model_validate({**doc, "id": f"wf_{name}"})
+        for fit in portability(wf):
+            switched = wf.model_copy(update={"framework": fit["adapter"]})
+            p001 = [d for d in validate(switched, registry) if d.code == "P001"]
+            assert fit["ok"] == (not p001), (name, fit["adapter"], fit["blockers"], [d.message for d in p001])
+    mixed = Workflow.model_validate({**list_templates(Settings(env="test"))["mixed_team"], "id": "wf_m"})
+    ok = [p["adapter"] for p in portability(mixed) if p["ok"]]
+    assert ok == ["langchain"] and len(adapters.installed()) > 2
+    crewai = next(p for p in portability(mixed) if p["adapter"] == "crewai")
+    assert [b["id"] for b in crewai["blockers"]] == ["n_research"]
+    assert "OpenAI Agents SDK" in crewai["blockers"][0]["note"]
 
 
 def test_engine_is_left_out_of_the_json_when_unset():
@@ -220,3 +244,17 @@ async def test_echo_keeps_a_pause_when_its_continuation_fails(two):
         r = await two.post("/v1/threads/th_ep/resume", json={"value": {"approved": True}})
         last = events(r.text)[-1]
         assert last["type"] == "RUN_ERROR" and "nothing to resume" not in last["message"], last
+
+
+def test_the_picker_says_which_frameworks_run_on_agentcanvass_flow_engine():
+    """A5: the seven flow frameworks are native agents with AgentCanvas's own flow engine between them (it ships in
+    their exports); the manifests and the framework picker say so."""
+    from agentcanvas.adapters import framework_adapter
+    from agentcanvas.adapters.flowadapter import FlowAdapter
+    from agentcanvas.registry import adapters
+
+    ours = {m.id for m in adapters.installed() if m.orchestration == "agentcanvas"}
+    engine = {m.id for m in adapters.installed() if isinstance(framework_adapter(m.id), FlowAdapter)}
+    assert ours == engine | {"openai_agents"} and len(ours) == 7  # the SDK's flow is AgentCanvas's runtime too
+    for m in adapters.installed():
+        assert m.description.startswith("Native") == (m.id in ours), m.id

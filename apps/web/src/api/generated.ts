@@ -1,12 +1,31 @@
 /* Generated from packages/ir-schema/openapi.json (pnpm gen:api). Do not edit. */
 
-export type Activitytype = string;
+/**
+ * the indices of the changes to apply; null = all
+ */
+export type Commands = number[] | null;
+/**
+ * the indices of the files to write; null = all
+ */
+export type Files = number[] | null;
+/**
+ * add the proposal's notes to the project's Copilot notes
+ */
+export type Notes = boolean;
+/**
+ * the indices of the tests to save; null = all
+ */
+export type Tests = number[] | null;
+export type CreatedAt = string;
+export type Code = string;
+export type EdgeId = string | null;
+export type Hint = string | null;
+export type Message = string;
+export type NodeId = string | null;
+export type Path = string | null;
+export type Severity = "error" | "warning" | "info";
+export type Diagnostics = Diagnostic[];
 export type Id = string;
-export type Metadata = {
-  [k: string]: unknown;
-} | null;
-export type Role = "activity";
-export type Subagentrunid = string | null;
 export type Index = number | null;
 export type Disabled = boolean;
 export type Engine = string | null;
@@ -27,69 +46,137 @@ export type RunTimeout = number | null;
 export type Trace = "full" | "summarize" | "omit_inputs" | "omit_outputs" | "omit";
 export type Type = string;
 export type Op = "AddNode";
-export type Index1 = number | null;
-export type Op1 = "AddResource";
 export type Id2 = string;
-export type Label1 = string | null;
-export type Name1 = string;
-export type Type1 = string;
-export type DatasetId = string;
-export type Code = string;
-export type ExportProblems = string[];
-export type File = string;
-export type Framework = string;
-export type Blocks = boolean;
-export type Text = string;
-export type Gaps = DesignGapOut[];
-export type Label2 = string;
-export type Problems = string[];
-export type Api = string;
-export type Hosted = boolean;
+export type Op1 = "RemoveNode";
 export type Id3 = string;
-export type Installed = boolean;
-export type Label3 = string;
-export type OwnEnv = boolean;
-export type Packages = string[];
-export type StructuredOutput = boolean;
-export type Report = string[];
-export type Name2 = string | null;
-export type CreatedAt = string;
-export type Code1 = string;
-export type EdgeId = string | null;
-export type Hint = string | null;
-export type Message = string;
-export type NodeId = string | null;
-export type Path = string | null;
-export type Severity = "error" | "warning" | "info";
-export type Diagnostics = Diagnostic[];
+export type Op2 = "UpdateNode";
+export type Op3 = "ReplaceNode";
 export type Id4 = string;
+export type Name1 = string;
+export type Op4 = "RenameNode";
+export type Index1 = number | null;
+export type Op5 = "AddResource";
+export type Id5 = string;
+export type Label1 = string | null;
+export type Name2 = string;
+export type Type1 = string;
+export type Id6 = string;
+export type Op6 = "RemoveResource";
+export type Id7 = string;
+export type Op7 = "UpdateResource";
+export type Op8 = "ReplaceResource";
+export type Id8 = string;
+export type Kind = "flow" | "wiring" | "data";
+export type Label2 = string | null;
+export type Order = number | null;
+export type Node1 = string;
+export type Port = string | null;
+export type Index2 = number | null;
+export type Op9 = "Connect";
+export type Id9 = string;
+export type Op10 = "Disconnect";
+export type Description = string | null;
+export type Io = "inout" | "in" | "out" | "private";
+export type Name3 = string;
+export type Reducer = "replace" | "append" | "add_messages" | "sum" | "merge";
+export type Storage = "full" | "delta";
+export type Channels = Channel[];
+export type Op11 = "SetChannels";
+export type Description1 = string | null;
+export type Name4 = string;
+export type Required = boolean;
+export type Source = "input" | "user" | "tenant";
+export type Fields = ContextField[];
+export type Op12 = "SetContext";
+export type Op13 = "UpdateSettings";
+export type Op14 = "ReplaceSettings";
+export type Description2 = string | null;
+export type Framework = string | null;
+export type Metadata1 = {
+  [k: string]: unknown;
+} | null;
+export type Name5 = string | null;
+export type Op15 = "UpdateMeta";
+export type Inverse = (
+  | AddNode
+  | RemoveNode
+  | UpdateNode
+  | ReplaceNode
+  | RenameNode
+  | AddResource
+  | RemoveResource
+  | UpdateResource
+  | ReplaceResource
+  | Connect
+  | Disconnect
+  | SetChannels
+  | SetContext
+  | UpdateSettings
+  | ReplaceSettings
+  | UpdateMeta
+)[];
 export type IrHash = string;
-export type DatasetId1 = string | null;
+export type DatasetId = string | null;
 export type Evaluators = number;
 /**
  * already in the workspace: left as they were
  */
 export type FilesKept = string[];
 export type FilesWritten = string[];
-export type Tests = number;
+export type Tests1 = number;
 export type Triggers = number;
-export type Name3 = string;
+export type Name6 = string;
 export type ProjectId = string;
-export type Report1 = string[];
 export type UpdatedAt = string;
 export type Version = number;
-export type Baseline = number | null;
+export type Activitytype = string;
+export type Id10 = string;
+export type Metadata2 = {
+  [k: string]: unknown;
+} | null;
+export type Role = "activity";
+export type Subagentrunid = string | null;
+export type DatasetId1 = string;
+export type Code1 = string;
+export type ExportProblems = string[];
+export type File = string;
+export type Framework1 = string;
+export type Blocks = boolean;
+export type Text = string;
+export type Gaps = DesignGapOut[];
+export type Label3 = string;
+export type Problems = string[];
+export type Api = string;
+export type Hosted = boolean;
+export type Id11 = string;
+export type Installed = boolean;
+export type Label4 = string;
+export type OwnEnv = boolean;
+export type Packages = string[];
+export type StructuredOutput = boolean;
+export type Report = string[];
+export type Name7 = string | null;
 export type CreatedAt1 = string;
+export type Diagnostics1 = Diagnostic[];
+export type Id12 = string;
+export type IrHash1 = string;
+export type Name8 = string;
+export type ProjectId1 = string;
+export type Report1 = string[];
+export type UpdatedAt1 = string;
+export type Version1 = number;
+export type Baseline = number | null;
+export type CreatedAt2 = string;
 export type DeploymentId = string;
 export type Evaluator = string;
-export type Id5 = string;
-export type Kind = string;
+export type Id13 = string;
+export type Kind1 = string;
 export type Message1 = string;
 export type ResolvedAt = string | null;
 export type Value = number;
 export type Comment = string;
 export type Comment1 = string;
-export type CreatedAt2 = string;
+export type CreatedAt3 = string;
 export type Reviewer = string;
 /**
  * the `user_id` you sent with their runs; left out by a person signed in with OAuth (their own)
@@ -99,7 +186,7 @@ export type Error = string | null;
 /**
  * the output was generated by an AI system
  */
-export type Kind1 = "ai";
+export type Kind2 = "ai";
 /**
  * the models that answered in this run, e.g. anthropic:claude-sonnet-4-6
  */
@@ -137,7 +224,7 @@ export type UserId1 = string | null;
  * who may decide
  */
 export type Deciders = string;
-export type Label4 = string;
+export type Label5 = string;
 export type Step = string;
 /**
  * what a person approves or answers
@@ -145,22 +232,22 @@ export type Step = string;
 export type What = string;
 export type Content1 = string | null;
 export type Encryptedvalue = string | null;
-export type Id6 = string;
-export type Metadata3 = {
+export type Id14 = string;
+export type Metadata4 = {
   [k: string]: unknown;
 } | null;
-export type Name4 = string | null;
+export type Name9 = string | null;
 export type Role1 = "assistant";
 export type Subagentrunid1 = string | null;
 export type Toolcalls = ToolCall[] | null;
 export type Encryptedvalue1 = string | null;
 export type Arguments = string;
-export type Name5 = string;
-export type Id7 = string;
-export type Metadata4 = {
+export type Name10 = string;
+export type Id15 = string;
+export type Metadata5 = {
   [k: string]: unknown;
 } | null;
-export type Type2 = "function";
+export type Type4 = "function";
 /**
  * the media types it takes, e.g. image/*
  */
@@ -173,24 +260,24 @@ export type Field = string;
  * true: the field is a list of files
  */
 export type Multiple = boolean;
-export type Id8 = string | null;
-export type Source = DataSource | UrlSource | FileSource;
+export type Id16 = string | null;
+export type Source1 = DataSource | UrlSource | FileSource;
 export type Mimetype = string;
-export type Type3 = "data";
+export type Type5 = "data";
 export type Value2 = string;
 export type Mimetype1 = string | null;
-export type Type4 = "url";
+export type Type6 = "url";
 export type Value3 = string;
 export type Mimetype2 = string | null;
 export type Provider = string | null;
-export type Type5 = "file";
+export type Type7 = "file";
 export type Value4 = string;
-export type Type6 = "audio";
+export type Type8 = "audio";
 export type Action = string;
 export type ActorEmail = string | null;
 export type ActorId = string | null;
-export type CreatedAt3 = string;
-export type Id9 = number;
+export type CreatedAt4 = string;
+export type Id17 = number;
 export type Ip = string | null;
 export type Target = string;
 export type ExpiredAt = string;
@@ -220,11 +307,11 @@ export type Ok = boolean;
 /**
  * the audit entry
  */
-export type Id10 = number;
+export type Id18 = number;
 /**
  * changed: edited after it was written; missing: the entry before it was deleted or replaced; unchained: has no hash although the chain had started
  */
-export type Kind2 = "changed" | "missing" | "unchained";
+export type Kind3 = "changed" | "missing" | "unchained";
 export type Message2 = string;
 /**
  * the first 50
@@ -284,12 +371,12 @@ export type Session = string;
 /**
  * the workflow version this tab has
  */
-export type Version1 = number | null;
+export type Version2 = number | null;
 export type Effect = string;
 export type Gated = boolean;
-export type Source1 = string;
+export type Source2 = string;
 export type Capabilities = Capability[];
-export type Name6 = string;
+export type Name11 = string;
 export type NodeId1 = string;
 export type Nodes = NodeBlast[];
 export type Ungated = string[];
@@ -305,7 +392,7 @@ export type Visitor = string;
 /**
  * PDF, Word, HTML, Markdown, text, CSV or JSON files
  */
-export type Files = string[];
+export type Files1 = string[];
 /**
  * an image (PNG, JPEG, GIF, WebP), a PDF, a .docx or a text file
  */
@@ -315,13 +402,13 @@ export type Before = string[];
 export type Blocks1 = boolean;
 export type Text1 = string;
 export type Gaps1 = GapOut[];
-export type Id11 = string;
-export type Label5 = string;
+export type Id19 = string;
+export type Label6 = string;
 export type Packages1 = string[];
 export type Preview = boolean;
 export type Runs = boolean;
 export type Summary1 = string;
-export type Label6 = string;
+export type Label7 = string;
 export type Why = string;
 export type NotOffered = NotOfferedOut[];
 export type Targets = BridgeOut[];
@@ -338,10 +425,10 @@ export type Code2 = string;
  */
 export type Iss = string | null;
 export type State = string;
-export type CreatedAt4 = string;
+export type CreatedAt5 = string;
 export type ExpiresAt = string | null;
 export type Host1 = string;
-export type Id12 = string;
+export type Id20 = string;
 /**
  * 'you', 'service', or (for admins) another person's id
  */
@@ -355,7 +442,7 @@ export type Scope = string | null;
  * 'active', or 'reconnect' when the server no longer accepts it
  */
 export type Status1 = string;
-export type UpdatedAt1 = string;
+export type UpdatedAt2 = string;
 export type ReturnTo1 = string;
 /**
  * shown once: the receiver checks each callback's signature with it
@@ -387,8 +474,8 @@ export type PeriodStart = string;
 export type SpentUsd = number;
 export type DurationMs = number;
 export type Failures = string[];
-export type Id13 = string;
-export type Name7 = string;
+export type Id21 = string;
+export type Name12 = string;
 export type Passed = boolean;
 export type Route = string[];
 export type RunId1 = string | null;
@@ -423,11 +510,6 @@ export type Copilot = string[];
 export type Previous = string | null;
 export type Removed = string[];
 export type Summary2 = string;
-export type Description = string | null;
-export type Io = "inout" | "in" | "out" | "private";
-export type Name8 = string;
-export type Reducer = "replace" | "append" | "add_messages" | "sum" | "merge";
-export type Storage = "full" | "delta";
 /**
  * @minItems 1
  * @maxItems 100
@@ -585,7 +667,7 @@ export type Tools1 =
 export type Model1 = string | null;
 export type Model2 = string;
 export type Reply = string;
-export type Name9 = string;
+export type Name13 = string;
 export type Result = string;
 /**
  * the tool calls made for this answer, in order
@@ -593,10 +675,10 @@ export type Result = string;
 export type Tools2 = ToolUse[];
 export type Detail1 = string;
 export type Items = string[];
-export type Name10 = string;
+export type Name14 = string;
 export type Ok1 = boolean;
 export type Heading = string | null;
-export type Id14 = string;
+export type Id22 = string;
 export type Ordinal = number;
 export type Page = number | null;
 export type Text2 = string;
@@ -619,7 +701,7 @@ export type ClientSecret = string | null;
  */
 export type ServerUrl1 = string;
 export type ClientId2 = string;
-export type CreatedAt5 = string;
+export type CreatedAt6 = string;
 export type HasSecret = boolean;
 export type Host2 = string;
 /**
@@ -667,7 +749,7 @@ export type Text3 = string;
 /**
  * @minItems 1
  */
-export type Commands = [
+export type Commands1 = [
   (
     | AddNode
     | RemoveNode
@@ -705,72 +787,6 @@ export type Commands = [
     | UpdateMeta
   )[]
 ];
-export type Id15 = string;
-export type Op2 = "RemoveNode";
-export type Id16 = string;
-export type Op3 = "UpdateNode";
-export type Op4 = "ReplaceNode";
-export type Id17 = string;
-export type Name11 = string;
-export type Op5 = "RenameNode";
-export type Id18 = string;
-export type Op6 = "RemoveResource";
-export type Id19 = string;
-export type Op7 = "UpdateResource";
-export type Op8 = "ReplaceResource";
-export type Id20 = string;
-export type Kind3 = "flow" | "wiring" | "data";
-export type Label7 = string | null;
-export type Order = number | null;
-export type Node1 = string;
-export type Port = string | null;
-export type Index2 = number | null;
-export type Op9 = "Connect";
-export type Id21 = string;
-export type Op10 = "Disconnect";
-export type Channels = Channel[];
-export type Op11 = "SetChannels";
-export type Description1 = string | null;
-export type Name12 = string;
-export type Required = boolean;
-export type Source2 = "input" | "user" | "tenant";
-export type Fields = ContextField[];
-export type Op12 = "SetContext";
-export type Op13 = "UpdateSettings";
-export type Op14 = "ReplaceSettings";
-export type Description2 = string | null;
-export type Framework1 = string | null;
-export type Metadata6 = {
-  [k: string]: unknown;
-} | null;
-export type Name13 = string | null;
-export type Op15 = "UpdateMeta";
-export type CreatedAt6 = string;
-export type Diagnostics1 = Diagnostic[];
-export type Id22 = string;
-export type Inverse = (
-  | AddNode
-  | RemoveNode
-  | UpdateNode
-  | ReplaceNode
-  | RenameNode
-  | AddResource
-  | RemoveResource
-  | UpdateResource
-  | ReplaceResource
-  | Connect
-  | Disconnect
-  | SetChannels
-  | SetContext
-  | UpdateSettings
-  | ReplaceSettings
-  | UpdateMeta
-)[];
-export type IrHash1 = string;
-export type Name14 = string;
-export type ProjectId1 = string;
-export type UpdatedAt2 = string;
-export type Version2 = number;
 export type Name15 = string;
 export type What1 = string;
 export type Where = string;
@@ -836,6 +852,10 @@ export type ApiKey = {
  */
 export type AskModel = string | null;
 export type BaseUrl = string | null;
+/**
+ * the context window of the Copilot's model, in tokens, for a model the model catalogue does not know (a local server: its context size); unset: 32,000. The Copilot fits what it sends into it
+ */
+export type ContextTokens = number | null;
 export type Enabled1 = boolean;
 /**
  * provider:model when separate
@@ -844,7 +864,7 @@ export type Model5 = string | null;
 /**
  * project conventions the Copilot always reads
  */
-export type Notes = string;
+export type Notes1 = string;
 /**
  * local_only: the Copilot may only use models running on your own machines
  */
@@ -1179,7 +1199,7 @@ export type Conversations1 = number;
 /**
  * files given to the deployment that their runs used
  */
-export type Files1 = number;
+export type Files2 = number;
 /**
  * long-term memories deleted
  */
@@ -1200,7 +1220,7 @@ export type CopilotConversations = number;
 /**
  * files they attached, deleted (with `conversations: true`)
  */
-export type Files2 = number;
+export type Files3 = number;
 /**
  * long-term memories deleted (namespaces that carry their user id)
  */
@@ -1583,7 +1603,7 @@ export type Content6 = string;
 export type Modified = number;
 export type Path6 = string;
 export type Size2 = number;
-export type Files3 = FileOut[];
+export type Files4 = FileOut[];
 /**
  * the workflow's own code folder, when `workflow_id` was given
  */
@@ -1666,6 +1686,7 @@ export type Framework4 = string;
 export type Id44 = string;
 export type Label14 = string;
 export type Languages = string[];
+export type Orchestration = "framework" | "agentcanvas";
 /**
  * its runtime is set up here, so its workflows run (else see `setup`)
  */
@@ -1737,7 +1758,7 @@ export type Version10 = string | null;
 export type Branch1 = string;
 export type Commit = string;
 export type CreatedBranch = boolean;
-export type Files4 = number;
+export type Files5 = number;
 export type Url2 = string;
 /**
  * open or update the pull request on every publish, every version, or never
@@ -3146,20 +3167,20 @@ export type WorkspaceId2 = string | null;
 /**
  * accepted: the indices of the changes kept (the editor applied those); null = all
  */
-export type Commands1 = number[] | null;
+export type Commands2 = number[] | null;
 /**
  * accepted: the indices of the files to write; null = all
  */
-export type Files5 = number[] | null;
+export type Files6 = number[] | null;
 /**
  * accepted: add the proposal's notes to the project's Copilot notes
  */
-export type Notes2 = boolean;
+export type Notes3 = boolean;
 export type Status18 = "accepted" | "rejected";
 /**
  * accepted: the indices of the tests to save; null = all
  */
-export type Tests1 = number[] | null;
+export type Tests2 = number[] | null;
 export type BaseUrl5 = string | null;
 export type BaseUrlRequired = boolean;
 export type Example2 = string;
@@ -3169,7 +3190,7 @@ export type KeyEnv = string | null;
 export type Label20 = string;
 export type Local4 = boolean;
 export type Module = string;
-export type Notes3 = string;
+export type Notes4 = string;
 export type OptionalKeyEnv = string | null;
 export type Package = string;
 export type Environment4 = string;
@@ -3740,7 +3761,7 @@ export type Targets6 =
   | [TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn]
   | [TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn]
   | [TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn, TargetIn];
-export type Commands2 = {
+export type Commands3 = {
   [k: string]: unknown;
 }[];
 /**
@@ -4077,6 +4098,10 @@ export type ApiKey8 = {
  */
 export type AskModel1 = string | null;
 export type BaseUrl7 = string | null;
+/**
+ * the context window of the Copilot's model, in tokens, for a model the model catalogue does not know (a local server: its context size); unset: 32,000. The Copilot fits what it sends into it
+ */
+export type ContextTokens1 = number | null;
 export type Enabled11 = boolean;
 /**
  * provider:model when separate
@@ -4085,7 +4110,7 @@ export type Model15 = string | null;
 /**
  * project conventions the Copilot always reads
  */
-export type Notes4 = string;
+export type Notes5 = string;
 /**
  * local_only: the Copilot may only use models running on your own machines
  */
@@ -4182,7 +4207,7 @@ export type Visitor2 = string;
  *
  * @maxItems 10
  */
-export type Files6 =
+export type Files7 =
   | []
   | [string]
   | [string, string]
@@ -4413,7 +4438,7 @@ export type Models2 = ModelUse[];
 /**
  * reminders, not errors: what an auditor would ask about
  */
-export type Notes5 = string[];
+export type Notes6 = string[];
 export type Organisation1 = string;
 export type Policies = PolicyInForce[];
 export type Project = string;
@@ -4960,6 +4985,8 @@ export type Detail8 = string;
 export type Ok7 = boolean;
 
 export interface ApiSchemas {
+  AcceptIn?: AcceptIn;
+  AcceptOut?: AcceptOut;
   ActivityMessage?: ActivityMessage;
   AddNode?: AddNode;
   AddResource?: AddResource;
@@ -5375,25 +5402,58 @@ export interface ApiSchemas {
   agentcanvas__evaluation__ToolCall?: ToolCall2;
 }
 /**
- * Structured progress that is not conversation content, materialised as a
- * message so it keeps its place in the sequence. Stands alone rather than
- * composing BaseMessage, because its content is an object rather than a
- * string.
- *
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ActivityMessage".
+ * via the `definition` "AcceptIn".
  */
-export interface ActivityMessage {
-  activityType: Activitytype;
-  content: Content;
-  id: Id;
-  metadata?: Metadata;
-  role?: Role;
-  subagentRunId?: Subagentrunid;
-  [k: string]: unknown;
+export interface AcceptIn {
+  commands?: Commands;
+  files?: Files;
+  notes?: Notes;
+  tests?: Tests;
 }
-export interface Content {
-  [k: string]: unknown;
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "AcceptOut".
+ */
+export interface AcceptOut {
+  /**
+   * the saved draft and the inverse batch (one undo step); null when no change was kept
+   */
+  workflow: CommandResult | null;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "CommandResult".
+ */
+export interface CommandResult {
+  created_at: CreatedAt;
+  diagnostics: Diagnostics;
+  id: Id;
+  inverse: Inverse;
+  ir: Ir;
+  ir_hash: IrHash;
+  /**
+   * created from a template: the files, dataset, evaluators, tests and schedule it added
+   */
+  kit?: KitOut | null;
+  layout: Layout;
+  name: Name6;
+  project_id: ProjectId;
+  updated_at: UpdatedAt;
+  version: Version;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Diagnostic".
+ */
+export interface Diagnostic {
+  code: Code;
+  edge_id?: EdgeId;
+  hint?: Hint;
+  message: Message;
+  node_id?: NodeId;
+  path?: Path;
+  severity: Severity;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -5416,7 +5476,7 @@ export interface Node {
   engine?: Engine;
   id: Id1;
   label?: Label;
-  metadata?: Metadata1;
+  metadata?: Metadata;
   name: Name;
   policies?: NodePolicies | null;
   type: Type;
@@ -5424,7 +5484,7 @@ export interface Node {
 export interface Config {
   [k: string]: unknown;
 }
-export interface Metadata1 {
+export interface Metadata {
   [k: string]: unknown;
 }
 /**
@@ -5467,12 +5527,53 @@ export interface TimeoutPolicySpec {
   run_timeout?: RunTimeout;
 }
 /**
+ * Removes a node and every edge touching it.
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "RemoveNode".
+ */
+export interface RemoveNode {
+  id: Id2;
+  op?: Op1;
+}
+/**
+ * JSON merge patch on a node (label, config, policies, disabled, metadata, name).
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "UpdateNode".
+ */
+export interface UpdateNode {
+  id: Id3;
+  op?: Op2;
+  patch: Patch;
+}
+export interface Patch {
+  [k: string]: unknown;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ReplaceNode".
+ */
+export interface ReplaceNode {
+  node: Node;
+  op?: Op3;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "RenameNode".
+ */
+export interface RenameNode {
+  id: Id4;
+  name: Name1;
+  op?: Op4;
+}
+/**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "AddResource".
  */
 export interface AddResource {
   index?: Index1;
-  op?: Op1;
+  op?: Op5;
   resource: Resource;
 }
 /**
@@ -5483,9 +5584,9 @@ export interface AddResource {
  */
 export interface Resource {
   config?: Config1;
-  id: Id2;
+  id: Id5;
   label?: Label1;
-  name: Name1;
+  name: Name2;
   type: Type1;
 }
 export interface Config1 {
@@ -5493,10 +5594,210 @@ export interface Config1 {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "RemoveResource".
+ */
+export interface RemoveResource {
+  id: Id6;
+  op?: Op6;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "UpdateResource".
+ */
+export interface UpdateResource {
+  id: Id7;
+  op?: Op7;
+  patch: Patch1;
+}
+export interface Patch1 {
+  [k: string]: unknown;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ReplaceResource".
+ */
+export interface ReplaceResource {
+  op?: Op8;
+  resource: Resource;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Connect".
+ */
+export interface Connect {
+  edge: Edge;
+  index?: Index2;
+  op?: Op9;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Edge".
+ */
+export interface Edge {
+  id: Id8;
+  kind: Kind;
+  label?: Label2;
+  order?: Order;
+  source: Endpoint;
+  target: Endpoint;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Endpoint".
+ */
+export interface Endpoint {
+  node: Node1;
+  port?: Port;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Disconnect".
+ */
+export interface Disconnect {
+  id: Id9;
+  op?: Op10;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "SetChannels".
+ */
+export interface SetChannels {
+  channels: Channels;
+  op?: Op11;
+}
+/**
+ * One field of the shared graph state.
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Channel".
+ */
+export interface Channel {
+  default?: Default;
+  description?: Description;
+  io?: Io;
+  name: Name3;
+  reducer?: Reducer;
+  storage?: Storage;
+  type?: Type2;
+}
+export interface Default {
+  [k: string]: unknown;
+}
+/**
+ * JSON Schema of the value; `{"type": "object", "format": "file"}` holds a file a person attached (a reference to an upload, see agentcanvas/ir/files.py)
+ */
+export interface Type2 {
+  [k: string]: unknown;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "SetContext".
+ */
+export interface SetContext {
+  fields: Fields;
+  op?: Op12;
+}
+/**
+ * Run-scoped, immutable value (LangGraph ``Runtime.context``), e.g. user_id, tenant_id.
+ *
+ * ``source="user"`` means the runner fills it from the authenticated identity — never from
+ * model output or client input (spec doc 08 rule 2).
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ContextField".
+ */
+export interface ContextField {
+  description?: Description1;
+  name: Name4;
+  required?: Required;
+  source?: Source;
+  type?: Type3;
+}
+export interface Type3 {
+  [k: string]: unknown;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "UpdateSettings".
+ */
+export interface UpdateSettings {
+  op?: Op13;
+  patch: Patch2;
+}
+export interface Patch2 {
+  [k: string]: unknown;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ReplaceSettings".
+ */
+export interface ReplaceSettings {
+  op?: Op14;
+  settings: Settings;
+}
+export interface Settings {
+  [k: string]: unknown;
+}
+/**
+ * Change name / description / metadata / framework of the workflow.
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "UpdateMeta".
+ */
+export interface UpdateMeta {
+  description?: Description2;
+  framework?: Framework;
+  metadata?: Metadata1;
+  name?: Name5;
+  op?: Op15;
+}
+export interface Ir {
+  [k: string]: unknown;
+}
+/**
+ * What creating the workflow added beside it.
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "KitOut".
+ */
+export interface KitOut {
+  dataset_id?: DatasetId;
+  evaluators?: Evaluators;
+  files_kept?: FilesKept;
+  files_written?: FilesWritten;
+  tests?: Tests1;
+  triggers?: Triggers;
+}
+export interface Layout {
+  [k: string]: unknown;
+}
+/**
+ * Structured progress that is not conversation content, materialised as a
+ * message so it keeps its place in the sequence. Stands alone rather than
+ * composing BaseMessage, because its content is an object rather than a
+ * string.
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "ActivityMessage".
+ */
+export interface ActivityMessage {
+  activityType: Activitytype;
+  content: Content;
+  id: Id10;
+  metadata?: Metadata2;
+  role?: Role;
+  subagentRunId?: Subagentrunid;
+  [k: string]: unknown;
+}
+export interface Content {
+  [k: string]: unknown;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "AddToDataset".
  */
 export interface AddToDataset {
-  dataset_id: DatasetId;
+  dataset_id: DatasetId1;
   reference: Reference;
 }
 /**
@@ -5510,12 +5811,12 @@ export interface Reference {
  * via the `definition` "AgentCodeOut".
  */
 export interface AgentCodeOut {
-  code: Code;
+  code: Code1;
   export_problems: ExportProblems;
   file?: File;
-  framework: Framework;
+  framework: Framework1;
   gaps?: Gaps;
-  label: Label2;
+  label: Label3;
   problems: Problems;
 }
 /**
@@ -5533,9 +5834,9 @@ export interface DesignGapOut {
 export interface AgentFrameworkOut {
   api: Api;
   hosted?: Hosted;
-  id: Id3;
+  id: Id11;
   installed: Installed;
-  label: Label3;
+  label: Label4;
   own_env: OwnEnv;
   packages: Packages;
   structured_output: StructuredOutput;
@@ -5556,7 +5857,7 @@ export interface Spec {
  * via the `definition` "AgentSpecImport".
  */
 export interface AgentSpecImport {
-  name?: Name2;
+  name?: Name7;
   spec: Spec1;
 }
 export interface Spec1 {
@@ -5567,53 +5868,26 @@ export interface Spec1 {
  * via the `definition` "AgentSpecImported".
  */
 export interface AgentSpecImported {
-  created_at: CreatedAt;
-  diagnostics: Diagnostics;
-  id: Id4;
-  ir: Ir;
-  ir_hash: IrHash;
+  created_at: CreatedAt1;
+  diagnostics: Diagnostics1;
+  id: Id12;
+  ir: Ir1;
+  ir_hash: IrHash1;
   /**
    * created from a template: the files, dataset, evaluators, tests and schedule it added
    */
   kit?: KitOut | null;
-  layout: Layout;
-  name: Name3;
-  project_id: ProjectId;
+  layout: Layout1;
+  name: Name8;
+  project_id: ProjectId1;
   report: Report1;
-  updated_at: UpdatedAt;
-  version: Version;
+  updated_at: UpdatedAt1;
+  version: Version1;
 }
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "Diagnostic".
- */
-export interface Diagnostic {
-  code: Code1;
-  edge_id?: EdgeId;
-  hint?: Hint;
-  message: Message;
-  node_id?: NodeId;
-  path?: Path;
-  severity: Severity;
-}
-export interface Ir {
+export interface Ir1 {
   [k: string]: unknown;
 }
-/**
- * What creating the workflow added beside it.
- *
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "KitOut".
- */
-export interface KitOut {
-  dataset_id?: DatasetId1;
-  evaluators?: Evaluators;
-  files_kept?: FilesKept;
-  files_written?: FilesWritten;
-  tests?: Tests;
-  triggers?: Triggers;
-}
-export interface Layout {
+export interface Layout1 {
   [k: string]: unknown;
 }
 /**
@@ -5622,11 +5896,11 @@ export interface Layout {
  */
 export interface AlertOut {
   baseline: Baseline;
-  created_at: CreatedAt1;
+  created_at: CreatedAt2;
   deployment_id: DeploymentId;
   evaluator: Evaluator;
-  id: Id5;
-  kind: Kind;
+  id: Id13;
+  kind: Kind1;
   message: Message1;
   resolved_at: ResolvedAt;
   value: Value;
@@ -5652,7 +5926,7 @@ export interface Scores {
  */
 export interface AnnotationOut {
   comment: Comment1;
-  created_at: CreatedAt2;
+  created_at: CreatedAt3;
   reviewer: Reviewer;
   scores: Scores1;
 }
@@ -5683,7 +5957,7 @@ export interface ApiResult {
  * marks the output as AI-generated (AI Act Art. 50)
  */
 export interface GeneratedBy {
-  kind?: Kind1;
+  kind?: Kind2;
   models?: Models;
 }
 /**
@@ -5706,7 +5980,7 @@ export interface ApiRunIn {
   callback_url?: CallbackUrl1;
   context?: Context;
   input?: Input;
-  metadata?: Metadata2;
+  metadata?: Metadata3;
   thread_id?: ThreadId1;
   user_id?: UserId1;
 }
@@ -5719,7 +5993,7 @@ export interface Input {
 /**
  * labels for this run; online evaluators can filter on them
  */
-export interface Metadata2 {
+export interface Metadata3 {
   [k: string]: string;
 }
 /**
@@ -5728,7 +6002,7 @@ export interface Metadata2 {
  */
 export interface Approval {
   deciders: Deciders;
-  label: Label4;
+  label: Label5;
   step: Step;
   what: What;
 }
@@ -5742,9 +6016,9 @@ export interface Approval {
 export interface AssistantMessage {
   content?: Content1;
   encryptedValue?: Encryptedvalue;
-  id: Id6;
-  metadata?: Metadata3;
-  name?: Name4;
+  id: Id14;
+  metadata?: Metadata4;
+  name?: Name9;
   role?: Role1;
   subagentRunId?: Subagentrunid1;
   toolCalls?: Toolcalls;
@@ -5761,9 +6035,9 @@ export interface AssistantMessage {
 export interface ToolCall {
   encryptedValue?: Encryptedvalue1;
   function: FunctionCall;
-  id: Id7;
-  metadata?: Metadata4;
-  type?: Type2;
+  id: Id15;
+  metadata?: Metadata5;
+  type?: Type4;
   [k: string]: unknown;
 }
 /**
@@ -5774,7 +6048,7 @@ export interface ToolCall {
  */
 export interface FunctionCall {
   arguments: Arguments;
-  name: Name5;
+  name: Name10;
   [k: string]: unknown;
 }
 /**
@@ -5793,10 +6067,10 @@ export interface AttachShape {
  * via the `definition` "AudioPart".
  */
 export interface AudioPart {
-  id?: Id8;
+  id?: Id16;
   metadata?: unknown;
-  source: Source;
-  type?: Type6;
+  source: Source1;
+  type?: Type8;
   [k: string]: unknown;
 }
 /**
@@ -5807,7 +6081,7 @@ export interface AudioPart {
  */
 export interface DataSource {
   mimeType: Mimetype;
-  type?: Type3;
+  type?: Type5;
   value: Value2;
   [k: string]: unknown;
 }
@@ -5819,7 +6093,7 @@ export interface DataSource {
  */
 export interface UrlSource {
   mimeType?: Mimetype1;
-  type?: Type4;
+  type?: Type6;
   value: Value3;
   [k: string]: unknown;
 }
@@ -5836,7 +6110,7 @@ export interface UrlSource {
 export interface FileSource {
   mimeType?: Mimetype2;
   provider?: Provider;
-  type?: Type5;
+  type?: Type7;
   value: Value4;
   [k: string]: unknown;
 }
@@ -5848,9 +6122,9 @@ export interface AuditOut {
   action: Action;
   actor_email: ActorEmail;
   actor_id: ActorId;
-  created_at: CreatedAt3;
+  created_at: CreatedAt4;
   detail: Detail;
-  id: Id9;
+  id: Id17;
   ip: Ip;
   target: Target;
 }
@@ -5886,8 +6160,8 @@ export interface ChainAnchor {
  * via the `definition` "ChainProblem".
  */
 export interface ChainProblem {
-  id: Id10;
-  kind: Kind2;
+  id: Id18;
+  kind: Kind3;
   message: Message2;
 }
 /**
@@ -5930,7 +6204,7 @@ export interface AuthorizeOut {
 export interface Beat {
   selected?: Selected;
   session: Session;
-  version?: Version1;
+  version?: Version2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -5947,7 +6221,7 @@ export interface BlastRadius {
  */
 export interface NodeBlast {
   capabilities?: Capabilities;
-  name: Name6;
+  name: Name11;
   node_id: NodeId1;
 }
 /**
@@ -5957,7 +6231,7 @@ export interface NodeBlast {
 export interface Capability {
   effect: Effect;
   gated: Gated;
-  source: Source1;
+  source: Source2;
 }
 export interface Summary {
   [k: string]: number;
@@ -5982,7 +6256,7 @@ export interface BodyShareUploadV1Share_Token_FilesPost {
  * via the `definition` "Body_upload_documents_v1_knowledge__kb_id__documents_post".
  */
 export interface BodyUploadDocumentsV1Knowledge_KbId_DocumentsPost {
-  files: Files;
+  files: Files1;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -6005,8 +6279,8 @@ export interface Breakpoints {
  */
 export interface BridgeOut {
   gaps: Gaps1;
-  id: Id11;
-  label: Label5;
+  id: Id19;
+  label: Label6;
   packages: Packages1;
   preview?: Preview;
   runs: Runs;
@@ -6033,7 +6307,7 @@ export interface BridgesOut {
  * via the `definition` "NotOfferedOut".
  */
 export interface NotOfferedOut {
-  label: Label6;
+  label: Label7;
   why: Why;
 }
 /**
@@ -6071,15 +6345,15 @@ export interface CallbackOut {
  * via the `definition` "ConnectionOut".
  */
 export interface ConnectionOut {
-  created_at: CreatedAt4;
+  created_at: CreatedAt5;
   expires_at: ExpiresAt;
   host: Host1;
-  id: Id12;
+  id: Id20;
   owner: Owner;
   resource: Resource2;
   scope: Scope;
   status: Status1;
-  updated_at: UpdatedAt1;
+  updated_at: UpdatedAt2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -6113,8 +6387,8 @@ export interface CapUse {
 export interface CaseResult {
   duration_ms?: DurationMs;
   failures?: Failures;
-  id: Id13;
-  name: Name7;
+  id: Id21;
+  name: Name12;
   passed: Passed;
   route?: Route;
   run_id?: RunId1;
@@ -6144,30 +6418,6 @@ export interface Changes {
   previous: Previous;
   removed?: Removed;
   summary: Summary2;
-}
-/**
- * One field of the shared graph state.
- *
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "Channel".
- */
-export interface Channel {
-  default?: Default;
-  description?: Description;
-  io?: Io;
-  name: Name8;
-  reducer?: Reducer;
-  storage?: Storage;
-  type?: Type7;
-}
-export interface Default {
-  [k: string]: unknown;
-}
-/**
- * JSON Schema of the value; `{"type": "object", "format": "file"}` holds a file a person attached (a reference to an upload, see agentcanvas/ir/files.py)
- */
-export interface Type7 {
-  [k: string]: unknown;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -6211,7 +6461,7 @@ export interface ChatOut {
  */
 export interface ToolUse {
   args: Args;
-  name: Name9;
+  name: Name13;
   result: Result;
 }
 export interface Args {
@@ -6227,7 +6477,7 @@ export interface Usage {
 export interface Check {
   detail?: Detail1;
   items?: Items;
-  name: Name10;
+  name: Name14;
   ok: Ok1;
 }
 /**
@@ -6236,7 +6486,7 @@ export interface Check {
  */
 export interface ChunkOut {
   heading: Heading;
-  id: Id14;
+  id: Id22;
   ordinal: Ordinal;
   page: Page;
   text: Text2;
@@ -6265,7 +6515,7 @@ export interface ClientIn {
  */
 export interface ClientOut {
   client_id: ClientId2;
-  created_at: CreatedAt5;
+  created_at: CreatedAt6;
   has_secret: HasSecret;
   host: Host2;
   issuer: Issuer2;
@@ -6309,210 +6559,7 @@ export interface Usage1 {
  * via the `definition` "CommandBatch".
  */
 export interface CommandBatch {
-  commands: Commands;
-}
-/**
- * Removes a node and every edge touching it.
- *
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "RemoveNode".
- */
-export interface RemoveNode {
-  id: Id15;
-  op?: Op2;
-}
-/**
- * JSON merge patch on a node (label, config, policies, disabled, metadata, name).
- *
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "UpdateNode".
- */
-export interface UpdateNode {
-  id: Id16;
-  op?: Op3;
-  patch: Patch;
-}
-export interface Patch {
-  [k: string]: unknown;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ReplaceNode".
- */
-export interface ReplaceNode {
-  node: Node;
-  op?: Op4;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "RenameNode".
- */
-export interface RenameNode {
-  id: Id17;
-  name: Name11;
-  op?: Op5;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "RemoveResource".
- */
-export interface RemoveResource {
-  id: Id18;
-  op?: Op6;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "UpdateResource".
- */
-export interface UpdateResource {
-  id: Id19;
-  op?: Op7;
-  patch: Patch1;
-}
-export interface Patch1 {
-  [k: string]: unknown;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ReplaceResource".
- */
-export interface ReplaceResource {
-  op?: Op8;
-  resource: Resource;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "Connect".
- */
-export interface Connect {
-  edge: Edge;
-  index?: Index2;
-  op?: Op9;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "Edge".
- */
-export interface Edge {
-  id: Id20;
-  kind: Kind3;
-  label?: Label7;
-  order?: Order;
-  source: Endpoint;
-  target: Endpoint;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "Endpoint".
- */
-export interface Endpoint {
-  node: Node1;
-  port?: Port;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "Disconnect".
- */
-export interface Disconnect {
-  id: Id21;
-  op?: Op10;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "SetChannels".
- */
-export interface SetChannels {
-  channels: Channels;
-  op?: Op11;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "SetContext".
- */
-export interface SetContext {
-  fields: Fields;
-  op?: Op12;
-}
-/**
- * Run-scoped, immutable value (LangGraph ``Runtime.context``), e.g. user_id, tenant_id.
- *
- * ``source="user"`` means the runner fills it from the authenticated identity — never from
- * model output or client input (spec doc 08 rule 2).
- *
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ContextField".
- */
-export interface ContextField {
-  description?: Description1;
-  name: Name12;
-  required?: Required;
-  source?: Source2;
-  type?: Type8;
-}
-export interface Type8 {
-  [k: string]: unknown;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "UpdateSettings".
- */
-export interface UpdateSettings {
-  op?: Op13;
-  patch: Patch2;
-}
-export interface Patch2 {
-  [k: string]: unknown;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "ReplaceSettings".
- */
-export interface ReplaceSettings {
-  op?: Op14;
-  settings: Settings;
-}
-export interface Settings {
-  [k: string]: unknown;
-}
-/**
- * Change name / description / metadata / framework of the workflow.
- *
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "UpdateMeta".
- */
-export interface UpdateMeta {
-  description?: Description2;
-  framework?: Framework1;
-  metadata?: Metadata6;
-  name?: Name13;
-  op?: Op15;
-}
-/**
- * This interface was referenced by `ApiSchemas`'s JSON-Schema
- * via the `definition` "CommandResult".
- */
-export interface CommandResult {
-  created_at: CreatedAt6;
-  diagnostics: Diagnostics1;
-  id: Id22;
-  inverse: Inverse;
-  ir: Ir1;
-  ir_hash: IrHash1;
-  /**
-   * created from a template: the files, dataset, evaluators, tests and schedule it added
-   */
-  kit?: KitOut | null;
-  layout: Layout1;
-  name: Name14;
-  project_id: ProjectId1;
-  updated_at: UpdatedAt2;
-  version: Version2;
-}
-export interface Ir1 {
-  [k: string]: unknown;
-}
-export interface Layout1 {
-  [k: string]: unknown;
+  commands: Commands1;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -6632,9 +6679,10 @@ export interface CopilotSettings {
   api_key?: ApiKey;
   ask_model?: AskModel;
   base_url?: BaseUrl;
+  context_tokens?: ContextTokens;
   enabled?: Enabled1;
   model?: Model5;
-  notes?: Notes;
+  notes?: Notes1;
   privacy?: Privacy;
   source?: Source3;
   token_cap?: TokenCap1;
@@ -7124,7 +7172,7 @@ export interface EraseMemberIn {
  */
 export interface ErasedEndUserOut {
   conversations: Conversations1;
-  files: Files1;
+  files: Files2;
   memories: Memories;
 }
 /**
@@ -7136,7 +7184,7 @@ export interface ErasedMemberOut {
   connections: Connections;
   conversations?: Conversations2;
   copilot_conversations: CopilotConversations;
-  files?: Files2;
+  files?: Files3;
   memories: Memories1;
   tokens: Tokens1;
 }
@@ -7624,7 +7672,7 @@ export interface FileSave {
  * via the `definition` "FilesOut".
  */
 export interface FilesOut {
-  files: Files3;
+  files: Files4;
   folder?: Folder;
 }
 /**
@@ -7727,7 +7775,8 @@ export interface FrameworkOut {
   label: Label14;
   languages?: Languages;
   nodes?: Nodes2;
-  notes?: Notes1;
+  notes?: Notes2;
+  orchestration?: Orchestration;
   ready?: Ready;
   setup?: Setup;
   tier: Tier;
@@ -7736,7 +7785,7 @@ export interface FrameworkOut {
 export interface Nodes2 {
   [k: string]: "native" | "emulated" | "unsupported";
 }
-export interface Notes1 {
+export interface Notes2 {
   [k: string]: string;
 }
 /**
@@ -7802,7 +7851,7 @@ export interface MinScores2 {
  * via the `definition` "GeneratedBy".
  */
 export interface GeneratedBy1 {
-  kind?: Kind1;
+  kind?: Kind2;
   models?: Models;
 }
 /**
@@ -7826,7 +7875,7 @@ export interface GitHubPushOut {
   branch: Branch1;
   commit: Commit;
   created_branch: CreatedBranch;
-  files: Files4;
+  files: Files5;
   url: Url2;
 }
 /**
@@ -9156,11 +9205,11 @@ export interface ProjectWorkspaceIn {
  * via the `definition` "ProposalDecision".
  */
 export interface ProposalDecision {
-  commands?: Commands1;
-  files?: Files5;
-  notes?: Notes2;
+  commands?: Commands2;
+  files?: Files6;
+  notes?: Notes3;
   status: Status18;
-  tests?: Tests1;
+  tests?: Tests2;
 }
 /**
  * A model provider: the `provider:` prefix of a model id, its integration and where its API key comes from.
@@ -9178,7 +9227,7 @@ export interface ProviderInfo {
   label: Label20;
   local?: Local4;
   module: Module;
-  notes?: Notes3;
+  notes?: Notes4;
   optional_key_env?: OptionalKeyEnv;
   package: Package;
 }
@@ -9371,7 +9420,7 @@ export interface RedTeamIn {
  * via the `definition` "RefactorOut".
  */
 export interface RefactorOut {
-  commands: Commands2;
+  commands: Commands3;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -9848,9 +9897,10 @@ export interface SettingsOut {
   api_key?: ApiKey8;
   ask_model?: AskModel1;
   base_url?: BaseUrl7;
+  context_tokens?: ContextTokens1;
   enabled?: Enabled11;
   model?: Model15;
-  notes?: Notes4;
+  notes?: Notes5;
   privacy?: Privacy1;
   resolved?: ModelInfoOut | null;
   source?: Source14;
@@ -9935,7 +9985,7 @@ export interface ShareResumeIn {
  * via the `definition` "ShareRunIn".
  */
 export interface ShareRunIn {
-  files?: Files6;
+  files?: Files7;
   message: Message11;
   thread_id?: ThreadId15;
   visitor: Visitor3;
@@ -10182,7 +10232,7 @@ export interface SystemRecordOut {
   guardrails: Guardrails;
   history: History;
   models: Models2;
-  notes: Notes5;
+  notes: Notes6;
   organisation: Organisation1;
   policies: Policies;
   project: Project;

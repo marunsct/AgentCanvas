@@ -25,7 +25,7 @@ def worker_files(framework: str) -> list[str]:
 
 class FlowAdapter(CrewAIAdapter):
     worker_class: type[CrewWorker]
-    generate_source: Callable[[Workflow], str]
+    generate_source: Callable[..., str]
 
     def _blocked(self, wf: Workflow) -> list[dict[str, Any]]:
         return [
@@ -41,7 +41,7 @@ class FlowAdapter(CrewAIAdapter):
         return shared_worker(python, self.worker_class)
 
     def source(self, wf: Workflow) -> str:
-        return type(self).generate_source(wf)
+        return type(self).generate_source(wf, validated=True)  # generate() and the runner have validated
 
     def package(
         self,

@@ -494,7 +494,7 @@ def package(
         "package.json": json.dumps(manifest, indent=2) + "\n",
         "package-lock.json": json.dumps(lock, indent=2) + "\n",
         "tsconfig.json": json.dumps(TSCONFIG, indent=2) + "\n",
-        "GAPS.md": gaps_md(wf, "a Mastra flow"),
+        "GAPS.md": gaps_md(wf, "a Mastra flow", "mastra"),
         "README.md": _readme(wf, pkg, models, python),
         ".env.example": "".join(f"{k}=\n" for k in keys),
         ".gitignore": "node_modules/\n.env\n.runs/\n__pycache__/\n",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import pytest
@@ -40,15 +41,17 @@ CORPUS = [
     "control \x0c\x1b[0m characters\n",
 ]
 
+# the texts are what is checked, not the workflows: a bare block (no output, a CrewAI task on any framework) is
+# generated as if validated
 GENERATORS: dict[str, Callable[[Workflow], str]] = {
-    "openai_agents": openai_agents.generate,
-    "crewai": crewai.generate,
-    "google_adk": google_adk.generate,
-    "pydantic_ai": pydantic_ai.generate,
-    "agno": agno.generate,
-    "strands": strands.generate,
-    "llamaindex": llamaindex.generate,
-    "microsoft_agent_framework": maf.generate,
+    "openai_agents": partial(openai_agents.generate, validated=True),
+    "crewai": partial(crewai.generate, validated=True),
+    "google_adk": partial(google_adk.generate, validated=True),
+    "pydantic_ai": partial(pydantic_ai.generate, validated=True),
+    "agno": partial(agno.generate, validated=True),
+    "strands": partial(strands.generate, validated=True),
+    "llamaindex": partial(llamaindex.generate, validated=True),
+    "microsoft_agent_framework": partial(maf.generate, validated=True),
     "langgraph": lambda wf: langgraph.generate(wf, format_code=False),
 }
 

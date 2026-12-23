@@ -93,7 +93,9 @@ GENERATORS = [("pydantic_ai", pydantic_codegen), ("openai_agents", openai_codege
 @pytest.mark.parametrize(("framework", "codegen"), GENERATORS)
 @pytest.mark.parametrize("name", HOSTILE)
 def test_names_and_ids_stay_text_in_generated_code(framework: str, codegen: Any, name: str) -> None:
-    src = codegen.generate(_wf(framework, name, node_id='n_a\nprint("ID-INJECTED")', description=name))
+    src = codegen.generate(
+        validated=True, wf=_wf(framework, name, node_id='n_a\nprint("ID-INJECTED")', description=name)
+    )
     tree = ast.parse(src)  # a name or description never breaks the module
     assert ast.get_docstring(tree, clean=False).startswith(name)  # type: ignore[union-attr]
     calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)]
@@ -103,7 +105,7 @@ def test_names_and_ids_stay_text_in_generated_code(framework: str, codegen: Any,
 def test_a_name_cannot_end_the_mastra_header_comment() -> None:
     from agentcanvas.adapters.mastra import codegen as mastra_codegen
 
-    src = mastra_codegen.generate(_wf("mastra", "Evil */ process.stdout.write('PWNED'); /*"))
+    src = mastra_codegen.generate(validated=True, wf=_wf("mastra", "Evil */ process.stdout.write('PWNED'); /*"))
     header = src.split("*/", 1)[0]  # the first `*/` closes the header comment
     assert "PWNED" in header
 

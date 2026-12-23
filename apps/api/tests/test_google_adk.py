@@ -338,7 +338,7 @@ async def test_without_adk_a_run_says_how_to_install_it(adapter, monkeypatch):
 
 # ------------------------------------------------------------------ code ----
 def test_generated_workflow_is_native_adk_code():
-    source = codegen.generate(_agent_wf(approve_tools=["send_reply"], run_limit=3))
+    source = codegen.generate(validated=True, wf=_agent_wf(approve_tools=["send_reply"], run_limit=3))
     ast.parse(source)
     assert "from google.adk import Agent, Workflow" in source
     assert 'tools=run.tools(["send"], approve=["send_reply"])' in source
@@ -352,7 +352,9 @@ def test_paths_joins_and_loops_become_adk_edges():
 
     def source(case_id: str) -> str:
         case = next(c for c in CASES if c.id == case_id)
-        return codegen.generate(Workflow.model_validate({**case.workflow, "framework": "google_adk"}))
+        return codegen.generate(
+            validated=True, wf=Workflow.model_validate({**case.workflow, "framework": "google_adk"})
+        )
 
     parallel = source("flow/parallel")
     assert "from google.adk.workflow import JoinNode" in parallel
@@ -372,7 +374,7 @@ def test_step_names_stay_unique_and_valid():
                   {"id": "n_3", "type": "core.set", "name": "build", "config": {"values": {"x": "3"}}}],
         "edges": [_flow("START", "n_1"), _flow("n_1", "n_2"), _flow("n_2", "n_3"), _flow("n_3", "END")],
     })  # fmt: skip
-    source = codegen.generate(wf)
+    source = codegen.generate(validated=True, wf=wf)
     ast.parse(source)
     assert "async def build_step(" in source and "async def list_step(" in source
     assert "async def build_step2(" in source and "def build() -> Workflow:" in source
@@ -392,7 +394,7 @@ TEMPLATE_SUPPORT = sorted(
 @pytest.mark.parametrize("name", TEMPLATE_SUPPORT)
 def test_supported_templates_generate_valid_python(name):
     wf = Workflow.model_validate({**json.loads((TEMPLATES / f"{name}.ir.json").read_text()), "framework": "google_adk"})
-    compile(codegen.generate(wf), name, "exec")
+    compile(codegen.generate(validated=True, wf=wf), name, "exec")
 
 
 def test_most_templates_run_on_adk():

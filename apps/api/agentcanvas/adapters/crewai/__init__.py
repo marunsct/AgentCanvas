@@ -82,7 +82,7 @@ class CrewAIAdapter:
         return shared_worker(python)
 
     def source(self, wf: Workflow) -> str:
-        return codegen.generate(wf)
+        return codegen.generate(wf, validated=True)  # generate() and the runner have validated
 
     # ------------------------------------------------------------ compile ----
     def _blocked(self, wf: Workflow) -> list[dict[str, Any]]:

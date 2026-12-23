@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from agentcanvas import designs
+from agentcanvas.adapters.checked import require_valid
 from agentcanvas.adapters.langchain.codegen import doc_line, one_line
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Node, Resource, Workflow
@@ -75,7 +76,9 @@ class _Names:
         return name
 
 
-def generate(wf: Workflow) -> str:
+def generate(wf: Workflow, *, validated: bool = False) -> str:
+    if not validated:  # a workflow with errors is refused, not half-generated
+        require_valid(wf)
     names = _Names()
     fns = {n.id: names.take(n.name) for n in wf.nodes if n.type not in ("core.router", "core.join")}
     blocks: list[str] = []

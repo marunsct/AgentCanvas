@@ -104,11 +104,12 @@ test-web:
 e2e:        ## Playwright end-to-end (starts servers itself)
 	cd apps/web && pnpm e2e
 
-MODEL ?= ollama:qwen3
+MODEL ?=
+BASE_URL ?=
 ENGINE ?= loop
 OUT ?= $(CURDIR)/copilot-evals.json
-copilot-evals: ## the Copilot evaluation, both suites, on this computer: MODEL=ollama:qwen3 (or provider:model; the offline demo Copilot when it cannot be reached) ENGINE=loop|deepagents OUT=report.json
-	cd apps/api && uv run python -m agentcanvas.copilot.evals --model "$(MODEL)" --engine "$(ENGINE)" --suite both --out "$(OUT)" --fallback-to-demo
+copilot-evals: ## the Copilot evaluation, every suite, on this computer: the project's default model, or MODEL=provider:model [BASE_URL=http://host:port/v1] (MODEL=demo: the offline demo Copilot) ENGINE=loop|deepagents OUT=report.json
+	cd apps/api && uv run python -m agentcanvas.copilot.evals $(if $(MODEL),--model "$(MODEL)") $(if $(BASE_URL),--base-url "$(BASE_URL)") --engine "$(ENGINE)" --suite all --out "$(OUT)"
 
 framework-versions: ## which agent framework pins are behind their latest release, with each one's changelog
 	cd apps/api && uv run python scripts/framework_versions.py

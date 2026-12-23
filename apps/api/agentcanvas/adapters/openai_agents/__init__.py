@@ -62,14 +62,14 @@ class OpenAIAgentsAdapter:
             errors += self._blocked(wf)
         if errors:
             raise WorkflowHasErrors("; ".join(f"{d['code']} {d['message']}" for d in errors), errors=errors)
-        return codegen.generate(wf)
+        return codegen.generate(wf, validated=True)
 
     def flow(self, wf: Workflow) -> Any:
         """The generated module's `FLOW`, ready for `runtime.run` (cached by source). The runner has validated the
         workflow; only blocks this framework cannot run are refused here."""
         if blocked := self._blocked(wf):
             raise WorkflowHasErrors("; ".join(f"{d['code']} {d['message']}" for d in blocked), errors=blocked)
-        source = codegen.generate(wf)
+        source = codegen.generate(wf, validated=True)  # the runner has validated
         key = hashlib.sha256(source.encode()).hexdigest()
         if key in self._flows:
             self._flows.move_to_end(key)

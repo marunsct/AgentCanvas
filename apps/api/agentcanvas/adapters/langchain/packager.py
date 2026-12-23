@@ -43,6 +43,7 @@ from agentcanvas.designs import article
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.files import is_file_schema
 from agentcanvas.ir.models import Workflow, budget_gap
+from agentcanvas.registry import adapters
 from agentcanvas.tomltext import toml_string
 from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
@@ -562,23 +563,12 @@ def test_workspace_code_imports(import_path):
 '''
 
 
-def canvas_only(wf: Workflow, label: str) -> list[str]:
-    """What a block does on the canvas but not in `label` (e.g. "a CrewAI flow"), one line per block: backup models
-    and the answer cache (the canvas's model gateway gives them), and node policies (retry, timeout, cache, error
-    route), which only LangGraph applies."""
-    out = []
-    for r in wf.resources:
-        if r.type != "model.chat":
-            continue
-        if backups := [str(b) for b in r.config.get("fallbacks") or [] if b]:
-            out.append(f"Model block '{r.name}': its backup models ({', '.join(backups)}) are not tried; when its "
-                       "model fails, the step fails.")  # fmt: skip
-        if candidates := [str(m) for m in r.config.get("cheapest_of") or [] if m]:
-            out.append(f"Model block '{r.name}': it does not pick the cheapest of {', '.join(candidates)}; it always "
-                       f"uses {r.config.get('model')}.")  # fmt: skip
-        if r.config.get("cache_ttl"):
-            out.append(f"Model block '{r.name}': its answer cache ({r.config['cache_ttl']} s) is not exported; every "
-                       "request reaches the model.")  # fmt: skip
+def canvas_only(wf: Workflow, label: str, framework: str | None = None) -> list[str]:
+    """What a block does on the canvas but not in `label` (e.g. "a CrewAI flow"), one line per block: what a model
+    block does that an export to `framework` does not (`adapters.model_gaps`: backup models, the cheapest model, the
+    answer cache, the time limit; None: a bridge, which keeps none of them), and node policies (retry, timeout,
+    cache, error route), which only LangGraph applies."""
+    out = [f"Model block '{r.name}': {text}" for r, text in adapters.model_gaps(wf, framework, label)]
     names = [("retry", "retry"), ("timeout", "time limit"), ("cache", "cache"), ("error_route", "error path")]
     if files := file_fields_of(
         wf, subflows=False
@@ -602,10 +592,10 @@ def canvas_only(wf: Workflow, label: str) -> list[str]:
     return out
 
 
-def gaps_md(wf: Workflow, label: str) -> str:
+def gaps_md(wf: Workflow, label: str, framework: str | None = None) -> str:
     """`GAPS.md` of an export to `label`: `canvas_only`, as a list to go through before relying on the export."""
     lines = [f"# What runs differently in {label}", ""]
-    lines += [f"- {g}" for g in canvas_only(wf, label)] or [
+    lines += [f"- {g}" for g in canvas_only(wf, label, framework)] or [
         "Nothing found: no backup models, answer cache or step policies."
     ]
     return "\n".join(lines) + "\n"

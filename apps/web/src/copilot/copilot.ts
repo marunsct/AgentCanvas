@@ -1,11 +1,11 @@
 /** Copilot state (S14): the conversation, the live answer, and the proposal previewed on the canvas. */
 import { create } from "zustand";
-import { apiFetch } from "../api/client";
+import { ApiError, apiFetch } from "../api/client";
 import type { ConversationOut } from "../api/generated";
 import type * as G from "../ir/generated";
 import type { Command } from "../ir/commands";
 import { normalize, type WF } from "../ir/model";
-import { useEditor } from "../editor/store";
+import { type CommandResult, useEditor } from "../editor/store";
 import { postStream } from "../run/sse";
 import { dependencies, preview, type ReviewDiff, toggle } from "./review";
 
@@ -46,6 +46,7 @@ export interface Proposal {
   base_version: number;
   status: "pending" | "accepted" | "rejected" | "superseded";
   errors: number;
+  problems?: { code: string; message: string; node_id?: string }[]; // the first ten errors left, when it was made
   diff?: ProposalDiff;
   preview?: G.Workflow;
   stale?: boolean;
@@ -169,6 +170,8 @@ function allOf(p: Proposal | null): Selection | null {
   return { changes: new Set((p.commands ?? []).keys()), tests: new Set((p.tests ?? []).keys()), notes: true, files: new Set((p.files ?? []).keys()) };
 }
 
+export const ALLOWED_REAL_RUNS = "You may run tests that call real models in this conversation. Carry on.";
+
 /** The Copilot answer being read; leaving the editor stops reading it (the server finishes the turn). */
 let copilotStream: AbortController | null = null;
 
@@ -189,7 +192,9 @@ export const useCopilot = create<CopilotState>((set, get) => ({
   asking: null,
   allowRealRuns: async () => {
     set({ realRuns: true, asking: null });
-    await get().retry();
+    // a short answer the Copilot carries on from (its open proposal carries over), instead of sending the whole
+    // request again, which repeated the turn's work and its cost
+    await get().send(ALLOWED_REAL_RUNS, get().last?.mode ?? "build");
   },
   ghost: null,
   selection: null,
@@ -302,31 +307,29 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     const { conversation, workflowId, selection } = get();
     const p = conversation?.pending;
     if (!p || !workflowId) return;
+    const editor = useEditor.getState();
+    if (editor.workflowId !== workflowId) return;
     const keep = selection ?? allOf(p)!;
-    const commands = (p.commands ?? []).filter((_, i) => keep.changes.has(i));
-    if (commands.length) {
-      const editor = useEditor.getState();
-      if (editor.workflowId !== workflowId) return;
-      await editor.flush(); // earlier edits first, so the version below moves only with these commands
-      const before = useEditor.getState().version;
-      editor.setNotice(null);
-      // edits made since the proposal are fine while the commands still apply; otherwise the edit is refused
-      editor.dispatch(commands);
-      await editor.flush();
-      const after = useEditor.getState();
-      // refused (error), not allowed (view only: nothing saved) or no longer fitting someone else's save: not
-      // accepted. An info notice is not a failure: after a conflict the edits are saved on the latest version
-      if (after.notice?.kind === "error" || after.version === before) return;
-    }
-    set({ ghost: null, selection: null });
     const sorted = (s: Set<number>) => [...s].sort((a, b) => a - b);
     try {
-      await apiFetch(`/workflows/${workflowId}/copilot/proposals/${p.id}`, {
-        method: "POST",
-        json: { status: "accepted", commands: sorted(keep.changes), tests: sorted(keep.tests), notes: keep.notes, files: sorted(keep.files) },
-      });
-    } catch (e) {  // e.g. a file the workspace refuses: the proposal stays open
+      await editor.flush(); // earlier edits first: the server applies the proposal to the draft as it is saved
+    } catch (e) {
       set({ error: `Could not accept: ${(e as Error).message}` });
+      return;
+    }
+    // one request: the ticked changes, tests, notes and files are saved together, or nothing is (a refused file
+    // used to leave the canvas changed and the proposal stuck open)
+    try {
+      const out = await apiFetch<{ workflow: CommandResult | null }>(`/workflows/${workflowId}/copilot/proposals/${p.id}/accept`, {
+        method: "POST", version: useEditor.getState().version,
+        json: { commands: sorted(keep.changes), tests: sorted(keep.tests), notes: keep.notes, files: sorted(keep.files) },
+      });
+      if (out.workflow) useEditor.getState().adopt(workflowId, out.workflow);
+      set({ ghost: null, selection: null });
+    } catch (e) {
+      set({ error: `Could not accept: ${(e as Error).message}` }); // the proposal stays open, nothing was saved
+      // the draft changed elsewhere: load the latest, so Accept can be pressed again on it
+      if (e instanceof ApiError && e.status === 409) await useEditor.getState().load(workflowId).catch(() => undefined);
     }
     await get().load(workflowId, true);
   },

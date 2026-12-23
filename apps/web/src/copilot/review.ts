@@ -10,8 +10,9 @@ const nameOf = (wf: WF, id: string) => {
   return el ? `“${el.label || el.name}”` : id === "START" ? "Start" : id === "END" ? "Finish" : "a step";
 };
 
-/** The command in the person's words, read against the workflow it applies to (and the commands before it). */
-export function describe(cmd: Command, wf: WF): string {
+/** The command in the person's words, read against the workflow it applies to (and the commands before it).
+ * `frameworks` names the framework ids (`crewai` → "CrewAI") for a framework switch. */
+export function describe(cmd: Command, wf: WF, frameworks: Record<string, string> = {}): string {
   switch (cmd.op) {
     case "AddNode": return `Add the step “${cmd.node.label || cmd.node.name}”`;
     case "RemoveNode": return `Remove the step ${nameOf(wf, cmd.id)}`;
@@ -30,30 +31,102 @@ export function describe(cmd: Command, wf: WF): string {
     case "SetChannels": return "Change the workflow's fields";
     case "SetContext": return "Change the run context";
     case "UpdateSettings": case "ReplaceSettings": return "Change the workflow's settings";
-    case "UpdateMeta": return "Change the layout";
+    case "UpdateMeta": {
+      const parts: string[] = [];
+      if (cmd.name != null && cmd.name !== wf.name) parts.push(`Rename the workflow to “${cmd.name}”`);
+      if (cmd.framework != null && cmd.framework !== wf.framework) {
+        parts.push(`Switch the workflow to ${frameworks[cmd.framework] ?? cmd.framework}`);
+      }
+      if (cmd.description != null && cmd.description !== wf.description) parts.push("Change the workflow's description");
+      if (cmd.metadata != null) parts.push("Change the workflow's details");
+      return parts.length ? parts.join("; ") : "Keep the workflow's name and framework";
+    }
   }
 }
+
+/** One setting a change sets: where it is, and its value before and after. */
+export interface SettingChange { path: string; before: unknown; after: unknown }
+
+/** What an UpdateNode or UpdateResource changes, setting by setting (the JSON merge patch walked down to its
+ * values), with each one's value in `wf` before it; nothing for other commands. */
+export function settingChanges(cmd: Command, wf: WF): SettingChange[] {
+  if (cmd.op !== "UpdateNode" && cmd.op !== "UpdateResource") return [];
+  const target = (cmd.op === "UpdateNode" ? wf.nodes : wf.resources).find((x) => x.id === cmd.id) as unknown;
+  const out: SettingChange[] = [];
+  const walk = (patch: unknown, before: unknown, path: string[]) => {
+    if (patch !== null && typeof patch === "object" && !Array.isArray(patch) && Object.keys(patch).length) {
+      for (const [k, v] of Object.entries(patch)) {
+        const inner = before !== null && typeof before === "object" ? (before as Record<string, unknown>)[k] : undefined;
+        walk(v, inner, [...path, k]);
+      }
+    } else if (JSON.stringify(patch) !== JSON.stringify(before)) {
+      out.push({ path: path.join("."), before, after: patch }); // null: the setting is removed
+    }
+  };
+  walk(cmd.patch, target, []);
+  return out;
+}
+
+/** A value as one short line for a before/after list. */
+export function shortValue(v: unknown, max = 80): string {
+  if (v === undefined || v === null) return "(not set)";
+  const text = typeof v === "string" ? v : JSON.stringify(v);
+  const flat = text.replace(/\s+/g, " ");
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** A line diff of a changed file: each line kept (" "), removed ("-") or added ("+"). A very long file comes back
+ * as null (shown whole instead). */
+export function lineDiff(before: string, after: string, maxLines = 2_000): { kind: " " | "-" | "+"; text: string }[] | null {
+  const a = before.split("\n"), b = after.split("\n");
+  if (a.length > maxLines || b.length > maxLines) return null;
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  }
+  const out: { kind: " " | "-" | "+"; text: string }[] = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { out.push({ kind: " ", text: a[i] }); i++; j++; }
+    else if (i < a.length && (j >= b.length || lcs[i + 1][j] >= lcs[i][j + 1])) { out.push({ kind: "-", text: a[i] }); i++; }
+    else { out.push({ kind: "+", text: b[j] }); j++; }
+  }
+  return out;
+}
+
+const CHANNEL = "channel:"; // the workflow's fields share the id space below under this prefix
 
 function creates(cmd: Command): string[] {
   if (cmd.op === "AddNode") return [cmd.node.id];
   if (cmd.op === "AddResource") return [cmd.resource.id];
   if (cmd.op === "Connect") return [cmd.edge.id];
+  if (cmd.op === "SetChannels") return cmd.channels.map((c) => CHANNEL + c.name);
   return [];
 }
 
-function uses(cmd: Command): string[] {
-  if (cmd.op === "Connect") return [cmd.edge.source.node, cmd.edge.target.node];
-  if (cmd.op === "ReplaceNode") return [cmd.node.id];
-  if (cmd.op === "ReplaceResource") return [cmd.resource.id];
-  if ("id" in cmd && typeof cmd.id === "string") return [cmd.id];
-  return [];
+function uses(cmd: Command, channels: string[]): string[] {
+  const ids: string[] = [];
+  if (cmd.op === "Connect") ids.push(cmd.edge.source.node, cmd.edge.target.node);
+  else if (cmd.op === "ReplaceNode") ids.push(cmd.node.id);
+  else if (cmd.op === "ReplaceResource") ids.push(cmd.resource.id);
+  else if ("id" in cmd && typeof cmd.id === "string") ids.push(cmd.id);
+  if (["AddNode", "UpdateNode", "ReplaceNode", "AddResource", "UpdateResource", "ReplaceResource"].includes(cmd.op)) {
+    // a step that reads or writes a field (`{{ state.who }}`, "output": "greeting") needs the change that adds it
+    const text = JSON.stringify(cmd);
+    for (const name of channels) {
+      if (new RegExp(`(^|[^\\w])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w])`).test(text)) ids.push(CHANNEL + name);
+    }
+  }
+  return ids;
 }
 
-/** For each command, the earlier commands it needs (the ones that create what it refers to). */
+/** For each command, the earlier commands it needs (the ones that create what it refers to: a block, a wire's
+ * ends, a field it reads or writes). */
 export function dependencies(cmds: Command[]): number[][] {
   const madeBy = new Map<string, number>();
   return cmds.map((cmd, i) => {
-    const needs = [...new Set(uses(cmd).map((id) => madeBy.get(id)).filter((j): j is number => j !== undefined))];
+    const channels = [...madeBy.keys()].filter((k) => k.startsWith(CHANNEL)).map((k) => k.slice(CHANNEL.length));
+    const needs = [...new Set(uses(cmd, channels).map((id) => madeBy.get(id)).filter((j): j is number => j !== undefined))];
     for (const id of creates(cmd)) madeBy.set(id, i);
     return needs;
   });

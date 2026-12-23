@@ -15,7 +15,7 @@ through a framework-neutral `ModelService`, not through an adapter.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from typing import Any, Protocol, cast
@@ -152,13 +152,17 @@ class ModelService(Protocol):
         tools: list[dict[str, Any]],
         usage: dict[str, int] | None = None,
         config: dict[str, Any] | None = None,
+        on_text: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """One tool-calling chat turn (the Copilot). Resource name: "copilot".
 
         `messages` are framework-neutral: {"role": "system"|"user"|"assistant"|"tool", "content": str} plus
         `tool_calls` [{"id", "name", "args"}] on assistant turns and `tool_call_id` on tool turns; a system
         message may set `"cache": true` to ask providers that support it to cache that prefix. `tools` are
-        {"name", "description", "parameters" (JSON schema)}. Returns {"content": str, "tool_calls": [...]}."""
+        {"name", "description", "parameters" (JSON schema)}. Returns {"content": str, "tool_calls": [...],
+        "invalid_tool_calls": [{"id", "name", "args" (the raw text), "error"}]}: calls whose arguments could not be
+        parsed, which the caller answers with an error so the model can send them again. With `on_text`, the reply is
+        streamed and each piece of its text is handed to `on_text` as it is written."""
         ...
 
     def stream(

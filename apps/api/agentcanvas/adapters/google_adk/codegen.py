@@ -15,6 +15,7 @@ import keyword
 import re
 
 from agentcanvas import designs
+from agentcanvas.adapters.checked import require_valid
 from agentcanvas.adapters.langchain.codegen import doc_line, one_line
 from agentcanvas.adapters.openai_agents.codegen import _camel, _lit, _py, model_settings
 from agentcanvas.ir.contract import output_names
@@ -55,7 +56,9 @@ def _ident(name: str) -> str:
     return f"step_{out}" if out[0].isdigit() else out
 
 
-def generate(wf: Workflow) -> str:
+def generate(wf: Workflow, *, validated: bool = False) -> str:
+    if not validated:  # a workflow with errors is refused, not half-generated
+        require_valid(wf)
     names = _Names()
     fns = {n.id: names.take(n.name) for n in wf.nodes}
     waits = {n.id: names.take(f"{fns[n.id]}_wait") for n in wf.nodes if n.type == "core.join"}

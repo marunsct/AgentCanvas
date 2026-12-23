@@ -22,7 +22,7 @@ from agentcanvas import designs
 from agentcanvas.copilot import docs, rules, skillbook
 from agentcanvas.copilot.pack import block_summary
 from agentcanvas.copilot.runs import RunAccess, RunFinder
-from agentcanvas.ir.commands import Command, CommandError, apply_batch, parse_commands
+from agentcanvas.ir.commands import Command, CommandError, CommandList, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import Registry
 from agentcanvas.registry import adapters as adapter_manifests
@@ -77,6 +77,7 @@ class ToolContext:
     carried: dict[str, Any] | None = None  # the open proposal this turn started from: its id and what it added
     knowledge: KnowledgeLister | None = None  # the project's knowledge bases: names, counts, model; never contents
     test_runs: int = 0  # run_test and reproduce_run calls this turn (each runs the workflow): see MAX_TEST_RUNS
+    result_limit: int = MAX_RESULT  # characters of one tool result: less for a model with a small context window
 
 
 @dataclass(frozen=True)
@@ -109,9 +110,66 @@ def compact_workflow(wf: Workflow) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------- read ----
+MAX_DIAGNOSTICS = 30  # sent with get_workflow; get_problems has them all
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, separators=(",", ":"), default=str)
+
+
 async def get_workflow(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    diags = await ctx.validate(ctx.workflow)
-    return {"ok": True, "workflow": compact_workflow(ctx.workflow), "diagnostics": _diagnostics(diags)}
+    """The whole workflow when it fits in one result; else an outline (every block's id, type and name, and the
+    arrows), and blocks' full settings by `node_ids` or a page at a time from `offset`. Never JSON cut mid-way."""
+    diags = _diagnostics(await ctx.validate(ctx.workflow))
+    doc = compact_workflow(ctx.workflow)
+    blocks = [*(doc.get("nodes") or []), *(doc.get("resources") or [])]
+    wanted, offset = args.get("node_ids"), args.get("offset")
+    if not wanted and offset is None:
+        whole = {"ok": True, "workflow": doc, "diagnostics": diags[:MAX_DIAGNOSTICS]}
+        if len(_dumps(whole)) <= ctx.result_limit:
+            return whole
+        outline = {k: v for k, v in doc.items() if k not in ("nodes", "resources", "edges")}
+        outline["blocks"] = [{k: b[k] for k in ("id", "type", "name") if k in b} for b in blocks]
+        outline["arrows"] = [_arrow(e) for e in doc.get("edges") or []]
+        return {
+            "ok": True, "outline": outline, "diagnostics": diags[:MAX_DIAGNOSTICS],
+            "note": f"the workflow is too large to send whole ({len(blocks)} blocks): call get_workflow with "
+            "`node_ids` for blocks' full settings, or `offset` (0, then next_offset) to page through them",
+        }  # fmt: skip
+    if wanted:
+        if not isinstance(wanted, list):
+            return {"ok": False, "error": "node_ids must be a list of block ids (or names)"}
+        names = {str(x) for x in wanted}
+        chosen = [b for b in blocks if b.get("id") in names or b.get("name") in names]
+        page: dict[str, Any] = {"ok": True, "blocks": chosen}
+        if missing := sorted(names - {b.get("id") for b in chosen} - {b.get("name") for b in chosen}):
+            page["missing"] = missing
+    else:
+        try:
+            start = max(0, int(offset or 0))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "offset must be a whole number"}
+        chosen, room = [], ctx.result_limit * 2 // 3
+        for b in blocks[start:]:
+            room -= len(_dumps(b))
+            if room < 0 and chosen:
+                break
+            chosen.append(b)
+        page = {"ok": True, "blocks": chosen, "total_blocks": len(blocks)}
+        if start + len(chosen) < len(blocks):
+            page["next_offset"] = start + len(chosen)
+    ids = {b.get("id") for b in chosen}
+    page["arrows"] = [e for e in doc.get("edges") or [] if {e["source"]["node"], e["target"]["node"]} & ids]
+    page["diagnostics"] = [d for d in diags if d.get("node_id") in ids][:MAX_DIAGNOSTICS]
+    return page
+
+
+def _arrow(e: dict[str, Any]) -> str:
+    """An edge in a few characters: `e_1: n_a -> n_b.port (wiring)`."""
+    src, dst = e["source"], e["target"]
+    a = src["node"] + (f".{src['port']}" if src.get("port") else "")
+    b = dst["node"] + (f".{dst['port']}" if dst.get("port") else "")
+    return f"{e['id']}: {a} -> {b}" + (f" ({e['kind']})" if e.get("kind", "flow") != "flow" else "")
 
 
 async def find_blocks(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -476,6 +534,9 @@ async def list_knowledge_bases(ctx: ToolContext, args: dict[str, Any]) -> dict[s
     }  # fmt: skip
 
 
+EXPORT_GAPS = ("P009", "P010", "P011")  # the validator's warnings about what an export keeps
+
+
 async def export_plan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """What exporting the workflow (as it would be with your proposal) gives and what it lacks, from the same code as
     the Export box: the framework's portability, designed agents' export problems, the deploy kit's prerequisites and
@@ -499,7 +560,10 @@ async def export_plan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     for n in _flat(wf)[0]:
         if n.type in designs.DESIGN_TYPES and str(n.engine) in designs.AGENT_FRAMEWORKS:
             gaps += [f"{n.name}: {p}" for p in designs.export_problems(str(n.engine), designs.design_for(wf, n))]
-    errors = [d for d in await ctx.validate(wf) if d.severity == "error"]
+    found = await ctx.validate(wf)
+    errors = [d for d in found if d.severity == "error"]
+    # what the export would leave out or stop on: model providers, structured output, backups, cache, budget
+    gaps += [d.message for d in found if d.code in EXPORT_GAPS][:12]
     out: dict[str, Any] = {
         "ok": True, "framework": {"id": m.id, "label": m.label, "what": m.description}, "gaps": gaps,
         "errors": _diagnostics(errors)[:10],
@@ -591,14 +655,58 @@ async def save_note(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "note": "added to the project's Copilot notes when the person accepts"}
 
 
+def command_schema() -> dict[str, Any]:
+    """The JSON schema of one edit command, from the IR's own models (`ir.commands`), so a model with constrained
+    decoding (a local server's grammar) or a weak one sees every op and its fields instead of "an object". Kept small:
+    references inlined, titles, null options and defaults dropped, policies left as an object, `op` required."""
+    raw = CommandList.json_schema()
+    defs: dict[str, Any] = raw.get("$defs") or {}
+
+    def clean(s: Any) -> Any:
+        if isinstance(s, list):
+            return [clean(x) for x in s]
+        if not isinstance(s, dict):
+            return s
+        if "$ref" in s:
+            name = s["$ref"].rsplit("/", 1)[-1]
+            if name == "NodePolicies":
+                return {"type": "object", "description": "retry, timeout and cache policies"}
+            return clean(defs[name])
+        if "anyOf" in s and len(options := [o for o in s["anyOf"] if o != {"type": "null"}]) == 1:
+            return clean({**options[0], **{k: v for k, v in s.items() if k not in ("anyOf", "default")}})
+        out: dict[str, Any] = {}
+        for k, v in s.items():
+            if k in ("title", "discriminator", "default", "additionalProperties"):
+                continue
+            if k == "const":
+                out["enum"] = [v]
+            elif k == "properties":
+                out[k] = {name: clean(x) for name, x in v.items()}
+            else:
+                out["anyOf" if k == "oneOf" else k] = clean(v)
+        if "op" in out.get("properties", {}):
+            out["required"] = ["op", *(r for r in out.get("required") or [] if r != "op")]
+        return out
+
+    return clean(raw["items"])
+
+
 _STR_LIST = {"type": "array", "items": {"type": "string"}}
 TOOLS: dict[str, Tool] = {
     t.name: t
     for t in (
         Tool(
             "get_workflow",
-            "The current workflow (with your pending changes) as IR, and its validation diagnostics.",
-            {"type": "object", "properties": {}},
+            "The current workflow (with your pending changes) as IR, and its validation diagnostics. A large one "
+            "comes as an outline (each block's id, type and name, and the arrows): then ask for blocks' full "
+            "settings with `node_ids`, or page through them with `offset` (0, then the `next_offset` returned).",
+            {
+                "type": "object",
+                "properties": {
+                    "node_ids": {**_STR_LIST, "description": "blocks (ids or names) to read in full"},
+                    "offset": {"type": "integer", "description": "the first block of a page"},
+                },
+            },
             get_workflow,
         ),
         Tool(
@@ -646,7 +754,7 @@ TOOLS: dict[str, Tool] = {
                 "type": "object",
                 "properties": {
                     "summary": {"type": "string", "description": "one line saying what these commands do"},
-                    "commands": {"type": "array", "items": {"type": "object"}},
+                    "commands": {"type": "array", "items": command_schema()},
                 },
                 "required": ["summary", "commands"],
             },
@@ -845,6 +953,63 @@ async def run_tool(ctx: ToolContext, name: str, args: dict[str, Any], allowed: l
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
-def result_text(result: dict[str, Any]) -> str:
-    text = json.dumps(result, separators=(",", ":"), default=str)
-    return text if len(text) <= MAX_RESULT else text[: MAX_RESULT - 20] + "…(truncated)"
+CUT = "…(cut)"
+
+
+def result_text(result: dict[str, Any], limit: int = MAX_RESULT) -> str:
+    """A tool result as the model reads it, at most `limit` characters and always valid JSON: a result too long has
+    its longest texts cut and its longest lists shortened (saying how many items were left out), never the JSON
+    itself cut mid-way, which a weak model cannot read."""
+    text = _dumps(result)
+    if len(text) <= limit:
+        return text
+    doc = json.loads(text)
+    for _ in range(60):
+        if not _shrink_largest(doc, len(text) - limit):
+            break
+        text = _dumps(doc)
+        if len(text) <= limit:
+            return text
+    return _dumps({
+        "ok": bool(result.get("ok")), "error": result.get("error"),
+        "note": "the result was too large to send; ask for less (a narrower search, fewer blocks)",
+    })  # fmt: skip
+
+
+def _shrink_largest(doc: Any, excess: int) -> bool:
+    """Cut the longest text (at 200 characters or more) or halve the longest list in `doc`, in place."""
+    best: tuple[int, Any, Any] | None = None  # (size, container, key)
+    stack = [doc]
+    while stack:
+        c = stack.pop()
+        for k, v in c.items() if isinstance(c, dict) else enumerate(c):
+            if isinstance(v, str) and len(v) > 200 and not v.endswith(CUT):
+                size = len(v)
+            elif isinstance(v, list) and len(v) > 1:
+                size = len(_dumps(v))
+            else:
+                size = 0
+            if size and (best is None or size > best[0]):
+                best = (size, c, k)
+            if isinstance(v, dict | list):
+                stack.append(v)
+    if best is None:
+        return False
+    _, container, key = best
+    value = container[key]
+    if isinstance(value, str):
+        container[key] = value[: max(200, len(value) - excess - 40)] + CUT
+    else:
+        shown = [x for x in value if not _left_out(x)]
+        hidden = sum(_left_out(x) for x in value)
+        keep = max(1, len(shown) // 2)
+        container[key] = [*shown[:keep], f"…({hidden + len(shown) - keep} more left out)"]
+    return True
+
+
+def _left_out(item: Any) -> int:
+    """How many items an earlier cut said it left out (0 when `item` is not such a note)."""
+    if isinstance(item, str) and item.startswith("…(") and item.endswith(" more left out)"):
+        count = item[2:].split(" ", 1)[0]
+        return int(count) if count.isdigit() else 0
+    return 0

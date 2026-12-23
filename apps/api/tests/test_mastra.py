@@ -408,7 +408,9 @@ def test_cancelling_a_run_ends_it_while_it_waits_on_the_server(tmp_path):
 
 # ------------------------------------------------------------------ code ----
 def test_generated_flow_is_typescript_with_mastra_agents(tmp_path):
-    source = codegen.generate(_agent_wf("mastra", approve_tools=["send_reply"], run_limit=3, response_format=SCHEMA))
+    source = codegen.generate(
+        validated=True, wf=_agent_wf("mastra", approve_tools=["send_reply"], run_limit=3, response_format=SCHEMA)
+    )
     assert 'import { Agent } from "@mastra/core/agent";' in source and 'import { z } from "zod";' in source
     assert 'import * as rt from "./runtime.ts";' in source
     assert "function supportAgent(run: rt.Run): Agent {" in source
@@ -433,7 +435,7 @@ def test_step_names_stay_unique_and_valid(tmp_path):
                   for i, (a, b) in enumerate([("START", "n_1"), ("n_1", "n_2"), ("n_2", "n_3"), ("n_3", "n_4"),
                                               ("n_4", "END")])],
     })  # fmt: skip
-    source = codegen.generate(wf)
+    source = codegen.generate(validated=True, wf=wf)
     for name in ("run2(", "delete2(", "run3(", "eval2("):
         assert f"export async function {name}" in source, source
     _node_check(source, tmp_path)
@@ -442,7 +444,7 @@ def test_step_names_stay_unique_and_valid(tmp_path):
 @pytest.mark.parametrize("name", _supported("mastra"))
 def test_supported_templates_generate_typescript_node_runs(name, tmp_path):
     wf = Workflow.model_validate({**json.loads((TEMPLATES / f"{name}.ir.json").read_text()), "framework": "mastra"})
-    _node_check(codegen.generate(wf), tmp_path)
+    _node_check(codegen.generate(validated=True, wf=wf), tmp_path)
 
 
 def test_most_templates_run_on_mastra():

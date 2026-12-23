@@ -33,12 +33,20 @@ class CopilotSettings(BaseModel):
         "standard", description="local_only: the Copilot may only use models running on your own machines"
     )
     notes: str = Field("", max_length=4000, description="project conventions the Copilot always reads")
+    context_tokens: int | None = Field(
+        None,
+        ge=4_000,
+        le=10_000_000,
+        description="the context window of the Copilot's model, in tokens, for a model the model catalogue does not "
+        "know (a local server: its context size); unset: 32,000. The Copilot fits what it sends into it",
+    )
 
 
 class ResolvedModel(BaseModel):
     model: str
     config: dict[str, Any] = Field(default_factory=dict)  # base_url, api_key reference
     origin: str  # "project default", "workflow resource 'fast_model'", "Copilot settings"
+    context_tokens: int | None = None  # the settings' window, for a model the catalogue does not know
 
 
 def load(project_settings: dict[str, Any] | None) -> CopilotSettings:
@@ -97,10 +105,10 @@ def resolve(
         chosen = ResolvedModel(model=str(res.config["model"]), config=config, origin=f"workflow model '{res.name}'")
     base_url = chosen.config.get("base_url")
     check_model(chosen.model, settings, policies, registry, base_url if isinstance(base_url, str) else None)
-    return chosen
+    return chosen.model_copy(update={"context_tokens": settings.context_tokens})
 
 
-def _local_address(base_url: str) -> bool:
+def local_address(base_url: str) -> bool:
     """An address on this machine or the local network: an IP literal that is not public, or a name that is not
     on the internet (`localhost`, `ollama` in compose, `*.local`, `*.internal`)."""
     import ipaddress
@@ -121,7 +129,7 @@ def check_model(
     """A model the Copilot may use: local when the settings say so, able to call tools, allowed by policies."""
     if settings.privacy == "local_only":
         provider = registry.provider(model.partition(":")[0])
-        if base_url and not _local_address(base_url):
+        if base_url and not local_address(base_url):
             raise InvalidInput(
                 f"the Copilot is set to local models only, but {model} is served from {base_url}, which is not on "
                 "this machine or network; use a local address or turn off local-only"

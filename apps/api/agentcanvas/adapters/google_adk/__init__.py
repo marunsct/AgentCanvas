@@ -60,7 +60,7 @@ class GoogleADKAdapter(CrewAIAdapter):
         return shared_worker(python, AdkWorker)
 
     def source(self, wf: Workflow) -> str:
-        return codegen.generate(wf)
+        return codegen.generate(wf, validated=True)  # generate() and the runner have validated
 
     def package(
         self,

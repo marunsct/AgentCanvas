@@ -276,6 +276,18 @@
       "what": "This workflow has file or image fields, but the framework it is set to run on does not show them to an AI model. The file is carried along as plain data and no step reads it.",
       "fix": "Run the workflow on LangChain (Framework in the workflow settings), where Ask AI and AI Agent steps show the files to their model."
     },
+    "P009": {
+      "what": "An export to this workflow's framework reaches every AI model over the OpenAI API, and this model's provider has no OpenAI-compatible address (AWS Bedrock, Azure, Google Vertex AI, or a server with no Base URL). The export stops with this message. Runs here are not affected.",
+      "fix": "Set the model block's Base URL to an OpenAI-compatible address for the model (a LiteLLM proxy, for example), pick another model, or export to LangGraph, which reaches these providers directly."
+    },
+    "P010": {
+      "what": "This AI Agent's answer shape (structured output) uses something the framework's code cannot write as classes, such as anyOf or $ref, so on this framework the agent answers in plain text instead.",
+      "fix": "Give the answer shape plain fields (text, numbers, true/false, a list of choices, lists or nested objects), or run the workflow on LangChain, which takes any shape."
+    },
+    "P011": {
+      "what": "An export to this workflow's framework leaves out something this model block or the workflow's budget does here: backup models, picking the cheapest model, the answer cache, the time limit, or the budget's limits. Runs here keep them; the export's GAPS.md lists them too.",
+      "fix": "Nothing to do if the exported project can do without it; otherwise add it in the exported code (a timeout or retry on the model client, a spending cap at the provider), or export to LangGraph, which keeps them."
+    },
     "W025": {
       "what": "This step is shown a file or image field, but its model cannot see images. Images are left out and a PDF is read as plain text, so layout, tables and scans are lost.",
       "fix": "Pick a model that takes images, or limit the step to the fields it needs under “Files to show the AI”."

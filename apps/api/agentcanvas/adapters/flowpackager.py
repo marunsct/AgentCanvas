@@ -68,6 +68,8 @@ def make_model(resource: str, spec: dict[str, Any], settings: dict[str, Any]) ->
         base_url=os.environ.get(f"{env}_BASE_URL") or os.environ.get("MODEL_BASE_URL") or spec["base_url"],
         api_key=os.environ.get(spec["key_env"]) or "not-needed",
     )
+    if spec.get("timeout"):  # the model block's time limit, in seconds
+        settings = {**settings, "timeout": spec["timeout"]}
     return OpenAIChatModel(os.environ.get(f"{env}_MODEL") or spec["model"], provider=provider,
                            settings=settings or None)  # type: ignore[arg-type]
 
@@ -100,6 +102,7 @@ def make_model(resource: str, spec: dict[str, Any], settings: dict[str, Any]) ->
         id=os.environ.get(f"{env}_MODEL") or spec["model"],
         base_url=os.environ.get(f"{env}_BASE_URL") or os.environ.get("MODEL_BASE_URL") or spec["base_url"],
         api_key=os.environ.get(spec["key_env"]) or "not-needed",
+        **({"timeout": spec["timeout"]} if spec.get("timeout") else {}),  # the model block's time limit (s)
         **settings,
     )
 
@@ -166,6 +169,8 @@ def make_model(resource: str, spec: dict[str, Any], settings: dict[str, Any]) ->
         "base_url": os.environ.get(f"{env}_BASE_URL") or os.environ.get("MODEL_BASE_URL") or spec["base_url"],
         "api_key": os.environ.get(spec["key_env"]) or "not-needed",
     }
+    if spec.get("timeout"):  # the model block's time limit, in seconds
+        client_args["timeout"] = spec["timeout"]
     return OpenAIModel(client_args=client_args, model_id=os.environ.get(f"{env}_MODEL") or spec["model"],
                        params=settings or None)
 
@@ -216,6 +221,7 @@ def make_model(resource: str, spec: dict[str, Any], settings: dict[str, Any]) ->
         api_key=os.environ.get(spec["key_env"]) or "not-needed",
         is_chat_model=True,
         is_function_calling_model=True,
+        **({"timeout": spec["timeout"]} if spec.get("timeout") else {}),  # the model block's time limit (s)
         **settings,
     )
 
@@ -592,15 +598,13 @@ def package(
         )  # fmt: skip
     pkg = flow_package(wf.name, {rel.split("/")[0].removesuffix(".py") for rel in found.files} if found else set())
     root = f"{pkg.replace('_', '-')}-{t.slug}"
-    models = model_specs(wf)
-    for m in models.values():
-        m.pop("fallbacks", None)  # not exported for these flows (see the README)
+    models = model_specs(wf, backups=False)  # backup models are not exported for these flows (see GAPS.md)
     tools = {r.name: r.config["import_path"] for r in wf.resources if r.type == "tool.python"}
     keys = sorted({m["key_env"] for m in models.values()} | _secret_names(wf.model_dump(mode="json")))
     host = HOST.format(models_code=t.models, models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4))
     files: dict[str, str | bytes] = {
         "pyproject.toml": _pyproject(wf, t, pkg, version, found.requirements if found else []),
-        "GAPS.md": gaps_md(wf, f"a {t.label} flow"),
+        "GAPS.md": gaps_md(wf, f"a {t.label} flow", framework),
         "README.md": _readme(wf, t, framework, pkg, models),
         ".env.example": "".join(f"{k}=\n" for k in keys),
         ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\n",

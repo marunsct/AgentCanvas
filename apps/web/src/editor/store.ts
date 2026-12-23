@@ -25,7 +25,7 @@ export interface Notice {
 /** The generated types with the IR, layout and commands typed by the IR schema (the API's are open objects). */
 type Typed = { ir: G.Workflow; layout: Layout };
 type WorkflowOut = Omit<A.WorkflowOut, keyof Typed> & Typed;
-type CommandResult = Omit<A.CommandResult, keyof Typed | "inverse"> & Typed & { inverse: Command[] };
+export type CommandResult = Omit<A.CommandResult, keyof Typed | "inverse"> & Typed & { inverse: Command[] };
 
 export interface EditorState {
   workflowId: string | null;
@@ -71,6 +71,8 @@ export interface EditorState {
   frame: (() => void) | null; // "frame the selection" (visual group), registered by the canvas
   setFrame: (fn: (() => void) | null) => void;
   refactor: (kind: "subgraph" | "inline", body: Record<string, unknown>) => Promise<Command[] | null>;
+  /** A change the server saved for this editor (the Copilot's Accept): its draft is shown, one undo step. */
+  adopt: (workflowId: string, res: CommandResult) => void;
   reset: () => void;
 }
 
@@ -438,6 +440,16 @@ export const useEditor = create<EditorState>((set, get) => ({
   setDrill: (drill) => set({ drill, selected: null }),
   setGroup: (group) => set({ group }),
   setFrame: (frame) => set({ frame }),
+  adopt: (workflowId, res) => {
+    savedVersion.set(workflowId, res.version);
+    if (get().workflowId !== workflowId) return;
+    const { pending, undoStack } = get();
+    set({
+      version: res.version, irHash: res.ir_hash, diagnostics: res.diagnostics, unsaved: null,
+      wf: pending.length ? applyAll(normalize(res.ir), pending) : normalize(res.ir),
+      undoStack: [...undoStack, res.inverse].slice(-200), redoStack: [],
+    });
+  },
   refactor: async (kind, body) => {
     const { workflowId, flush } = get();
     if (!workflowId || !can("builder")) return null;

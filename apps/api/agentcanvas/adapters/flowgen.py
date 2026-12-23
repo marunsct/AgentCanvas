@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 
 from agentcanvas import designs
+from agentcanvas.adapters.checked import require_valid
 from agentcanvas.adapters.langchain.codegen import doc_line, one_line
 from agentcanvas.adapters.openai_agents.codegen import _camel, _lit, _py, model_settings
 from agentcanvas.ir.contract import output_names
@@ -77,7 +78,9 @@ class _Names:
         return name
 
 
-def generate(wf: Workflow, dialect: Dialect) -> str:
+def generate(wf: Workflow, dialect: Dialect, *, validated: bool = False) -> str:
+    if not validated:  # a workflow with errors is refused, not half-generated
+        require_valid(wf)
     names = _Names()
     fns = {n.id: names.take(n.name) for n in wf.nodes if n.type not in ("core.router", "core.join")}
     blocks: list[str] = []
