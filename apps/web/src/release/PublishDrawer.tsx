@@ -10,6 +10,7 @@ import { TabList, TabPanel, tabId } from "../editor/Tabs";
 import { type PublishTab, useUi } from "../editor/ui";
 import { AgentSpecExport } from "./AgentSpec";
 import { ExportSection } from "./ExportSection";
+import { NotifySection } from "./NotifySection";
 import { PublishSection } from "./PublishSection";
 import { ShareSection } from "./ShareSection";
 import { TriggersSection } from "./TriggersSection";
@@ -18,6 +19,7 @@ const TABS: { id: PublishTab; label: string; testId: string }[] = [
   { id: "api", label: "Publish & API", testId: "publish-tab-api" },
   { id: "share", label: "Share & embed", testId: "publish-tab-share" },
   { id: "triggers", label: "Triggers & schedules", testId: "publish-tab-triggers" },
+  { id: "notify", label: "Results & alerts", testId: "publish-tab-notify" },
   { id: "export", label: "Export", testId: "publish-tab-export" },
 ];
 
@@ -52,6 +54,7 @@ export function PublishDrawer() {
         {tab === "api" && <PublishSection wfId={wf.id} />}
         {tab === "share" && <ShareTab wfId={wf.id} />}
         {tab === "triggers" && <TriggersSection wfId={wf.id} />}
+        {tab === "notify" && <NotifySection wfId={wf.id} />}
         {tab === "export" && <ExportTab wfId={wf.id} name={wf.name} />}
       </TabPanel>
     </aside>

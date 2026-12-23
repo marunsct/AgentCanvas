@@ -5,7 +5,7 @@ import { savePreference } from "../api/preferences";
 import { loadSimple, saveSimple } from "./simple";
 
 export type DockTab = "problems" | "timeline" | "explain" | "runs";
-export type PublishTab = "api" | "share" | "triggers" | "export";
+export type PublishTab = "api" | "share" | "triggers" | "notify" | "export";
 
 interface UiState {
   paletteOpen: boolean;
