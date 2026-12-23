@@ -149,6 +149,12 @@ def check_slack_url(url: str) -> str:
     return url.strip()
 
 
+def private_allowed(settings: Any) -> bool:
+    """Whether webhooks may go to private addresses: the operator's AGENTCANVAS_NOTIFY_ALLOW_PRIVATE, never in the
+    hosted edition, whose private network is the operator's, not a tenant's."""
+    return bool(settings.notify_allow_private) and settings.edition != "hosted"
+
+
 def check_webhook_url(url: str, allow_private: bool) -> str:
     """The address's form, and its host when it is written as an IP address; a name is checked when it is called
     (each call resolves it again and connects to the address it checked)."""
@@ -743,7 +749,7 @@ class NotifierJob:
                 "X-AgentCanvas-Event": f"approval.{n.event}", "X-AgentCanvas-Delivery": notice_id,
                 "X-AgentCanvas-Timestamp": stamp, "X-AgentCanvas-Signature": sign(channels.webhook_secret, body, stamp),
             }  # fmt: skip
-            await post(channels.webhook_url, body, headers, self.settings.notify_allow_private, self.transport)
+            await post(channels.webhook_url, body, headers, private_allowed(self.settings), self.transport)
 
     async def _recipients(
         self, s: AsyncSession, interrupt_id: str, org_id: str, channels: Channels | None, event: str

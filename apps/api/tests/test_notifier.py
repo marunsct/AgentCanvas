@@ -385,3 +385,18 @@ async def test_deleting_a_conversation_deletes_its_notices(app, triage_api):  # 
     assert (await api.delete("/v1/threads/th_deleted")).status_code == 204
     async with app.state.db.sessionmaker() as s:
         assert (await s.scalars(select(ApprovalNotice))).all() == []
+
+
+def test_the_hosted_edition_never_sends_notifications_to_private_addresses():
+    """AGENTCANVAS_NOTIFY_ALLOW_PRIVATE opened the operator's private network to every tenant's webhook in the hosted
+    edition too: there the private network is the operator's, not an organisation's."""
+    from agentcanvas.errors import InvalidInput
+    from agentcanvas.settings import Settings
+
+    own = Settings(notify_allow_private=True)
+    assert notifier.private_allowed(own)
+    assert notifier.check_webhook_url("http://10.0.0.5/hook", notifier.private_allowed(own))
+    hosted = Settings(notify_allow_private=True, edition="hosted")
+    assert not notifier.private_allowed(hosted)
+    with pytest.raises(InvalidInput, match="private or internal"):
+        notifier.check_webhook_url("https://10.0.0.5/hook", notifier.private_allowed(hosted))

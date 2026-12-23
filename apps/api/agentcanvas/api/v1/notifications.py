@@ -113,7 +113,7 @@ async def put_notifications(
         row.slack_url = f.encrypt(notifier.check_slack_url(body.slack_url).encode()) if body.slack_url else None
     if "webhook_url" in sent:
         if body.webhook_url:
-            row.webhook_url = notifier.check_webhook_url(body.webhook_url, settings.notify_allow_private)
+            row.webhook_url = notifier.check_webhook_url(body.webhook_url, notifier.private_allowed(settings))
         else:
             row.webhook_url, row.webhook_secret = None, None
     if "webhook_secret" in sent:
