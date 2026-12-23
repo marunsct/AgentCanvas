@@ -1184,7 +1184,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   .add-to-dataset select { min-width: 0; flex: 1 1 180px; }
 }
 .wf-list .row-menu > button { padding: 2px 6px; }
-/* home: the project's workflows as a compact table, five a page */
+/* home: the project's workflows as a compact table, 25 a page, with whether each is live, its last run and triggers */
 .wf-table { margin-top: 10px; }
 .wf-table td { vertical-align: middle; padding: 7px 12px; }
 .wf-table .wf-name { width: 100%; }
@@ -1196,7 +1196,9 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .pager { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
 .pager button { min-width: 30px; padding: 3px 8px; display: inline-flex; justify-content: center; }
 .pager button.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
-@media (max-width: 640px) { .wf-table .wf-version { display: none; } }
+.wf-table .wf-triggers .badge + .badge { margin-left: 4px; }
+@media (max-width: 900px) { .wf-table .wf-triggers, .wf-table .wf-changed { display: none; } }
+@media (max-width: 640px) { .wf-table .wf-run { display: none; } }
 .menu-list > button.danger-item { color: var(--err); }
 .example-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .example-fields fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 12px 10px; margin: 0; }
