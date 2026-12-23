@@ -39,7 +39,7 @@ SKIP = {
     "/v1/projects/{project_id}/events",
     "/v1/workflows/{wf_id}/presence/stream",  # a stream; tests/test_presence.py checks it stays in the organisation
 }
-VALUE = re.compile(r"^[A-Za-z0-9_.:/@-]{1,80}$")
+VALUE = re.compile(r"^(?!\.+$)[A-Za-z0-9_.:/@-]{1,80}$")  # "." or ".." is a path step, not an id: the client folds it away
 HINTS = {  # parameters whose values are not ids with a prefix
     "a": re.compile(r"^\d+\.\d+\.\d+$"),
     "b": re.compile(r"^\d+\.\d+\.\d+$"),
