@@ -31,6 +31,7 @@ import { SandboxSettings } from "./SandboxSettings";
 import { SecretsSettings } from "./SecretsSettings";
 import { ActionConnections } from "./ActionConnections";
 import { ServerSettings } from "./ServerSettings";
+import { Sessions } from "./Sessions";
 import { SpendingCaps } from "./SpendingCaps";
 import { SpendingSettings } from "./SpendingSettings";
 
@@ -65,6 +66,7 @@ export const SECTIONS: Section[] = [
   { id: "appearance", group: "You", label: "Appearance", render: () => <Appearance /> },
   { id: "shortcuts", group: "You", label: "Keyboard shortcuts", render: () => <Shortcuts /> },
   { id: "connections", group: "You", label: "Connections", render: () => <ConnectionsSettings /> },
+  { id: "sessions", group: "You", label: "Sessions", render: () => <Sessions /> },
   { id: "tokens", group: "You", label: "API tokens", render: () => <ApiTokens /> },
   { id: "your-data", group: "You", label: "Your data", render: () => <MyData /> },
   { id: "about", group: "You", label: "About", render: () => <About /> },

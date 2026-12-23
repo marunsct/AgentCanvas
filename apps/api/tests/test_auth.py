@@ -160,7 +160,7 @@ async def test_two_clients_in_different_organisations_do_not_write_on_every_requ
 
 async def test_public_routes_need_no_sign_in(client):
     cfg = (await client.get("/v1/auth/config")).json()
-    assert cfg == {"mode": "oidc", "issuer": ISSUER, "client_id": "spa",
+    assert cfg == {"mode": "oidc", "session": "token", "issuer": ISSUER, "client_id": "spa",
                    "scopes": "openid profile email offline_access", "audience": AUDIENCE,
                    "portal_url": None, "tenant_param": None}  # fmt: skip
     # deployment and webhook endpoints keep their own credentials: no sign-in, but still refused without them
@@ -263,6 +263,10 @@ PUBLIC = {
     # F-9: the links in approval notifications; the signed token in the body is the capability (unknown: 404)
     ("POST", "/v1/approval-links/inspect"),
     ("POST", "/v1/approval-links/decision"),
+    # SEC-2: the web app's own sign-in (cookie sessions; 404 in token mode): login and callback start and finish it,
+    # logout needs the session's CSRF value, and the provider's back-channel logout carries its signed logout token
+    ("GET", "/v1/auth/login"), ("GET", "/v1/auth/callback"), ("POST", "/v1/auth/logout"),
+    ("POST", "/v1/auth/backchannel-logout"),
 }  # fmt: skip
 OWN_CREDENTIALS = (
     "/v1/deployments/{dep_id}/runs/", "/v1/deployments/{dep_id}/threads/", "/v1/hooks/",

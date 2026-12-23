@@ -333,9 +333,42 @@ provider that decides to ask for one:
 | Okta | An app sign-on policy (or authentication policy) that requires a second factor; Okta puts `mfa` in `amr`. |
 | Auth0 | Multi-factor authentication, with an Action that asks for it for this API; Auth0 puts `mfa` in `amr`. |
 
-Personal API tokens and deployment keys do not pass through the provider and are not affected. Sessions renew
-silently at the provider: how long one may stay idle or last at most is set there (the refresh token's idle and
-maximum lifetimes).
+Personal API tokens and deployment keys do not pass through the provider and are not affected. In token sessions
+(the default) sessions renew silently at the provider: how long one may stay idle or last at most is set there (the
+refresh token's idle and maximum lifetimes). In cookie sessions AgentCanvas sets them (below).
+
+### Cookie sessions
+
+By default the web app signs in at the provider itself and keeps the provider's tokens in the browser tab (token
+sessions). With `AGENTCANVAS_SESSION_MODE=cookie` the API signs people in instead and keeps the session on the server:
+
+- the browser holds no token of the provider, only an `HttpOnly`, `Secure`, `SameSite=Lax` cookie
+  (`__Host-ac_session`) that scripts on the page cannot read;
+- signing out everywhere, an admin's sign-out and the provider's back-channel logout end a session at once, on every
+  server;
+- a session ends after `AGENTCANVAS_SESSION_IDLE_MINUTES` without use (480) and `AGENTCANVAS_SESSION_MAX_HOURS` after
+  sign-in (24). An organisation may set shorter ones (Settings > Organisation > General > Limits); 0 is no limit.
+
+To switch it on:
+
+1. In your identity provider, create a **confidential** client (authorization code, PKCE S256) with the redirect URI
+   `https://<your app>/api/v1/auth/callback`, and optionally the back-channel logout URI
+   `https://<your app>/api/v1/auth/backchannel-logout` (with the session id, `sid`, in the logout token).
+2. Set `AGENTCANVAS_SESSION_MODE=cookie`, `AGENTCANVAS_OIDC_CLIENT_ID` (this client) and
+   `AGENTCANVAS_OIDC_CLIENT_SECRET`, and `AGENTCANVAS_PUBLIC_URL` (`https://<your app>`).
+3. Keep `AGENTCANVAS_OIDC_AUDIENCE`: scripts and the command line can still send the provider's bearer tokens.
+
+The API reads who signed in from the ID token (signature, issuer, audience, expiry and the nonce it sent) and, when the
+access token is a JWT for `AGENTCANVAS_OIDC_AUDIENCE`, from that too, so groups, `acr` and `amr` work as in token
+sessions. It keeps no token of the provider: no refresh token is asked for or stored. Signing out sends the browser on
+to the provider's end-session page when its discovery document names one.
+
+Every change the web app makes carries the `X-CSRF-Token` header, whose value is in the readable `__Host-ac_csrf`
+cookie (an HMAC of the session cookie, so another site cannot forge the pair). The web app and the API must share one
+address, as the web image serves them (`/` and `/api`): its nginx passes cookies to the API and back unchanged, run
+streams included. Over plain `http` (local development only) the cookies
+lose `Secure` and the `__Host-` prefix. The mode needs `AGENTCANVAS_AUTH_MODE=oidc` (not Matura); the API refuses
+to start without the client secret.
 
 ### Sign-in through Matura
 

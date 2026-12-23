@@ -102,6 +102,7 @@ def test_security_actions_name_routes_or_the_rows_services_write():
         "export_member",  # a person's data export (record_read)
         "approval_escalated",  # the notifier and retention jobs, when nobody decided an approval in time
         "flow_action",  # a run's step that acts (services/actions.py), as it sends
+        "sign_in",  # a web sign-in (cookie sessions), written when the session starts
     }  # fmt: skip
     assert SECURITY_ACTIONS - written_by_services <= _audited_writes()
 

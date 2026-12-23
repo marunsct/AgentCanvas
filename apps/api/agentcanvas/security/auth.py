@@ -49,6 +49,22 @@ def check_auth_settings(settings: Settings) -> None:
         raise RuntimeError(
             f"AGENTCANVAS_AUTH_MODE={settings.auth_mode} needs AGENTCANVAS_OIDC_ISSUER and AGENTCANVAS_OIDC_AUDIENCE"
         )
+    if settings.session_mode == "cookie" and settings.auth_mode != "oidc":
+        raise RuntimeError(
+            "AGENTCANVAS_SESSION_MODE=cookie signs people in through an identity provider: it needs "
+            f"AGENTCANVAS_AUTH_MODE=oidc (it is {settings.auth_mode})"
+        )
+    if settings.session_mode == "cookie" and not (settings.oidc_client_id and settings.oidc_client_secret):
+        raise RuntimeError(
+            "AGENTCANVAS_SESSION_MODE=cookie signs people in as a confidential client: set AGENTCANVAS_OIDC_CLIENT_ID "
+            "and AGENTCANVAS_OIDC_CLIENT_SECRET (a client whose redirect URI is <public URL>/api/v1/auth/callback)"
+        )
+    web = (settings.public_url or next(iter(settings.cors_origins), "")).rstrip("/")
+    if settings.session_mode == "cookie" and settings.env in ("staging", "prod") and not web.startswith("https://"):
+        raise RuntimeError(
+            "AGENTCANVAS_SESSION_MODE=cookie in staging or prod needs AGENTCANVAS_PUBLIC_URL on https: the session "
+            "cookie is Secure only there"
+        )
     if settings.auth_mode == "matura" and settings.matura_url and not settings.matura_client_secret:
         raise RuntimeError("AGENTCANVAS_MATURA_URL needs AGENTCANVAS_MATURA_CLIENT_SECRET to read the change feed")
     production = settings.env in ("staging", "prod") or settings.edition == "hosted"
@@ -119,6 +135,10 @@ class Authenticator:
         except (httpx.HTTPError, KeyError, ValueError) as exc:
             raise Unauthorized(f"cannot load the identity provider's signing keys: {exc}") from None
 
+    async def signing_key(self, token: str) -> Any:
+        """The issuer's key that signed `token` (an access, ID or logout token), by its `kid` (401 when unknown)."""
+        return await self._key(token)
+
     async def _key(self, token: str) -> Any:
         try:
             kid = jwt.get_unverified_header(token).get("kid")
@@ -154,16 +174,21 @@ class Authenticator:
             raise Unauthorized(f"invalid token: {exc}") from None
         if s.auth_mode == "matura":
             check_access_token(jwt.get_unverified_header(token), claims)
-        if not str(claims["sub"]).strip():  # identities are keyed by subject: a blank one would be everybody's account
-            raise Unauthorized("invalid token: the subject is empty")
-        email = claims.get(s.oidc_email_claim) or claims.get("email") or ""
-        return Identity(
-            subject=str(claims["sub"]),
-            email=str(email),
-            name=claims.get("name") or claims.get("preferred_username"),
-            email_verified=_verified(claims.get("email_verified"), trust_absent=s.oidc_trust_email),
-            claims=claims,
-        )
+        return identity_of(s, claims)
+
+
+def identity_of(settings: Settings, claims: dict[str, Any]) -> Identity:
+    """Who verified claims say the person is: a bearer token's, or a web sign-in's (`security/oidc_code.py`)."""
+    if not str(claims.get("sub") or "").strip():  # identities are keyed by subject: a blank one would be everybody's
+        raise Unauthorized("invalid token: the subject is empty")
+    email = claims.get(settings.oidc_email_claim) or claims.get("email") or ""
+    return Identity(
+        subject=str(claims["sub"]),
+        email=str(email),
+        name=claims.get("name") or claims.get("preferred_username"),
+        email_verified=_verified(claims.get("email_verified"), trust_absent=settings.oidc_trust_email),
+        claims=claims,
+    )
 
 
 def check_access_token(header: dict[str, Any], claims: dict[str, Any]) -> None:

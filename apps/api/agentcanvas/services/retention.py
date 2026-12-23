@@ -16,7 +16,8 @@ The same job deletes audit-log rows older than `AGENTCANVAS_AUDIT_RETENTION_DAYS
 `AGENTCANVAS_MEMORY_RETENTION_DAYS` is set (off by default), long-term memories not updated for that long (S12).
 Files people attached to runs (G-5) follow conversations: one no run has used for the organisation's conversation
 retention is deleted. So does the event log, which holds what other systems sent (webhook bodies, customer records);
-an event handler's dedup values go after `AGENTCANVAS_EVENT_DEDUP_DAYS` (30), never later than the event log.
+an event handler's dedup values go after `AGENTCANVAS_EVENT_DEDUP_DAYS` (30), never later than the event log. Web
+sessions (cookie sessions) that ended go after 30 days.
 
 Every API replica runs the job. Each conversation is claimed before it is deleted (its row locked, skipping one
 another replica holds, on Postgres) and the age and status are checked again under that lock, so replicas share the
@@ -184,7 +185,16 @@ class RetentionJob:
         await self.expire_audit(now)
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
         await self.expire_trigger_samples(now)
+        await self.expire_sessions(now)
         return deleted
+
+    async def expire_sessions(self, now: datetime) -> int:
+        """Delete web sessions (cookie sessions) that ended or expired a month ago: Settings > Sessions lists the
+        recent ones, and the audit log keeps each sign-in."""
+        from agentcanvas.services import sessions
+
+        async with self.db.sessionmaker() as s:
+            return await sessions.purge(s, now)
 
     async def expire_trigger_samples(self, now: datetime) -> int:
         """Drop the sample deliveries webhooks kept for mapping (HELP-3) once they are a day old: a delivery can

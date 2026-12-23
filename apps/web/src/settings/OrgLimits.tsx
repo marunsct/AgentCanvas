@@ -21,6 +21,8 @@ const ROWS: { key: string; label: string; env: string; unit?: string; kind: "swi
   { key: "max_concurrent_runs", label: "Runs at once", env: "AGENTCANVAS_MAX_CONCURRENT_RUNS", unit: "runs at once (more wait in a queue)", kind: "lower" },
   { key: "max_run_seconds", label: "Longest run", env: "AGENTCANVAS_MAX_RUN_SECONDS", unit: "seconds, when a workflow's budget sets no time limit", kind: "lower" },
   { key: "max_token_days", label: "Longest API token lifetime", env: "AGENTCANVAS_MAX_TOKEN_DAYS", unit: "days", kind: "lower" },
+  { key: "session_idle_minutes", label: "Sign-in idle time", env: "AGENTCANVAS_SESSION_IDLE_MINUTES", unit: "minutes without use (cookie sessions)", kind: "lower" },
+  { key: "session_max_hours", label: "Longest sign-in", env: "AGENTCANVAS_SESSION_MAX_HOURS", unit: "hours after signing in (cookie sessions)", kind: "lower" },
   { key: "audit_retention_days", label: "Audit log kept", env: "AGENTCANVAS_AUDIT_RETENTION_DAYS", unit: "days (0: forever)", kind: "longer" },
   { key: "memory_retention_days", label: "Long-term memories kept", env: "AGENTCANVAS_MEMORY_RETENTION_DAYS", unit: "days (0: forever)", kind: "any" },
   { key: "max_actions_per_run", label: "Actions per run", env: "AGENTCANVAS_MAX_ACTIONS_PER_RUN", unit: "e-mails or requests a run may send (0: no limit)", kind: "lower" },
@@ -32,7 +34,8 @@ const shown = (key: string, v: Value | undefined) =>
     : typeof v === "boolean" ? (v ? "allowed" : "not allowed")
     : key.endsWith("_days") ? (v === 0 ? (key === "max_token_days" ? "no limit" : "forever") : `${v} days`)
     : v === 0 ? "no limit" : key === "max_concurrent_runs" ? `${v} at once`
-    : key === "max_run_seconds" ? `${v} seconds a run` : key === "max_actions_per_run" ? `${v} a run` : `${v} a minute`;
+    : key === "max_run_seconds" ? `${v} seconds a run` : key === "max_actions_per_run" ? `${v} a run`
+    : key === "session_idle_minutes" ? `${v} minutes` : key === "session_max_hours" ? `${v} hours` : `${v} a minute`;
 
 /** A typed list of domains, as the API takes it (empty: like the server). */
 export const domains = (text: string): string[] | null => {
@@ -60,9 +63,9 @@ export function OrgLimits() {
       <h2>Limits and policies</h2>
       <p className="muted small">
         The server's value (set by its operator) applies unless this organisation sets its own. An organisation can
-        switch local MCP servers or approving your own runs off but not on, lower a rate limit or the longest API
-        token lifetime or the actions a run may make but not raise them, keep its audit log longer but not shorter than
-        the server does, and send e-mail to some of the server's domains only.
+        switch local MCP servers or approving your own runs off but not on, lower a rate limit, the longest API
+        token lifetime, how long a sign-in lasts or the actions a run may make but not raise them, keep its audit log
+        longer but not shorter than the server does, and send e-mail to some of the server's domains only.
       </p>
       <table className="table org-limits">
         <thead><tr><th>Setting</th><th>Server</th><th>This organisation</th><th>Applies now</th></tr></thead>

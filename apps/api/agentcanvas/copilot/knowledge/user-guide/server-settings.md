@@ -31,6 +31,10 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_OIDC_REQUIRED_AMR` | `[]` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_OIDC_MFA_ACR` | `[]` | what counts as multi-factor for an organisation that requires it (Settings > Organisation > Security): an `acr` on the first list or an `amr` on the second. Entra ID, Okta and Auth0 put "mfa" in `amr`; Keycloak needs an acr level configured (and listed here) |
 | `AGENTCANVAS_OIDC_MFA_AMR` | `['mfa']` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_SESSION_MODE` | `"token"` | how the web app stays signed in (auth_mode oidc). token: the browser holds the identity provider's tokens and sends them as bearer tokens (as before). cookie: the API signs people in itself, as a confidential client (code flow with PKCE and oidc_client_secret), and keeps a server-side session behind an HttpOnly cookie: no token in the browser, sign-out everywhere and an admin's sign-out end it at once, and the timeouts below apply |
+| `AGENTCANVAS_OIDC_CLIENT_SECRET` |  | session_mode cookie: the client secret of oidc_client_id at the provider |
+| `AGENTCANVAS_SESSION_IDLE_MINUTES` | `480` | session_mode cookie: a session nobody used for this many minutes ends (0: never); an organisation may set less |
+| `AGENTCANVAS_SESSION_MAX_HOURS` | `24` | session_mode cookie: every session ends this many hours after sign-in (0: never); an organisation may set less |
 | `AGENTCANVAS_MATURA_URL` |  | Matura (auth_mode = matura). The API URL, app slug and client secret read the change feed; the webhook secret checks POST /v1/matura/events; the portal is where admins manage members and roles. e.g. https://matura.example.com |
 | `AGENTCANVAS_MATURA_APP` | `"agentcanvas"` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_MATURA_CLIENT_SECRET` |  | As the row above (one comment in settings.py covers these). |

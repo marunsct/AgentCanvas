@@ -1479,6 +1479,15 @@
             ],
             "title": "Scopes"
           },
+          "session": {
+            "default": "token",
+            "enum": [
+              "token",
+              "cookie"
+            ],
+            "title": "Session",
+            "type": "string"
+          },
           "tenant_param": {
             "anyOf": [
               {
@@ -1646,6 +1655,20 @@
           "file"
         ],
         "title": "Body_api_upload_v1_deployments__dep_id__files_post",
+        "type": "object"
+      },
+      "Body_backchannel_logout_v1_auth_backchannel_logout_post": {
+        "properties": {
+          "logout_token": {
+            "maxLength": 16384,
+            "title": "Logout Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "logout_token"
+        ],
+        "title": "Body_backchannel_logout_v1_auth_backchannel_logout_post",
         "type": "object"
       },
       "Body_share_upload_v1_share__token__files_post": {
@@ -10523,6 +10546,20 @@
         "title": "LiveTriggerOut",
         "type": "object"
       },
+      "LogoutOut": {
+        "properties": {
+          "redirect": {
+            "description": "where the browser goes next: the identity provider's sign-out, or the app",
+            "title": "Redirect",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect"
+        ],
+        "title": "LogoutOut",
+        "type": "object"
+      },
       "Mapping": {
         "description": "Which CSV column fills which field. Without one: columns named like an input field fill it,\n`reference.<channel>` columns the reference, a `split` column the split, and the rest go to metadata.",
         "properties": {
@@ -10882,6 +10919,20 @@
           "invited"
         ],
         "title": "MemberOut",
+        "type": "object"
+      },
+      "MemberSignedOut": {
+        "properties": {
+          "sessions": {
+            "description": "web sessions ended",
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "MemberSignedOut",
         "type": "object"
       },
       "MemoryItem": {
@@ -13305,6 +13356,34 @@
             ],
             "description": "calls a minute per webhook",
             "title": "Rate Limit Per Webhook"
+          },
+          "session_idle_minutes": {
+            "anyOf": [
+              {
+                "maximum": 525600.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a web sign-in nobody used for this many minutes ends (cookie sessions)",
+            "title": "Session Idle Minutes"
+          },
+          "session_max_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "every web sign-in ends this many hours after it started (cookie sessions)",
+            "title": "Session Max Hours"
           }
         },
         "title": "OrgLimits",
@@ -18372,6 +18451,103 @@
         "title": "ServerSetting",
         "type": "object"
       },
+      "SessionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "description": "the session this request was made with",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "method": {
+            "description": "how they signed in: oidc or saml",
+            "title": "Method",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "signed out",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "ip",
+          "user_agent",
+          "created_at",
+          "last_seen_at",
+          "expires_at",
+          "revoked_at",
+          "state",
+          "current"
+        ],
+        "title": "SessionOut",
+        "type": "object"
+      },
       "SetChannels": {
         "additionalProperties": false,
         "properties": {
@@ -19029,6 +19205,20 @@
           }
         },
         "title": "ShareSettingsIn",
+        "type": "object"
+      },
+      "SignedOutOut": {
+        "properties": {
+          "sessions": {
+            "description": "web sessions ended",
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "SignedOutOut",
         "type": "object"
       },
       "Simulation": {
@@ -25609,6 +25799,161 @@
         ]
       }
     },
+    "/v1/auth/backchannel-logout": {
+      "post": {
+        "description": "The identity provider says someone signed out there (OpenID Connect Back-Channel Logout 1.0): the sessions of\nthat provider session (`sid`), or all of that person's (`sub`), end. Configure\n`<public URL>/api/v1/auth/backchannel-logout` as the client's back-channel logout URL. Cookie sessions only.",
+        "operationId": "backchannel_logout_v1_auth_backchannel_logout_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_backchannel_logout_v1_auth_backchannel_logout_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Backchannel Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/callback": {
+      "get": {
+        "description": "Where the identity provider sends the browser back (cookie sessions): the code is exchanged, the ID token\nchecked, and a session started; then on to the page the sign-in started from.",
+        "operationId": "auth_callback_v1_auth_callback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_description",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Description"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Auth Callback",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/config": {
       "get": {
         "description": "How the web app signs in: `dev` (no sign-in), `oidc` with the public client details, or `matura` (the same,\nplus the portal and the parameter that signs in to another organisation).",
@@ -25636,6 +25981,139 @@
           }
         },
         "summary": "Auth Config",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/login": {
+      "get": {
+        "description": "Sign in to the web app (cookie sessions): off to the identity provider (code flow with PKCE), back at\n`/v1/auth/callback`. `prompt=login` and `acr_values` ask the provider for a fresh, stronger sign-in.",
+        "operationId": "auth_login_v1_auth_login_get",
+        "parameters": [
+          {
+            "description": "the web app's page to come back to",
+            "in": "query",
+            "name": "return_to",
+            "required": false,
+            "schema": {
+              "default": "/",
+              "description": "the web app's page to come back to",
+              "maxLength": 2000,
+              "title": "Return To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prompt",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "login",
+                    "select_account",
+                    "consent"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prompt"
+            }
+          },
+          {
+            "in": "query",
+            "name": "acr_values",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z0-9 _.:/-]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Acr Values"
+            }
+          },
+          {
+            "description": "asked again for a stronger sign-in (not asked a third time)",
+            "in": "query",
+            "name": "step",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "asked again for a stronger sign-in (not asked a third time)",
+              "title": "Step",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Auth Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "description": "Sign out of the web app (cookie sessions): this session ends and its cookies are cleared. The answer names the\nidentity provider's sign-out page, when it has one, so the browser signs out there too. Needs X-CSRF-Token.",
+        "operationId": "auth_logout_v1_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Auth Logout",
         "tags": [
           "auth"
         ]
@@ -33865,6 +34343,223 @@
         ]
       }
     },
+    "/v1/me/sessions": {
+      "delete": {
+        "description": "Sign out everywhere: every web session of yours ends (with `others=true`, all but this one), and the identity\nprovider's bearer tokens issued until now are refused, so other browsers and scripts that use them must sign in\nagain. API tokens are not affected (revoke them under API tokens).",
+        "operationId": "sign_out_everywhere_v1_me_sessions_delete",
+        "parameters": [
+          {
+            "description": "keep the session this request was made with",
+            "in": "query",
+            "name": "others",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "keep the session this request was made with",
+              "title": "Others",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sign Out Everywhere",
+        "tags": [
+          "auth"
+        ]
+      },
+      "get": {
+        "description": "Your web sessions (cookie sessions): where and when you signed in and last used each, newest first, with\nthose that ended in the last 30 days. Empty when the web app keeps its tokens itself (token sessions).",
+        "operationId": "my_sessions_v1_me_sessions_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionOut"
+                  },
+                  "title": "Response My Sessions V1 Me Sessions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Sessions",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/sessions/{session_id}": {
+      "delete": {
+        "description": "End one of your web sessions (say, on a computer you no longer use).",
+        "operationId": "end_my_session_v1_me_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "End My Session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/me/tokens": {
       "get": {
         "description": "Your API tokens in this organisation, newest first (revoked ones too, marked).",
@@ -36494,6 +37189,82 @@
           }
         ],
         "summary": "Export Member",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/members/{user_id}/sign-out": {
+      "post": {
+        "description": "Sign a member out everywhere (a lost laptop, a leaver whose removal waits): every web session of theirs ends,\nand the identity provider's bearer tokens issued until now are refused. They can sign in again unless they are\nalso removed or blocked at the identity provider. Their API tokens are not affected (Settings > API tokens).",
+        "operationId": "sign_out_member_v1_org_members__user_id__sign_out_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberSignedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sign Out Member",
         "tags": [
           "organisation"
         ]

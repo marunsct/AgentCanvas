@@ -36,6 +36,17 @@ export function MembersPage() {
       apiFetch<{ account_erased: boolean }>(`/org/members/${id}/erase`, { method: "POST", json: body }),
     onSuccess: (out) => { done(); toast(out.account_erased ? "Erased" : "Erased here; they keep their account in another organisation"); },
   });
+  const signOutMember = useMutation({
+    mutationFn: (id: string) => apiFetch<{ sessions: number }>(`/org/members/${id}/sign-out`, { method: "POST" }),
+    onSuccess: (out) => toast(out.sessions ? `Signed out of ${out.sessions} session${out.sessions > 1 ? "s" : ""}` : "Signed out"),
+  });
+  const askSignOut = async (m: Member) => {
+    if (await confirmDialog({
+      title: `Sign ${m.email} out everywhere?`,
+      body: "Every browser they are signed in with is signed out at once, and sign-ins made before now stop working. They can sign in again unless you also remove them. Their API tokens keep working.",
+      confirm: "Sign out", danger: true,
+    })) signOutMember.mutate(m.user_id);
+  };
   const exportData = useMutation({
     mutationFn: (id: string) => apiDownload(`/org/members/${id}/export`, `agentcanvas-${id}.json`),
   });
@@ -57,7 +68,7 @@ export function MembersPage() {
   const me = useMe((s) => s.me);
   const admin = useCanOrg("admin") && !maturaMode();
   const portal = orgPortalUrl("members");
-  const error = (set.error ?? remove.error ?? erase.error ?? exportData.error) as Error | null;
+  const error = (set.error ?? remove.error ?? erase.error ?? exportData.error ?? signOutMember.error) as Error | null;
   return (
     <section className="settings-card members">
       <h2>Members</h2>
@@ -102,6 +113,7 @@ export function MembersPage() {
                   ? <button type="button" className="link small" onClick={async () => { if (await confirmDialog({ title: `Cancel the invitation to ${m.email}?`, confirm: "Cancel invitation", cancel: "Keep it", danger: true })) remove.mutate(m.user_id); }}>Cancel invitation</button>
                   : <>
                       <button type="button" className="link small" onClick={async () => { if (await confirmDialog({ title: `Remove ${m.email}?`, body: "They lose access to this organisation at once.", confirm: "Remove", danger: true })) remove.mutate(m.user_id); }}>Remove</button>{" "}
+                      <button type="button" className="link small" disabled={signOutMember.isPending} onClick={() => void askSignOut(m)}>Sign out</button>{" "}
                       <button type="button" className="link small" disabled={exportData.isPending} onClick={() => exportData.mutate(m.user_id)}>Export data</button>{" "}
                       <button type="button" className="link small" disabled={erase.isPending} onClick={() => void askErase(m)}>Erase…</button>
                     </>

@@ -70,6 +70,16 @@ async def server_settings(request: Request) -> list[ServerSetting]:
             "AGENTCANVAS_AUTH_MODE",
         ),
         ("Sign-in", "Identity provider", s.oidc_issuer or "none", "AGENTCANVAS_OIDC_ISSUER"),
+        (
+            "Sign-in",
+            "Web sessions",
+            "kept by the server (HttpOnly cookie), ending after "
+            + (f"{s.session_idle_minutes} minutes without use" if s.session_idle_minutes else "no idle time")
+            + (f" and at most {s.session_max_hours} hours" if s.session_max_hours else "")
+            if s.session_mode == "cookie"
+            else "tokens kept by the browser",
+            "AGENTCANVAS_SESSION_MODE",
+        ),
         ("Workspace code", "Where it runs", s.script_execution, "AGENTCANVAS_SCRIPT_EXECUTION"),
         ("Workspace code", "Network allow-lists", egress, "AGENTCANVAS_EGRESS_PROXY"),
         (

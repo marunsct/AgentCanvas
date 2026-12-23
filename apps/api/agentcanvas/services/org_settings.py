@@ -6,9 +6,9 @@ server later tightens every organisation too):
 - `allow_local_mcp`: an organisation may switch local (stdio) MCP servers off, never on when the server forbids them;
 - `approve_own_runs`: likewise, an organisation may forbid approving a run you started, never allow it when the
   server forbids it;
-- the four rate limits, the concurrent-run limit, the longest a run may take, the longest API token lifetime and the
-  two spending caps: an organisation may lower them, never raise them above the server's (when the server's is 0,
-  unlimited, any limit is lower);
+- the four rate limits, the concurrent-run limit, the longest a run may take, the longest API token lifetime, the
+  two spending caps and the two web session timeouts: an organisation may lower them, never raise them above the
+  server's (when the server's is 0, unlimited, any limit is lower);
 - `cost_warn_percent`: where a spending cap's alert is raised, any share the organisation likes;
 - `audit_retention_days`: an organisation may keep its audit log longer than the server does (0, forever, included),
   never shorter: the log is how the operator and the organisation answer for changes;
@@ -38,8 +38,11 @@ RATE_LIMITS = (
 )
 # the organisation's may be lower than the server's, not higher
 SPENDING_CAPS = ("max_cost_usd_day", "max_cost_usd_month")
+# how long a web sign-in lasts (session_mode cookie): an organisation may end its members' sessions sooner
+SESSION_TIMEOUTS = ("session_idle_minutes", "session_max_hours")
 CEILINGS = (
     *RATE_LIMITS, "max_concurrent_runs", "max_run_seconds", "max_token_days", *SPENDING_CAPS, "max_actions_per_run",
+    *SESSION_TIMEOUTS,
 )  # fmt: skip
 RETENTIONS = ("audit_retention_days", "memory_retention_days")
 SWITCHES = ("allow_local_mcp", "approve_own_runs")  # the organisation may switch them off, never on
@@ -48,7 +51,8 @@ NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of
 FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED)
 UNITS = {"max_concurrent_runs": " runs at once", "max_run_seconds": " seconds a run", "max_token_days": " days",
          "max_cost_usd_day": " USD a day", "max_cost_usd_month": " USD a month",
-         "max_actions_per_run": " actions a run"}  # fmt: skip
+         "max_actions_per_run": " actions a run",
+         "session_idle_minutes": " minutes without use", "session_max_hours": " hours after sign-in"}  # fmt: skip
 
 
 class OrgLimits(BaseModel):
@@ -92,6 +96,12 @@ class OrgLimits(BaseModel):
     )
     action_email_domains: list[Annotated[str, StringConstraints(min_length=1, max_length=253)]] | None = Field(
         None, max_length=100, description="the e-mail domains a Send email step may send to (with their subdomains)"
+    )
+    session_idle_minutes: int | None = Field(
+        None, ge=5, le=525_600, description="a web sign-in nobody used for this many minutes ends (cookie sessions)"
+    )
+    session_max_hours: int | None = Field(
+        None, ge=1, le=8_760, description="every web sign-in ends this many hours after it started (cookie sessions)"
     )
 
 

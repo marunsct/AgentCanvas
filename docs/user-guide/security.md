@@ -95,6 +95,11 @@ security.
 - **Multi-factor sign-in**: the operator can require an authentication level or method (`acr`, `amr`) for every
   sign-in, and an admin can require a second factor of the organisation's members; a sign-in without it is sent back
   to the identity provider ([Multi-factor sign-in](accounts.md#multi-factor-sign-in)).
+- **Sessions**: optionally kept on the server behind an `HttpOnly` cookie, so the browser holds no token of the
+  identity provider ([Cookie sessions](deploy.md#cookie-sessions)). Sessions then end after an idle time and a
+  maximum age the operator sets and an organisation may shorten, and at the provider's back-channel logout. Anyone can
+  **sign out everywhere**, and an admin can sign a member out; both also refuse the provider's bearer tokens issued
+  before, in every mode ([Sessions](accounts.md#sessions)). Every web sign-in is in the audit log.
 
 ## Workspace code and the sandbox
 

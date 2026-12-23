@@ -110,6 +110,9 @@ class AppUser(Base):
     display_name: Mapped[str | None] = mapped_column(Text)
     preferences: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)  # theme, Simple mode...
     created_at: Mapped[datetime] = _now()
+    # "sign out everywhere" and an admin's sign-out: the identity provider's tokens issued (`iat`) before it are
+    # refused, and every server-side session (`auth_session`) is ended
+    sessions_valid_after: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
 class Membership(Base):
@@ -1553,6 +1556,35 @@ class PersonalToken(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     created_at: Mapped[datetime] = _now()
+
+
+class AuthSession(Base):
+    """A person signed in to the web app with an HttpOnly cookie (`session_mode = cookie`, services/sessions.py). Only
+    the SHA-256 of the cookie is kept. A session is the person's, not an organisation's: they act in any organisation
+    they belong to, as with a bearer token, so the table has no tenant policy (like `app_user`). No token of the
+    identity provider is kept: the session is the API's own."""
+
+    __tablename__ = "auth_session"
+    __table_args__ = (
+        CheckConstraint("method IN ('oidc','saml')", name="auth_session_method"),
+        Index("auth_session_user_idx", "user_id"),
+        Index("auth_session_idp_sid_idx", "idp_sid"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # ses_…: shown in the app, never a credential
+    token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    method: Mapped[str] = mapped_column(Text)  # how they signed in: oidc, saml
+    idp_sid: Mapped[str | None] = mapped_column(Text)  # the provider's session id (`sid`), for back-channel logout
+    claims: Mapped[dict[str, Any] | None] = mapped_column(
+        Json, nullable=True
+    )  # the sign-in's claims (acr, amr, groups)
+    ip: Mapped[str | None] = mapped_column(Text)
+    user_agent: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    last_seen_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    revoked_reason: Mapped[str | None] = mapped_column(Text)  # signed out, everywhere, admin, idp
 
 
 class ScimGroup(Base):
