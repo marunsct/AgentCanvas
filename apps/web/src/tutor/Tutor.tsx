@@ -1,9 +1,11 @@
-/** Guided build (FR-X-24): a card that teaches one concept per step and advances when the canvas shows it done. */
-import { useEffect, useState } from "react";
+/** Guided build (FR-X-24): a card that teaches one concept per step and advances when the canvas shows it done. It
+ * starts on a ready-to-run workflow: an empty one gets the starter (Start → Ask AI → Finish with the project's model). */
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { useSetup } from "../api/queries";
 import { useEditor } from "../editor/store";
 import { useRun } from "../run/runStore";
-import { currentStep, STEPS } from "./steps";
+import { currentStep, starterCommands, STEPS } from "./steps";
 
 const KEY = "agentcanvas.tour"; // workflow id the tour runs on (per browser tab)
 
@@ -26,6 +28,17 @@ export function Tutor() {
   const interrupts = useRun((s) => s.interrupts.length);
   const error = useRun((s) => s.error);
   const [seen, setSeen] = useState({ finished: false, interrupted: false });
+  const setup = useSetup();
+  const seeded = useRef<string | null>(null); // the workflow the starter was considered for (once each)
+  const setupKnown = Boolean(setup.data) || setup.isError;
+  useEffect(() => { // the tour's workflow is empty: give it the starter, ready to run, with the project's model
+    if (!wf || active !== wf.id || seeded.current === wf.id || !setupKnown) return;
+    seeded.current = wf.id;
+    if (wf.nodes.length || wf.resources.length || wf.state.channels.length) return;
+    const dm = setup.data?.default_model;
+    const model = dm ? Object.fromEntries(Object.entries(dm).filter(([, v]) => v != null)) : null;
+    useEditor.getState().dispatch(starterCommands(model));
+  }, [wf, active, setupKnown, setup.data]);
   useEffect(() => {
     const on = () => setActive(tourFor());
     window.addEventListener(TOUR_EVENT, on);
@@ -45,7 +58,7 @@ export function Tutor() {
     return (
       <aside className="tutor" aria-label="guided build" data-testid="tutor">
         <h4>🎉 You built a human-in-the-loop agent workflow</h4>
-        <p className="small">State, steps, flow, resources, runs and interrupts — the whole model. Next: try a template, save a run as a test case, or publish it from the Versions tab.</p>
+        <p className="small">Runs, data fields, paths and a person in the loop — the whole model. Next: try a template, save a run as a test case, or publish it from the Versions tab.</p>
         <div className="row gap"><Link to="/" className="small">Templates</Link><span className="spacer" /><button type="button" className="small" onClick={close}>Close</button></div>
       </aside>
     );
