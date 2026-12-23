@@ -1018,7 +1018,10 @@ class Runner:
         """Save a run's outcome, free its thread, publish its last events and run the finish hooks."""
         try:
             if events is not None:
-                await events.aclose()  # stops the graph if we left early (budget, cancel)
+                try:
+                    await events.aclose()  # stops the graph if we left early (budget, cancel)
+                except Exception:  # an adapter that fails to stop must not leave the run "running" until a sweep
+                    log.exception("run.close_failed", run_id=h.run_id)
             h.status = status
             await self._finish(h, status, error, interrupts)
         finally:  # even if finalising was cut short: the thread is released and the last events are published
