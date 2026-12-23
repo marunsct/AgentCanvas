@@ -63,12 +63,15 @@ Everything belongs to an organisation, and nobody sees another organisation's da
 key making it.
 
 On Postgres, every table that holds an organisation's data also has a row-level security policy, forced on the
-tables' owner too. When people sign in through Matura, each request's database session is narrowed to its
-organisation, so a query that forgot its filter still returns nothing from another organisation. With OpenID
-Connect sign-in the API's own filters are the isolation. The policies hold only for a database role that cannot
-skip them: the production compose file connects the API as such a role, and so does the Helm chart when it is given
-the owner's credentials for migrations ([Database isolation](deploy.md#database-isolation)). SQLite, for local use,
-has no row-level security.
+tables' owner too. Every request's database session is narrowed to its organisation as soon as the caller is
+known, whatever the sign-in: OpenID Connect, Matura, the `dev` administrator, a personal API token, the SCIM token,
+a deployment key, a share link or a signed webhook. So a query that forgot its filter still returns nothing from
+another organisation, and the API's own filters are a second wall, not the only one. Only named background jobs
+(schedules, retention, hand-over and the like) see every organisation. The policies hold only for a database role
+that cannot skip them: the production compose file connects the API as such a role, and so does the Helm chart when
+it is given the owner's credentials for migrations ([Database isolation](deploy.md#database-isolation)).
+`python -m agentcanvas.doctor` warns when the API's role can skip them. SQLite, for local use, has no row-level
+security.
 
 ## Sign-in, roles and access
 
