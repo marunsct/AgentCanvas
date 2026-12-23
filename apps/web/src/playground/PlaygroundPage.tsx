@@ -9,6 +9,7 @@ import { PROJECT_ID, useModels, useSetup, useWorkspaceCatalog } from "../api/que
 import { PageHeader } from "../ui/PageHeader";
 import { type Me, useMe } from "../api/session";
 import { takesTemperature } from "./playground";
+import { ErrorWithHelp } from "../run/RunError";
 
 interface ToolCall { name: string; args: Record<string, unknown>; result: string }
 interface Turn { role: "user" | "assistant"; content: string; tools?: ToolCall[] }
@@ -151,7 +152,7 @@ export function PlaygroundPage() {
               ? <div className="bubble ai">{liveTools.length > 0 && <ToolCalls calls={liveTools} />}<div className="streaming"><Markdown text={live} /></div></div>
               : <div className="bubble ai" aria-label="Writing an answer">{liveTools.length > 0 && <ToolCalls calls={liveTools} />}…</div>)}
           </div>
-          {send.error && <p className="error-text" role="alert">{(send.error as Error).message}</p>}
+          {send.error && <ErrorWithHelp error={send.error} />}
           <form className="row gap" onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <label htmlFor="pg-input" className="visually-hidden">Your message</label>
             <input id="pg-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask something…" />

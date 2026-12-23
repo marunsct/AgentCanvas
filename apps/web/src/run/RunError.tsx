@@ -1,6 +1,7 @@
 import { useCopilot } from "../copilot/copilot";
 import { runErrorHelp } from "../help/diagnostics";
 import { HelpText } from "../help/HelpText";
+import { errorText } from "../ui/QueryStatus";
 import { useRun } from "./runStore";
 
 /** Why the run failed or stopped, what that means and how to fix it, and "Ask the Copilot why": in the Run tab and
@@ -19,4 +20,23 @@ export function RunError({ compact = false }: { compact?: boolean }) {
       </button>
     </div>
   );
+}
+
+/** An error of a run or a model call in words ("the API cannot be reached", not "TypeError: Failed to fetch"), with
+ * what it means and how to fix it when it is a known one (`runErrorHelp`). */
+export function ErrorWithHelp({ error }: { error: unknown }) {
+  const text = errorText(error);
+  return (
+    <>
+      <p className="error-text" role="alert">{text}</p>
+      <HelpText help={runErrorHelp(text)} className="run-hint" />
+    </>
+  );
+}
+
+/** How to fix a run's error, in a line under it in a list of runs (Runs, History); nothing for an unknown error. */
+export function ErrorFix({ message }: { message: string | null | undefined }) {
+  const help = runErrorHelp(message);
+  if (!help) return null;
+  return <div className="muted small" data-testid="error-fix" title={help.what}>How to fix: {help.fix}</div>;
 }
