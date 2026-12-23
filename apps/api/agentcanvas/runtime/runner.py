@@ -50,7 +50,7 @@ from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMo
 from agentcanvas.services import offboarding
 from agentcanvas.services.approvers import answered, escalate_at, node_approvers, still_waits, withdraw
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
-from agentcanvas.services.secrets import masker
+from agentcanvas.services.secrets import sizing_masker
 from agentcanvas.services.spend_caps import SpendCaps, SpendCapStop, periods
 
 log = get_logger(__name__)
@@ -172,7 +172,19 @@ def _recording(h: RunHandle, status: str) -> dict[str, Any] | None:
             route.append(ev["canvas_node_id"])
         elif ev["type"] == "RUN_FINISHED":
             output = ev.get("output") or {}
-    return {"input": h.input, "mocks": mocks, "status": status, "route": route, "output": output}
+    out = {"input": h.input, "mocks": mocks, "status": status, "route": route, "output": output}
+    size = len(json.dumps(out, default=str))
+    if size <= RECORDING_BYTES:
+        return out
+    # too big to keep whole (a run row is read back whole): the replies go first, then the output; the input stays,
+    # so a reviewer still sees what the run was asked. Such a recording cannot be replayed.
+    mb = f"{size / 1024 / 1024:.1f} MB"
+    out = {**out, "mocks": {}, "truncated": f"the recording was {mb}, over {RECORDING_BYTES // 1024 // 1024} MB: "
+           "its model replies and tool outputs were not kept, so it cannot be replayed"}  # fmt: skip
+    if len(json.dumps(out, default=str)) > RECORDING_BYTES:
+        out["output"] = {}
+        out["truncated"] += "; nor was its output"
+    return out
 
 
 def _result_columns(h: RunHandle, interrupts: list[dict[str, Any]]) -> dict[str, Any]:
@@ -220,7 +232,9 @@ def rubric_scores(h: Any) -> list[RunScore]:
     return out
 
 
-RUNNING_BYTES = 64 * 1024 * 1024  # a running run's events in memory before its oldest ones are shrunk
+RECORDING_BYTES = 8 * 1024 * 1024  # a run's recording on its row: past it, its replies and output are dropped
+RUNNING_BYTES = 16 * 1024 * 1024  # a running run's events in memory before its oldest ones are shrunk
+SEQ_BYTES = 16  # what `"seq": n` adds to an event measured before it had one
 KEEP_RECENT = 100  # events at the end that are never emptied
 TRIM_TEXT = 200  # what a trimmed event keeps of each long text in it
 
@@ -844,10 +858,11 @@ class Runner:
             log.exception("run.tool_drift_not_recorded", run_id=h.run_id, resource=resource)
 
     # ---------------------------------------------------------------- pump ----
-    async def _emit(self, h: RunHandle, event: dict[str, Any]) -> None:
+    async def _emit(self, h: RunHandle, event: dict[str, Any], size: int | None = None) -> None:
+        """Publish an event. `size`: its length as JSON text when the caller measured it already (the masker did)."""
         event = {**event, "seq": len(h.events) + 1}
         h.events.append(event)
-        h.size += len(json.dumps(event, default=str))
+        h.size += len(json.dumps(event, default=str)) if size is None else size + SEQ_BYTES
         if h.size > RUNNING_BYTES:
             self._trim(h)
         h.event_times.append(time.time_ns())
@@ -865,18 +880,19 @@ class Runner:
         # an active run'. Everything from the first terminal event on waits here, in order.
         held = h.held
 
-        async def emit(event: dict[str, Any]) -> None:
+        async def emit(event: dict[str, Any], size: int | None = None) -> None:
             if held or event["type"] in ("RUN_FINISHED", "RUN_ERROR"):
                 held.append(event)
             else:
-                await self._emit(h, event)
+                await self._emit(h, event, size)
 
         # every adapter's events are masked here, with the project's secret values: a framework that forgets to
-        # cannot put a key a model or a tool echoed into the stream, the stored run or its recording (RT-13)
-        hide: Callable[[Any], Any] = lambda payload: payload  # noqa: E731 - set once the resources are known
+        # cannot put a key a model or a tool echoed into the stream, the stored run or its recording (RT-13); the
+        # masker measures each event's size on the way (`_emit`)
+        hide: Callable[[Any], tuple[Any, int]] = lambda payload: (payload, 0)  # noqa: E731 - set with the resources
 
         def late_usage(record: dict[str, Any]) -> None:  # reported after the run stopped: before its last event
-            event = self._priced(h, {"type": "CUSTOM", "name": "ac.usage", "value": hide(record)})
+            event = self._priced(h, {"type": "CUSTOM", "name": "ac.usage", "value": hide(record)[0]})
             at = next((i for i, e in enumerate(held) if e["type"] in ("RUN_FINISHED", "RUN_ERROR")), len(held))
             held.insert(at, event)
 
@@ -923,13 +939,13 @@ class Runner:
             check_budget(budget, h.usage, before)  # a conversation that is already over budget does not start
             await self._spend_caps(h, saved=True)  # nor one whose organisation reached a cap while it waited
             resources = self.resources(spec.thread_id, spec.workflow)
-            hide = masker(list((getattr(resources, "_secrets", None) or {}).values()))
+            hide = sizing_masker(list((getattr(resources, "_secrets", None) or {}).values()))
             adapter = self.adapter_for(spec.workflow)
             h.holds_pauses = supports(adapter, "thread_state")
             events = adapter.execute(spec, resources)
             async with asyncio.timeout(budget.max_seconds if budget and budget.max_seconds else None):
                 async for unmasked in events:
-                    raw = hide(unmasked)
+                    raw, size = hide(unmasked)
                     if raw["type"] == "CUSTOM" and raw.get("name") == "ac.usage":
                         priced = self._priced(h, raw)
                         await emit(priced)
@@ -961,7 +977,7 @@ class Runner:
                             refused = set(ev.get("interrupt_ids") or [])  # moved past: no answer can apply
                             h.withdrawn = [i for i in h.decided if i in refused]
                         ev = {**raw, "runId": h.run_id, "threadId": h.thread_id}
-                    await emit(ev)
+                    await emit(ev, size if ev is raw else None)
         except (BudgetExceeded, TimeoutError) as exc:
             status = "error"
             seconds = budget.max_seconds if budget else None

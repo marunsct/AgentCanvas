@@ -411,6 +411,8 @@ async def test_case_from_run(
     rec = run.recording
     if not rec or rec.get("status") not in REPLAYABLE:
         raise InvalidInput("this run has no recording (only fresh runs that succeeded or paused are recorded)")
+    if rec.get("truncated"):
+        raise InvalidInput(f"this run cannot become a test case: {rec['truncated']}")
     thread = await session.get(Thread, run.thread_id)
     assert thread is not None
     row = await WorkflowRepo(session).require(thread.workflow_id)

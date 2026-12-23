@@ -247,8 +247,20 @@ def masker(values: list[str]) -> Callable[[Any], Any]:
     return (lambda payload: _hide(payload, forms)) if forms else (lambda payload: payload)
 
 
-def _hide(payload: Any, values: list[str]) -> Any:
-    text = json.dumps(payload, default=str, ensure_ascii=False)
+def sizing_masker(values: list[str]) -> Callable[[Any], tuple[Any, int]]:
+    """`masker` that also says how long the payload is as JSON text (characters): the length it measures anyway,
+    so a run's events are written out once to be masked and counted, not twice. A masked payload is no longer."""
+    forms = _all_forms([v for v in values if len(v) >= MIN_SECRET])
+
+    def hide(payload: Any) -> tuple[Any, int]:
+        text = json.dumps(payload, default=str, ensure_ascii=False)
+        return _hide(payload, forms, text) if forms else payload, len(text)
+
+    return hide
+
+
+def _hide(payload: Any, values: list[str], text: str | None = None) -> Any:
+    text = json.dumps(payload, default=str, ensure_ascii=False) if text is None else text
     if not any(v in text for v in values):  # the usual case (a token, a step event): one pass, no copy (F-1)
         return payload
     plain = json.loads(text)
