@@ -39,8 +39,8 @@ examples, used in the smoke test.
     - the **Inspector / Copilot / Run / Tests / Versions / Code** tabs on the right,
     - the **Problems / Timeline / Explain / History** dock at the bottom (History lists the workflow's runs).
 2. Click a step on the canvas. The Inspector shows its settings: prompt, output channel, model.
-3. Open the **Run** tab. The input box is pre-filled with the workflow's inputs as JSON. Fill in a value and
-   click **▶ Run**.
+3. Open the **Run** tab. It has a field for each of the workflow's inputs, filled with the template's sample input.
+   Change a value if you like and click **▶ Run**.
 4. Steps light up as they run and show a *done* badge with tokens and time. The Run tab streams output, then shows
    the final state.
 5. Open the **Explain** tab in the bottom dock for a step-by-step narrative ("chose route 'normal' → …").

@@ -4,11 +4,17 @@
 
 Open the **Run** tab (or click **▶ Test** in the toolbar).
 
-- **JSON** mode: edit the input (pre-filled with the workflow's input channels) and click **▶ Run**.
+- **Form** mode: a field for each input of the workflow (its state fields with *io* `in` or `inout`), typed by the
+  field's type (text, number, yes/no, a list with one item per line, JSON for an object) and with the field's
+  description under it. Fields the steps also write are under **More fields** and sent only once filled in. A
+  workflow made from a template starts with the template's sample input, so **▶ Run** works at once; fields you add
+  to the state later appear in the form.
+- **JSON** mode: the same input as JSON, for lists of objects or values the form does not cover; switching between
+  Form and JSON keeps what you typed.
 - **Chat** mode: for workflows built around the `messages` channel. Type a message and **Send**; each message
-  continues the same conversation (thread).
+  continues the same conversation (thread). A template's chat starts with its sample message in the box.
 - **File and image inputs**: a workflow input typed *file* or *image* ([File and image fields](canvas.md#file-and-image-fields))
-  gets a box under the JSON: **Attach a file** or drop one on it. Images show a preview; the box refuses a file that is
+  gets a box under the input: **Attach a file** or drop one on it. Images show a preview; the box refuses a file that is
   too large or the wrong kind before sending it, and the server checks what the file really is. The run input then
   holds a reference to the file, not the file. Remove it with ✕.
 - **continue thread**: tick it to run on the previous thread, keeping its state, instead of starting fresh.
@@ -18,6 +24,11 @@ Open the **Run** tab (or click **▶ Test** in the toolbar).
 While a run streams, each card shows its status (running, *done*, interrupted, failed) and, when finished, its
 tokens and time. The Run tab shows streamed output, the run's totals (tokens, latency, cost when the model has
 catalog prices), and the final state as JSON.
+
+**■ Stop** reads *Stopping…* until the run has ended. In chat, **New conversation** during a run reads **Stop and
+start a new conversation**: the run is stopped first. If the connection to the server drops during a run, the Run
+tab says so and follows the run again from where it stopped (for about two minutes); a run going on on another
+server is followed by asking how it is going, and its result shows when it ends.
 
 ## Human decisions
 
@@ -171,8 +182,12 @@ Select a step and click **○ Add breakpoint** in the Inspector. A run pauses *b
 ## History
 
 The **History** tab of the editor's dock lists this workflow's past conversations, newest first, with their status;
-click one to open it in the **Timeline**. The project's conversations of every workflow are on the **Runs** page
-([Settings and moving around](settings.md#your-workflows-and-the-runs-page)).
+click one (or Tab to its name and press Enter) to open it in the **Timeline**. A failed or stopped run shows its
+error at the top of the Timeline and in the Run tab, with what it means, how to fix it and **✦ Ask the Copilot
+why**; a run waiting for a decision shows its decision cards in the Run tab, and a run still going on is followed
+live, with **■ Stop**. The project's conversations of every workflow are on the **Runs** page
+([Settings and moving around](settings.md#your-workflows-and-the-runs-page)), which reads its list again every few
+seconds while a conversation in it is running, and has **↻ Refresh**.
 
 ## Timeline: time travel and fork
 
