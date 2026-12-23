@@ -48,6 +48,13 @@ not receive file fields yet.
 | **Ask for approval** (`core.approval`) | Pauses until a person approves or rejects, optionally editing the value shown. The decision (true/false) goes to a data field. **Who may decide** names roles, groups or people ([Run and debug](run-and-debug.md#who-may-decide)). |
 | **Ask a person** (`core.human_input`) | Pauses and asks a person a question (a form when a response schema is set); the answer goes to a data field. **Who may answer** works like an approval's. |
 
+## Actions
+
+| Block | What it does |
+|---|---|
+| **Send email** (`action.email`) | Sends an e-mail through a project connection or the server's mail server: To, Cc, Bcc, subject and message from the run's data, attachments from file fields, a reply in an existing conversation. Test runs only preview it; a retried run does not send it twice ([Steps that act](actions.md)). |
+| **HTTP request** (`action.http`) | Calls a web service (POST, PUT, PATCH, GET or DELETE) with fields built from the run's data, signing in with a project connection, and saves the answer in a data field. Same preview and send-once rules ([Steps that act](actions.md)). |
+
 ## Flow control
 
 | Block | What it does |
