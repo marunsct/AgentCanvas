@@ -48,7 +48,7 @@ def of(dep: Deployment) -> EndUserLimits:
     try:
         return EndUserLimits.model_validate(dep.limits or {})
     except ValidationError:  # a damaged value limits nothing rather than refusing every call
-        return EndUserLimits()
+        return EndUserLimits.model_validate({})
 
 
 def _key(dep_id: str, who: str) -> str:
