@@ -38,6 +38,9 @@ spec:
       serviceAccountName: {{ . }}
       {{- end }}
       automountServiceAccountToken: false   # the API never calls the Kubernetes API (IRSA and Workload Identity need no token)
+      # no <SERVICE>_PORT... variables for every Service in the namespace: with a release named agentcanvas they would
+      # start with AGENTCANVAS_ (<release>-api becomes ..._API_PORT), which the API reports as misspelt settings
+      enableServiceLinks: false
       securityContext:
         {{- include "agentcanvas.podSecurity" . | nindent 8 }}
         fsGroup: 10001
@@ -64,9 +67,12 @@ spec:
             periodSeconds: 3
             failureThreshold: 40
           livenessProbe:
-            httpGet: { path: /healthz, port: http }
+            # answered on the event loop itself: a loop blocked for a minute restarts the pod (/healthz is answered
+            # from the thread pool and would not notice)
+            httpGet: { path: /livez, port: http }
             periodSeconds: 15
             timeoutSeconds: 3
+            failureThreshold: 4
           readinessProbe:
             httpGet: { path: /readyz, port: http }   # database and run store answer
             periodSeconds: 10

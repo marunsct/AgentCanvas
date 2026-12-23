@@ -148,6 +148,20 @@ a Helm hook Job before the API starts; it fails after `migrations.activeDeadline
 `migrations.backoffLimit` (2) times, so for a large database raise the first and give `helm upgrade` a `--timeout`
 above it (the commands below use `--timeout 15m`).
 
+The chart carries a schema (`values.schema.json`): a misspelt or misplaced key (`api.replica`, `backup.enabeld`) or a
+value of the wrong kind fails `helm install`, `helm upgrade` and `helm template` with its name, instead of being
+ignored. After every install and upgrade, run the preflight in the cluster:
+
+```bash
+helm test agentcanvas --logs
+```
+
+It starts a pod with the API's image, settings and Secret and runs `python -m agentcanvas.doctor`: the settings
+(refused combinations, misspelt `AGENTCANVAS_*` names), the database (reachable, migrated), the workspaces volume
+(writable), the sandbox service and its token, the egress proxy, the identity provider and the mail server. The test
+fails when any check fails; `--logs` prints the table. It changes nothing. `tests.doctor.enabled: false` leaves the
+test pod out (and the sandbox's NetworkPolicy then admits only the API pods).
+
 **A cloud identity instead of keys.** AWS Bedrock and Google Vertex AI models (and a KMS master key) can use the API
 pods' own cloud identity, so no access key is stored anywhere. Set `api.serviceAccount.create: true` and give the
 service account the annotation of your cloud: `eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<role>` for

@@ -1,0 +1,3 @@
+# On top of test-values.yaml: the API's HorizontalPodAutoscaler, on CPU and on runs in flight per pod.
+api:
+  autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 8, targetCPUUtilizationPercentage: 60, activeRunsPerPod: 4 }

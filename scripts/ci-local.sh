@@ -158,10 +158,7 @@ JSON
 }
 s_docs() { uvx --from mkdocs==1.6.1 --with mkdocs-material==9.8.1 mkdocs build --strict -d "$(mktemp -d)"; }  # pins as ci.yml
 s_audit() { scripts/audit-deps.sh; }   # the API, every framework environment, Mastra and the web app
-s_helm() {
-  helm_run lint infra/helm/agentcanvas -f infra/helm/agentcanvas/ci/test-values.yaml --strict || return 1
-  helm_run template agentcanvas infra/helm/agentcanvas -f infra/helm/agentcanvas/ci/test-values.yaml | kubeconform_run
-}
+s_helm() { scripts/helm-check.sh; }   # as ci.yml: the default install and every ci/<feature>-values.yaml
 s_images() {   # build and scan both images, probe the production and local compose stacks (own projects and ports)
   scripts/ci-images.sh
 }

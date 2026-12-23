@@ -237,3 +237,10 @@ networkPolicy:
   # only the web pods (and the ingress controller through them) reach the API; this is what makes
   # config.forwardedAllowIps "*" safe
   enabled: true
+
+# `helm test <release>` runs the preflight (python -m agentcanvas.doctor) in a pod with the API's image, settings and
+# Secret: the database, the workspaces volume, the sandbox and egress proxy, the identity provider. Run it after every
+# install and upgrade; it changes nothing. Off: no test pod (and the sandbox's NetworkPolicy lets only the API in)
+tests:
+  doctor:
+    enabled: true

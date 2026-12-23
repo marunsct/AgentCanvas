@@ -301,12 +301,10 @@ jobs:
         if: failure()
         run: docker compose -f infra/compose.local.yml logs --no-color
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
-      - name: Lint and render the Helm chart
-        run: |
-          set -o pipefail
-          helm lint infra/helm/agentcanvas -f infra/helm/agentcanvas/ci/test-values.yaml --strict
-          # the rendered manifests against the Kubernetes API schemas (a wrong field passes lint and template)
-          helm template agentcanvas infra/helm/agentcanvas -f infra/helm/agentcanvas/ci/test-values.yaml | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7-alpine -strict -summary -kubernetes-version 1.31.0 -
+      - name: Lint and render the Helm chart, the default install and every ci/<feature>-values.yaml
+        # helm lint --strict, values.schema.json, and the rendered manifests against the Kubernetes API schemas
+        # (kubeconform: a wrong field passes lint and template)
+        run: scripts/helm-check.sh
 
   export:
     # S16: every template exports to every target; the deploy files lint; each export passes its own tests with its

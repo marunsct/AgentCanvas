@@ -1,4 +1,6 @@
-# Values CI renders the chart with (helm lint / helm template); not for real installs.
+# Values CI renders the chart with (helm lint / helm template / kubeconform); not for real installs. This file alone is
+# the default install; each ci/<feature>-values.yaml is rendered on top of it, so every option the chart has is
+# rendered and checked against the Kubernetes API schemas (.github/workflows/ci.yml, scripts/ci-local.sh helm).
 image:
   api: { repository: registry.example.com/agentcanvas-api }
   web: { repository: registry.example.com/agentcanvas-web }
