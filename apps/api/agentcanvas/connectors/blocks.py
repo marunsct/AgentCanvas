@@ -6,8 +6,11 @@ the export all read from a block's settings.
   `approval_names` lists the tools an agent must pause before, which the runtime adds to the agent's own list.
 * `connector.action` (a step) runs one action with templated fields (`arguments`), a value per field.
 
-`run_action` is the one seam to the connector framework (`connectors.execute`): a flow-action registry can call it as
-its provider for connector actions without these blocks changing.
+`run_action` is the one seam to the connector framework (`connectors.execute`). A `connector.action` step that
+changes something runs it through the flow-action provider `connector` (`ConnectorAction`, registered here with the
+flow steps that act, adapters/langchain/actions.py): test runs preview it, a retried run does not repeat it, it counts
+towards the run's cap of actions, the kill switch stops it and each one is audited, as for Send email. A step that
+only reads runs as before. Any app's "Add row" (a spreadsheet, a base) is an action of its connector, the same way.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from agentcanvas.adapters.langchain import actions as acts
 from agentcanvas.connectors.manifest import Action, Manifest, builtin
 
 APP = "connector.app"
@@ -148,3 +152,54 @@ def result_text(result: Any, limit: int = 20_000) -> str:
     """An action's result as a tool answer for a model (JSON, cut to `limit` characters)."""
     text = json.dumps(result, ensure_ascii=False, default=str)
     return text if len(text) <= limit else text[:limit] + "…"
+
+
+def writes(config: dict[str, Any]) -> bool:
+    """Whether a `connector.action` step changes something in its app (an action it cannot find counts as one)."""
+    m = manifest_of(config.get("connector"))
+    act = m.action(str(config.get("action"))) if m else None
+    return act is None or act.effect == "write"
+
+
+class ConnectorAction(acts.ActionProvider):
+    """One action of a business app, as a flow action (the step renders and checks its fields first). Its output is
+    the app's answer (`result`)."""
+
+    kind, label = "connector", "Do something in an app"
+
+    def prepare(self, config: dict[str, Any], state: Any, ctx: acts.ActionContext) -> acts.Prepared:
+        m = manifest_of(config.get("connector"))
+        act = m.action(str(config.get("action"))) if m else None
+        if m is None or act is None:
+            raise acts.ActionError(f"'{ctx.name}': this server has no app action '{config.get('connector')}."
+                                   f"{config.get('action')}'")  # fmt: skip
+        args = dict(config.get("args") or {})
+        title = act.title[:1].lower() + act.title[1:]
+        return acts.Prepared(
+            params={"connector": m.id, "action": act.name, "args": args, "identity": identity_of(config)},
+            shown=acts.shown({"app": m.title, "action": act.title, "fields": args}),
+            summary=f"{title} in {m.title}",
+        )
+
+    def preview(self, prepared: acts.Prepared, connection: acts.Connection | None) -> dict[str, Any]:
+        return {"fields": prepared.shown["fields"]}
+
+    async def send(
+        self, prepared: acts.Prepared, connection: acts.Connection | None, ctx: acts.ActionContext
+    ) -> dict[str, Any]:
+        from agentcanvas.connectors.executor import ConnectorError
+        from agentcanvas.errors import DomainError
+
+        p = prepared.params
+        try:
+            result = await run_action(p["connector"], p["action"], p["args"], p["identity"])
+        except ConnectorError as exc:  # the app answered: a refusal (4xx) took nothing; else it is not known
+            status = exc.provider_status
+            raise acts.ActionError(str(exc), sent=False if status and 400 <= status < 500 else None) from None
+        except DomainError as exc:  # not switched on, no connection, a field it refused, too many calls: nothing sent
+            raise acts.ActionError(str(exc), sent=False) from None
+        return {"result": result}
+
+
+if ConnectorAction.kind not in acts.PROVIDERS:
+    acts.register(ConnectorAction())
