@@ -182,7 +182,8 @@
     },
     "E131": {
       "what": "A step that sends (Send email, HTTP request) names a connection this project does not have, or one of the wrong kind.",
-      "fix": "Add the connection under Settings › Connections with that name, or pick another one in the step's “Send from” or “Sign in with” setting."
+      "fix": "Add the connection under Settings \u203a Connections with that name, or pick another one in the step's \u201cSend from\u201d or \u201cSign in with\u201d setting.",
+      "link": {"to": "/settings/action-connections", "label": "Open Connections"}
     },
     "E999": {
       "what": "One of the checks failed while checking this workflow (a problem in AgentCanvas, not in your workflow). The other checks still ran.",
@@ -348,6 +349,14 @@
     "W097": {
       "what": "This workflow is being published with an AI model that runs on your own machine or server (a local model), and its budget sets no time limit. A local model server that is busy or stuck may never answer, and each run then waits for hours.",
       "fix": "In the workflow panel, set Budget \u203a Seconds per run to the longest a run should take (for example 300). Runs that pass it stop with an error instead of waiting."
+    },
+    "W130": {
+      "what": "A step that sends (Send email, HTTP request) sends text an AI step wrote, and nobody checks it first: whatever the AI writes goes out as it is.",
+      "fix": "Add an Approval step between the AI step and this one, so a person reads it before it is sent. Test runs never send, so you can try the flow safely first."
+    },
+    "W131": {
+      "what": "An HTTP request step signs in with a connection over plain http://, so its key or password travels unencrypted.",
+      "fix": "Change the address to https:// if the service offers it."
     }
   },
   "run_errors": [
