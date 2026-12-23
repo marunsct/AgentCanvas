@@ -46,7 +46,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with: { node-version: 22 }
       - run: make -C ../.. mastra  # S36: Mastra workflows run on Node.js
-      - run: uv run pytest -q
+      # four workers on GitHub's 4-core runner, a database each (tests/worker_db.py); the slowest 25 tests are listed
+      - run: uv run pytest -q -n auto --durations=25
         env:
           AGENTCANVAS_ENV: test
           TEST_DATABASE_URL: "postgresql://agentcanvas:agentcanvas@localhost:5432/agentcanvas"

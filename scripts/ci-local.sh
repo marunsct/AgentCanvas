@@ -71,7 +71,8 @@ s_api() {
   fi
   ( cd apps/api && uv sync --frozen && uv run python scripts/export_ir_schema.py \
       && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide \
-      && uv run python scripts/smoke_mcp_gallery.py && uv run python scripts/check_part_envs.py && uv run pytest -q )
+      && uv run python scripts/smoke_mcp_gallery.py && uv run python scripts/check_part_envs.py \
+      && uv run pytest -q -n "${API_TEST_WORKERS:-4}" --durations=25 )   # a Postgres database per worker (tests/worker_db.py)
 }
 s_frameworks() {   # real agents from each framework, wrapped and drawn on the canvas, against fake models (ci.yml `frameworks`)
   local spec check with

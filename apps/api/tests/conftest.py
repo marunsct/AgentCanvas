@@ -7,13 +7,18 @@ import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
+from worker_db import recreate, worker_url
 
 from agentcanvas.db.session import async_url
 from agentcanvas.ir.models import Workflow
 from agentcanvas.settings import Settings
 
 ROOT = pathlib.Path(__file__).parents[1]
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")  # set in CI to run against Postgres
+SHARED_DATABASE_URL = os.getenv("TEST_DATABASE_URL")  # set in CI to run against Postgres
+WORKER = os.getenv("PYTEST_XDIST_WORKER")  # gw0, gw1, … under `pytest -n`
+TEST_DATABASE_URL = worker_url(SHARED_DATABASE_URL, WORKER) if SHARED_DATABASE_URL else None
+if TEST_DATABASE_URL and TEST_DATABASE_URL != SHARED_DATABASE_URL:
+    os.environ["TEST_DATABASE_URL"] = TEST_DATABASE_URL  # before any test module reads it (worker_db.py)
 TABLES = [
     "matura_inbox",
     "matura_sync_cursor",
@@ -60,6 +65,11 @@ RUNTIME_TABLES = [
     "checkpoint_blobs",
     "store",
 ]  # LangGraph persistence data
+
+
+def pytest_configure(config):
+    if SHARED_DATABASE_URL and TEST_DATABASE_URL and TEST_DATABASE_URL != SHARED_DATABASE_URL:
+        recreate(SHARED_DATABASE_URL, TEST_DATABASE_URL)
 
 
 @pytest.fixture(autouse=True)
