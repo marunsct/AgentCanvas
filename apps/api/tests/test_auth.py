@@ -189,6 +189,11 @@ def test_dev_mode_is_refused_in_production():
         check_auth_settings(Settings(edition="hosted", secret_key=strong, **oidc))
     check_auth_settings(Settings(edition="hosted", secret_key=strong, script_execution="docker", **oidc))
     check_auth_settings(Settings(env="dev"))
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):  # L4: real sign-in with AGENTCANVAS_ENV left unset
+        check_auth_settings(Settings(env="dev", **oidc))
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        check_auth_settings(Settings(env="dev", secret_key="short", **oidc))
+    check_auth_settings(Settings(env="dev", secret_key=strong, **oidc))
 
 
 async def test_what_the_sign_in_guide_says_about_entra_id_and_google(settings):
