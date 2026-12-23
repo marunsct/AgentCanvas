@@ -213,7 +213,7 @@ Open it from **Choose a model** on Home (until setup is done) or **Settings › 
 
 | Code | Meaning |
 |---|---|
-| `W010` | The model is not in the catalog, so its tool calling and structured-output support are not checked. It still runs. |
+| `W010` | The model is not in the catalog, so its tool calling and structured-output support are not checked. It still runs. Models on a local server or an OpenAI-compatible API are never in the catalog and get no warning. |
 | `W011` | The provider's integration is not installed on this server. Install the package named in the message. |
 | `E017` | An OpenAI-compatible model has no Base URL. |
 | `E024` | An AWS Bedrock or Google Vertex AI model has no region (neither the block's nor a server default), a region that is not one, or a Base URL. |

@@ -58,6 +58,8 @@ Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer
 - Local model servers connect within 10 s and are never cut off while they work through queued requests.
 - Run error help points to Settings and no longer blames local servers for hosted providers.
 - Saving a secret refreshes the model lists.
+- Workflows on a local model server (llama.cpp, Ollama, LM Studio, vLLM) or an OpenAI-compatible API no longer get
+  W010 "not in the model catalog": those servers serve whatever model they loaded.
 
 #### Copilot and exports
 - Copilot works on small local models: its context fits the model's window, broken tool calls are retried, text

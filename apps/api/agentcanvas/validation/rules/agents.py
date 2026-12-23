@@ -17,11 +17,13 @@ def model_catalog(ctx: ValidationContext) -> Iterator[Diagnostic]:
     for r in ctx.wf.resources:
         if r.type == "model.chat" and isinstance(r.config.get("model"), str):
             model = r.config["model"]
-            if ctx.registry.model(model) is None:
+            provider = ctx.registry.provider(model.partition(":")[0])
+            # a local or OpenAI-compatible server serves whatever model it loaded: no catalog can list those names
+            own_server = provider is not None and (provider.local or provider.base_url_required)
+            if ctx.registry.model(model) is None and not own_server:
                 yield warning(
                     "W010", f"model '{model}' is not in the model catalog; capabilities are not checked", node_id=r.id
                 )
-            provider = ctx.registry.provider(model.partition(":")[0])
             if provider is None:
                 continue
             if provider.base_url_required and not r.config.get("base_url"):
