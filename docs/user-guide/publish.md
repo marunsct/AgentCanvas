@@ -53,6 +53,53 @@ Publishing first runs a checklist, and refuses on a failure:
 The deployment's first **API key** is shown **once**, when the deployment is created. Store it safely.
 **Unpublish** removes the deployment and revokes its keys; publishing it again makes a new key.
 
+### Environments and promotion
+
+**Publish › Publish & API › Environments** shows your organisation's environments in order (for example `dev`,
+`staging`, `prod`), the version each one serves and what its rule asks.
+
+- **Promote to <next>** releases the version one environment serves to the next one **unchanged**: the same version,
+  not a new snapshot of the draft, so what staging tested is exactly what prod runs. The checklist above runs first,
+  against that version and the target environment (its policies, secrets, tests, contract and release gate, compared
+  with what the target serves now). An admin may promote over a failed release gate with a reason, which is audited.
+  You can also promote a version by number: `POST /v1/workflows/{id}/promote` with `{"version": "1.4.0",
+  "to_environment": "prod"}`, or `{"from_environment": "staging", "to_environment": "prod"}`.
+- **Roll back** points an environment back at the version it served before, in one call
+  (`POST /v1/deployments/{id}/rollback`). Its keys, share link and endpoints stay. A second rollback goes further
+  back: a version you rolled back from is skipped. **History** lists every publish, promotion and rollback, with who
+  asked and who approved, and **Roll back to this** picks one of them. A rollback needs no new approval (the version
+  was released there before) and runs only the quick checks (validation, policies, secrets), so it is fast when
+  something is wrong.
+
+#### Release rules and approvals
+
+An admin sets a rule per environment in **Settings › Organisation › Release rules**. An environment without a rule
+takes releases as before.
+
+| Rule | What it does |
+|---|---|
+| Approvals needed | 1 to 5 people other than the requester approve a publish or promotion before it goes live |
+| Who approves | admins (of the organisation or the project) always; add builders or reviewers if you like |
+| Self-approval | off (the default): the person who asks cannot approve their own release |
+| Versions come from | only versions released to that environment may be promoted here; publishing the draft is refused |
+| Draft may be published here | off: only promoted versions |
+| A request expires after | hours (default 168, a week) |
+
+When an environment needs approval, **Publish** or **Promote** pins the version and answers *waiting for approval*
+(HTTP 202 with the request). Approvers see it in their **Inbox** and get a notification on the organisation's
+channels. A request shows the **evidence** taken when it was asked: what changed against the live version (steps
+added, removed and changed, breaking contract changes, Copilot changes), the checklist, the release gate's result,
+the latest red-team run, and any override of a failed gate with its reason. The last approval it needs releases that
+exact version, after the quick checks run once more. Approving needs a real sign-in, not an API token.
+
+A request ends when it is approved, rejected, withdrawn by the person who asked (or an admin), or when it expires. If
+the environment changes while a request waits (someone rolled it back, say), approving it is refused and it closes:
+its evidence no longer describes what would change, so ask again. One request waits per workflow and environment at
+a time. A rule changed later applies to later requests; waiting ones keep the rule they were asked under.
+
+Every release, request and approval is in the audit log, and organisation webhooks receive `deployment.promoted`,
+`deployment.rolled_back`, `release.requested` and `release.approved` ([Events](events.md)).
+
 ### Deployment keys
 
 A deployment can have several keys at once (up to 20 that work), each with a name and, if you like, an expiry, so
