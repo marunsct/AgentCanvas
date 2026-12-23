@@ -33,7 +33,7 @@ from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ir.models import Workflow
 from agentcanvas.services import releases
 from agentcanvas.services.deployments import DeploymentService
-from agentcanvas.services.releases import ReleaseRequestOut, ReleaseService, Rule
+from agentcanvas.services.releases import ReleaseRequestOut, ReleaseRule, ReleaseService
 from agentcanvas.services.workflows import WorkflowService
 
 router = APIRouter(tags=["releases"])
@@ -59,7 +59,7 @@ class RollbackIn(BaseModel):
     message: str = Field(default="", max_length=500)
 
 
-class ReleaseOut(BaseModel):
+class DeploymentReleaseOut(BaseModel):
     id: str
     deployment_id: str
     environment: str
@@ -80,7 +80,7 @@ class ReleaseOut(BaseModel):
 
 class RollbackOut(BaseModel):
     deployment: DeploymentOut
-    release: ReleaseOut
+    release: DeploymentReleaseOut
 
 
 class DecisionIn(BaseModel):
@@ -163,7 +163,7 @@ async def promote(
 # -------------------------------------------------------------------------------------------- rollback ----
 async def _release_outs(
     session: AsyncSession, rows: list[Any], environment: str, current_version: str | None, active: bool
-) -> list[ReleaseOut]:
+) -> list[DeploymentReleaseOut]:
     ids = {r.previous_version_id for r in rows if r.previous_version_id}
     semvers = (
         dict((await session.execute(select(WorkflowVersion.id, WorkflowVersion.semver).where(
@@ -173,7 +173,7 @@ async def _release_outs(
     found = await releases.emails(session, people)
     newest = rows[0].id if rows else None
     return [
-        ReleaseOut(
+        DeploymentReleaseOut(
             id=r.id, deployment_id=r.deployment_id, environment=environment, version_id=r.version_id, semver=r.semver,
             previous_semver=semvers.get(r.previous_version_id or ""), action=r.action,
             from_environment=r.from_environment, released_by=r.released_by,
@@ -186,8 +186,8 @@ async def _release_outs(
     ]  # fmt: skip
 
 
-@router.get("/deployments/{dep_id}/releases", response_model=list[ReleaseOut])
-async def list_releases(dep_id: str, session: AsyncSession = Depends(get_session)) -> list[ReleaseOut]:
+@router.get("/deployments/{dep_id}/releases", response_model=list[DeploymentReleaseOut])
+async def list_releases(dep_id: str, session: AsyncSession = Depends(get_session)) -> list[DeploymentReleaseOut]:
     """The deployment's releases (publish, promote, rollback), newest first."""
     dep = await DeploymentService(session).require(dep_id)
     rows = await ReleaseService(session).history(dep_id)
@@ -233,33 +233,33 @@ async def _environments(session: AsyncSession, org_id: str) -> list[str] | None:
     return org.environments if org is not None else None
 
 
-@router.get("/org/environment-rules", response_model=list[Rule])
+@router.get("/org/environment-rules", response_model=list[ReleaseRule])
 async def list_rules(
     session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
-) -> list[Rule]:
+) -> list[ReleaseRule]:
     """The organisation's environment rules (an environment without one takes releases as before)."""
     return await ReleaseService(session).rules(user.org_id)
 
 
-@router.get("/org/environments/{name}/rule", response_model=Rule)
+@router.get("/org/environments/{name}/rule", response_model=ReleaseRule)
 async def get_rule(
     name: ENV, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
-) -> Rule:
+) -> ReleaseRule:
     """An environment's rule (`configured` false: the defaults, no approval needed)."""
     return await ReleaseService(session).rule(user.org_id, name)
 
 
-@router.put("/org/environments/{name}/rule", response_model=Rule)
+@router.put("/org/environments/{name}/rule", response_model=ReleaseRule)
 async def set_rule(
     name: ENV,
     body: RuleIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> Rule:
+) -> ReleaseRule:
     """Set what it takes to release into an environment (admins). Requests already waiting keep the rule they were
     asked under."""
-    rule = Rule(environment=name, **body.model_dump())
+    rule = ReleaseRule(environment=name, **body.model_dump())
     out = await ReleaseService(session).set_rule(user.org_id, rule, user.id, await _environments(session, user.org_id))
     note(request, **body.model_dump())
     return out

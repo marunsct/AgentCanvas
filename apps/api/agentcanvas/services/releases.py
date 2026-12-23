@@ -79,7 +79,7 @@ ENV_PATTERN = r"^[a-z][a-z0-9-]{0,30}$"
 
 
 # --------------------------------------------------------------------------------------------- the rules ----
-class Rule(BaseModel):
+class ReleaseRule(BaseModel):
     """What it takes to release into an environment. The defaults are what an environment without a rule does."""
 
     environment: str = Field(pattern=ENV_PATTERN)
@@ -112,10 +112,10 @@ class Rule(BaseModel):
         return ", ".join(f"{r}s" for r in roles)
 
 
-def _rule(row: EnvironmentRule | None, environment: str) -> Rule:
+def _rule(row: EnvironmentRule | None, environment: str) -> ReleaseRule:
     if row is None:
-        return Rule(environment=environment)
-    return Rule(
+        return ReleaseRule(environment=environment)
+    return ReleaseRule(
         environment=row.environment, required_approvals=row.required_approvals,
         approver_roles=[r for r in row.approver_roles or [] if r in ROLES], allow_self=row.allow_self,
         must_come_from=row.must_come_from, direct_publish=row.direct_publish, request_ttl_hours=row.request_ttl_hours,
@@ -314,14 +314,14 @@ class ReleaseService:
         self.deployments = DeploymentService(session)
 
     # ---------------------------------------------------------------------------------------------- rules ----
-    async def rule(self, org_id: str, environment: str) -> Rule:
+    async def rule(self, org_id: str, environment: str) -> ReleaseRule:
         return _rule(await self.s.get(EnvironmentRule, (org_id, environment)), environment)
 
-    async def rules(self, org_id: str) -> list[Rule]:
+    async def rules(self, org_id: str) -> list[ReleaseRule]:
         q = select(EnvironmentRule).where(EnvironmentRule.org_id == org_id).order_by(EnvironmentRule.environment)
         return [_rule(r, r.environment) for r in (await self.s.scalars(q)).all()]
 
-    async def set_rule(self, org_id: str, rule: Rule, by: str, environments: list[str] | None) -> Rule:
+    async def set_rule(self, org_id: str, rule: ReleaseRule, by: str, environments: list[str] | None) -> ReleaseRule:
         """Keep an environment's rule. `environments`: the organisation's list, when it has one."""
         env = rule.environment
         if environments and env not in environments:
@@ -369,7 +369,7 @@ class ReleaseService:
         *,
         version: WorkflowVersion | None = None,
         from_environment: str | None = None,
-    ) -> Rule:
+    ) -> ReleaseRule:
         """The environment's rule, once it allows this release (403 otherwise): the draft only where the rule takes
         it, a promotion only of a version its `must_come_from` environment has served."""
         rule = await self.rule(org_id, environment)
@@ -502,7 +502,7 @@ class ReleaseService:
         row: WorkflowRow,
         version: WorkflowVersion,
         environment: str,
-        rule: Rule,
+        rule: ReleaseRule,
         by: str,
         *,
         action: Literal["publish", "promote"],
@@ -708,6 +708,7 @@ class ReleaseRequestOut(BaseModel):
     created_at: datetime
     may_approve: bool = Field(description="the caller may approve it now")
     why_not: str | None = Field(description="why the caller may not approve it (none: they may)")
+    may_reject: bool = Field(description="the caller is one of its approvers and it still waits")
     may_withdraw: bool = Field(description="the caller asked for it (or is an admin) and it still waits")
 
 
@@ -745,6 +746,7 @@ async def request_out(
         evidence=Evidence.model_validate(req.evidence), decided_by=req.decided_by, decided_at=req.decided_at,
         decision_comment=req.decision_comment, deployment_id=req.deployment_id, expires_at=req.expires_at,
         created_at=req.created_at, may_approve=why is None, why_not=why,
+        may_reject=req.status == "pending" and role in ("admin", *(req.approver_roles or [])),
         may_withdraw=req.status == "pending" and (user_id == req.requested_by or role == "admin"),
     )  # fmt: skip
 
