@@ -225,6 +225,13 @@ class Settings(BaseSettings):
     notify_allow_private: bool = False
     # how long a run may wait in that queue before it gives up with an error (seconds); 0 = as long as it takes
     max_queue_wait_s: float = Field(default=3600, ge=0)
+    # the longest a run may take, in seconds from when it took its slot, when its workflow's budget sets no time limit
+    # of its own: past it the run stops with error code run_timeout, so a model server or tool that never answers
+    # cannot hold a run (and its slot) for ever. 0 = no limit. An organisation may set a lower one.
+    max_run_seconds: float = Field(default=21600, ge=0)
+    # how long a stopped run's framework gets to wind down (its async generator closed) before the run is saved
+    # anyway, in seconds; the framework's work may then go on in the background until it gives up
+    run_close_timeout_s: float = Field(default=30, gt=0)
     retention_interval_s: int = 3600  # how often the retention job looks for expired conversations
     # how often each server looks for projects whose weekly run digest (last week's failures, spend and latency, on
     # the Runs page) is due, in seconds; 0 = no digests are made

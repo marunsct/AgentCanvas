@@ -260,6 +260,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.admission = Admission(
                 db, concurrent_limit, stale_after_s=settings.orphan_after_s, max_wait_s=settings.max_queue_wait_s
             )
+
+            async def max_run_seconds(project_id: str | None) -> float:  # the backstop of runs with no time limit
+                return (await app.state.org_settings.for_project(settings, project_id)).max_run_seconds
+
+            runner.max_run_seconds_of = max_run_seconds
+            runner.close_timeout_s = settings.run_close_timeout_s
             # what an organisation or project may spend a day and a month: new runs are refused and runs stop at a cap
             app.state.spend_caps = runner.caps = SpendCaps(db, settings, ttl=0 if settings.env == "test" else 5.0)
             app.state.spend_caps.alert_hooks.append(observability.spend_cap_alert)
@@ -276,6 +282,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.start_hooks.append(observability.run_started)
             runner.admission.left_hooks.append(observability.queue_left)
             observability.RUNS_QUEUED.set_function(runner.admission.waiting)
+            observability.OLDEST_RUN.set_function(runner.oldest_run_s)
+            observability.RUNS_OVERDUE.set_function(runner.overdue_runs)
             runner.finish_hooks.append(observability.run_finished)
             runner.alert_hooks.append(observability.cost_alert)
             # tests check drift after every score; servers at most every few seconds per evaluator
