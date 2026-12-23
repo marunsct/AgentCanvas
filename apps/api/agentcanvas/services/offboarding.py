@@ -87,6 +87,11 @@ class Closed:
 
 async def closed(session: AsyncSession, org_id: str) -> Closed | None:
     """Why the organisation refuses access, or None when it is open."""
+    return (await state(session, org_id))[1]
+
+
+async def state(session: AsyncSession, org_id: str) -> tuple[dict[str, Any] | None, Closed | None]:
+    """The organisation's settings and why it refuses access (None when open), in one read."""
     row = (
         await session.execute(
             select(
@@ -95,11 +100,11 @@ async def closed(session: AsyncSession, org_id: str) -> Closed | None:
         )
     ).first()
     if row is None:
-        return None
+        return None, None
     by_matura = matura.closed_reason(row.settings)
     if row.suspended_at is None and row.deleted_at is None and by_matura is None:
-        return None
-    return Closed(org_id, row.suspended_at or row.deleted_at, row.delete_after, row.deleted_at, by_matura)
+        return row.settings, None
+    return row.settings, Closed(org_id, row.suspended_at or row.deleted_at, row.delete_after, row.deleted_at, by_matura)
 
 
 async def closed_among(session: AsyncSession, org_ids: list[str]) -> set[str]:

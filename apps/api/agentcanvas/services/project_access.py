@@ -107,12 +107,20 @@ async def is_private(session: AsyncSession, org_id: str) -> bool:
 
 
 async def load(
-    session: AsyncSession, org_id: str, user_id: str, member_role: str, token_role: str | None = None
+    session: AsyncSession,
+    org_id: str,
+    user_id: str,
+    member_role: str,
+    token_role: str | None = None,
+    private: bool | None = None,
 ) -> Access:
-    """A person's access; an organisation admin's needs no lookup of their bindings."""
+    """A person's access; an organisation admin's needs no lookup of their bindings. `private`: the organisation's
+    setting, when the caller has read it already."""
+    if private is None:
+        private = await is_private(session, org_id)
     if member_role == "admin":
-        return Access(member_role, await is_private(session, org_id), token_role=token_role)
-    return Access(member_role, await is_private(session, org_id), await bindings(session, org_id, user_id), token_role)
+        return Access(member_role, private, token_role=token_role)
+    return Access(member_role, private, await bindings(session, org_id, user_id), token_role)
 
 
 async def member_roles(session: AsyncSession, org_id: str, project_id: str) -> dict[str, str]:
