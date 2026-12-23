@@ -26,6 +26,7 @@ TEXT_SUFFIXES = {".py", ".json", ".md", ".txt", ".toml", ".yaml", ".yml", ".jinj
 
 
 REVISION_TTL_S = 1.0
+GIT_TIMEOUT_S = 60.0  # a git that hangs (a full disk, a stuck network volume) is stopped, not waited for forever
 _REVISIONS: dict[Path, tuple[float, str]] = {}  # workspace root -> (when, revision), see `Workspace.revision`
 
 
@@ -244,9 +245,17 @@ class Workspace:
         env |= {"GIT_COMMITTER_NAME": "AgentCanvas", "GIT_COMMITTER_EMAIL": "workspace@agentcanvas.local"}
         import os
 
-        return subprocess.run(
-            ["git", *args], cwd=self.root, capture_output=True, text=True, check=False, env={**os.environ, **env}
-        )
+        try:
+            return subprocess.run(
+                ["git", *args], cwd=self.root, capture_output=True, text=True, check=False, env={**os.environ, **env},
+                timeout=GIT_TIMEOUT_S,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired:
+            from agentcanvas.log import get_logger
+
+            log = get_logger(__name__)
+            log.warning("workspace.git_timeout", command=args[0], seconds=GIT_TIMEOUT_S, root=str(self.root))
+            return subprocess.CompletedProcess(["git", *args], 124, "", f"git {args[0]} timed out")
 
     def _commit(self, message: str, path: Path | None = None) -> None:
         """Best effort: every save is a commit (history, diffs and restore come in Sprint 8)."""
