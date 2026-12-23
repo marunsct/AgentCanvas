@@ -52,6 +52,7 @@ API_ROOT = Path(__file__).parents[2]  # the `agentcanvas` package directory
 RUNTIME_FILES = [
     "__init__.py",
     "adapters/langchain/__init__.py",
+    "adapters/langchain/actions.py",  # flow steps that act (connections from the environment)
     "adapters/langchain/bridge.py",
     "adapters/langchain/gateway.py",
     "adapters/langchain/interop.py",

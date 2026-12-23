@@ -20,6 +20,7 @@ from langgraph.errors import GraphRecursionError, UnknownInterruptError
 from langgraph.types import Command
 
 from agentcanvas.adapters.langchain import nodes as ac
+from agentcanvas.adapters.langchain.actions import PREVIEW_KEY
 from agentcanvas.adapters.langchain.codegen import generate
 from agentcanvas.adapters.langchain.events import UsageTracker, jsonable, nested_index, node_index, translate
 from agentcanvas.adapters.langchain.interpreter import build_from_plan, prepare
@@ -311,6 +312,8 @@ class LangChainAdapter:
             cfg.setdefault("configurable", {})[ac.ORG_KEY] = spec.org_id
         if spec.dry_run or spec.labels.get("origin") == "test":  # test cases and experiments never wait for days
             cfg.setdefault("configurable", {})[ac.SKIP_WAITS] = True
+            # and never act: steps that send say what they would send (HELP-1a)
+            cfg.setdefault("configurable", {})[PREVIEW_KEY] = True
         if spec.resume is not None:
             iid = spec.resume.interrupt_id  # the runner names the pause it answers whenever one waits
             graph_input: Any = Command(resume={iid: spec.resume.value} if iid else spec.resume.value)

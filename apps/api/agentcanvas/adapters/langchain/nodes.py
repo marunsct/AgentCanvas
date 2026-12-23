@@ -657,6 +657,10 @@ class Resources:
         # the server's files (G-5): reads a file field's reference; None = the reference carries its bytes or url
         self.files: filecontent.FileReader | None = None
         self._kb_files: dict[str, tuple[float, ks.Index, Callable[..., Awaitable[list[list[float]]]]]] = {}
+        # flow steps that act (HELP-1a, actions.py): the server's gateway (its connections, claims and audit log);
+        # None = an exported app's (connections from the environment)
+        self.actions: Any = None
+        self.preview_actions = False  # the key-less demo server: steps that act only say what they would send
 
     def _key(self, config: dict[str, Any]) -> str:
         """A cache key for a client built from `config`: its settings and the project's secret values, so a rotated
@@ -1280,13 +1284,73 @@ async def _reachable_address(host: str, port: int, private_ok: bool) -> str:
     return addresses[0]
 
 
+@dataclass
+class HttpAnswer:
+    """What `http_request` got back: the status, the headers and the body (at most `max_bytes` of it)."""
+
+    status_code: int
+    headers: dict[str, str]
+    body: bytes
+    encoding: str | None
+
+    def text(self, limit: int | None = None) -> str:
+        text = self.body.decode(self.encoding or "utf-8", errors="replace")
+        return text if limit is None else text[:limit]
+
+
+async def http_request(
+    method: str,
+    url: str,
+    *,
+    allowed: Sequence[str],
+    who: str,
+    headers: dict[str, str] | None = None,
+    params: Any = None,
+    json_body: Any = None,
+    content: bytes | None = None,
+    private_ok: bool = False,
+    timeout: float = 20,
+    max_bytes: int = 80_000,
+    transport: Any = None,
+) -> HttpAnswer:
+    """One HTTP request from a flow (the Web API tool, the HTTP request step): only to hosts in `allowed` (and their
+    subdomains), over http(s), to the address checked the moment it is made (a public one, or with `private_ok` any
+    but a link-local or cloud metadata one), redirects not followed, at most `max_bytes` of the answer read.
+    A refused host raises `ToolException` naming `who`; an HTTP error status does not raise (the caller decides)."""
+    import httpx
+
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or not _host_allowed(parts.hostname, allowed):
+        raise ToolException(f"'{parts.hostname or url}' is not an allowed domain for {who}")
+    headers = dict(headers or {})
+    extensions: dict[str, Any] = {}
+    if transport is None:  # tests inject a transport
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        ip = await _reachable_address(parts.hostname, port, private_ok)
+        headers.setdefault("Host", parts.netloc.rsplit("@", 1)[-1])
+        extensions["sni_hostname"] = parts.hostname  # TLS still checks the certificate of the name
+        url = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
+    async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
+        request = client.build_request(
+            method, url, headers=headers, params=params, json=json_body, content=content, extensions=extensions or None
+        )  # redirects are not followed: a redirect cannot leave the allowed domains
+        r = await client.send(request, stream=True)
+        try:  # only what may be used is read: a huge answer never sits in memory whole (RT-8)
+            body = bytearray()
+            async for chunk in r.aiter_bytes():
+                body += chunk
+                if len(body) >= max_bytes:
+                    break
+        finally:
+            await r.aclose()
+    return HttpAnswer(r.status_code, {k.lower(): v for k, v in r.headers.items()}, bytes(body[:max_bytes]), r.encoding)
+
+
 def http_tool(
     *, name: str, config: dict[str, Any], resolve: Callable[[Any], Any] = lambda v: v, transport: Any = None
 ) -> StructuredTool:
     """An HTTP request as a tool (M3-T6). Only hosts in `allowed_domains` (and their subdomains) are reachable;
     a refused host or an HTTP error comes back to the model as a tool error, not an exception."""
-    import httpx
-
     method = config.get("method", "GET").upper()
     send = config.get("send_args", "auto")
     if send == "auto":
@@ -1296,38 +1360,15 @@ def http_tool(
 
     async def call(**args: Any) -> str:
         url = render_template(config["url"], {}, args=args)
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname or not _host_allowed(parts.hostname, allowed):
-            raise ToolException(f"'{parts.hostname or url}' is not an allowed domain for {name}")
         headers = {k: str(resolve(v)) for k, v in (config.get("headers") or {}).items()}
-        extensions: dict[str, Any] = {}
-        if transport is None:  # tests inject a transport
-            port = parts.port or (443 if parts.scheme == "https" else 80)
-            ip = await _reachable_address(parts.hostname, port, bool(config.get("allow_private_network")))
-            headers.setdefault("Host", parts.netloc.rsplit("@", 1)[-1])
-            extensions["sni_hostname"] = parts.hostname  # TLS still checks the certificate of the name
-            url = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
-        async with httpx.AsyncClient(timeout=config.get("timeout", 20), transport=transport) as client:
-            request = client.build_request(
-                method,
-                url,
-                headers=headers,
-                params=args if send == "query" else None,
-                json=args if send == "json" else None,
-                extensions=extensions or None,
-            )  # redirects are not followed: a redirect cannot leave the allowed domains
-            r = await client.send(request, stream=True)
-            try:  # only what the model may see is read: a huge answer never sits in memory whole (RT-8)
-                body = bytearray()
-                async for chunk in r.aiter_bytes():
-                    body += chunk
-                    if len(body) >= limit * 4:  # a character is at most 4 bytes
-                        break
-            finally:
-                await r.aclose()
-        text = bytes(body).decode(r.encoding or "utf-8", errors="replace")[:limit]
-        if r.status_code >= 400:
-            raise ToolException(f"HTTP {r.status_code} from {parts.hostname}: {text[:500]}")
+        answer = await http_request(
+            method, url, allowed=allowed, who=name, headers=headers, params=args if send == "query" else None,
+            json_body=args if send == "json" else None, private_ok=bool(config.get("allow_private_network")),
+            timeout=config.get("timeout", 20), max_bytes=limit * 4, transport=transport,
+        )  # fmt: skip
+        text = answer.text(limit)  # a character is at most 4 bytes
+        if answer.status_code >= 400:
+            raise ToolException(f"HTTP {answer.status_code} from {urlsplit(url).hostname}: {text[:500]}")
         return text
 
     return StructuredTool(
@@ -1963,6 +2004,13 @@ def map_fn(
         return [Send(target, {**shared, item: v}) for v in values]
 
     return fan_out
+
+
+def action_node(*, node_id: str, name: str, type_: str, config: dict[str, Any], resources: Any = None) -> Callable:
+    """A flow step that acts: call a web API, send an e-mail (HELP-1a, `actions.py`)."""
+    from agentcanvas.adapters.langchain.actions import action_node as build
+
+    return build(node_id=node_id, name=name, type_=type_, config=config, resources=resources)
 
 
 def set_node(*, values: dict[str, str]) -> Callable:

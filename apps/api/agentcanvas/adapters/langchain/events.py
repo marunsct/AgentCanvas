@@ -100,6 +100,10 @@ def translate(
     elif kind == "custom":
         if isinstance(data, dict) and "ac_dry_run" in data:  # a stubbed tool recorded a call (FR-X-02)
             yield {"type": "CUSTOM", "name": "ac.dry_run", "value": jsonable(data["ac_dry_run"])}
+        elif isinstance(data, dict) and "ac_action" in data:  # a step that acts sent, or would send (HELP-1a)
+            value = jsonable(data["ac_action"])
+            yield {"type": "CUSTOM", "name": "ac.action", "canvas_node_id": value.get("canvas_node_id"),
+                   "value": value}  # fmt: skip
         elif isinstance(data, dict) and "ac_agent" in data:  # a wrapped or remote agent answered (S16)
             node = names.get(ns[0].split(":")[0]) if ns else names.get(str(data["ac_agent"].get("node", "")))
             yield {"type": "CUSTOM", "name": "ac.agent", "canvas_node_id": node, "value": jsonable(data["ac_agent"])}

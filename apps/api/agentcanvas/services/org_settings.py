@@ -20,9 +20,9 @@ Conversation retention (`Organization.retention_days`) was already an organisati
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,13 +38,17 @@ RATE_LIMITS = (
 )
 # the organisation's may be lower than the server's, not higher
 SPENDING_CAPS = ("max_cost_usd_day", "max_cost_usd_month")
-CEILINGS = (*RATE_LIMITS, "max_concurrent_runs", "max_run_seconds", "max_token_days", *SPENDING_CAPS)
+CEILINGS = (
+    *RATE_LIMITS, "max_concurrent_runs", "max_run_seconds", "max_token_days", *SPENDING_CAPS, "max_actions_per_run",
+)  # fmt: skip
 RETENTIONS = ("audit_retention_days", "memory_retention_days")
 SWITCHES = ("allow_local_mcp", "approve_own_runs")  # the organisation may switch them off, never on
 CHOICES = ("cost_warn_percent",)  # any value: the server's is only the default
-FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES)
+NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of the server's, never add
+FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED)
 UNITS = {"max_concurrent_runs": " runs at once", "max_run_seconds": " seconds a run", "max_token_days": " days",
-         "max_cost_usd_day": " USD a day", "max_cost_usd_month": " USD a month"}  # fmt: skip
+         "max_cost_usd_day": " USD a day", "max_cost_usd_month": " USD a month",
+         "max_actions_per_run": " actions a run"}  # fmt: skip
 
 
 class OrgLimits(BaseModel):
@@ -83,6 +87,12 @@ class OrgLimits(BaseModel):
     cost_warn_percent: int | None = Field(
         None, ge=1, le=100, description="the share of a spending cap at which a cost alert is raised"
     )
+    max_actions_per_run: int | None = Field(
+        None, ge=1, le=1_000_000, description="the most actions (e-mails sent, web requests) one run may make"
+    )
+    action_email_domains: list[Annotated[str, StringConstraints(min_length=1, max_length=253)]] | None = Field(
+        None, max_length=100, description="the e-mail domains a Send email step may send to (with their subdomains)"
+    )
 
 
 def stored(org_settings: dict[str, Any] | None) -> dict[str, Any]:
@@ -111,7 +121,18 @@ def effective(server: Settings, org_settings: dict[str, Any] | None) -> dict[str
     for key in CHOICES:
         if key in own:
             out[key] = own[key]
+    for key in NARROWED:
+        if key in own:
+            wider = list(getattr(server, key))
+            kept = [d for d in own[key] if not wider or within(d, wider)]
+            out[key] = kept or wider  # nothing of the server's left: the server's applies
     return out
+
+
+def within(domain: str, domains: list[str]) -> bool:
+    """`domain` is one of `domains` or a subdomain of one."""
+    d = domain.lower().strip().rstrip(".")
+    return any(d == w.lower().strip() or d.endswith("." + w.lower().strip()) for w in domains)
 
 
 def check(server: Settings, changes: dict[str, Any]) -> None:
@@ -133,6 +154,12 @@ def check(server: Settings, changes: dict[str, Any]) -> None:
             raise InvalidInput(
                 f"the server limits this to {ceiling:g}{unit} (AGENTCANVAS_{key.upper()}): lower it, not higher"
             )
+    domains, wider = changes.get("action_email_domains"), server.action_email_domains
+    if domains is not None and wider and (outside := [d for d in domains if not within(d, wider)]):
+        raise InvalidInput(
+            f"the server lets Send email steps reach {', '.join(wider)} only (AGENTCANVAS_ACTION_EMAIL_DOMAINS): "
+            f"{', '.join(outside)} is not among them"
+        )
     days = changes.get("audit_retention_days")
     floor = server.audit_retention_days
     if days is not None and days != 0 and floor <= 0:

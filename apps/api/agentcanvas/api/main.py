@@ -54,6 +54,7 @@ from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import audit_sink, oauth, routing
 from agentcanvas.services import projects as projects_module
+from agentcanvas.services.actions import ActionService
 from agentcanvas.services.callbacks import CallbackJob
 from agentcanvas.services.digest import DigestJob
 from agentcanvas.services.events import EventService
@@ -256,6 +257,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.prepare_hooks.append(lambda wf: app.state.secrets.refresh(app.state.projects.project_of(wf.id)))
             # every run, whatever started it (triggers, events, hand-over), passes the security rules first
             app.state.org_settings = OrgSettingsCache(db)
+            # flow steps that act (HELP-1a): each project's connections, once-only sends, cap and audit log
+            app.state.actions = ActionService(db, app.state.keyring, settings, app.state.org_settings)
+            app.state.projects.actions = app.state.actions
 
             async def concurrent_limit(project_id: str | None) -> int:
                 return (await app.state.org_settings.for_project(settings, project_id)).max_concurrent_runs

@@ -25,6 +25,8 @@
     "mw.model_call_limit": "emulated",
     "core.decide": "emulated",
     "core.wait": "unsupported",
+    "action.http": "unsupported",
+    "action.email": "unsupported",
     "*": "unsupported"
   },
   "notes": {
@@ -40,6 +42,8 @@
     "core.agent": "a Mastra Agent (instructions, an AI SDK model, createTool tools, structuredOutput with a Zod schema); tools named in 'Ask before using' get requireApproval: the agent's run suspends, its snapshot is saved with the pause, and it continues with approveToolCallGenerate or declineToolCallGenerate once a person approves, edits or rejects the call (one call per pause)",
     "mw.model_call_limit": "Mastra's own maxSteps: past the limit the agent stops with a note, or the run fails when the block says so",
     "tool.python": "your workspace tool (Python) runs on the server inside AgentCanvas, and with python3 in exports",
-    "core.decide": "a Mastra Agent with the block's model is asked once to pick a path and say how sure it is; the decision {choice, confidence, reason} is saved and the TypeScript flow engine follows the choice (the default path when there is none or it is below the minimum confidence)"
+    "core.decide": "a Mastra Agent with the block's model is asked once to pick a path and say how sure it is; the decision {choice, confidence, reason} is saved and the TypeScript flow engine follows the choice (the default path when there is none or it is below the minimum confidence)",
+    "action.http": "a step that acts (sends e-mail, calls a web API) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
+    "action.email": "a step that acts (sends e-mail, calls a web API) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)"
   }
 }

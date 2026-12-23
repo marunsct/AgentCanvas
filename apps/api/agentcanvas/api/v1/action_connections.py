@@ -1,0 +1,225 @@
+"""A project's action connections (HELP-1a, services/actions.py): where its Send email and HTTP request steps send
+from. Everyone in the project sees them (never a secret: only whether one is set); builders add, change, test and
+delete them. A secret is written once and kept encrypted; leaving it out of a change keeps the one already set."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agentcanvas.adapters.langchain.actions import ActionError, Connection
+from agentcanvas.api.audit import note
+from agentcanvas.api.deps import CurrentUser, current_user, get_session
+from agentcanvas.db.models import AppUser, Project
+from agentcanvas.db.models import Connection as ConnectionRow
+from agentcanvas.errors import Conflict, InvalidInput, NotFound
+from agentcanvas.ids import new_id
+from agentcanvas.services import actions
+
+router = APIRouter(prefix="/projects/{project_id}/action-connections", tags=["action connections"])
+Kind = Literal["smtp", "http_auth"]
+
+
+class ActionConnectionIn(BaseModel):
+    name: str = Field(
+        min_length=1,
+        max_length=100,
+        pattern=actions.NAME.pattern,
+        description="how steps name it, e.g. Support mailbox",
+    )
+    kind: Kind = Field(description="smtp: an e-mail server; http_auth: how to sign in to a web API")
+    config: dict[str, Any] = Field(
+        default_factory=dict,
+        description="smtp: host, port, security (starttls|tls|none), username, from. http_auth: scheme "
+        "(bearer|api_key|basic), hosts (where the key may be sent), header (api_key), username (basic), test_url",
+    )
+    secret: dict[str, str] = Field(
+        default_factory=dict, description="smtp: password; http_auth: token (bearer, api_key) or password (basic)"
+    )
+
+
+class ActionConnectionPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=100, pattern=actions.NAME.pattern)
+    config: dict[str, Any] | None = Field(None, description="the whole of its settings (replaces them)")
+    secret: dict[str, str] | None = Field(
+        None, description="secrets to set; one left out stays as it is, an empty value removes it"
+    )
+
+
+class ActionConnectionOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    kind_label: str = Field(description="the kind in plain words")
+    config: dict[str, Any]
+    secrets_set: list[str] = Field(description="which secrets are set (never their values)")
+    needs: str | None = Field(description="what it still needs before a step can use it, in plain words")
+    status: str = Field(description="untested, ok or failed: how its last test went")
+    status_detail: str | None
+    steps: list[str] = Field(description="the step types that can use it")
+    created_at: datetime
+    updated_at: datetime
+
+
+class ActionConnectionTest(BaseModel):
+    ok: bool
+    error: str | None
+
+
+async def _org(session: AsyncSession, project_id: str) -> str:
+    org_id = await session.scalar(select(Project.org_id).where(Project.id == project_id))
+    if org_id is None:
+        raise NotFound(f"project '{project_id}' not found")
+    return org_id
+
+
+async def _row(session: AsyncSession, project_id: str, conn_id: str) -> ConnectionRow:
+    row = await session.get(ConnectionRow, conn_id)
+    if row is None or row.project_id != project_id or row.kind not in actions.KINDS:
+        raise NotFound(f"connection '{conn_id}' not found")
+    return row
+
+
+def _out(row: ConnectionRow, secret: dict[str, Any]) -> ActionConnectionOut:
+    kind = actions.KINDS[row.kind]
+    return ActionConnectionOut(
+        id=row.id,
+        name=row.name,
+        kind=row.kind,
+        kind_label=kind["label"],
+        config=dict(row.config or {}),
+        secrets_set=sorted(k for k, v in secret.items() if v),
+        needs=actions.missing_secret(row.kind, row.config or {}, secret),
+        status=row.status,
+        status_detail=row.status_detail,
+        steps=list(kind["steps"]),
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+@router.get("", response_model=list[ActionConnectionOut])
+async def list_action_connections(
+    project_id: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> list[ActionConnectionOut]:
+    """The project's action connections, by name (secrets are never returned: only which are set)."""
+    org_id = await _org(session, project_id)
+    rows = (
+        await session.scalars(
+            select(ConnectionRow)
+            .where(ConnectionRow.project_id == project_id, ConnectionRow.kind.in_(list(actions.KINDS)))
+            .order_by(ConnectionRow.name)
+        )
+    ).all()
+    keyring = request.app.state.keyring
+    return [_out(r, await actions.decrypt(session, keyring, org_id, r)) for r in rows]
+
+
+@router.post("", response_model=ActionConnectionOut, status_code=201)
+async def create_action_connection(
+    project_id: str,
+    body: ActionConnectionIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> ActionConnectionOut:
+    """Add a connection. Its secret is kept encrypted with the organisation's data key."""
+    org_id = await _org(session, project_id)
+    config, secret = actions.check_connection(body.kind, body.config, body.secret)
+    row = ConnectionRow(
+        id=new_id("acn"),
+        project_id=project_id,
+        kind=body.kind,
+        name=body.name.strip(),
+        config=config,
+        secret_enc=await actions.encrypt(session, request.app.state.keyring, org_id, secret),
+        status="untested",
+        created_by=user.id if await session.get(AppUser, user.id) else None,
+    )
+    session.add(row)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise Conflict(f"this project has a connection named '{body.name.strip()}' already") from None
+    await session.refresh(row)
+    note(request, connection=row.name, kind=row.kind, secrets=sorted(secret))
+    return _out(row, secret)
+
+
+@router.patch("/{conn_id}", response_model=ActionConnectionOut)
+async def update_action_connection(
+    project_id: str,
+    conn_id: str,
+    body: ActionConnectionPatch,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> ActionConnectionOut:
+    """Rename a connection, change its settings or set its secrets (one left out stays). A change makes it untested."""
+    org_id = await _org(session, project_id)
+    row = await _row(session, project_id, conn_id)
+    keyring = request.app.state.keyring
+    secret = await actions.decrypt(session, keyring, org_id, row)
+    if body.secret is not None:
+        secret = {**secret, **body.secret}
+    config = body.config if body.config is not None else dict(row.config or {})
+    config, secret = actions.check_connection(row.kind, config, secret)
+    if body.config is not None and row.kind == "http_auth":
+        old_hosts = set((row.config or {}).get("hosts") or [])
+        if not set(config["hosts"]) <= old_hosts and not (body.secret or {}):
+            # a key must not follow its connection to a host it was never entered for
+            raise InvalidInput("to add a host, enter the key or password again: it is sent to every listed host")
+    if body.name is not None:
+        row.name = body.name.strip()
+    row.config = config
+    row.secret_enc = await actions.encrypt(session, keyring, org_id, secret)
+    row.status, row.status_detail = "untested", None
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise Conflict(f"this project has a connection named '{body.name}' already") from None
+    await session.refresh(row)
+    note(request, connection=row.name, kind=row.kind, secrets_changed=sorted((body.secret or {}).keys()))
+    return _out(row, secret)
+
+
+@router.delete("/{conn_id}", status_code=204)
+async def delete_action_connection(
+    project_id: str, conn_id: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> Response:
+    """Delete a connection: steps that name it stop working until another has its name."""
+    row = await _row(session, project_id, conn_id)
+    note(request, connection=row.name, kind=row.kind)
+    await session.delete(row)
+    await session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/{conn_id}/test", response_model=ActionConnectionTest)
+async def test_action_connection(
+    project_id: str, conn_id: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> ActionConnectionTest:
+    """Try the connection without sending anything: sign in to the mail server, or call the API's test address."""
+    org_id = await _org(session, project_id)
+    row = await _row(session, project_id, conn_id)
+    secret = await actions.decrypt(session, request.app.state.keyring, org_id, row)
+    conn = Connection(name=row.name, kind=row.kind, config=dict(row.config or {}), secret=secret, id=row.id)
+    service = request.app.state.actions
+    error: str | None = None
+    try:
+        await actions.test_connection(
+            conn, public_only=request.app.state.settings.edition == "hosted", transport=service.transport
+        )
+    except ActionError as exc:
+        error = str(exc)
+    row.status, row.status_detail = ("failed", error[:500]) if error else ("ok", None)
+    await session.commit()
+    note(request, connection=row.name, ok=error is None)
+    return ActionConnectionTest(ok=error is None, error=error)
