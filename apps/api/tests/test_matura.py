@@ -4,6 +4,7 @@ feed keep organisations, members and roles current; nothing crosses between orga
 import itertools
 import json
 import pathlib
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -211,6 +212,9 @@ async def test_webhooks_need_a_valid_signature(client):
     assert (await send(client, ev, secret="wrong")).status_code == 401
     r = await client.post("/v1/matura/events", content=b"{}", headers={"Matura-Signature": "t=1,v1=00"})
     assert r.status_code == 401
+    for odd in (f"t={int(time.time())},v1=é", "t=²,v1=00"):  # text `compare_digest` and `int` refuse: was a 500
+        r = await client.post("/v1/matura/events", content=b"{}", headers={"Matura-Signature": odd.encode("latin-1")})
+        assert r.status_code == 401, odd
     assert (await send(client, ev)).status_code == 204
 
 

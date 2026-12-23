@@ -169,6 +169,11 @@ class TriggerIn(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+def _same(expected: str, sent: str) -> bool:
+    """`hmac.compare_digest` on text takes ASCII only (TypeError, a 500, otherwise): a header may carry any byte."""
+    return hmac.compare_digest(expected.encode(), sent.encode(errors="replace"))
+
+
 def sign(secret: str, body: bytes, timestamp: int | str) -> str:
     return "sha256=" + hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
 
@@ -285,7 +290,7 @@ class TriggerService:
             secret = f.decrypt(stored.removeprefix(_ORG_KEY).encode()).decode()
         else:
             secret = self.keys.legacy.decrypt(stored.encode()).decode()
-        if age > TOLERANCE_S or not hmac.compare_digest(sign(secret, body, timestamp), signature.strip()):
+        if age > TOLERANCE_S or not _same(sign(secret, body, timestamp), signature.strip()):
             raise refused
         org_id = await ScopeRepo(self.s).org_of("workflow", trig.workflow_id)
         if org_id:  # the signature is checked: from here the database shows this organisation's rows only (F3)

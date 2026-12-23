@@ -47,4 +47,6 @@ def caller(value: str | None) -> str | None:
     if key is None or not value or "." not in value:
         return None
     run_id, _, sig = value.strip().rpartition(".")
-    return run_id if run_id and hmac.compare_digest(sig, _sign(key, run_id)) else None
+    if not run_id or not (run_id + sig).isascii():  # `compare_digest` takes ASCII text only (TypeError otherwise)
+        return None
+    return run_id if hmac.compare_digest(sig, _sign(key, run_id)) else None

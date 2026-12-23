@@ -382,3 +382,21 @@ async def test_due_schedules_start_together(app, api_client, monkeypatch):
     fired = await app.state.cron.tick(at("2026-10-06T09:00"))
     assert len(fired) == 3 and most == 2
     await _finish(app, fired)
+
+
+async def test_a_signature_with_non_ascii_characters_is_refused_not_a_server_error(app, api_client):
+    """`hmac.compare_digest` takes ASCII text only: a signature header with another character was a 500."""
+    from agentcanvas.runtime import nesting
+
+    wf = await make_greeter(api_client)
+    trig = (await api_client.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}})).json()
+    body = b"{}"
+    headers = {**signed(trig["secret"], body), "X-AgentCanvas-Signature": "sha256=é".encode("latin-1")}
+    assert (await api_client.post(trig["url"], content=body, headers=headers)).status_code == 401
+    before = dict(nesting._KEY)
+    nesting._KEY["key"] = b"k" * 32
+    try:
+        assert nesting.caller("run_1.é") is None
+    finally:
+        nesting._KEY.clear()
+        nesting._KEY.update(before)
