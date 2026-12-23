@@ -17695,6 +17695,10 @@
             "title": "Name",
             "type": "string"
           },
+          "needs": {
+            "$ref": "#/components/schemas/TemplateNeeds",
+            "description": "models, tools, app connectors, knowledge, approvals and secrets it needs"
+          },
           "node_count": {
             "title": "Node Count",
             "type": "integer"
@@ -17710,6 +17714,14 @@
               }
             ],
             "title": "Sample Input"
+          },
+          "steps": {
+            "description": "its steps in the order a run meets them (the preview before creating it)",
+            "items": {
+              "$ref": "#/components/schemas/TemplateStep"
+            },
+            "title": "Steps",
+            "type": "array"
           },
           "tags": {
             "default": [],
@@ -17727,6 +17739,83 @@
           "node_count"
         ],
         "title": "TemplateInfo",
+        "type": "object"
+      },
+      "TemplateNeeds": {
+        "properties": {
+          "approvals": {
+            "default": 0,
+            "description": "steps that pause for a person: approvals, questions, tools",
+            "title": "Approvals",
+            "type": "integer"
+          },
+          "connectors": {
+            "description": "app connectors (MCP servers) it connects to",
+            "items": {
+              "type": "string"
+            },
+            "title": "Connectors",
+            "type": "array"
+          },
+          "knowledge": {
+            "description": "'a knowledge base', 'memory'",
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge",
+            "type": "array"
+          },
+          "models": {
+            "description": "the chat models it comes with (provider:model)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "secrets": {
+            "description": "project secrets it reads",
+            "items": {
+              "type": "string"
+            },
+            "title": "Secrets",
+            "type": "array"
+          },
+          "tools": {
+            "description": "tools its agents may call",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "title": "TemplateNeeds",
+        "type": "object"
+      },
+      "TemplateStep": {
+        "properties": {
+          "block": {
+            "description": "what kind of block it is, e.g. 'Ask AI'",
+            "title": "Block",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pauses": {
+            "default": false,
+            "description": "it pauses for a person: an approval, a question, a tool",
+            "title": "Pauses",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "block"
+        ],
+        "title": "TemplateStep",
         "type": "object"
       },
       "TestCaseIn": {

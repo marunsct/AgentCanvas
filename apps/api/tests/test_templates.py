@@ -97,6 +97,23 @@ async def test_gallery_endpoint_and_created_workflows_drop_gallery_metadata(api_
     assert "gallery" not in wf["ir"].get("metadata", {})
 
 
+async def test_gallery_previews_each_templates_steps_and_what_it_needs(api_client):
+    """A template card opens a preview before anything is created: its steps in run order and what it needs."""
+    infos = {t["id"]: t for t in (await api_client.get("/v1/templates")).json()}
+    approval = infos["approval_workflow"]
+    assert [s["block"] for s in approval["steps"]][:2] == ["Ask AI", "Ask for approval"]
+    assert [s["pauses"] for s in approval["steps"]][:2] == [False, True] and approval["needs"]["approvals"] == 1
+    assert approval["needs"]["models"] and all(":" in m for m in approval["needs"]["models"])
+    assert infos["knowledge_qa"]["needs"]["knowledge"] == ["a knowledge base"]
+    assert infos["memory_concierge"]["needs"]["knowledge"] == ["memory"]
+    network = infos["agent_network"]["needs"]
+    assert network["connectors"] == ["log analyst", "issue tracker"] and network["approvals"] == 1  # approve_tools
+    assert set(network["secrets"]) == {"ISSUE_TRACKER_KEY", "PLATFORM_AGENT_KEY"}
+    assert infos["web_research"]["needs"]["tools"] == ["wiki search"]
+    for t in infos.values():  # every template has steps to show
+        assert t["steps"], t["id"]
+
+
 def _agent_network(monkeypatch) -> dict:
     """agent_network's remote agents in process: the platform agent (A2A) behind a mock transport, the log analyst
     and the issue tracker (MCP) as FastMCP servers, and the kit's OpenAI Agents SDK agent without its own model."""

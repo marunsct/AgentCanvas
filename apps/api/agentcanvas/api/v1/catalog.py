@@ -22,7 +22,7 @@ from agentcanvas.registry import (
     load_gallery,
 )
 from agentcanvas.registry.adapters import AdapterManifest
-from agentcanvas.services import template_kit
+from agentcanvas.services import template_kit, template_preview
 from agentcanvas.services.workflows import list_templates, runs_in, template_gallery
 from agentcanvas.settings import Settings
 
@@ -84,6 +84,13 @@ class TemplateInfo(BaseModel):
     kit: list[str] = Field(
         default_factory=list, description="what it adds beside the workflow, e.g. '2 workspace files', 'a dataset'"
     )
+    steps: list[template_preview.TemplateStep] = Field(
+        default_factory=list, description="its steps in the order a run meets them (the preview before creating it)"
+    )
+    needs: template_preview.TemplateNeeds = Field(
+        default_factory=template_preview.TemplateNeeds,
+        description="models, tools, app connectors, knowledge, approvals and secrets it needs",
+    )
 
 
 class ConnectorSecret(BaseModel):
@@ -129,7 +136,8 @@ def _template_info(key: str, doc: dict[str, Any]) -> TemplateInfo:
         id=key, name=doc["name"], description=doc.get("description", ""), node_count=len(doc.get("nodes", [])),
         block_count=len(doc.get("nodes", [])) + len(doc.get("resources", [])), category=g.get("category"),
         tags=g.get("tags") or [], difficulty=g.get("difficulty"), sample_input=g.get("sample_input"),
-        kit=template_kit.summary(template_kit.kit_of(doc)),
+        kit=template_kit.summary(template_kit.kit_of(doc)), steps=template_preview.steps(doc),
+        needs=template_preview.needs(doc),
     )  # fmt: skip
 
 

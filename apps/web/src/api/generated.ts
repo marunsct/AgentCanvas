@@ -4434,21 +4434,58 @@ export type Id79 = string;
  */
 export type Kit = string[];
 export type Name78 = string;
+/**
+ * steps that pause for a person: approvals, questions, tools
+ */
+export type Approvals1 = number;
+/**
+ * app connectors (MCP servers) it connects to
+ */
+export type Connectors = string[];
+/**
+ * 'a knowledge base', 'memory'
+ */
+export type Knowledge = string[];
+/**
+ * the chat models it comes with (provider:model)
+ */
+export type Models3 = string[];
+/**
+ * project secrets it reads
+ */
+export type Secrets1 = string[];
+/**
+ * tools its agents may call
+ */
+export type Tools6 = string[];
 export type NodeCount = number;
 export type SampleInput = {
   [k: string]: unknown;
 } | null;
+/**
+ * what kind of block it is, e.g. 'Ask AI'
+ */
+export type Block1 = string;
+export type Name79 = string;
+/**
+ * it pauses for a person: an approval, a question, a tool
+ */
+export type Pauses1 = boolean;
+/**
+ * its steps in the order a run meets them (the preview before creating it)
+ */
+export type Steps = TemplateStep[];
 export type Tags = string[];
 export type Context7 = {
   [k: string]: unknown;
 } | null;
-export type Name79 = string;
+export type Name80 = string;
 export type Context8 = {
   [k: string]: unknown;
 } | null;
 export type CreatedAt39 = string;
 export type Id80 = string;
-export type Name80 = string;
+export type Name81 = string;
 export type Channel1 = string;
 export type Error16 = string | null;
 export type Ok5 = boolean;
@@ -4522,7 +4559,7 @@ export type Email7 = string;
 export type ExpiresAt6 = string | null;
 export type Id83 = string;
 export type LastUsedAt2 = string | null;
-export type Name81 = string;
+export type Name82 = string;
 /**
  * the token's first characters, to tell tokens apart
  */
@@ -4541,7 +4578,7 @@ export type ExpiresInDays1 = number | null;
 /**
  * what the token is for, e.g. 'CI pipeline'
  */
-export type Name82 = string;
+export type Name83 = string;
 /**
  * the most it may do; default: your role now
  */
@@ -4551,7 +4588,7 @@ export type Email8 = string;
 export type ExpiresAt7 = string | null;
 export type Id84 = string;
 export type LastUsedAt3 = string | null;
-export type Name83 = string;
+export type Name84 = string;
 /**
  * the token's first characters, to tell tokens apart
  */
@@ -4661,7 +4698,7 @@ export type Message16 = string;
 export type Semver4 = string;
 export type WorkspaceCommit2 = string | null;
 export type Model15 = string | null;
-export type Name84 = string;
+export type Name85 = string;
 export type SystemPrompt1 = string;
 export type Temperature1 = number | null;
 /**
@@ -4669,7 +4706,7 @@ export type Temperature1 = number | null;
  *
  * @maxItems 20
  */
-export type Tools6 =
+export type Tools7 =
   | []
   | [string]
   | [string, string]
@@ -4804,7 +4841,7 @@ export type Tools6 =
     ];
 export type Deployments = LiveDeploymentOut[];
 export type Id89 = string;
-export type Name85 = string;
+export type Name86 = string;
 export type Triggers1 = LiveTriggerOut[];
 export type UpdatedAt15 = string;
 export type Version20 = number;
@@ -4812,20 +4849,20 @@ export type CreatedAt47 = string;
 export type Diagnostics5 = Diagnostic[];
 export type Id90 = string;
 export type IrHash6 = string;
-export type Name86 = string;
+export type Name87 = string;
 export type ProjectId7 = string;
 export type UpdatedAt16 = string;
 export type Version21 = number;
 export type Id91 = string;
-export type Name87 = string;
+export type Name88 = string;
 export type UpdatedAt17 = string;
 export type Version22 = number;
 export type Items3 = WorkflowSummary[];
 export type NextCursor1 = string | null;
-export type Name88 = string;
+export type Name89 = string;
 export type Id92 = string;
 export type IsDefault = boolean;
-export type Name89 = string;
+export type Name90 = string;
 /**
  * default: the latest version
  */
@@ -4836,7 +4873,7 @@ export type Kind21 = string;
  * what the content is, read from its first bytes
  */
 export type MediaType = string;
-export type Name90 = string;
+export type Name91 = string;
 export type Size4 = number;
 /**
  * the commit message
@@ -5212,6 +5249,8 @@ export interface ApiSchemas {
   TargetResult?: TargetResult;
   TargetSummary?: TargetSummary;
   TemplateInfo?: TemplateInfo;
+  TemplateNeeds?: TemplateNeeds1;
+  TemplateStep?: TemplateStep;
   TestCaseIn?: TestCaseIn;
   TestCaseOut?: TestCaseOut;
   TestResult?: TestResult;
@@ -10103,9 +10142,43 @@ export interface TemplateInfo {
   id: Id79;
   kit?: Kit;
   name: Name78;
+  needs?: TemplateNeeds;
   node_count: NodeCount;
   sample_input?: SampleInput;
+  steps?: Steps;
   tags?: Tags;
+}
+/**
+ * models, tools, app connectors, knowledge, approvals and secrets it needs
+ */
+export interface TemplateNeeds {
+  approvals?: Approvals1;
+  connectors?: Connectors;
+  knowledge?: Knowledge;
+  models?: Models3;
+  secrets?: Secrets1;
+  tools?: Tools6;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "TemplateStep".
+ */
+export interface TemplateStep {
+  block: Block1;
+  name: Name79;
+  pauses?: Pauses1;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "TemplateNeeds".
+ */
+export interface TemplateNeeds1 {
+  approvals?: Approvals1;
+  connectors?: Connectors;
+  knowledge?: Knowledge;
+  models?: Models3;
+  secrets?: Secrets1;
+  tools?: Tools6;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -10116,7 +10189,7 @@ export interface TestCaseIn {
   expect?: Expect;
   input?: Input8;
   mocks?: Mocks3;
-  name: Name79;
+  name: Name80;
   pins?: Pins3;
 }
 export interface Input8 {
@@ -10148,7 +10221,7 @@ export interface TestCaseOut {
   input?: Input9;
   last_result?: CaseResult | null;
   mocks?: Mocks4;
-  name: Name80;
+  name: Name81;
   pins?: Pins4;
 }
 export interface Input9 {
@@ -10267,7 +10340,7 @@ export interface TokenCreated {
   expires_at: ExpiresAt6;
   id: Id83;
   last_used_at: LastUsedAt2;
-  name: Name81;
+  name: Name82;
   prefix: Prefix4;
   revoked_at: RevokedAt2;
   role: Role17;
@@ -10280,7 +10353,7 @@ export interface TokenCreated {
  */
 export interface TokenIn {
   expires_in_days?: ExpiresInDays1;
-  name: Name82;
+  name: Name83;
   role?: Role18;
 }
 /**
@@ -10293,7 +10366,7 @@ export interface TokenOut {
   expires_at: ExpiresAt7;
   id: Id84;
   last_used_at: LastUsedAt3;
-  name: Name83;
+  name: Name84;
   prefix: Prefix5;
   revoked_at: RevokedAt3;
   role: Role19;
@@ -10451,10 +10524,10 @@ export interface VersionOut {
  */
 export interface WorkflowIn {
   model?: Model15;
-  name?: Name84;
+  name?: Name85;
   system_prompt?: SystemPrompt1;
   temperature?: Temperature1;
-  tools?: Tools6;
+  tools?: Tools7;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -10467,7 +10540,7 @@ export interface WorkflowLiveOut {
    * its newest run, not counting tests and experiments
    */
   last_run?: LastRunOut | null;
-  name: Name85;
+  name: Name86;
   triggers: Triggers1;
   updated_at: UpdatedAt15;
   version: Version20;
@@ -10487,7 +10560,7 @@ export interface WorkflowOut {
    */
   kit?: KitOut | null;
   layout: Layout4;
-  name: Name86;
+  name: Name87;
   project_id: ProjectId7;
   updated_at: UpdatedAt16;
   version: Version21;
@@ -10512,7 +10585,7 @@ export interface WorkflowPage {
  */
 export interface WorkflowSummary {
   id: Id91;
-  name: Name87;
+  name: Name88;
   updated_at: UpdatedAt17;
   version: Version22;
 }
@@ -10521,7 +10594,7 @@ export interface WorkflowSummary {
  * via the `definition` "WorkflowPatch".
  */
 export interface WorkflowPatch {
-  name: Name88;
+  name: Name89;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -10530,7 +10603,7 @@ export interface WorkflowPatch {
 export interface WorkspaceOut {
   id: Id92;
   is_default: IsDefault;
-  name: Name89;
+  name: Name90;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -10549,7 +10622,7 @@ export interface FileOut1 {
   id: Id93;
   kind?: Kind21;
   media_type: MediaType;
-  name: Name90;
+  name: Name91;
   size: Size4;
 }
 /**
