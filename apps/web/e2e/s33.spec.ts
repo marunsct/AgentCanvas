@@ -1,4 +1,4 @@
-import { agentAnswered, expect, test } from "./fixtures";
+import { agentAnswered, expect, test, fromTemplate } from "./fixtures";
 
 // Sprints 33–34: a workflow designed for the Microsoft Agent Framework becomes a flow of async Python with Agent
 // Framework agents (read in the Code tab) and runs, a tool call waiting for a person's approval included.
@@ -7,7 +7,7 @@ test("switch a template to the Microsoft Agent Framework, read its flow, run it 
   page,
 }) => {
   await page.goto("/");
-  await page.getByTestId("template-support_triage").click();
+  await fromTemplate(page, "support_triage");
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
   await page.getByLabel("framework", { exact: true }).selectOption("microsoft_agent_framework");

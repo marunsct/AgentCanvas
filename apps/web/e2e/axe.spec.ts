@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, SETTINGS, test } from "./fixtures";
+import { expect, SETTINGS, test, fromTemplate } from "./fixtures";
 
 // An automated accessibility scan (axe-core, WCAG 2.1 A and AA) of every page. It finds what a machine can: names,
 // roles, contrast, landmarks, duplicate ids. Whether the product is pleasant with a screen reader is for a person.
@@ -30,7 +30,7 @@ test("the pages outside the editor have no machine-detectable accessibility prob
 
 test("the editor, its panels and the evaluation page have none either", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-support_triage").click();
+  await fromTemplate(page, "support_triage");
   await expect(page.getByTestId("node-classify")).toBeVisible();
   await scan(page, "the editor");
   for (const tab of ["Inspector", "Copilot", "Run", "Tests", "Versions", "Code"]) {
@@ -51,7 +51,7 @@ test.describe("dark theme", () => {
       await scan(page, `${path} (dark)`);
     }
     await page.goto("/");
-    await page.getByTestId("template-support_triage").click();
+    await fromTemplate(page, "support_triage");
     await expect(page.getByTestId("node-classify")).toBeVisible();
     await scan(page, "the editor (dark)");
     await page.getByRole("tab", { name: "Code", exact: true }).click();

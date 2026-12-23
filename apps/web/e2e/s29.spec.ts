@@ -1,11 +1,11 @@
-import { expect, runOutput, test } from "./fixtures";
+import { expect, runOutput, test, fromTemplate } from "./fixtures";
 
 // Sprints 29-30: a workflow designed for Google ADK becomes a native ADK graph workflow (read in the Code tab) and
 // runs, a tool call waiting for a person's approval included.
 
 test("switch a template to Google ADK, read its workflow, run it through a tool approval", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-support_triage").click();
+  await fromTemplate(page, "support_triage");
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
   await page.getByLabel("framework", { exact: true }).selectOption("google_adk");

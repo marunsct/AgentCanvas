@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, startGuidedBuild, test } from "./fixtures";
 
 // W-8: on a phone the beginner guide and the guided build sit inside the screen, so they can be read and closed.
 
@@ -15,7 +15,7 @@ test("on a phone the guide and the guided build fit the screen and close", async
   await expect(guide).toHaveCount(0);
 
   await page.goto("/");
-  await page.getByTestId("start-tour").click();
+  await startGuidedBuild(page);
   const tutor = page.getByTestId("tutor");
   await expect(tutor).toBeInViewport({ ratio: 1 });
   await expect(page.getByLabel("close the guided build")).toBeInViewport();

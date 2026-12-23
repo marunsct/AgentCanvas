@@ -1,11 +1,11 @@
-import { agentAnswered, expect, test } from "./fixtures";
+import { agentAnswered, expect, test, fromTemplate } from "./fixtures";
 
 // Sprint 36: a workflow designed for Mastra becomes a TypeScript flow with Mastra's own agents (read in the Code tab)
 // and runs on Node.js, a tool call waiting for a person's approval (Mastra's requireApproval) included.
 
 test("switch a template to Mastra, read its TypeScript flow, run it through a tool approval", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-support_triage").click();
+  await fromTemplate(page, "support_triage");
   await expect(page.getByTestId("node-reply_drafter")).toBeVisible();
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
   await page.getByLabel("framework", { exact: true }).selectOption("mastra");

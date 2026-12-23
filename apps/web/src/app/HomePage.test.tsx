@@ -2,29 +2,48 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const posts: string[] = [];
+const posts: { path: string; body: unknown }[] = [];
+let setup: { done: boolean; default_model: { model: string } | null } = { done: true, default_model: { model: "ollama:qwen3" } };
+let workflows: { id: string; name: string; version: number; updated_at: string }[] = [];
+let hang = true; // POSTs never answer: the round trip that used to leave the buttons enabled
+const TEMPLATE = {
+  id: "approval_workflow", name: "Approval workflow", description: "Drafts, then waits for a person.", node_count: 2,
+  block_count: 3, category: "Getting started", tags: [], difficulty: "beginner", kit: [],
+  steps: [{ name: "write draft", block: "Ask AI", pauses: false }, { name: "review", block: "Ask for approval", pauses: true }],
+  needs: { models: ["anthropic:claude-sonnet-5-5"], tools: [], connectors: [], knowledge: [], approvals: 1, secrets: ["SLACK_TOKEN"] },
+};
 vi.mock("../api/client", () => ({
-  apiFetch: vi.fn(async (path: string, init?: { method?: string }) => {
+  apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method === "POST") {
-      posts.push(path);
-      return new Promise(() => undefined); // the round trip that used to leave the buttons enabled
+      posts.push({ path, body: init.json });
+      return hang ? new Promise(() => undefined) : { id: "wf_new" };
     }
-    if (path.includes("/workflows")) return { items: [] };
-    if (path.includes("/setup")) return { done: true, default_model: null };
+    if (path.includes("/workflows")) return { items: workflows };
+    if (path.includes("/setup")) return setup;
+    if (path === "/templates") return [TEMPLATE];
     return [];
   }),
 }));
+const askFor = vi.fn();
+vi.mock("../copilot/copilot", () => ({ useCopilot: { getState: () => ({ askFor }) } }));
 
-const { HomePage } = await import("./HomePage");
+const { HomePage, nameFrom } = await import("./HomePage");
 
-afterEach(() => { cleanup(); posts.length = 0; });
+beforeEach(() => {
+  setup = { done: true, default_model: { model: "ollama:qwen3" } };
+  workflows = [];
+  hang = true;
+});
+afterEach(() => { cleanup(); posts.length = 0; askFor.mockReset(); });
 
 function renderHome() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={qc}><MemoryRouter><HomePage /></MemoryRouter></QueryClientProvider>);
 }
+// every query answers at once (the mock): a few turns of the event loop and the page has them all
+const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 2)); });
 
 describe("HomePage (W-4)", () => {
   it("creates one workflow on a double-click of Create empty", async () => {
@@ -37,9 +56,95 @@ describe("HomePage (W-4)", () => {
 
   it("starts one guided build on a double-click", async () => {
     renderHome();
+    await settle();
     const button = screen.getByTestId("start-tour");
     await act(async () => { fireEvent.click(button); await new Promise((r) => setTimeout(r, 0)); });
     await act(async () => { fireEvent.click(button); }); // the second click of a double-click, a moment later
     expect(posts).toHaveLength(1);
+  });
+});
+
+describe("HomePage first steps", () => {
+  it("leads a new project with the build prompt and templates, an established one with its list", async () => {
+    renderHome();
+    await screen.findByLabelText("What do you want to build?"); // the lead prompt, once the list is known to be short
+    const prompt = screen.getByTestId("build-prompt");
+    const list = screen.getByRole("region", { name: "Workflows" });
+    expect(prompt.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("template-gallery").compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+
+    workflows = ["a", "b", "c"].map((n) => ({ id: `wf_${n}`, name: n, version: 1, updated_at: "2026-12-01T00:00:00Z" }));
+    renderHome();
+    await screen.findByText("Describe it, and the Copilot builds it");
+    const later = screen.getByRole("region", { name: "Workflows" });
+    expect(later.compareDocumentPosition(screen.getByTestId("build-prompt")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("sends a description to the Copilot in Build mode in a new workflow named after it", async () => {
+    hang = false;
+    renderHome();
+    await settle();
+    fireEvent.change(screen.getByLabelText("What do you want to build?"), { target: { value: "Sort support emails by topic.\nThen draft replies." } });
+    await act(async () => { fireEvent.click(screen.getByTestId("build-prompt-go")); await new Promise((r) => setTimeout(r, 10)); });
+    expect(posts).toEqual([{ path: "/projects/prj_default/workflows", body: { name: "Sort support emails by topic" } }]);
+    expect(askFor).toHaveBeenCalledWith("Sort support emails by topic.\nThen draft replies.", "build");
+  });
+
+  it("asks to set up a model before the Copilot or the guided build, and goes ahead when told to", async () => {
+    setup = { done: true, default_model: null }; // setup skipped
+    renderHome();
+    await settle();
+    fireEvent.change(screen.getByLabelText("What do you want to build?"), { target: { value: "A FAQ bot" } });
+    await act(async () => { fireEvent.click(screen.getByTestId("build-prompt-go")); });
+    expect(screen.getByTestId("build-model-gate").textContent).toContain("Set up a model first");
+    expect(posts).toHaveLength(0);
+    await act(async () => { fireEvent.click(screen.getByTestId("start-tour")); });
+    const gate = screen.getByTestId("tour-model-gate");
+    expect(posts).toHaveLength(0);
+    expect(gate.querySelector("a")?.getAttribute("href")).toBe("/settings/models");
+    await act(async () => { fireEvent.click(gate.querySelector<HTMLButtonElement>("[data-testid=model-gate-anyway]")!); });
+    expect(posts.map((p) => p.body)).toEqual([{ name: "My first workflow" }]);
+  });
+
+  it("previews a template's steps and needs before creating it", async () => {
+    renderHome();
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByTestId("template-approval_workflow")); });
+    expect(posts).toHaveLength(0); // a click only opens the preview
+    const preview = screen.getByTestId("template-preview");
+    expect(screen.getByTestId("template-steps").textContent).toMatch(/write draft.*Ask AI.*review.*Ask for approval.*asks a person/);
+    const needs = screen.getByTestId("template-needs").textContent;
+    expect(needs).toContain("your project's model, ollama:qwen3 (in place of anthropic:claude-sonnet-5-5)");
+    expect(needs).toContain("1 step wait");
+    expect(needs).toContain("SLACK_TOKEN");
+    await act(async () => { fireEvent.keyDown(preview, { key: "Escape" }); });
+    expect(screen.queryByTestId("template-preview")).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId("template-approval_workflow")); });
+    await act(async () => { fireEvent.click(screen.getByTestId("use-template")); });
+    expect(posts.map((p) => p.body)).toEqual([{ name: "Approval workflow", template: "approval_workflow" }]);
+  });
+
+  it("asks for a model in the preview when the project has none", async () => {
+    setup = { done: true, default_model: null };
+    renderHome();
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByTestId("template-approval_workflow")); });
+    expect(screen.getByTestId("template-needs").textContent).toContain("a key for anthropic");
+    expect(screen.queryByTestId("use-template")).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId("model-gate-anyway")); });
+    await act(async () => { fireEvent.click(screen.getByTestId("use-template")); });
+    expect(posts).toHaveLength(1);
+  });
+});
+
+describe("nameFrom", () => {
+  it("names a workflow after the first line of its description, cut at a word", () => {
+    expect(nameFrom("  Triage tickets!  \nmore")).toBe("Triage tickets");
+    expect(nameFrom("")).toBe("Untitled workflow");
+    const long = nameFrom("Read every support email that arrives, sort it by topic and urgency, and draft a reply for me");
+    expect(long.length).toBeLessThanOrEqual(61);
+    expect(long.endsWith("…")).toBe(true);
+    expect(long).toBe("Read every support email that arrives, sort it by topic and…");
   });
 });

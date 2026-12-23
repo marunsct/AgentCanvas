@@ -1,11 +1,11 @@
-import { expect, test } from "./fixtures";
+import { expect, test, fromTemplate } from "./fixtures";
 
 // Sprint 28: a mixed flow (an OpenAI Agents SDK researcher, a CrewAI writer) runs; the CrewAI agent is a part with an
 // environment of its own, and its typed answer crosses back checked.
 
 test("a mixed-framework template runs, with its CrewAI writer as a part", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-mixed_team").click();
+  await fromTemplate(page, "mixed_team");
   await expect(page.getByTestId("node-writer")).toBeVisible();
   await page.getByTestId("node-writer").click();
   await expect(page.getByTestId("part-note")).toContainText("runs as a part");

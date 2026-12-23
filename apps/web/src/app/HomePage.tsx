@@ -1,29 +1,45 @@
-/** Home: workflows of the current project; builders create empty or from a template. */
+/** Home: workflows of the current project; builders describe one for the Copilot to build, start the guided build,
+ * preview and use a template, create an empty one or import one. A new project (fewer than 3 workflows) leads with
+ * those; an established one leads with its list. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID, PROJECT_NAME, useSetup, useTemplates, useWorkflows } from "../api/queries";
 import { projectRole, useCan, useMe } from "../api/session";
+import type { TemplateInfo } from "../api/types";
 import { FileImport, FORMAT_LABELS, type ImportOut } from "../release/Import";
 import { startTour } from "../tutor/Tutor";
 import { QueryStatus } from "../ui/QueryStatus";
 import { PageHeader } from "../ui/PageHeader";
 import { kitNote } from "./gallery";
+import { ModelGate, useModelReady } from "./ModelGate";
 import { TemplateGallery } from "./TemplateGallery";
+import { TemplatePreview } from "./TemplatePreview";
 import { WorkflowList } from "./WorkflowList";
 import type { InvitationOut as Invitation, KitOut } from "../api/generated";
 import { toast } from "../ui/dialog";
+
+/** A workflow's name from what someone asked the Copilot to build: the first line, cut at a word, at most 60 characters. */
+export function nameFrom(description: string): string {
+  const line = description.trim().split("\n")[0].trim().replace(/[.!?]+$/, "");
+  if (line.length <= 60) return line || "Untitled workflow";
+  const cut = line.slice(0, 60);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 30 ? cut.lastIndexOf(" ") : 60).trim()}…`;
+}
 
 export function HomePage() {
   const me = useMe((s) => s.me);
   const canBuild = useCan("builder");
   const workflows = useWorkflows();
   const templates = useTemplates();
+  const { ready, model } = useModelReady();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [imported, setImported] = useState<ImportOut | null>(null);
+  const [preview, setPreview] = useState<TemplateInfo | null>(null);
+  const [tourGate, setTourGate] = useState(false);
   const onImported = (out: ImportOut) => {
     void qc.invalidateQueries({ queryKey: ["workflows"] });
     // a file AgentCanvas wrote comes back exactly: open it; otherwise show what was approximated first
@@ -44,66 +60,124 @@ export function HomePage() {
   const tour = useMutation({
     mutationFn: () => apiFetch<{ id: string }>(`/projects/${PROJECT_ID}/workflows`, { method: "POST", json: { name: "My first workflow" } }),
     onSuccess: (wf) => {
-      startTour(wf.id);
+      startTour(wf.id); // the editor gives the empty workflow the guided build's ready-to-run starter
       void qc.invalidateQueries({ queryKey: ["workflows"] });
       navigate(`/workflows/${wf.id}`);
     },
   });
+  // the guided build runs a model in its first step: without one, ask to set it up first
+  const startGuided = () => (ready === false ? setTourGate(true) : tour.mutate());
+  const fresh = (workflows.data?.items.length ?? 0) < 3 && Boolean(workflows.data); // a new project: lead with ways to start
+
+  const guided = canBuild && (
+    <>
+      {fresh && (
+        <section className="guided">
+          <h2>New here?</h2>
+          <p className="muted">Run a ready-made AI workflow in the first step, then add data fields, a choice of paths and a human approval — four short steps.</p>
+          <div className="row gap">
+            <button type="button" className="primary" disabled={tour.isPending} onClick={startGuided}>Start the guided build</button>
+            <Link to="/playground" className="button" data-testid="try-playground">Try a model in the playground</Link>
+          </div>
+        </section>
+      )}
+      {tourGate && <ModelGate what="The guided build" testId="tour-model-gate" onAnyway={() => { setTourGate(false); tour.mutate(); }} />}
+      {tour.error && <p className="error-text">{(tour.error as Error).message}</p>}
+    </>
+  );
+  const newWorkflow = canBuild && (
+    <section id="new-workflow">
+      <h2>New workflow</h2>
+      {!fresh && <BuildPrompt ready={ready} />}
+      <form className="row gap" onSubmit={(e) => { e.preventDefault(); create.mutate({ name: name.trim() || "Untitled workflow" }); }}>
+        <input placeholder="Workflow name" value={name} onChange={(e) => setName(e.target.value)} aria-label="workflow name" />
+        <button type="submit" className={fresh ? "" : "primary"} disabled={create.isPending}>Create empty</button>
+      </form>
+      <h3>…or start from a template</h3>
+      <QueryStatus q={templates} what="templates" />
+      {templates.data && <TemplateGallery templates={templates.data} busy={create.isPending} onPick={setPreview} />}
+      {create.error && <p className="error-text">{(create.error as Error).message}</p>}
+      <h3>…or bring one from OpenAI Agent Builder, Flowise, Langflow, n8n or another agent framework</h3>
+      <FileImport projectId={PROJECT_ID} onDone={onImported} />
+      {imported && (
+        <div className="notes small" data-testid="import-notes">
+          <p>Imported <b>{imported.name}</b>{imported.format ? ` from ${FORMAT_LABELS[imported.format] ?? imported.format}` : ""}.
+            {imported.report.length ? " Check these before running it:" : " Everything carried over."}</p>
+          <ul>{imported.report.map((r) => <li key={r}>{r}</li>)}</ul>
+          <Link to={`/workflows/${imported.id}`} className="button primary">Open {imported.name}</Link>
+        </div>
+      )}
+    </section>
+  );
 
   return (
     <div className="page home">
       <PageHeader title="Workflows" description={`Everything built in ${PROJECT_NAME}.`}
         actions={canBuild ? <>
           <a className="button" href="#new-workflow">+ New workflow</a>
-          <button type="button" data-testid="start-tour" disabled={tour.isPending} onClick={() => tour.mutate()}
-            title="Build a real workflow in six short steps">Guided build</button>
+          <button type="button" data-testid="start-tour" disabled={tour.isPending} onClick={startGuided}
+            title="Run a ready-made workflow, then build on it in four short steps">Guided build</button>
         </> : undefined} />
       <Invitations />
       {!canBuild && (
         <p className="muted" data-testid="read-only-note">You can view workflows and runs here; your role ({projectRole(me)}) cannot create or edit them.</p>
       )}
-      {canBuild && <>
-      <SetupBanner />
-      {(workflows.data?.items.length ?? 0) < 3 && workflows.data && (
-        <section className="guided">
-          <h2>New here?</h2>
-          <p className="muted">Build a real workflow in six short steps — state, steps, flow, a model, a run and a human approval.</p>
-          <div className="row gap">
-            <button type="button" className="primary" disabled={tour.isPending} onClick={() => tour.mutate()}>Start the guided build</button>
-            <Link to="/playground" className="button" data-testid="try-playground">Try a model in the playground</Link>
-          </div>
-        </section>
+      {canBuild && <SetupBanner />}
+      {canBuild && fresh && <BuildPrompt ready={ready} lead />}
+      {guided}
+      {fresh ? <>{newWorkflow}<h2 className="home-list-title">Your workflows</h2><WorkflowList /></> : <><WorkflowList />{newWorkflow}</>}
+      {preview && (
+        <TemplatePreview template={preview} defaultModel={model} ready={ready} busy={create.isPending}
+          onClose={() => setPreview(null)}
+          onUse={() => create.mutate({ name: name.trim() || preview.name, template: preview.id })} />
       )}
-      {tour.error && <p className="error-text">{(tour.error as Error).message}</p>}
-      </>}
-      <WorkflowList />
-      {canBuild && <>
-      <section id="new-workflow">
-        <h2>New workflow</h2>
-        <form className="row gap" onSubmit={(e) => { e.preventDefault(); create.mutate({ name: name.trim() || "Untitled workflow" }); }}>
-          <input placeholder="Workflow name" value={name} onChange={(e) => setName(e.target.value)} aria-label="workflow name" />
-          <button type="submit" className="primary" disabled={create.isPending}>Create empty</button>
-        </form>
-        <h3>…or start from a template</h3>
-        <QueryStatus q={templates} what="templates" />
-        {templates.data && (
-          <TemplateGallery templates={templates.data} busy={create.isPending}
-            onPick={(t) => create.mutate({ name: name.trim() || t.name, template: t.id })} />
-        )}
-        {create.error && <p className="error-text">{(create.error as Error).message}</p>}
-        <h3>…or bring one from OpenAI Agent Builder, Flowise, Langflow, n8n or another agent framework</h3>
-        <FileImport projectId={PROJECT_ID} onDone={onImported} />
-        {imported && (
-          <div className="notes small" data-testid="import-notes">
-            <p>Imported <b>{imported.name}</b>{imported.format ? ` from ${FORMAT_LABELS[imported.format] ?? imported.format}` : ""}.
-              {imported.report.length ? " Check these before running it:" : " Everything carried over."}</p>
-            <ul>{imported.report.map((r) => <li key={r}>{r}</li>)}</ul>
-            <Link to={`/workflows/${imported.id}`} className="button primary">Open {imported.name}</Link>
-          </div>
-        )}
-      </section>
-      </>}
     </div>
+  );
+}
+
+/** "Describe what you want to build": a new workflow opens in the editor with the Copilot in Build mode, and the
+ * description sent as its first message. */
+function BuildPrompt({ ready, lead = false }: { ready: boolean | undefined; lead?: boolean }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [text, setText] = useState("");
+  const [gate, setGate] = useState(false);
+  const build = useMutation({
+    mutationFn: async (description: string) => {
+      const wf = await apiFetch<{ id: string }>(`/projects/${PROJECT_ID}/workflows`, { method: "POST", json: { name: nameFrom(description) } });
+      // the Copilot's store is the editor's (a chunk of its own): the editor opens its Copilot tab and sends this
+      const { useCopilot } = await import("../copilot/copilot");
+      useCopilot.getState().askFor(description, "build");
+      return wf;
+    },
+    onSuccess: (wf) => {
+      void qc.invalidateQueries({ queryKey: ["workflows"] });
+      navigate(`/workflows/${wf.id}`);
+    },
+  });
+  const go = () => { setGate(false); build.mutate(text.trim()); };
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!text.trim() || build.isPending) return;
+    if (ready === false) setGate(true);
+    else go();
+  };
+  return (
+    <form className={`build-prompt${lead ? " lead" : ""}`} onSubmit={submit} data-testid="build-prompt">
+      {lead
+        ? <h2><label htmlFor="build-prompt-text">What do you want to build?</label></h2>
+        : <label htmlFor="build-prompt-text"><b>Describe it, and the Copilot builds it</b></label>}
+      <textarea id="build-prompt-text" rows={lead ? 3 : 2} value={text} onChange={(e) => setText(e.target.value)}
+        placeholder="e.g. Read support emails, sort them by topic, draft a reply and ask me before sending it"
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(); }} />
+      <div className="row gap">
+        <button type="submit" className="primary" disabled={!text.trim() || build.isPending} data-testid="build-prompt-go">
+          {build.isPending ? "Creating…" : "Build it with the Copilot"}</button>
+        <span className="muted small">It proposes the blocks; you review each change before it is applied.</span>
+      </div>
+      {gate && <ModelGate what="The Copilot" testId="build-model-gate" onAnyway={go} />}
+      {build.error && <p className="error-text" role="alert">{(build.error as Error).message}</p>}
+    </form>
   );
 }
 

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, runOutput, test } from "./fixtures";
+import { expect, runOutput, test, fromTemplate } from "./fixtures";
 
 // Sprint 3 acceptance: build a workflow from an empty canvas with the mouse, see validation, run it, reload it.
 
@@ -101,7 +101,7 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
 
 test("missing wiring shows E001 and deleting a wire brings it back", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-classify_and_route").click();
+  await fromTemplate(page, "classify_and_route");
   await expect(page.getByTestId("node-classify")).toBeVisible();
   await expect(page.getByText("No problems — the workflow can run.")).toBeVisible();
   await page.getByTestId("node-fast_model").click();

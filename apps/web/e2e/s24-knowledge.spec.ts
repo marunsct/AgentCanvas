@@ -1,4 +1,4 @@
-import { answerDialog, expect, test } from "./fixtures";
+import { answerDialog, expect, test, fromTemplate } from "./fixtures";
 
 // Sprint 24: Knowledge Studio — load the sample, search it by words and meaning, add a document of your own,
 // look at its chunks, change the chunking and reindex.
@@ -56,7 +56,7 @@ test("load the sample knowledge base, search it, add a document and reindex", as
 
 test("the Ask your documents template opens with its Search knowledge block", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-knowledge_qa").click();
+  await fromTemplate(page, "knowledge_qa");
   await expect(page).toHaveURL(/\/workflows\/wf_/);
   await expect(page.getByTestId("node-search")).toBeVisible();
   await expect(page.getByTestId("node-search")).toContainText("Search the handbook");
