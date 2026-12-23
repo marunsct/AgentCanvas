@@ -5577,19 +5577,6 @@
         "title": "Embedding",
         "type": "object"
       },
-      "EnabledIn": {
-        "properties": {
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled"
-        ],
-        "title": "EnabledIn",
-        "type": "object"
-      },
       "EndUserIn": {
         "properties": {
           "deployment_id": {
@@ -10045,6 +10032,17 @@
         "title": "LintItem",
         "type": "object"
       },
+      "ListenIn": {
+        "properties": {
+          "on": {
+            "default": true,
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "title": "ListenIn",
+        "type": "object"
+      },
       "LiveDeploymentOut": {
         "properties": {
           "a2a_url": {
@@ -13738,6 +13736,55 @@
         "title": "Preferences",
         "type": "object"
       },
+      "PresetOut": {
+        "properties": {
+          "configurable": {
+            "title": "Configurable",
+            "type": "boolean"
+          },
+          "docs": {
+            "title": "Docs",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "scheme": {
+            "title": "Scheme",
+            "type": "string"
+          },
+          "secret": {
+            "description": "generated: AgentCanvas makes it, to paste into the app; vendor: the app shows it",
+            "title": "Secret",
+            "type": "string"
+          },
+          "secret_label": {
+            "title": "Secret Label",
+            "type": "string"
+          },
+          "setup": {
+            "title": "Setup",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "scheme",
+          "secret",
+          "secret_label",
+          "setup",
+          "docs",
+          "configurable"
+        ],
+        "title": "PresetOut",
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": true,
         "description": "An RFC 9457 problem document, sent as application/problem+json with every error status.",
@@ -16843,6 +16890,57 @@
           "stale"
         ],
         "title": "RunSearchResult",
+        "type": "object"
+      },
+      "SampleOut": {
+        "properties": {
+          "body": {
+            "title": "Body"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "listening_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listening Until"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          }
+        },
+        "title": "SampleOut",
         "type": "object"
       },
       "SandboxOut": {
@@ -21253,6 +21351,19 @@
             "description": "cron: the status of the run it last started",
             "title": "Last Run Status"
           },
+          "listening_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "webhooks: keeps the next delivery until then",
+            "title": "Listening Until"
+          },
           "next_runs": {
             "description": "cron: the next three times (UTC) its schedule fires, whether or not it is on",
             "items": {
@@ -21261,6 +21372,19 @@
             },
             "title": "Next Runs",
             "type": "array"
+          },
+          "sample_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "webhooks: when the kept sample delivery arrived",
+            "title": "Sample At"
           },
           "secret": {
             "anyOf": [
@@ -21273,6 +21397,24 @@
             ],
             "title": "Secret"
           },
+          "secret_set": {
+            "default": false,
+            "description": "webhooks: it has what it checks deliveries with",
+            "title": "Secret Set",
+            "type": "boolean"
+          },
+          "secret_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a secret address (auth=token): the path to POST, once",
+            "title": "Secret Url"
+          },
           "url": {
             "anyOf": [
               {
@@ -21282,6 +21424,7 @@
                 "type": "null"
               }
             ],
+            "description": "webhooks: where to POST (a secret address shows its token only when made: `secret_url`)",
             "title": "Url"
           },
           "warnings": {
@@ -21329,6 +21472,19 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "webhooks with auth=preset: the app's signing secret (or SendGrid's public key); never shown again",
+            "title": "Secret"
           }
         },
         "required": [
@@ -21427,6 +21583,19 @@
             "description": "cron: the status of the run it last started",
             "title": "Last Run Status"
           },
+          "listening_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "webhooks: keeps the next delivery until then",
+            "title": "Listening Until"
+          },
           "next_runs": {
             "description": "cron: the next three times (UTC) its schedule fires, whether or not it is on",
             "items": {
@@ -21435,6 +21604,25 @@
             },
             "title": "Next Runs",
             "type": "array"
+          },
+          "sample_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "webhooks: when the kept sample delivery arrived",
+            "title": "Sample At"
+          },
+          "secret_set": {
+            "default": false,
+            "description": "webhooks: it has what it checks deliveries with",
+            "title": "Secret Set",
+            "type": "boolean"
           },
           "url": {
             "anyOf": [
@@ -21445,6 +21633,7 @@
                 "type": "null"
               }
             ],
+            "description": "webhooks: where to POST (a secret address shows its token only when made: `secret_url`)",
             "title": "Url"
           },
           "warnings": {
@@ -21465,6 +21654,57 @@
           "created_at"
         ],
         "title": "TriggerOut",
+        "type": "object"
+      },
+      "TriggerPatch": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "input_mapping": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "webhooks: replace the mapping (null: the body is the input)",
+            "title": "Input Mapping"
+          },
+          "rotate_secret": {
+            "default": false,
+            "description": "webhooks: make a new secret, token or password (shown once)",
+            "title": "Rotate Secret",
+            "type": "boolean"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "webhooks: set the app's signing secret",
+            "title": "Secret"
+          }
+        },
+        "title": "TriggerPatch",
         "type": "object"
       },
       "UpdateMeta": {
@@ -30713,7 +30953,7 @@
     },
     "/v1/hooks/{trigger_id}": {
       "post": {
-        "description": "Start a run from a signed webhook delivery (401 on a bad, stale or missing signature, before anything else\nhappens).",
+        "description": "Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a\nbad, stale or missing signature, before anything else happens; 409 for a delivery already received).",
         "operationId": "webhook_v1_hooks__trigger_id__post",
         "parameters": [
           {
@@ -30724,38 +30964,6 @@
               "title": "Trigger Id",
               "type": "string"
             }
-          },
-          {
-            "in": "header",
-            "name": "X-AgentCanvas-Signature",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Agentcanvas-Signature"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-AgentCanvas-Timestamp",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Agentcanvas-Timestamp"
-            }
           }
         ],
         "responses": {
@@ -30763,9 +30971,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Webhook V1 Hooks  Trigger Id  Post",
-                  "type": "object"
+                  "title": "Response Webhook V1 Hooks  Trigger Id  Post"
                 }
               }
             },
@@ -30793,6 +30999,68 @@
           }
         },
         "summary": "Webhook",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/hooks/{trigger_id}/{token}": {
+      "post": {
+        "description": "Start a run from a delivery to a webhook's secret address: anyone with the address may call it, so keep it\nlike a password (401 for a wrong one, the same as an unknown trigger).",
+        "operationId": "webhook_token_v1_hooks__trigger_id___token__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Webhook Token V1 Hooks  Trigger Id   Token  Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Webhook Token",
         "tags": [
           "triggers"
         ]
@@ -45386,6 +45654,7 @@
         ]
       },
       "patch": {
+        "description": "Switch a trigger on or off; for a webhook, set the app's signing secret, make a new secret (shown in this\nanswer only), or change its input mapping.",
         "operationId": "enable_trigger_v1_triggers__trigger_id__patch",
         "parameters": [
           {
@@ -45420,7 +45689,93 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EnabledIn"
+                "$ref": "#/components/schemas/TriggerPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Enable Trigger",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/listen": {
+      "post": {
+        "description": "Keep the webhook's next delivery (for ten minutes) as a sample instead of running it, or stop listening.",
+        "operationId": "listen_trigger_v1_triggers__trigger_id__listen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListenIn"
               }
             }
           },
@@ -45463,7 +45818,83 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Enable Trigger",
+        "summary": "Listen Trigger",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/sample": {
+      "get": {
+        "description": "The delivery \"Listen\" kept (for a day), and whether it is still listening.",
+        "operationId": "trigger_sample_v1_triggers__trigger_id__sample_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Trigger Sample",
         "tags": [
           "triggers"
         ]
@@ -45533,6 +45964,77 @@
         "summary": "Server Version",
         "tags": [
           "server"
+        ]
+      }
+    },
+    "/v1/webhook-presets": {
+      "get": {
+        "description": "The apps whose own webhook signatures a webhook trigger can check (auth=preset), with how to set each up.",
+        "operationId": "webhook_presets_v1_webhook_presets_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PresetOut"
+                  },
+                  "title": "Response Webhook Presets V1 Webhook Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Webhook Presets",
+        "tags": [
+          "triggers"
         ]
       }
     },
@@ -51618,6 +52120,7 @@
         ]
       },
       "post": {
+        "description": "Make a trigger. A webhook's secret (AgentCanvas's signing secret, a secret address's token, Postmark's\npassword) is in this answer only.",
         "operationId": "create_trigger_v1_workflows__wf_id__triggers_post",
         "parameters": [
           {

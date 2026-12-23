@@ -152,19 +152,25 @@ class MaskingExporter(SpanExporter):
         self.inner = inner
 
     def export(self, spans: Sequence[Any]) -> Any:
+        from agentcanvas.log import redact_path
+
         values = _values()
-        return self.inner.export([self._mask(s, values) for s in spans] if values else spans)
+        # a webhook's secret address carries its token in the request's URL attributes (http.target, url.path)
+        hooks = any(redact_path(str(v)) != str(v) for s in spans for v in (s.attributes or {}).values())
+        return self.inner.export([self._mask(s, values) for s in spans] if values or hooks else spans)
 
     @staticmethod
     def _attrs(attrs: Any, values: Sequence[str]) -> dict[str, Any] | None:
         if attrs is None:
             return None
 
+        from agentcanvas.log import redact_path
+
         def one(v: Any) -> Any:
             if isinstance(v, str):
-                return mask_text(v, values)
+                return redact_path(mask_text(v, values))
             if isinstance(v, tuple | list):
-                return tuple(mask_text(x, values) if isinstance(x, str) else x for x in v)
+                return tuple(redact_path(mask_text(x, values)) if isinstance(x, str) else x for x in v)
             return v
 
         return {k: one(v) for k, v in attrs.items()}

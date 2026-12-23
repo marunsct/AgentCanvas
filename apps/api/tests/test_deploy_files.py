@@ -74,6 +74,20 @@ def test_every_page_location_sends_hsts_over_https_and_a_permissions_policy():
         assert re.search(r'add_header Permissions-Policy "camera=\(\), microphone=\(\), geolocation=\(\)', block)
 
 
+def test_the_web_images_access_lines_hide_a_webhooks_secret_address():
+    """HELP-3: `/api/v1/hooks/<trigger>/<token>` is a credential; the web image logs it as `…/<trigger>/***`."""
+    import re
+
+    template = (ROOT / "infra" / "nginx.conf").read_text()
+    m = re.search(r"map \$request \$logged_request \{\s*~(\S+)\s", template)
+    assert m is not None and "log_format agentcanvas" in template and '"$logged_request"' in template
+    assert "access_log /var/log/nginx/access.log agentcanvas;" in template
+    pattern = re.compile(m.group(1).replace("?<", "?P<"))  # nginx's PCRE named groups, in Python's spelling
+    found = pattern.match("POST /api/v1/hooks/trg_1/hk_secret?x=1 HTTP/1.1")
+    assert found and found["hook_head"] + "***" + found["hook_tail"] == "POST /api/v1/hooks/trg_1/***?x=1 HTTP/1.1"
+    assert pattern.match("POST /api/v1/hooks/trg_1 HTTP/1.1") is None
+
+
 @needs_helm
 def test_the_chart_signs_in_with_oidc_by_default_and_with_matura_when_asked():
     api = find(render(), "Deployment", "-api")

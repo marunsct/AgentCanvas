@@ -98,7 +98,9 @@ async def project_live(
                 timezone=(t.config.get("timezone") or "UTC") if t.kind == "cron" else None,
                 next_run=t.next_run, last_fired=t.last_fired, last_run_id=t.last_run_id,
                 last_run_status=t.last_run_status, last_error=t.last_error, failures=t.failures,
-                url=api_url(request, "webhook", trigger_id=t.id) if t.kind == "webhook" else None,
+                # a secret address is shown once, when it is made: never here
+                url=api_url(request, "webhook", trigger_id=t.id)
+                if t.kind == "webhook" and t.config.get("auth") != "token" else None,
             )
             for t in w.triggers
         ]  # fmt: skip

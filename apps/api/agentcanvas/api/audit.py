@@ -17,15 +17,15 @@ from starlette.responses import Response
 
 from agentcanvas.db.models import AuditLog
 from agentcanvas.db.repositories import AuditRepo, ScopeRepo
-from agentcanvas.log import get_logger
+from agentcanvas.log import get_logger, redact_path
 from agentcanvas.observability import route_label
 
 log = get_logger(__name__)
 READS = {"GET", "HEAD", "OPTIONS"}
 # public run calls (volume), checks that change nothing, and canvas positions (cosmetic)
 SKIPPED = {
-    "api_run_wait", "api_run_stream", "api_run_start", "webhook", "check_expression", "validate_workflow",
-    "inspect_mcp", "dry_run", "set_layout", "share_run_stream", "inspect_approval_link",
+    "api_run_wait", "api_run_stream", "api_run_start", "webhook", "webhook_token", "check_expression",
+    "validate_workflow", "inspect_mcp", "dry_run", "set_layout", "share_run_stream", "inspect_approval_link",
 }  # fmt: skip
 # public run calls that are recorded only when they carry a decision (an AG-UI resume): the route notes it
 NOTED_ONLY = {"api_ag_ui"}
@@ -58,7 +58,7 @@ def logged_path(request: Request) -> str:
     token): the route's template when one matched, else each long segment cut to its first characters."""
     if request.scope.get("route") is not None:
         return route_label(request.scope)
-    return "/".join(p if len(p) <= 16 else f"{p[:6]}…" for p in request.url.path.split("/"))
+    return "/".join(p if len(p) <= 16 else f"{p[:6]}…" for p in redact_path(request.url.path).split("/"))
 
 
 def log_refusal(request: Request, response: Response) -> None:

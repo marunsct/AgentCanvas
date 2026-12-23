@@ -765,6 +765,15 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .cron-builder { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
 .cron-builder legend { padding: 0 4px; color: var(--muted); }
 .cron-builder > button { align-self: flex-start; }
+.webhook-builder { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.webhook-builder legend { padding: 0 4px; color: var(--muted); }
+.webhook-builder > button { align-self: flex-start; }
+.webhook-row { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.field-mapper { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.mapper-tree { list-style: none; margin: 0; padding-left: 14px; max-height: 320px; overflow: auto; }
+.field-mapper > .mapper-tree { padding-left: 0; }
+.mapper-value { text-align: left; }
+.field-mapper textarea { width: 100%; }
 /* the Publish drawer: on the right, over the side panel, below the top bar */
 .publish-drawer {
   position: fixed; top: calc(var(--topbar-h) + 8px); right: 8px; bottom: 8px; width: min(560px, calc(100vw - 16px));

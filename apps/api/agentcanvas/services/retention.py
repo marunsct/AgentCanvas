@@ -46,6 +46,7 @@ from agentcanvas.db.models import (
     Project,
     Run,
     Thread,
+    Trigger,
     WorkflowRow,
 )
 from agentcanvas.db.repositories import delete_thread_rows
@@ -182,7 +183,22 @@ class RetentionJob:
         await self.expire_events(now, [(org_id, self.default_days if own is None else own) for org_id, own in orgs])
         await self.expire_audit(now)
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
+        await self.expire_trigger_samples(now)
         return deleted
+
+    async def expire_trigger_samples(self, now: datetime) -> int:
+        """Drop the sample deliveries webhooks kept for mapping (HELP-3) once they are a day old: a delivery can
+        hold personal data, and the mapper needs it only while someone sets the mapping up."""
+        from agentcanvas.services.triggers import SAMPLE_TTL
+
+        async with self.db.sessionmaker() as s:
+            gone = await s.execute(
+                update(Trigger)
+                .where(Trigger.sample_at.is_not(None), Trigger.sample_at < now - SAMPLE_TTL)
+                .values(sample_enc=None, sample_at=None)
+            )
+            await s.commit()
+        return gone.rowcount  # type: ignore[attr-defined]
 
     async def expire_approvals(self, now: datetime) -> int:
         """Mark the Inbox items nobody decided within the approval expiry as expired. A conversation left with

@@ -124,7 +124,7 @@ async def project_live(session: AsyncSession, project_id: str, now: datetime | N
     )  # fmt: skip
     by_run: dict[str, LiveTrigger] = {}
     for t in trigs.all():
-        cfg = {k: v for k, v in (t.config or {}).items() if k != "secret"}
+        cfg = {k: v for k, v in (t.config or {}).items() if k not in ("secret", "token_hash", "password_hash")}
         trig = LiveTrigger(
             id=t.id, kind=t.kind, enabled=t.enabled, deployment_id=t.deployment_id, config=cfg,
             last_fired=_minute(t.last_fired), last_run_id=t.last_run_id, last_error=t.last_error,

@@ -40,7 +40,7 @@ ROUTINE = {
     "api_upload",
     "share_feedback", "share_upload", "share_close_conversation", "a2a_endpoint", "mcp_endpoint", "api_ag_ui",
     "send_event", "ask_about_runs",
-    "delete_trigger", "chat", "chat_stream", "make_workflow",
+    "delete_trigger", "listen_trigger", "chat", "chat_stream", "make_workflow",
     # evaluation: datasets, test cases, evaluators, experiments, annotation, red team
     "create_dataset", "update_dataset", "delete_dataset", "add_examples", "add_runs", "add_test_cases",
     "import_examples", "update_example", "delete_example", "pull_from_langsmith", "push_to_langsmith",

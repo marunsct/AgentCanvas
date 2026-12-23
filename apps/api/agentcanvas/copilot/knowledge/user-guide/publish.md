@@ -507,12 +507,35 @@ field such as `answer`, `reply` or `response`, else the only text output.
 
 Under **Publish › Triggers & schedules**:
 
-- **+ Webhook** creates a URL (`POST /v1/hooks/{trigger_id}`) that starts a run. Without a mapping the request
-  body is the input; a mapping builds the input from templates over the body, e.g.
-  `{"ticket": "{{ body.issue.title }}"}`.
-  Senders sign each request: header `X-AgentCanvas-Timestamp: <unix seconds>` and
-  `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>." + body>` using the trigger's secret.
-  Requests older than five minutes are refused.
+- **+ Webhook** creates a web address other apps call (`POST`) to start a run. First choose **Who calls it**:
+  - **Anyone with a secret address** (the default): for form tools and no-code apps that cannot sign their calls.
+    The address, `…/v1/hooks/{trigger_id}/{token}`, is shown once, in full: the address itself is the key, so keep
+    it like a password. **New secret address** makes another one and the old one stops working. The token is kept
+    only as a fingerprint, and never written to the server's access logs.
+  - **An app that signs its calls**: pick the app — GitHub, Stripe, Slack (Events API, slash commands,
+    interactivity; Slack's URL check is answered for you), Shopify, Zendesk, Typeform, Twilio, Mailgun, SendGrid
+    (signed Event Webhook), Postmark, or **Other app** for any app that signs with an HMAC header (you say the
+    header, the hash, hex or base64, any prefix, and an optional timestamp header). The panel shows where to paste
+    the address in that app. Some apps give you their secret (Stripe, Slack, Shopify, Zendesk, Twilio, Mailgun,
+    SendGrid's verification key): paste it when you make the webhook, or later, once the app shows it; until then
+    the webhook refuses every call. For GitHub, Typeform and Other app, AgentCanvas makes the secret and shows it
+    once, to paste into the app. Postmark does not sign: it gets an address with a user name and password in it.
+  - **My own code, signed the AgentCanvas way**: senders sign each request with header
+    `X-AgentCanvas-Timestamp: <unix seconds>` and `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of
+    "<timestamp>." + body>` using the trigger's secret. Requests older than five minutes are refused.
+
+  Every refused call gets the same `401`, whatever the reason. A call the app sends again (a retry, a redelivery) is
+  refused with `409` rather than run twice: the app's own delivery id when it sends one (GitHub, Shopify, Stripe's
+  event id…), else the same body within ten minutes (send an `Idempotency-Key` header to say two identical bodies
+  are different calls). The body may be JSON or a form (`application/x-www-form-urlencoded`); multipart bodies (a
+  Mailgun route that forwards attachments) are not accepted yet.
+
+  Without a mapping the request body is the input. To build the input from the body, press **Listen for a test
+  delivery** and send a test from the app within ten minutes: that call is kept (encrypted, for a day) instead of
+  run. **Map fields** then shows it as a tree: pick an input field, click the value that should fill it, and
+  **Save mapping**. Each choice is kept as a template, e.g. `{"ticket": "{{ body.issue.title }}"}`; a template that
+  is just one value keeps its type (a number stays a number). **Edit as text** writes templates by hand (`{{ body.x
+  }} and {{ headers['x-github-event'] }}`).
 - **Schedule** runs the workflow on a schedule: pick **Every few minutes**, **Every hour**, **Every day**, **Every
   weekday** or **Every week** and a time, or **Custom (cron)** and write a 5-field cron schedule (minute hour day
   month weekday, e.g. `*/5 9-17 * * 1-5` or `0 8 * * MON-FRI`; `@hourly`, `@daily`, `@weekly`, `@monthly` and

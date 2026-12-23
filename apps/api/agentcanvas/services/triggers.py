@@ -1,11 +1,20 @@
-"""Webhook and cron triggers (M6-T5).
+"""Webhook and cron triggers (M6-T5, HELP-3).
 
-- **Webhook** `POST /v1/hooks/{trigger_id}`: the delivery is signed with the trigger's secret —
-  `X-AgentCanvas-Timestamp: <unix seconds>` and `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of
-  "<timestamp>." + raw body>`; deliveries more than 5 minutes old are refused, and a delivery seen before is a 409
-  (replays) — and mapped to the workflow
-  input with templates over `body` (e.g. `{"ticket": "{{ body.issue.title }}"}`); without a mapping the body
-  itself is the input.
+- **Webhook** `POST /v1/hooks/{trigger_id}` proves who sent it in one of three ways (`WebhookConfig.auth`):
+  - `agentcanvas` (the default): signed with the trigger's secret — `X-AgentCanvas-Timestamp: <unix seconds>` and
+    `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>." + raw body>`; deliveries more than 5 minutes
+    old are refused;
+  - `token`: a secret address, `POST /v1/hooks/{trigger_id}/{token}`, for senders that cannot sign (a form tool, a
+    no-code app). The token is shown once and kept only as its SHA-256;
+  - `preset`: the sending app's own scheme (GitHub, Stripe, Slack, Shopify, Zendesk, Typeform, Twilio, Mailgun,
+    SendGrid, Postmark, or any HMAC header), described in `registry/webhook_presets.json` and checked by
+    `services/webhook_auth.py`.
+  Every refusal, an unknown trigger included, is the same 401. A delivery seen before is a 409: the app's delivery
+  id when it sends one, else the signature (agentcanvas) or the body's hash. The body is JSON or a URL-encoded form,
+  mapped to the workflow input with templates over `body` (and `headers`), e.g.
+  `{"ticket": "{{ body.issue.title }}"}`; a template that is one path keeps the value's type. Without a mapping
+  the body itself is the input. "Listen for a test delivery" keeps the next delivery (trimmed, encrypted, for 24
+  hours) instead of running it, so its fields can be picked for the mapping.
 - **Cron**: a 5-field schedule (`*/5 9-17 * * 1-5`, day and month names and `@daily`-style shorthands too) in the
   trigger's IANA time zone (UTC by default), checked by one scheduler task per API process. Across a daylight
   saving change, a time that does not happen that day does not fire, and a set time in the hour that happens twice
@@ -23,9 +32,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import random
+import re
 import secrets
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -45,11 +57,15 @@ from agentcanvas.expr import render_template
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.security.kms import Keyring
+from agentcanvas.services import webhook_auth
+from agentcanvas.services.webhook_auth import Delivery, HmacSpec, Refused
 
 log = structlog.get_logger()
 SIGNATURE_HEADER = "X-AgentCanvas-Signature"
 TIMESTAMP_HEADER = "X-AgentCanvas-Timestamp"
 TOLERANCE_S = 300  # how old a signed delivery may be
+# every refusal says the same, whatever the trigger checks (or whether it exists)
+REFUSED = f"invalid, stale or missing signature ({SIGNATURE_HEADER} / {TIMESTAMP_HEADER}, or the app's own)"
 MINUTE = "%Y-%m-%dT%H:%M"  # a cron trigger's `last_fired`: the UTC minute, comparable as text
 _ORG_KEY = "v2:"  # webhook secrets encrypted with the organisation's data key; unprefixed = legacy key
 _RANGES = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]  # day of week: 0 and 7 are Sunday
@@ -136,6 +152,37 @@ class WebhookConfig(BaseModel):
     input_mapping: dict[str, str] | None = Field(
         default=None, description="channel -> template over `body`; omit to use the body as the input"
     )
+    auth: Literal["agentcanvas", "token", "preset"] = Field(
+        default="agentcanvas",
+        description="agentcanvas: signed with X-AgentCanvas-Signature; token: a secret address anyone with it may "
+        "call; preset: the sending app's own signature (see GET /v1/webhook-presets)",
+    )
+    preset: str | None = Field(default=None, description="auth=preset: the app, e.g. github, stripe, slack")
+    hmac: HmacSpec | None = Field(default=None, description="preset=generic: how the app signs")
+    keep_types: bool = Field(
+        default=True, description="a mapping template that is one path (`{{ body.n }}`) keeps the value's type"
+    )
+
+    @field_validator("input_mapping")
+    @classmethod
+    def _mapping(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        if v is not None and (len(v) > 200 or any(len(t) > 4000 for t in v.values())):
+            raise ValueError("a mapping has at most 200 fields of 4000 characters")
+        return v
+
+    def checked(self) -> WebhookConfig:
+        if self.auth == "preset":
+            try:
+                p = webhook_auth.preset(self.preset or "")
+            except ValueError as exc:
+                raise InvalidInput(str(exc)) from None
+            if self.hmac is not None and not p.configurable:
+                raise InvalidInput(f"the {p.label} preset signs its own way: leave out `hmac`")
+            if p.configurable and self.hmac is None:
+                self.hmac = p.hmac_spec()
+        elif self.preset or self.hmac:
+            raise InvalidInput("`preset` and `hmac` go with auth=preset")
+        return self
 
 
 class CronConfig(BaseModel):
@@ -165,9 +212,29 @@ def zone(name: str | None) -> ZoneInfo:
 
 
 class TriggerIn(BaseModel):
-    kind: Literal["webhook", "cron"]
+    kind: Literal["webhook", "cron"]  # the table also allows email, form, channel and app, for what comes next
     deployment_id: str | None = None
     config: dict[str, Any] = Field(default_factory=dict)
+    secret: str | None = Field(
+        default=None, max_length=4096,
+        description="webhooks with auth=preset: the app's signing secret (or SendGrid's public key); never shown again",
+    )  # fmt: skip
+
+
+class TriggerPatch(BaseModel):
+    enabled: bool | None = None
+    secret: str | None = Field(default=None, max_length=4096, description="webhooks: set the app's signing secret")
+    rotate_secret: bool = Field(
+        default=False, description="webhooks: make a new secret, token or password (shown once)"
+    )
+    input_mapping: dict[str, str] | None = Field(
+        default=None, description="webhooks: replace the mapping (null: the body is the input)"
+    )
+
+
+def _first_error(exc: ValidationError) -> str:
+    err = exc.errors()[0]
+    return f"{'.'.join(map(str, err['loc']))}: {err['msg']}"
 
 
 def _same(expected: str, sent: str) -> bool:
@@ -179,12 +246,98 @@ def sign(secret: str, body: bytes, timestamp: int | str) -> str:
     return "sha256=" + hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
 
 
-def map_input(mapping: dict[str, str] | None, body: Any) -> dict[str, Any]:
+_STEP_RE = r"""\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:(\d+)|"([^"\\]*)"|'([^'\\]*)')\s*\]"""
+_STEP = re.compile(_STEP_RE)  # `.name`, `[0]`, `["a-b"]`
+_GROUPLESS = _STEP_RE.replace("(", "(?:").replace("(?:?:", "(?:")
+_PATH = re.compile(r"^\{\{\s*(body|headers)((?:" + _GROUPLESS + r")*)\s*\}\}$")  # a template that is one path
+_MISSING = object()
+
+
+def _one_path(tpl: str, names: dict[str, Any]) -> Any:
+    """The value a template that is a single path names (`{{ body.items[0]["unit-price"] }}`), or `_MISSING` when it
+    is not one path or the path leads nowhere (then the template renders as text, as before)."""
+    m = _PATH.match(tpl.strip())
+    if m is None:
+        return _MISSING
+    value = names.get(m.group(1))
+    for step in _STEP.finditer(m.group(2)):
+        attr, index, dq, sq = step.groups()
+        if index is not None:
+            if not isinstance(value, list) or int(index) >= len(value):
+                return _MISSING
+            value = value[int(index)]
+        else:
+            key = attr if attr is not None else dq if dq is not None else sq
+            if attr is not None and hasattr(dict, attr):  # Jinja reads `.items` as the method: render it as Jinja does
+                return _MISSING
+            if not isinstance(value, dict) or key not in value:
+                return _MISSING
+            value = value[key]
+    return value
+
+
+def map_input(
+    mapping: dict[str, str] | None, body: Any, *, keep_types: bool = False, headers: dict[str, str] | None = None
+) -> dict[str, Any]:
     if mapping is None:
         if not isinstance(body, dict):
             raise InvalidInput("the webhook body must be a JSON object (or configure an input mapping)")
         return body
-    return {name: render_template(tpl, {}, body=body) for name, tpl in mapping.items()}
+    names = {"body": body, "headers": headers or {}}
+    out: dict[str, Any] = {}
+    for name, tpl in mapping.items():
+        value = _one_path(tpl, names) if keep_types else _MISSING
+        out[name] = render_template(tpl, {}, **names) if value is _MISSING or isinstance(value, str) else value
+    return out
+
+
+# headers a sample or a mapping never sees: credentials and the signatures themselves
+_PRIVATE_HEADER = re.compile(r"authorization|cookie|signature|hmac|token|secret|api-key|x-forwarded|x-real-ip", re.I)
+SAMPLE_TTL = timedelta(hours=24)
+LISTEN_FOR = timedelta(minutes=10)
+SAMPLE_BYTES = 64 * 1024
+
+
+def public_headers(headers: dict[str, str]) -> dict[str, str]:
+    """A delivery's headers a mapping may read and a sample may keep (lower-case names), without credentials."""
+    return {k.lower(): v[:500] for k, v in list(headers.items())[:50] if not _PRIVATE_HEADER.search(k)}
+
+
+def trim(value: Any, text: int = 2000, items: int = 50, depth: int = 12) -> Any:
+    """A sample small enough to keep and show: long texts cut, long lists shortened, deep nesting dropped."""
+    if isinstance(value, str):
+        return value if len(value) <= text else value[:text] + "…"
+    if depth <= 0 and isinstance(value, (dict, list)):
+        return "…"
+    if isinstance(value, dict):
+        return {str(k)[:200]: trim(v, text, items, depth - 1) for k, v in list(value.items())[: items * 4]}
+    if isinstance(value, list):
+        return [trim(v, text, items, depth - 1) for v in value[:items]]
+    return value
+
+
+def sample_of(body: Any, raw: bytes, content_type: str, headers: dict[str, str], now: datetime) -> dict[str, Any]:
+    """What "Listen for a test delivery" keeps: the body as data (its text when it is not JSON or a form), trimmed
+    to at most `SAMPLE_BYTES`."""
+    kept = body if body is not None else raw[:4000].decode(errors="replace")
+    for text, items in ((2000, 50), (300, 10), (60, 3)):
+        sample = {
+            "received_at": now.isoformat(), "content_type": content_type,
+            "headers": public_headers(headers), "body": trim(kept, text, items),
+        }  # fmt: skip
+        if len(json.dumps(sample, default=str)) <= SAMPLE_BYTES:
+            return sample
+    return {**sample, "body": "(too large to keep)"}
+
+
+@dataclass
+class Accepted:
+    """A delivery that proved its sender: the trigger, and what makes a redelivery of it the same delivery."""
+
+    trigger: Trigger
+    dedup: str
+    window_s: int
+    preset: webhook_auth.Preset | None = None
 
 
 def person_connectors(draft_ir: dict[str, Any] | None) -> list[str]:
@@ -222,15 +375,19 @@ class TriggerService:
                 raise InvalidInput(f"deployment '{body.deployment_id}' is not a deployment of this workflow")
         secret = None
         if body.kind == "webhook":
-            config = WebhookConfig.model_validate(body.config).model_dump()
-            secret = "whsec_" + secrets.token_urlsafe(24)
-            config["secret"] = _ORG_KEY + (await self._org_fernet(wf_id)).encrypt(secret.encode()).decode()
+            try:
+                hook = WebhookConfig.model_validate(body.config).checked()
+            except ValidationError as exc:
+                raise InvalidInput(_first_error(exc)) from None
+            config = hook.model_dump(exclude_none=True)
+            if hook.hmac is not None:
+                config["hmac"] = hook.hmac.model_dump()
+            secret = await self._set_secret(wf_id, config, body.secret)
         else:
             try:
                 config = CronConfig.model_validate(body.config).model_dump()
             except ValidationError as exc:
-                err = exc.errors()[0]
-                raise InvalidInput(f"{'.'.join(map(str, err['loc']))}: {err['msg']}") from None
+                raise InvalidInput(_first_error(exc)) from None
         trig = Trigger(
             id=new_id("trg"), workflow_id=wf_id, deployment_id=body.deployment_id, kind=body.kind, config=config
         )
@@ -238,6 +395,79 @@ class TriggerService:
         await self.s.commit()
         await self.s.refresh(trig)
         return trig, secret
+
+    async def _set_secret(self, wf_id: str, config: dict[str, Any], given: str | None) -> str | None:
+        """Put a webhook's credential into `config` (encrypted, or only its hash) and return what is shown once: the
+        secret AgentCanvas made, the secret address's token, or Postmark's password. An app's own secret (`given`)
+        is kept and never shown."""
+        for key in ("secret", "token_hash", "password_hash"):
+            config.pop(key, None)
+        auth = config.get("auth", "agentcanvas")
+        if auth == "token":
+            if given:
+                raise InvalidInput("a secret address makes its own token: leave out `secret`")
+            token = "hk_" + secrets.token_urlsafe(32)
+            config["token_hash"] = webhook_auth.hash_token(token)
+            return token
+        p = webhook_auth.preset(config["preset"]) if auth == "preset" else None
+        if p is not None and p.scheme == "basic":
+            if given:
+                raise InvalidInput(f"{p.label} gets a password AgentCanvas makes: leave out `secret`")
+            password = secrets.token_urlsafe(24)
+            config["password_hash"] = webhook_auth.hash_token(password)
+            return password
+        if given is not None:
+            given = given.strip()
+            if p is None:
+                raise InvalidInput("AgentCanvas makes the signing secret of its own signature: leave out `secret`")
+            if len(given) < 8:
+                raise InvalidInput(f"that {p.secret_label.lower()} is too short")
+            if p.scheme == "ecdsa":
+                try:
+                    webhook_auth.load_public_key(given)
+                except ValueError as exc:
+                    raise InvalidInput(str(exc)) from None
+            shown = None
+        elif p is not None and p.secret == "vendor":
+            return None  # set later, once the app shows it: until then every delivery is refused
+        else:
+            given = shown = "whsec_" + secrets.token_urlsafe(24)
+        config["secret"] = _ORG_KEY + (await self._org_fernet(wf_id)).encrypt(given.encode()).decode()
+        return shown
+
+    async def update(self, trigger_id: str, patch: TriggerPatch) -> tuple[Trigger, str | None]:
+        """Switch a trigger on or off, and for a webhook set the app's secret, make a new one, or change its
+        mapping; returns the trigger and what is shown once (a new secret, token or password)."""
+        trig = await self.require(trigger_id)
+        shown = None
+        changes = patch.model_fields_set - {"enabled"}
+        if changes and trig.kind != "webhook":
+            raise InvalidInput("only a webhook has a secret or an input mapping")
+        if changes:
+            config = dict(trig.config)
+            if "input_mapping" in patch.model_fields_set:
+                try:
+                    WebhookConfig(input_mapping=patch.input_mapping)
+                except ValidationError as exc:
+                    raise InvalidInput(_first_error(exc)) from None
+                config["input_mapping"] = patch.input_mapping
+                if patch.input_mapping is not None:  # a mapping saved now is the mapper's: one path keeps its type
+                    config["keep_types"] = True
+            if patch.secret is not None or patch.rotate_secret:
+                if patch.secret is not None and patch.rotate_secret:
+                    raise InvalidInput("send either `secret` or `rotate_secret`")
+                if config.get("auth", "agentcanvas") == "agentcanvas" and patch.secret is not None:
+                    raise InvalidInput("AgentCanvas makes the signing secret of its own signature: use rotate_secret")
+                p = webhook_auth.preset(config["preset"]) if config.get("auth") == "preset" else None
+                if patch.rotate_secret and p is not None and p.secret == "vendor":
+                    raise InvalidInput(f"{p.label} makes this secret: paste the new one as `secret`")
+                shown = await self._set_secret(trig.workflow_id, config, patch.secret)
+            trig.config = config
+        if patch.enabled is not None:
+            await self.set_enabled(trigger_id, patch.enabled, commit=False)
+        await self.s.commit()
+        await self.s.refresh(trig)
+        return trig, shown
 
     async def warnings(self, wf_id: str) -> list[str]:
         """What a schedule or webhook of this workflow would hit: a trigger starts runs no person started, so a
@@ -282,21 +512,56 @@ class TriggerService:
         await self.s.delete(await self.require(trigger_id))
         await self.s.commit()
 
-    async def set_enabled(self, trigger_id: str, enabled: bool) -> Trigger:
+    async def set_enabled(self, trigger_id: str, enabled: bool, commit: bool = True) -> Trigger:
         trig = await self.require(trigger_id)
         if enabled and not trig.enabled and trig.kind == "cron":  # what it missed while off is not caught up
             before = (datetime.now(UTC) - timedelta(minutes=1)).strftime(MINUTE)
             trig.last_fired = max(trig.last_fired or before, before)
         trig.enabled = enabled
-        await self.s.commit()
+        if commit:
+            await self.s.commit()
         return trig
+
+    async def listen(self, trigger_id: str, on: bool, now: datetime | None = None) -> Trigger:
+        """Keep the next delivery as a sample instead of running it (for up to `LISTEN_FOR`), or stop listening."""
+        trig = await self.require(trigger_id)
+        if trig.kind != "webhook":
+            raise InvalidInput("only a webhook receives deliveries")
+        trig.listen_until = ((now or datetime.now(UTC)) + LISTEN_FOR) if on else None
+        if on:
+            trig.sample_enc, trig.sample_at = None, None
+        await self.s.commit()
+        await self.s.refresh(trig)
+        return trig
+
+    async def sample(self, trig: Trigger, now: datetime | None = None) -> dict[str, Any] | None:
+        """The delivery "Listen" kept, if it is less than a day old."""
+        if not trig.sample_enc or trig.sample_at is None:
+            return None
+        at = trig.sample_at if trig.sample_at.tzinfo else trig.sample_at.replace(tzinfo=UTC)
+        if (now or datetime.now(UTC)) - at > SAMPLE_TTL:
+            return None
+        f = await self._org_fernet(trig.workflow_id)
+        return json.loads(f.decrypt(trig.sample_enc.encode()))
+
+    async def keep_sample(self, trig: Trigger, sample: dict[str, Any], now: datetime) -> bool:
+        """Keep a listened-for delivery (once: the listening stops). False when another delivery got there first."""
+        f = await self._org_fernet(trig.workflow_id)
+        kept = await self.s.execute(
+            update(Trigger)
+            .where(Trigger.id == trig.id, Trigger.listen_until.is_not(None), Trigger.listen_until > now)
+            .values(sample_enc=f.encrypt(json.dumps(sample, default=str).encode()).decode(), sample_at=now,
+                    listen_until=None)
+        )  # fmt: skip
+        await self.s.commit()
+        return kept.rowcount == 1  # type: ignore[attr-defined]
 
     async def verify(
         self, trigger_id: str, body: bytes, signature: str | None, timestamp: str | None, now: float | None = None
     ) -> Trigger:
         """The enabled webhook trigger this delivery is signed for. Every failure, an unknown trigger included,
         is the same 401, so callers cannot probe for trigger ids."""
-        refused = Unauthorized(f"invalid, stale or missing {SIGNATURE_HEADER} / {TIMESTAMP_HEADER} headers")
+        refused = Unauthorized(REFUSED)
         trig = await self.s.get(Trigger, trigger_id)
         if trig is None or trig.kind != "webhook" or not trig.enabled or not signature or not timestamp:
             raise refused
@@ -304,12 +569,9 @@ class TriggerService:
             age = abs((now if now is not None else datetime.now(UTC).timestamp()) - int(timestamp))
         except ValueError:
             raise refused from None
-        stored: str = trig.config["secret"]
-        if stored.startswith(_ORG_KEY):
-            f = await self._org_fernet(trig.workflow_id)
-            secret = f.decrypt(stored.removeprefix(_ORG_KEY).encode()).decode()
-        else:
-            secret = self.keys.legacy.decrypt(stored.encode()).decode()
+        if trig.config.get("auth", "agentcanvas") != "agentcanvas" or not trig.config.get("secret"):
+            raise refused
+        secret = await self._decrypt(trig, trig.config["secret"])
         if age > TOLERANCE_S or not _same(sign(secret, body, timestamp), signature.strip()):
             raise refused
         org_id = await ScopeRepo(self.s).org_of("workflow", trig.workflow_id)
@@ -317,14 +579,82 @@ class TriggerService:
             await rls.scope(self.s, org_id)
         return trig
 
-    async def claim_delivery(self, trig: Trigger, signature: str) -> str:
-        """Refuse a replay within the tolerance window: each signed delivery (its signature covers the timestamp)
-        starts one run. Remembered in the events' dedup table, so every replica sees it; returns the claim's id."""
+    async def authenticate(
+        self, trigger_id: str, d: Delivery, token: str | None = None, now: float | None = None
+    ) -> Accepted:
+        """The enabled webhook trigger this delivery proves it is for, however the trigger checks its sender, and
+        what identifies the delivery. Every failure, an unknown trigger included, is the same 401."""
+        now = now if now is not None else datetime.now(UTC).timestamp()
+        refused = Unauthorized(REFUSED)
+        trig = await self.s.get(Trigger, trigger_id)
+        if trig is None or trig.kind != "webhook" or not trig.enabled:
+            raise refused
+        auth = trig.config.get("auth", "agentcanvas")
+        if (token is not None) != (auth == "token"):  # a secret address only with its token, and the reverse
+            raise refused
+        p: webhook_auth.Preset | None = None
+        own_id: str | None = None
+        try:
+            if auth == "agentcanvas":
+                signature = d.header(SIGNATURE_HEADER)
+                await self.verify(trigger_id, d.body, signature, d.header(TIMESTAMP_HEADER), now=now)
+                return Accepted(trig, (signature or "").strip(), 2 * TOLERANCE_S)
+            if auth == "token":
+                if not webhook_auth.same(trig.config.get("token_hash", ""), webhook_auth.hash_token(token or "")):
+                    raise Refused("wrong token")
+            else:
+                p = webhook_auth.preset(trig.config.get("preset", ""))
+                if p.scheme == "basic":
+                    secret = trig.config.get("password_hash", "")
+                else:
+                    stored = trig.config.get("secret")
+                    if not stored:
+                        raise Refused("the app's secret is not set yet")
+                    secret = await self._decrypt(trig, stored)
+                own_id = webhook_auth.check(p, secret, d, now, trig.config.get("hmac"))
+        except (Refused, ValueError, KeyError) as exc:
+            log.info("webhook.refused", trigger=trigger_id, reason=str(exc)[:100])
+            raise refused from None
+        org_id = await ScopeRepo(self.s).org_of("workflow", trig.workflow_id)
+        if org_id:  # the sender is checked: from here the database shows this organisation's rows only (F3)
+            await rls.scope(self.s, org_id)
+        return Accepted(trig, *self._dedup(trig, p, d, own_id), preset=p)
+
+    @staticmethod
+    def _dedup(trig: Trigger, p: webhook_auth.Preset | None, d: Delivery, own_id: str | None) -> tuple[str, int]:
+        """What makes a redelivery the same delivery, and how long it is remembered: the app's delivery id (a
+        header, or one its scheme or its body carries), else the body's hash (a secret address: an
+        `Idempotency-Key` header when the sender sends one)."""
+        window = p.dedup_window_s if p is not None else 2 * TOLERANCE_S
+        sent = d.header(*p.dedup_header) if p is not None and p.dedup_header else d.header("Idempotency-Key")
+        if sent:
+            return "id:" + sent.strip()[:200], max(window, 86400)
+        if own_id:
+            return "id:" + own_id[:200], max(window, 86400)
+        if p is not None and p.dedup_field:
+            try:
+                found = webhook_auth.at_path(webhook_auth.parse_body(d, p.form_json_field), p.dedup_field)
+            except ValueError:
+                found = None
+            if isinstance(found, (str, int)) and str(found):
+                return f"id:{found}"[:203], max(window, 86400)
+        return "sha256:" + hashlib.sha256(d.body).hexdigest(), window
+
+    async def _decrypt(self, trig: Trigger, stored: str) -> str:
+        if stored.startswith(_ORG_KEY):
+            f = await self._org_fernet(trig.workflow_id)
+            return f.decrypt(stored.removeprefix(_ORG_KEY).encode()).decode()
+        return self.keys.legacy.decrypt(stored.encode()).decode()
+
+    async def claim_delivery(self, trig: Trigger, signature: str, window_s: int = 2 * TOLERANCE_S) -> str:
+        """Refuse a replay: each delivery starts one run. AgentCanvas's own signature covers the timestamp, so a
+        signature is remembered for twice the tolerance (older deliveries are refused as stale); an app's delivery
+        id for a day. Remembered in the events' dedup table, so every replica sees it; returns the claim's id."""
         project_id = await self.s.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == trig.workflow_id))
         if project_id is None:  # not a replay: there is nothing left to run
             raise NotFound("the workflow of this webhook no longer exists")
-        handler = f"webhook:{trig.id}"
-        cutoff = datetime.now(UTC) - timedelta(seconds=2 * TOLERANCE_S)  # older deliveries are refused as stale
+        handler = f"webhook:{trig.id}" if window_s == 2 * TOLERANCE_S else f"webhook:{trig.id}:{window_s}s"
+        cutoff = datetime.now(UTC) - timedelta(seconds=window_s)
         await self.s.execute(
             delete(EventDedup).where(
                 EventDedup.project_id == project_id, EventDedup.handler == handler, EventDedup.created_at < cutoff

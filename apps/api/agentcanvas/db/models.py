@@ -1209,7 +1209,7 @@ class RateWindow(Base):
 class Trigger(Base):
     __tablename__ = "trigger"
     __table_args__ = (
-        CheckConstraint("kind IN ('webhook','cron')", name="trigger_kind"),
+        CheckConstraint("kind IN ('webhook','cron','email','form','channel','app')", name="trigger_kind"),
         Index("trigger_workflow_idx", "workflow_id"),
     )
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -1226,6 +1226,11 @@ class Trigger(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     failures: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
     created_at: Mapped[datetime] = _now()
+    # webhook: "Listen for a test delivery" keeps the next delivery until this time, encrypted with the organisation's
+    # data key (JSON: received_at, content_type, headers, body), for a day
+    listen_until: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    sample_enc: Mapped[str | None] = mapped_column(Text)
+    sample_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
 class RunNotifyRule(Base):

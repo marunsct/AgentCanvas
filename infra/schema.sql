@@ -1657,7 +1657,10 @@ CREATE TABLE public.trigger (
     last_run_id character varying,
     last_error text,
     failures integer DEFAULT 0 NOT NULL,
-    CONSTRAINT trigger_kind CHECK ((kind = ANY (ARRAY['webhook'::text, 'cron'::text])))
+    listen_until timestamp with time zone,
+    sample_enc text,
+    sample_at timestamp with time zone,
+    CONSTRAINT trigger_kind CHECK ((kind = ANY (ARRAY['webhook'::text, 'cron'::text, 'email'::text, 'form'::text, 'channel'::text, 'app'::text])))
 );
 
 ALTER TABLE ONLY public.trigger FORCE ROW LEVEL SECURITY;
