@@ -7,10 +7,11 @@ import type { OrgSettingsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { toast } from "../ui/dialog";
 
-type Own = Record<string, number | boolean | null>;
+type Value = number | boolean | string[] | null;
+type Own = Record<string, Value>;
 
 /** `kind`: how the server's value limits the organisation's. */
-const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "lower" | "longer" | "any" }[] = [
+const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "lower" | "longer" | "any" | "within" }[] = [
   { key: "allow_local_mcp", label: "Local MCP servers", env: "AGENTCANVAS_ALLOW_LOCAL_MCP", kind: "switch" },
   { key: "approve_own_runs", label: "Approving your own runs", env: "AGENTCANVAS_APPROVE_OWN_RUNS", kind: "switch" },
   { key: "rate_limit_per_deployment", label: "Calls per deployment", env: "AGENTCANVAS_RATE_LIMIT_PER_DEPLOYMENT", unit: "a minute", kind: "lower" },
@@ -22,13 +23,22 @@ const ROWS: { key: string; label: string; env: string; unit?: string; kind: "swi
   { key: "max_token_days", label: "Longest API token lifetime", env: "AGENTCANVAS_MAX_TOKEN_DAYS", unit: "days", kind: "lower" },
   { key: "audit_retention_days", label: "Audit log kept", env: "AGENTCANVAS_AUDIT_RETENTION_DAYS", unit: "days (0: forever)", kind: "longer" },
   { key: "memory_retention_days", label: "Long-term memories kept", env: "AGENTCANVAS_MEMORY_RETENTION_DAYS", unit: "days (0: forever)", kind: "any" },
+  { key: "max_actions_per_run", label: "Actions per run", env: "AGENTCANVAS_MAX_ACTIONS_PER_RUN", unit: "e-mails or requests a run may send (0: no limit)", kind: "lower" },
+  { key: "action_email_domains", label: "Send email only to", env: "AGENTCANVAS_ACTION_EMAIL_DOMAINS", unit: "domains, e.g. example.com (empty: any)", kind: "within" },
 ];
 
-const shown = (key: string, v: number | boolean | undefined) =>
-  typeof v === "boolean" ? (v ? "allowed" : "not allowed")
+const shown = (key: string, v: Value | undefined) =>
+  Array.isArray(v) ? (v.length ? v.join(", ") : "any domain")
+    : typeof v === "boolean" ? (v ? "allowed" : "not allowed")
     : key.endsWith("_days") ? (v === 0 ? (key === "max_token_days" ? "no limit" : "forever") : `${v} days`)
     : v === 0 ? "no limit" : key === "max_concurrent_runs" ? `${v} at once`
-    : key === "max_run_seconds" ? `${v} seconds a run` : `${v} a minute`;
+    : key === "max_run_seconds" ? `${v} seconds a run` : key === "max_actions_per_run" ? `${v} a run` : `${v} a minute`;
+
+/** A typed list of domains, as the API takes it (empty: like the server). */
+export const domains = (text: string): string[] | null => {
+  const list = text.split(/[\s,]+/).map((d) => d.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+  return list.length ? list : null;
+};
 
 export function OrgLimits() {
   const qc = useQueryClient();
@@ -42,15 +52,17 @@ export function OrgLimits() {
   });
   if (!q.data) return null;
   const { server, effective, own } = q.data.limits as unknown as { server: Own; effective: Own; own: Own };
-  const changed = Object.fromEntries(ROWS.filter(({ key }) => (draft[key] ?? null) !== (own[key] ?? null)).map(({ key }) => [key, draft[key] ?? null]));
-  const set = (key: string, v: number | boolean | null) => setDraft({ ...draft, [key]: v });
+  const same = (a: Value | undefined, b: Value | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const changed = Object.fromEntries(ROWS.filter(({ key }) => !same(draft[key], own[key])).map(({ key }) => [key, draft[key] ?? null]));
+  const set = (key: string, v: Value) => setDraft({ ...draft, [key]: v });
   return (
     <section className="settings-card" aria-label="Organisation limits">
       <h2>Limits and policies</h2>
       <p className="muted small">
         The server's value (set by its operator) applies unless this organisation sets its own. An organisation can
         switch local MCP servers or approving your own runs off but not on, lower a rate limit or the longest API
-        token lifetime but not raise it, and keep its audit log longer but not shorter than the server does.
+        token lifetime or the actions a run may make but not raise them, keep its audit log longer but not shorter than
+        the server does, and send e-mail to some of the server's domains only.
       </p>
       <table className="table org-limits">
         <thead><tr><th>Setting</th><th>Server</th><th>This organisation</th><th>Applies now</th></tr></thead>
@@ -61,9 +73,14 @@ export function OrgLimits() {
             return (
               <tr key={key}>
                 <td>{label}<div className="muted small"><code>{env}</code></div></td>
-                <td>{shown(key, server[key] as number | boolean)}</td>
+                <td>{shown(key, server[key])}</td>
                 <td>
-                  {kind === "switch" ? (
+                  {kind === "within" ? (
+                    <span className="row gap">
+                      <DomainsInput label={label} value={draft[key]} disabled={!admin} onChange={(v) => set(key, v)} />
+                      <span className="muted small">{unit}</span>
+                    </span>
+                  ) : kind === "switch" ? (
                     <select aria-label={label} value={draft[key] === false ? "off" : ""} disabled={!admin || forbidden}
                       onChange={(e) => set(key, e.target.value === "off" ? false : null)}>
                       <option value="">{forbidden ? "Not allowed by the server" : "Like the server"}</option>
@@ -80,7 +97,7 @@ export function OrgLimits() {
                     </span>
                   )}
                 </td>
-                <td data-testid={`applies-${key}`}>{shown(key, effective[key] as number | boolean)}</td>
+                <td data-testid={`applies-${key}`}>{shown(key, effective[key])}</td>
               </tr>
             );
           })}
@@ -92,5 +109,15 @@ export function OrgLimits() {
         : <p className="muted small">Only an admin can change these.</p>}
       {save.error && <p className="error-text small" role="alert">Could not save: {(save.error as Error).message}</p>}
     </section>
+  );
+}
+
+/** Domains typed as text: kept as typed while typing, read as a list. */
+function DomainsInput({ label, value, disabled, onChange }: { label: string; value: Value | undefined; disabled: boolean; onChange: (v: string[] | null) => void }) {
+  const [text, setText] = useState(Array.isArray(value) ? value.join(", ") : "");
+  useEffect(() => { setText((t) => (JSON.stringify(domains(t)) === JSON.stringify(Array.isArray(value) ? value : null) ? t : Array.isArray(value) ? value.join(", ") : "")); }, [value]);
+  return (
+    <input aria-label={label} placeholder="like the server" disabled={disabled} value={text} style={{ width: 220 }}
+      onChange={(e) => { setText(e.target.value); onChange(domains(e.target.value)); }} />
   );
 }

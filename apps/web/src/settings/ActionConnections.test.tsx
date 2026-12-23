@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const builder = vi.hoisted(() => ({ is: true }));
+const apiFetch = vi.hoisted(() => vi.fn());
+vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }));
+vi.mock("../api/session", () => ({ useCan: () => builder.is }));
+vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog: vi.fn(async () => true) }));
+
+const KEPT = { id: "acn_1", name: "Tickets", kind: "http_auth", kind_label: "Web API sign-in", steps: ["action.http"],
+  config: { scheme: "bearer", hosts: ["api.example.com"] }, secrets_set: ["token"], needs: null, status: "failed",
+  status_detail: "the test address answered HTTP 401", created_at: "", updated_at: "" };
+apiFetch.mockImplementation(async (path: string, init?: { method?: string }) =>
+  init?.method === "POST" && path.endsWith("/test") ? { ok: true, error: null } : init?.method ? KEPT : [KEPT]);
+
+const { ActionConnections, toBody, EMPTY } = await import("./ActionConnections");
+
+afterEach(() => { cleanup(); apiFetch.mockClear(); builder.is = true; });
+
+const renderIt = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ActionConnections /></QueryClientProvider>);
+
+describe("Settings › Connections", () => {
+  it("adds a mail server with its password, sent once and never shown", async () => {
+    renderIt();
+    await screen.findByText("Tickets");
+    fireEvent.click(screen.getByRole("button", { name: "Add a connection" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Support mailbox" } });
+    fireEvent.change(screen.getByLabelText("Mail server"), { target: { value: "smtp.example.com" } });
+    fireEvent.change(screen.getByLabelText("User name"), { target: { value: "support" } });
+    fireEvent.change(screen.getByLabelText("Send as"), { target: { value: "support@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+    expect((screen.getByLabelText("Password") as HTMLInputElement).type).toBe("password");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add connection" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/action-connections", { method: "POST", json: {
+      name: "Support mailbox", kind: "smtp", secret: { password: "pw" },
+      config: { host: "smtp.example.com", port: 587, security: "starttls", username: "support", from: "support@example.com" } } });
+  });
+
+  it("says how the last test went, tests again, and keeps the key when it is not typed again", async () => {
+    renderIt();
+    expect(await screen.findByText("Last test failed: the test address answered HTTP 401")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByLabelText("test Tickets")); });
+    expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/action-connections/acn_1/test", { method: "POST" });
+    fireEvent.click(screen.getByLabelText("edit Tickets"));
+    expect((screen.getByLabelText("Only for these hosts") as HTMLInputElement).value).toBe("api.example.com");
+    expect(screen.getByLabelText("Token (leave empty to keep it)")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Only for these hosts"), { target: { value: "api.example.com, eu.example.com" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/action-connections/acn_1", { method: "PATCH", json: {
+      name: "Tickets", config: { scheme: "bearer", hosts: ["api.example.com", "eu.example.com"] } } });
+  });
+
+  it("deletes after asking", async () => {
+    renderIt();
+    await act(async () => { fireEvent.click(await screen.findByLabelText("delete Tickets")); });
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/projects/prj_default/action-connections/acn_1", { method: "DELETE" }));
+  });
+
+  it("is read-only for a viewer", async () => {
+    builder.is = false;
+    renderIt();
+    await screen.findByText("Tickets");
+    expect(screen.queryByRole("button", { name: "Add a connection" })).toBeNull();
+    expect(screen.queryByLabelText("test Tickets")).toBeNull();
+  });
+
+  it("sends only the settings of the sign-in chosen", () => {
+    expect(toBody({ ...EMPTY, name: "K", kind: "http_auth", scheme: "api_key", header: "X-Key", hosts: "A.example.com", username: "u", secret: "k" }))
+      .toEqual({ name: "K", kind: "http_auth", config: { scheme: "api_key", header: "X-Key", hosts: ["a.example.com"] }, secret: { token: "k" } });
+    expect(toBody({ ...EMPTY, name: "B", kind: "http_auth", scheme: "basic", hosts: "h.example.com", username: "u", secret: "p" }).secret).toEqual({ password: "p" });
+  });
+});

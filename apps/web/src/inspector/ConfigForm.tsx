@@ -8,6 +8,7 @@ import type { NodeManifest } from "../api/types";
 import { routeEdgeChanges } from "../canvas/connect";
 import { useEditor } from "../editor/store";
 import type { IRNode, IRResource } from "../ir/model";
+import { KeyValuesField } from "./ActionFields";
 import { JsonSchemaField } from "./JsonSchemaField";
 import { SecretRefField } from "./SecretRefField";
 import { SubgraphField } from "./SubgraphField";
@@ -15,7 +16,7 @@ import { diffToMergePatch, uiSchemaFromFormats } from "./schema";
 import { waitUi } from "./wait";
 import { WIDGETS } from "./widgets";
 
-const FIELDS = { json_schema: JsonSchemaField, subgraph: SubgraphField, secret_ref: SecretRefField };
+const FIELDS = { json_schema: JsonSchemaField, subgraph: SubgraphField, secret_ref: SecretRefField, key_values: KeyValuesField };
 
 /** `readonly`: a viewer sees the settings but cannot change them (the form used to accept edits the server refused). */
 export function ConfigForm({ element, manifest, isResource, readonly = false }: {
@@ -38,7 +39,7 @@ export function ConfigForm({ element, manifest, isResource, readonly = false }: 
   return (
     <Form
       schema={schema} uiSchema={uiSchema} formData={config} validator={validator} widgets={WIDGETS} fields={FIELDS}
-      formContext={{ timezone: typeof config.timezone === "string" ? config.timezone : undefined }}
+      formContext={{ timezone: typeof config.timezone === "string" ? config.timezone : undefined, nodeType: manifest.type }}
       templates={{ ButtonTemplates: BUTTON_TEMPLATES }}
       liveValidate showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`} readonly={readonly}
       onChange={(e) => {

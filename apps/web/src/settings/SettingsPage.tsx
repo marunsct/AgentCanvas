@@ -28,6 +28,7 @@ import { ProjectSettings } from "./ProjectSettings";
 import { ProjectSpending } from "./ProjectSpending";
 import { SandboxSettings } from "./SandboxSettings";
 import { SecretsSettings } from "./SecretsSettings";
+import { ActionConnections } from "./ActionConnections";
 import { ServerSettings } from "./ServerSettings";
 import { SpendingCaps } from "./SpendingCaps";
 import { SpendingSettings } from "./SpendingSettings";
@@ -44,6 +45,7 @@ export const SECTIONS: Section[] = [
   { id: "models", group: "Project", label: "Models", render: () => <><ModelSettings /><ModelDefaults /></> },
   { id: "copilot", group: "Project", label: "Copilot", render: () => <CopilotSettings /> },
   { id: "secrets", group: "Project", label: "Secrets", render: () => <SecretsSettings /> },
+  { id: "action-connections", group: "Project", label: "Connections", render: () => <ActionConnections /> },
   { id: "sandbox", group: "Project", label: "Sandbox", render: () => <SandboxSettings /> },
   { id: "knowledge", group: "Project", label: "Knowledge", render: () => <KnowledgeSettings /> },
   { id: "observability", group: "Project", label: "Observability", render: () => <TraceExportSettings /> },
