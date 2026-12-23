@@ -1,7 +1,7 @@
 {
   "id": "slack",
   "title": "Slack",
-  "description": "Post messages, look people up and react to new messages in channels.",
+  "description": "Post and read messages, react to them, list channels, look people up, and react to new messages in channels.",
   "category": "Communication",
   "icon": "message-square",
   "docs": "https://api.slack.com/methods",
@@ -67,6 +67,51 @@
       "items_path": "channels",
       "paginate": {"style": "cursor", "cursor_path": "response_metadata.next_cursor", "cursor_param": "cursor", "max_pages": 10},
       "output": {"fields": ["id", "name", "is_private", "num_members"]}
+    },
+    {
+      "name": "read_messages",
+      "title": "Read a channel's messages",
+      "description": "A channel's latest messages, newest first (up to 100), optionally only those after a time (a message ts).",
+      "effect": "read",
+      "scopes": ["channels:history"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {"type": "string", "minLength": 1, "maxLength": 100, "description": "channel ID"},
+          "oldest": {"type": "string", "pattern": "^[0-9]{1,12}(\\.[0-9]{1,6})?$", "description": "only messages after this ts"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        },
+        "required": ["channel"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/conversations.history",
+        "query": {"channel": "{{ args.channel }}", "oldest": "{{ args.oldest }}", "limit": "{{ args.limit }}"}
+      },
+      "output": {"path": "messages", "fields": ["ts", "user", "text", "thread_ts", "reply_count"]}
+    },
+    {
+      "name": "add_reaction",
+      "title": "React to a message",
+      "description": "Add an emoji reaction (its name without colons, e.g. white_check_mark) to a message.",
+      "effect": "write",
+      "scopes": ["reactions:write"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {"type": "string", "minLength": 1, "maxLength": 100, "description": "channel ID"},
+          "timestamp": {"type": "string", "pattern": "^[0-9]{1,12}\\.[0-9]{1,6}$", "description": "the message's ts"},
+          "name": {"type": "string", "pattern": "^[a-z0-9_+'-]{1,100}$"}
+        },
+        "required": ["channel", "timestamp", "name"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/reactions.add",
+        "body": {"channel": "{{ args.channel }}", "timestamp": "{{ args.timestamp }}", "name": "{{ args.name }}"}
+      }
     },
     {
       "name": "find_user_by_email",
