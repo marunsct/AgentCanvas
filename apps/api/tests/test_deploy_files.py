@@ -288,6 +288,15 @@ def test_the_api_reads_every_setting_of_the_env_file_and_the_sandbox_none(name, 
         assert services["api"]["environment"]["POSTGRES_PASSWORD"] == ""  # the owner's password is not the API's
 
 
+@pytest.mark.parametrize("name", ["compose.prod.yml", "compose.local.yml"])
+def test_the_sandbox_health_check_holds_no_token_for_workspace_code_to_read(name):
+    """L1: a health check runs in the container as the user workspace code runs as, with the container's environment:
+    the code could read AGENTCANVAS_SANDBOX_TOKEN from the check's /proc/<pid>/environ while it ran."""
+    test = compose(name)["services"]["sandbox"]["healthcheck"]["test"]
+    assert test[:4] == ["CMD", "env", "-i", "/app/.venv/bin/python"], test
+    assert "8090/healthz" in test[-1]
+
+
 def test_the_production_api_runs_locked_down_and_the_web_port_stays_on_this_host():
     prod = compose("compose.prod.yml")["services"]
     for name in ["api", "migrate"]:
