@@ -48,11 +48,34 @@ docker-matura: ## the app in Docker, signing in through a Matura on this compute
 docker-matura-down: ## stop it (your data stays)
 	$(MATURA_COMPOSE) down
 
+docker-matura-backup: ## back up the Docker app with Matura into backups/ (as make backup, BACKUP= too)
+	@mkdir -p backups
+	COMPOSE="$(MATURA_COMPOSE)" infra/scripts/backup.sh "$(or $(BACKUP),backups/agentcanvas-matura-$(STAMP).dump)"
+
+docker-matura-restore: ## replace its data with a backup: make docker-matura-restore DUMP=backups/<name>.dump
+	@test -n "$(DUMP)" || { echo "usage: make docker-matura-restore DUMP=backups/<name>.dump"; exit 1; }
+	COMPOSE="$(MATURA_COMPOSE)" infra/scripts/restore.sh "$(DUMP)"
+
 docker-down: ## stop the Docker app (your data stays; add -v to the compose command to delete it)
 	docker compose -f infra/compose.local.yml down
 
 docker-logs: ## follow the Docker app's logs
 	docker compose -f infra/compose.local.yml logs -f
+
+LOCAL_COMPOSE = docker compose -f infra/compose.local.yml $(if $(wildcard infra/.env.local),--env-file infra/.env.local)
+STAMP = $(shell date -u +%Y%m%dT%H%M%SZ)
+backup:     ## back up the Docker app (database, workspaces, a manifest) into backups/; BACKUP=backups/<name>.dump to choose
+	@mkdir -p backups
+	COMPOSE="$(LOCAL_COMPOSE)" infra/scripts/backup.sh "$(or $(BACKUP),backups/agentcanvas-$(STAMP).dump)"
+
+restore:    ## replace the Docker app's data with a backup: make restore DUMP=backups/<name>.dump
+	@test -n "$(DUMP)" || { echo "usage: make restore DUMP=backups/<name>.dump (make backup writes them)"; exit 1; }
+	COMPOSE="$(LOCAL_COMPOSE)" infra/scripts/restore.sh "$(DUMP)"
+
+docker-dumps: ## copy the dumps taken before each start's migrations (the predump service) into backups/ and list them
+	@mkdir -p backups
+	$(LOCAL_COMPOSE) run --rm --no-deps -T --entrypoint tar predump -C /backups -cf - . | tar -C backups -xf -
+	@ls -l backups/pre-migrate-*.dump 2>/dev/null || echo "none yet: one is taken each time the app starts on a database it already set up"
 
 test: test-api test-web  ## all unit/integration tests
 

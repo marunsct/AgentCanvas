@@ -17,6 +17,9 @@ apps/api/.e2e/
 # no trailing slash: a symlink to another checkout's framework environments is ignored too
 apps/api/.frameworks
 
+# make backup, make docker-dumps
+backups/
+
 # filled-in production / local settings
 infra/.env.prod
 infra/.env.local

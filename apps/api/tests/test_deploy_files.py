@@ -3,6 +3,7 @@ helm is installed) and the compose files read as YAML. Static checks only: nothi
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -319,9 +320,71 @@ def test_backups_hold_the_workspaces_and_a_restore_creates_the_api_role_before_t
     assert "pg_dump" in backup and "tar -C /data/workspaces -czf -" in backup
     assert "--no-owner" not in backup  # the owners of the API's own tables come back with the data
     role, data = restore.index("agentcanvas.db.app_role"), restore.index("pg_restore")
-    assert role < data < restore.index("tar -xzf - -C /data/workspaces") < restore.index("up -d --wait migrate api")
+    assert role < data < restore.index("tar -xzf - -C /data/workspaces") < restore.index("up -d --wait $migrate api")
     for key in ["AGENTCANVAS_SECRET_KEY", "AGENTCANVAS_KMS_KEY", "LANGGRAPH_AES_KEY"]:
         assert key in backup and f"`{key}`" in (ROOT / "docs" / "user-guide" / "deploy.md").read_text(), key
+
+
+FAKE_COMPOSE = """#!/bin/sh
+# docker compose, as far as backup.sh and restore.sh use it: every call is written down
+echo "$*" >> "$CALLS"
+case "$*" in
+  "config --services") printf '%s\\n' $SERVICES ;;
+  *pg_dump*) printf 'PGDMP the database' ;;
+  *alembic_version*) printf 'c5e1a9b3d7f4\\r\\n' ;;
+  *"tar -C /data/workspaces -czf -"*) printf 'the workspaces' ;;
+  *importlib.metadata*) echo 0.32.3 ;;
+  *pg_restore*) cat > "$CALLS.restored" ;;
+esac
+"""
+
+
+def _sh(script: Path, *args: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["sh", str(script), *map(str, args)], env=env, capture_output=True, text=True, check=False)
+
+
+def _backup_tools(tmp_path: Path, services: str) -> tuple[dict[str, str], Path]:
+    fake = tmp_path / "compose"
+    fake.write_text(FAKE_COMPOSE)
+    fake.chmod(0o755)
+    calls = tmp_path / "calls"
+    return {**os.environ, "COMPOSE": str(fake), "CALLS": str(calls), "SERVICES": services}, calls
+
+
+@pytest.mark.parametrize(("services", "tools"), [("postgres migrate api web", "migrate"), ("postgres api web", "api")])
+def test_a_backup_of_any_compose_stack_writes_a_manifest_that_the_restore_checks(tmp_path, services, tools):
+    """backup.sh knew only compose prod: the Docker app (make backup) has no `migrate` service to mount the
+    workspaces, and no API role to create. The manifest says what the backup is and lets the restore refuse a
+    damaged file before it drops the database."""
+    scripts = ROOT / "infra" / "scripts"
+    env, calls = _backup_tools(tmp_path, services)
+    dump = tmp_path / "out" / "nightly.dump"
+    dump.parent.mkdir()
+    done = _sh(scripts / "backup.sh", dump, env=env)
+    assert done.returncode == 0, done.stderr
+    manifest = json.loads((tmp_path / "out" / "nightly.manifest.json").read_text())
+    assert manifest["version"] == "0.32.3" and manifest["alembic_revision"] == "c5e1a9b3d7f4"
+    archive = tmp_path / "out" / "nightly.workspaces.tar.gz"
+    assert archive.read_text() == "the workspaces"
+    for f in (dump, archive):
+        entry = manifest["files"][f.name]
+        assert entry == {"bytes": f.stat().st_size, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+    assert f"run --rm --no-deps -T {tools} tar -C /data/workspaces -czf -" in calls.read_text()
+
+    calls.unlink()
+    done = _sh(scripts / "restore.sh", dump, env=env)
+    assert done.returncode == 0, done.stderr
+    assert "release 0.32.3" in done.stdout and "database revision c5e1a9b3d7f4" in done.stdout
+    made = calls.read_text().splitlines()
+    assert ("run --rm --no-deps -T migrate python -m agentcanvas.db.app_role" in made) == (tools == "migrate")
+    assert made[-1] == ("up -d --wait migrate api web" if tools == "migrate" else "up -d --wait api web")
+    assert (tmp_path / "calls.restored").read_text() == "PGDMP the database"
+
+    calls.unlink()
+    dump.write_bytes(b"PGDMP a damaged copy")
+    done = _sh(scripts / "restore.sh", dump, env=env)
+    assert done.returncode == 1 and "does not match its sha256" in done.stderr
+    assert not calls.exists()  # refused before it stopped anything
 
 
 def test_the_alerts_watch_series_the_api_exports_and_link_to_runbooks_that_exist():

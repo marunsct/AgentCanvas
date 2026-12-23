@@ -23,6 +23,7 @@ services:
       AGENTCANVAS_ENV: dev
     depends_on:
       postgres: { condition: service_healthy }
+      predump: { condition: service_completed_successfully }   # compose.local.yml: a dump before migrating
     restart: "no"
 
   sandbox:
