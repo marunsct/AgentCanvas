@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import random
 import secrets
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any, Literal
@@ -38,7 +39,7 @@ from agentcanvas import observability
 from agentcanvas.db import rls
 from agentcanvas.db.models import Deployment, EventDedup, Project, Trigger, WorkflowRow, WorkflowVersion
 from agentcanvas.db.repositories import ScopeRepo
-from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unauthorized
+from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound, Unauthorized, Unavailable
 from agentcanvas.expr import render_template
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
@@ -345,6 +346,16 @@ class TriggerService:
 
 
 # ------------------------------------------------------------------------------------------- scheduler ----
+FIRE_CONCURRENCY = 8  # cron starts at once per replica
+
+
+def _passing(exc: BaseException) -> bool:
+    """A start that may work if tried again soon: the server is restarting (Unavailable), or an error that is not
+    the product refusing the run (the database or the network failed). A refusal (the deployment is unpublished,
+    the workflow breaks a rule, a spending cap) stays one, and its minute is not retried."""
+    return isinstance(exc, Unavailable) or not isinstance(exc, DomainError)
+
+
 def _rule(trig: Trigger) -> str:
     return f"{trig.config['schedule']} {trig.config.get('timezone') or 'UTC'}"
 
@@ -352,8 +363,12 @@ def _rule(trig: Trigger) -> str:
 class CronScheduler:
     """Fires due cron triggers once per minute, across replicas (see module docstring)."""
 
-    def __init__(self, db: Any, runner: Any, keyring: Keyring, tick_s: float = 15.0, catchup_s: int = 3600):
+    def __init__(
+        self, db: Any, runner: Any, keyring: Keyring, tick_s: float = 15.0, catchup_s: int = 3600,
+        jitter_s: float = 0.0,
+    ):  # fmt: skip
         self.db, self.runner, self.keyring, self.tick_s, self.catchup_s = db, runner, keyring, tick_s, catchup_s
+        self.jitter_s = jitter_s  # each due start waits up to this long, so a busy minute does not start all at once
         self._task: asyncio.Task | None = None
         # trigger -> (schedule and zone, the last minute this replica looked at): a tick checks the minutes since
         self._seen: dict[str, tuple[str, datetime]] = {}
@@ -398,36 +413,86 @@ class CronScheduler:
         return None
 
     async def tick(self, now: datetime) -> list[str]:
-        """Start the runs due at `now`; returns their run ids."""
-        started = []
+        """Start the runs due at `now` (up to `FIRE_CONCURRENCY` at once); returns their run ids."""
+        due: list[tuple[Trigger, datetime]] = []
         async with self.db.sessionmaker() as s:
             rows = (await s.scalars(select(Trigger).where(Trigger.kind == "cron", Trigger.enabled))).all()
-            self._seen = {t.id: self._seen[t.id] for t in rows if t.id in self._seen}  # deleted ones are dropped
-            svc = TriggerService(s, self.keyring)
-            for trig in rows:
-                try:  # one schedule that no longer parses must not stop every other trigger
-                    due = self._due(trig, now)
-                except Exception as exc:  # noqa: BLE001 - also a missing or non-text schedule or time zone
-                    log.warning("cron.bad_schedule", trigger=trig.id, error=str(exc))
-                    continue
-                minute = due.strftime(MINUTE) if due else None
-                claimed = minute is not None and await self._claim(s, trig.id, minute)
+        self._seen = {t.id: self._seen[t.id] for t in rows if t.id in self._seen}  # deleted ones are dropped
+        for trig in rows:
+            try:  # one schedule that no longer parses must not stop every other trigger
+                minute = self._due(trig, now)
+            except Exception as exc:  # noqa: BLE001 - also a missing or non-text schedule or time zone
+                log.warning("cron.bad_schedule", trigger=trig.id, error=str(exc))
+                continue
+            if minute is None:
+                self._seen[trig.id] = (_rule(trig), now.replace(second=0, microsecond=0))
+            else:
+                due.append((trig, minute))
+        # one at a time, a schedule whose start is slow (a cold framework worker, a busy database) held back every
+        # other trigger due that minute
+        gate = asyncio.Semaphore(FIRE_CONCURRENCY)
+        fired = await asyncio.gather(
+            *(self._fire(trig, minute, now, gate) for trig, minute in due), return_exceptions=True
+        )
+        for (trig, _), outcome in zip(due, fired, strict=True):
+            if isinstance(outcome, Exception):  # its minute was not claimed (the claim failed): the next tick tries
+                log.warning("cron.claim_failed", trigger=trig.id, error=str(outcome) or type(outcome).__name__)
+        return [run_id for run_id in fired if isinstance(run_id, str)]
+
+    async def _fire(self, trig: Trigger, due: datetime, now: datetime, gate: asyncio.Semaphore) -> str | None:
+        """Claim the trigger's minute and start its run; the run's id, or None when another replica claimed it or the
+        start failed. A start that failed for a passing reason (this server is restarting, the database did not
+        answer) gives the minute back, so the next tick (here or on another replica) catches it up."""
+        async with gate:
+            if self.jitter_s:
+                await asyncio.sleep(random.uniform(0, self.jitter_s))
+            minute, previous, seen = due.strftime(MINUTE), trig.last_fired, self._seen.get(trig.id)
+            async with self.db.sessionmaker() as s:
+                claimed = await self._claim(s, trig.id, minute)
                 self._seen[trig.id] = (_rule(trig), now.replace(second=0, microsecond=0))
                 if not claimed:
-                    continue
+                    return None
                 try:
-                    wf, kw = await svc.target(trig)
+                    wf, kw = await TriggerService(s, self.keyring).target(trig)
                     h = await self.runner.start(  # the schedule's input is a builder's: any of the project's files
                         wf, input=dict(trig.config.get("input") or {}), origin="trigger", project_files=True, **kw
                     )
-                    started.append(h.run_id)
-                    log.info("cron.fired", trigger=trig.id, run=h.run_id, minute=minute)
-                    outcome: dict[str, Any] = {"last_run_id": h.run_id, "last_error": None, "failures": 0}
+                except asyncio.CancelledError:  # stopped between the claim and the start (a shutdown)
+                    await asyncio.shield(self._release(trig.id, minute, previous, seen))
+                    raise
                 except Exception as exc:  # noqa: BLE001
-                    log.warning("cron.failed", trigger=trig.id, error=str(exc))
-                    outcome = {"last_error": str(exc)[:500] or type(exc).__name__, "failures": Trigger.failures + 1}
-                await self._outcome(trig.id, outcome)
-        return started
+                    passing = _passing(exc)
+                    log.warning("cron.failed", trigger=trig.id, error=str(exc), retried=passing)
+                    if passing:
+                        await self._release(trig.id, minute, previous, seen)
+                    outcome: dict[str, Any] = {
+                        "last_error": str(exc)[:500] or type(exc).__name__, "failures": Trigger.failures + 1,
+                    }  # fmt: skip
+                    await self._outcome(trig.id, outcome)
+                    return None
+        log.info("cron.fired", trigger=trig.id, run=h.run_id, minute=minute)
+        await self._outcome(trig.id, {"last_run_id": h.run_id, "last_error": None, "failures": 0})
+        return h.run_id
+
+    async def _release(
+        self, trigger_id: str, minute: str, previous: str | None, seen: tuple[str, datetime] | None
+    ) -> None:
+        """Give a claimed minute back (only if no later one was claimed meanwhile), and let this replica look at it
+        again. Its own session: the firing's may hold a failed transaction."""
+        if seen is None:
+            self._seen.pop(trigger_id, None)
+        else:
+            self._seen[trigger_id] = seen
+        try:
+            async with self.db.sessionmaker() as s:
+                await s.execute(
+                    update(Trigger)
+                    .where(Trigger.id == trigger_id, Trigger.last_fired == minute)
+                    .values(last_fired=previous)
+                )
+                await s.commit()
+        except Exception:  # the minute stays claimed: lost, as before, but said
+            log.warning("cron.release_failed", trigger=trigger_id, minute=minute, exc_info=True)
 
     async def _outcome(self, trigger_id: str, values: dict[str, Any]) -> None:
         """Keep how the trigger's last start went, for the trigger list: a schedule that keeps failing is seen, not

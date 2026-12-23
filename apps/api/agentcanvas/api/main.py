@@ -300,7 +300,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await SESSIONS.end("run", h.run_id)
 
                 runner.finish_hooks.append(stop_connectors)
-            app.state.cron = CronScheduler(db, runner, app.state.keyring, catchup_s=settings.cron_catchup_s)
+            app.state.cron = CronScheduler(
+                db,
+                runner,
+                app.state.keyring,
+                catchup_s=settings.cron_catchup_s,
+                jitter_s=0.0 if settings.env == "test" else 2.0,
+            )
             app.state.ratelimit = RateLimiter(db)
             app.state.retention = RetentionJob(
                 db, runner, settings.retention_days, settings.retention_interval_s,
