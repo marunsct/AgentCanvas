@@ -34,8 +34,11 @@ import { projectRole, useCan, useMe } from "../api/session";
 import { type DockTab, useUi } from "./ui";
 import { SIMPLE_DOCK, SIMPLE_TABS } from "./simple";
 import { PersonMenu } from "../app/AppShell";
+import { TabList, TabPanel } from "./Tabs";
 
 type Tab = "inspect" | "copilot" | "run" | "tests" | "versions" | "code";
+const SIDE_TABS: Record<Tab, string> = { inspect: "Inspector", copilot: "Copilot", run: "Run", tests: "Tests", versions: "Versions", code: "Code" };
+const DOCK_TABS: Record<DockTab, string> = { problems: "Problems", timeline: "Timeline", explain: "Explain", runs: "History" };
 
 /** The topbar's save state: "Saving…", "Saved", "Not saved — retrying" while the server cannot be reached, or "Not
  * saved" with the reason after the server refused an edit. */
@@ -201,34 +204,32 @@ export function EditorPage() {
         </ReactFlowProvider>
       </main>
       <aside className="side">
-        <nav className="tabs" role="tablist">
-          {(["inspect", "copilot", "run", "tests", "versions", "code"] as Tab[]).filter((t) => !simple || SIMPLE_TABS.has(t)).map((t) => (
-            <button type="button" role="tab" key={t} aria-selected={tab === t} className={tab === t ? "active" : ""}
-              onClick={() => setTab(t)}>{{ inspect: "Inspector", copilot: "Copilot", run: "Run", tests: "Tests", versions: "Versions", code: "Code" }[t]}</button>
-          ))}
-        </nav>
-        <ErrorBoundary key={tab} label="This panel">
-          {tab === "inspect" && <Inspector />}
-          {tab === "copilot" && <CopilotPanel />}
-          {tab === "run" && <RunPanel />}
-          {tab === "tests" && <TestsPanel />}
-          {tab === "versions" && <VersionsPanel />}
-          {tab === "code" && <CodePanel />}
-        </ErrorBoundary>
+        <TabList prefix="side" label="Panels" value={tab} onChange={setTab}
+          tabs={(["inspect", "copilot", "run", "tests", "versions", "code"] as Tab[]).filter((t) => !simple || SIMPLE_TABS.has(t))
+            .map((t) => ({ id: t, label: SIDE_TABS[t] }))} />
+        <TabPanel prefix="side" id={tab} className="tab-panel">
+          <ErrorBoundary key={tab} label="This panel">
+            {tab === "inspect" && <Inspector />}
+            {tab === "copilot" && <CopilotPanel />}
+            {tab === "run" && <RunPanel />}
+            {tab === "tests" && <TestsPanel />}
+            {tab === "versions" && <VersionsPanel />}
+            {tab === "code" && <CodePanel />}
+          </ErrorBoundary>
+        </TabPanel>
       </aside>
       <footer className="dock">
-        <nav className="tabs dock-tabs" role="tablist">
-          {(["problems", "timeline", "explain", "runs"] as DockTab[]).filter((t) => !simple || SIMPLE_DOCK.has(t)).map((t) => (
-            <button type="button" role="tab" key={t} aria-selected={dock === t} className={dock === t ? "active" : ""}
-              onClick={() => setDock(t)}>{{ problems: "Problems", timeline: "Timeline", explain: "Explain", runs: "History" }[t]}</button>
-          ))}
-        </nav>
-        <ErrorBoundary key={dock} label="This panel">
-          {dock === "problems" && <ProblemsPanel />}
-          {dock === "timeline" && <Timeline />}
-          {dock === "explain" && <ExplainView />}
-          {dock === "runs" && <RunHistory />}
-        </ErrorBoundary>
+        <TabList prefix="dock" label="Run details" className="tabs dock-tabs" value={dock} onChange={setDock}
+          tabs={(["problems", "timeline", "explain", "runs"] as DockTab[]).filter((t) => !simple || SIMPLE_DOCK.has(t))
+            .map((t) => ({ id: t, label: DOCK_TABS[t] }))} />
+        <TabPanel prefix="dock" id={dock} className="tab-panel">
+          <ErrorBoundary key={dock} label="This panel">
+            {dock === "problems" && <ProblemsPanel />}
+            {dock === "timeline" && <Timeline />}
+            {dock === "explain" && <ExplainView />}
+            {dock === "runs" && <RunHistory />}
+          </ErrorBoundary>
+        </TabPanel>
       </footer>
       <CommandPalette onRun={() => setTab("run")} onCopilot={() => setTab("copilot")} />
       <Tutor />

@@ -338,6 +338,11 @@ html { overflow-x: clip; }
 .stage { grid-area: stage; position: relative; min-width: 0; }
 .side { grid-area: side; border-left: 1px solid var(--border); background: var(--panel); overflow: auto; display: flex; flex-direction: column; }
 .side > :not(.tabs) { flex: 1 0 auto; }
+/* a tab's panel (role=tabpanel) passes the side's and the dock's column layout through to what it shows */
+.side > .tab-panel, .dock > .tab-panel { display: flex; flex-direction: column; min-height: 0; }
+.side > .tab-panel > * { flex: 1 0 auto; }
+.side > .tab-panel:has(> .copilot) { flex: 1 1 0; }
+.dock > .tab-panel { flex: 1; }
 .dock { grid-area: dock; border-top: 1px solid var(--border); background: var(--panel); overflow: auto; display: flex; flex-direction: column; min-height: 0; }
 .toast {
   position: fixed; top: calc(var(--topbar-h) + 10px); left: 50%; transform: translateX(-50%); z-index: 60; padding: 10px 16px;
@@ -571,7 +576,8 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .code-view .changed { background: color-mix(in srgb, #16a34a 25%, transparent); }
 .mode-toggle button { flex: 1; padding: 4px; font-size: 12px; }
 .mode-toggle button.active { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-.dock > .problems, .dock > .timeline, .dock > .explain, .dock > .pad { flex: 1; min-height: 0; overflow: auto; }
+.dock > .problems, .dock > .timeline, .dock > .explain, .dock > .pad,
+.dock > .tab-panel > .problems, .dock > .tab-panel > .timeline, .dock > .tab-panel > .explain, .dock > .tab-panel > .pad { flex: 1; min-height: 0; overflow: auto; }
 .wired ol { margin: 4px 0 8px; padding-left: 20px; }
 .wired li { display: flex; gap: 6px; align-items: center; }
 .wired li code { flex: 1; }
@@ -767,7 +773,7 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 
 /* ---------- Copilot ---------- */
 .copilot { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; padding: 12px 14px 14px; }
-.side > .copilot { flex: 1 1 0; min-height: 0; }
+.side > .copilot, .side > .tab-panel > .copilot { flex: 1 1 0; min-height: 0; }
 .copilot-head { align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .copilot-title { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; }
 .copilot-mark {
