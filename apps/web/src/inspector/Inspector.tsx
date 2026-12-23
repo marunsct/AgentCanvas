@@ -9,6 +9,7 @@ import { findElement, isResource, type IRNode, type IRResource, nameProblem } fr
 import { ConfigForm } from "./ConfigForm";
 import { MockPanel, PinPanel } from "./DebugAids";
 import { ConnectPanel } from "./ConnectPanel";
+import { BusinessAppPanel } from "./ConnectorFields";
 import { McpBrowser } from "./McpBrowser";
 import { ScriptPanel } from "./ScriptPanel";
 import { PoliciesEditor } from "./PoliciesEditor";
@@ -95,6 +96,7 @@ export function Inspector() {
       {res && el.type === "mcp.server" && (el.config as { oauth?: unknown } | undefined)?.oauth != null && <ConnectPanel resource={el} />}
       {res && el.type === "mcp.server" && <McpBrowser resource={el} />}
       {!res && el.type === "core.script" && <ScriptPanel node={el} />}
+      {(el.type === "connector.app" || el.type === "connector.action") && <BusinessAppPanel element={el} key={`app-${el.id}`} />}
       {m && <ConfigForm element={el} manifest={m} isResource={res} readonly={!canBuild} />}
       {m && <WiredPorts element={el} manifest={m} />}
       {!res && canBuild && (

@@ -10,6 +10,7 @@ import { categoryRank, firstSentence } from "../help/glossary";
 import { paletteTypes } from "../editor/simple";
 import { useUi } from "../editor/ui";
 import { onActivate } from "./keys";
+import { useBusinessConnectors } from "../settings/businessConnectors";
 
 /** The gallery marks connectors whose program the sandbox's browser image comes with (the hosted edition allows
  *  only those). Not in the generated types yet. */
@@ -68,6 +69,15 @@ export function Palette() {
   }, [connectors.data, q]);
   const connectorPreset = (c: McpConnector): Preset => ({ name: c.id.replace(/[^a-z0-9_]/gi, "_"), config: c.config });
 
+  // business apps the organisation switched on: each one a Business app block with the app chosen (COMP-3)
+  const business = useBusinessConnectors();
+  const appItems = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (business.data?.connectors ?? []).filter((c) => c.org.enabled).filter(
+      (c) => !needle || `${c.title} ${c.category} ${c.description} business app`.toLowerCase().includes(needle),
+    );
+  }, [business.data, q]);
+
   return (
     <aside className="palette" aria-label="Block palette">
       <input className="search" placeholder="Search blocks…" value={q} onChange={(e) => setQ(e.target.value)}
@@ -98,6 +108,31 @@ export function Palette() {
               <small id={`palette-blurb-ws-${i.key}`}>{i.hint}</small>
             </div>
           ))}
+        </section>
+      )}
+      {appItems.length > 0 && (
+        <section data-testid="palette-business-apps">
+          <h4>Business apps</h4>
+          {appItems.map((c) => {
+            const preset: Preset = { name: c.id, config: { connector: c.id } };
+            return (
+              <div
+                key={c.id} className="palette-item kind-resource" draggable title={c.description} data-testid={`palette-app-${c.id}`}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(DND_MIME, `connector.app\n${JSON.stringify(preset)}`);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                onDoubleClick={() => addElement("connector.app", undefined, preset)}
+              >
+                <b role="button" tabIndex={0} aria-describedby={`palette-blurb-app-${c.id}`}
+                  onKeyDown={onActivate(() => addElement("connector.app", undefined, preset))}>
+                  {c.title}<span className="visually-hidden"> business app</span></b>
+                <small className="blurb" id={`palette-blurb-app-${c.id}`}>
+                  {firstSentence(c.description)} · plug into an agent's tools{c.connection.you === "active" ? "" : " · connect your account in Settings"}
+                </small>
+              </div>
+            );
+          })}
         </section>
       )}
       {!simple && connectorItems.length > 0 && (
