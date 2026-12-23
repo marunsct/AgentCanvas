@@ -72,6 +72,8 @@ Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer
   exports.
 - Generators refuse workflows with errors.
 - The Framework picker groups frameworks by who runs the flow.
+- CrewAI, Google ADK and Mastra exports warn in Problems (P009) about a model they cannot reach over the OpenAI API,
+  and are no longer stopped by a backup model they leave out anyway.
 
 #### Performance
 - Faster pages and sign-in: the version and workflow lists, and reading a run, no longer load workflow documents,

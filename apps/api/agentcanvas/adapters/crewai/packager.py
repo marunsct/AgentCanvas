@@ -330,7 +330,7 @@ def package(
     refuse_plain_secrets(wf)
     pkg = package_name(wf.name)
     root = f"{pkg.replace('_', '-')}-crewai"
-    models = model_specs(wf)
+    models = model_specs(wf, backups=False)  # backup models are not exported for CrewAI flows (see the README)
     for m in models.values():
         m.pop("fallbacks", None)  # not exported for CrewAI flows (see the README)
     tools = {r.name: r.config["import_path"] for r in wf.resources if r.type == "tool.python"}

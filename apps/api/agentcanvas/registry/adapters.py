@@ -122,9 +122,10 @@ def portability(wf: Any, adapters: list[AdapterManifest] | None = None) -> list[
 
 # ------------------------------------------------------------------ what an export keeps (2026-12-23 review) ----
 # Frameworks whose exports reach every model over the OpenAI API (`designs.OPENAI_URLS`, `model_specs`)
-OPENAI_API_EXPORTS = frozenset(
-    {"openai_agents", "pydantic_ai", "agno", "microsoft_agent_framework", "strands", "llamaindex"}
-)
+OPENAI_API_EXPORTS = frozenset({
+    "openai_agents", "pydantic_ai", "agno", "microsoft_agent_framework", "strands", "llamaindex",
+    "crewai", "google_adk", "mastra",  # their flows build every model as `openai/<model>` at the block's address
+})  # fmt: skip
 KEEPS_BACKUP_MODELS = frozenset({"langchain", "openai_agents"})  # an export tries a model block's backups
 KEEPS_MODEL_TIMEOUT = frozenset({"langchain", "openai_agents", "pydantic_ai", "agno", "strands", "llamaindex"})
 

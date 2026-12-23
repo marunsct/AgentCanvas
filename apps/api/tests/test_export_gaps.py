@@ -71,7 +71,20 @@ def test_a_model_the_openai_api_cannot_reach_stops_the_export_instead_of_pointin
     assert "http://proxy:4000/v1" in _host(zipped) and "localhost:8000" not in _host(zipped)
 
     assert "P009" not in _codes(_wf("langchain", {"model": "bedrock_converse:anthropic.claude-sonnet"}))
-    assert "P009" not in _codes(_wf("crewai", {"model": "bedrock_converse:anthropic.claude-sonnet"}))  # LiteLLM
+
+
+@pytest.mark.parametrize("framework", ["crewai", "google_adk", "mastra"])
+def test_flows_that_reach_models_over_the_openai_api_warn_before_the_export_stops_and_ignore_dropped_backups(framework):
+    """Their flows build every model as `openai/<model>` at the block's address: a Bedrock model stopped the export
+    (P009) with no warning beforehand, and so did a Bedrock *backup*, which these exports leave out anyway (P011)."""
+    bedrock = {"model": "bedrock_converse:anthropic.claude-sonnet", "region": "us-east-1"}
+    assert "P009" in _codes(_wf(framework, bedrock))
+    with pytest.raises(InvalidInput, match="P009"):
+        framework_adapter(framework).package(_wf(framework, bedrock))
+    backup = _wf(framework, {"model": "openai:gpt-5.5", "fallbacks": ["bedrock_converse:anthropic.claude-sonnet"]})
+    codes = _codes(backup)
+    assert "P009" not in codes and any("backup models" in m for m in codes["P011"])
+    framework_adapter(framework).package(backup)  # exports, without its backups
 
 
 @pytest.mark.parametrize("framework", ["pydantic_ai", "strands", "openai_agents", "crewai"])
@@ -109,7 +122,7 @@ def test_what_an_export_leaves_out_is_a_warning_and_the_time_limit_is_kept_where
     for framework in ("pydantic_ai", "agno", "strands", "llamaindex"):
         _, zipped = framework_adapter(framework).package(_wf(framework, model))
         assert '"timeout": 45.0' in _host(zipped) and 'spec.get("timeout")' in _host(zipped), framework
-    assert adapters.OPENAI_API_EXPORTS - {"openai_agents"} == set(_flow_targets())
+    assert adapters.OPENAI_API_EXPORTS - {"openai_agents", "crewai", "google_adk", "mastra"} == set(_flow_targets())
 
 
 def _flow_targets() -> list[str]:
