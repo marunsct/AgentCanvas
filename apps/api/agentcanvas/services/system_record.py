@@ -73,7 +73,7 @@ DATA_CATEGORIES = (
 )  # fmt: skip
 ONLINE_WINDOW = timedelta(days=30)  # how far back online evaluators' scores are summed up
 HISTORY = 50  # audit entries listed
-HISTORY_ACTIONS = ("publish", "unpublish", "update_system_record")
+HISTORY_ACTIONS = ("publish", "promote", "rollback", "unpublish", "update_system_record")
 GUARDRAIL_ADDONS = ("mw.pii", "mw.rubric", "mw.model_call_limit", "mw.tool_call_limit")
 APPROVAL_STEPS = ("core.approval", "core.human_input")
 REMOTE_AGENTS = ("agent.a2a", "agent.mcp")
@@ -557,6 +557,11 @@ async def _experiments(session: AsyncSession, wf_id: str, version_id: str) -> tu
     return evidence(picked[0]), evidence(picked[1])
 
 
+# what a release request's evidence reuses (services/releases.py)
+changes_between = _changes
+latest_experiments = _experiments
+
+
 async def _evaluation(session: AsyncSession, dep: Deployment, now: datetime) -> tuple[Evaluation, list[str]]:
     """The evidence, and the judge models its online evaluators send runs to."""
     ev = Evaluation()
@@ -640,7 +645,7 @@ async def _history(session: AsyncSession, org_id: str, dep: Deployment) -> list[
     for row, email in (await session.execute(q)).all():
         d = row.detail or {}
         env = d.get("environment") if isinstance(d.get("environment"), str) else None
-        if row.action == "publish" and env not in (None, dep.environment):
+        if row.action in ("publish", "promote") and env not in (None, dep.environment):
             continue
         detail = f"over a failed release gate: {d['gate_override']}" if d.get("gate_override") else ""
         if row.action == "update_system_record" and d.get("risk_class") is not None:

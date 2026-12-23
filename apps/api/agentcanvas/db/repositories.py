@@ -35,6 +35,7 @@ from agentcanvas.db.models import (
     PersonalToken,
     Project,
     ProjectMember,
+    ReleaseRequest,
     Run,
     RunSearch,
     ScimGroup,
@@ -501,6 +502,9 @@ class ScopeRepo:
             ),
             "interrupt": via_thread.join(InterruptTask, InterruptTask.thread_id == Thread.id).where(
                 InterruptTask.id == rid
+            ),
+            "release_request": via_workflow.join(ReleaseRequest, ReleaseRequest.workflow_id == WorkflowRow.id).where(
+                ReleaseRequest.id == rid
             ),
         }[kind]
         found = (await self.s.execute(q)).first()

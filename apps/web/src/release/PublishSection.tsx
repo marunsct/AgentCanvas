@@ -4,12 +4,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, apiFetch } from "../api/client";
-import type { Check, DeploymentOut, OrgSettingsOut, PublishOut } from "../api/generated";
+import type { Check, DeploymentOut, OrgSettingsOut, PublishOut, ReleasePendingOut } from "../api/generated";
 import { can } from "../api/session";
 import { useEditor } from "../editor/store";
+import { ApprovalSection, CheckList } from "./ApprovalSection";
 import { ConnectSection } from "./ConnectSection";
 import { DeploymentKeys } from "./DeploymentKeys";
 import { DeploymentOAuth } from "./DeploymentOAuth";
+import { EnvironmentLadder } from "./EnvironmentLadder";
 import { SystemRecordSection } from "./SystemRecordSection";
 import { confirmDialog, promptDialog } from "../ui/dialog";
 
@@ -19,6 +21,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
   const [key, setKey] = useState<{ deployment: string; key: string } | null>(null);
   const [callbackSecret, setCallbackSecret] = useState<{ deployment: string; secret: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<string | null>(null);
   const org = useQuery({ queryKey: ["org-settings"], queryFn: () => apiFetch<OrgSettingsOut>("/org/settings") });
   const offered = org.data?.offered_environments ?? ["prod"];
   const [env, setEnv] = useState("prod");
@@ -32,11 +35,17 @@ export function PublishSection({ wfId }: { wfId: string }) {
   const publish = useMutation({
     mutationFn: async (override_reason?: string) => {
       await useEditor.getState().flush();
-      return apiFetch<PublishOut>(`/workflows/${wfId}/publish`, { method: "POST", json: { environment: target, override_reason } });
+      return apiFetch<PublishOut | ReleasePendingOut>(`/workflows/${wfId}/publish`, { method: "POST", json: { environment: target, override_reason } });
     },
     onSuccess: (out) => {
       setChecks(out.checklist ?? []);
-      if (out.api_key) setKey({ deployment: out.deployment.id, key: out.api_key });
+      if ("request" in out) {  // the environment's rule asks for approvals: the version is pinned and waits
+        setWaiting(`v${out.request.semver} waits for ${out.request.required_approvals} approval(s) before it goes live in ${out.request.environment}.`);
+        void qc.invalidateQueries({ queryKey: ["release-requests"] });
+      } else {
+        setWaiting(null);
+        if (out.api_key) setKey({ deployment: out.deployment.id, key: out.api_key });
+      }
       refresh();
     },
     onError: (e) => { setChecks(e instanceof ApiError ? (e.problem.checklist as Check[] | undefined) ?? null : null); refresh(); },
@@ -109,14 +118,8 @@ export function PublishSection({ wfId }: { wfId: string }) {
           if (reason?.trim()) publish.mutate(reason.trim());
         }}>Publish anyway…</button>
       )}
-      {checks && (
-        <ul className="checklist small" data-testid="publish-checklist">
-          {checks.map((c) => (
-            <li key={c.name}>{!c.ok ? "❌" : c.name === "model keys" && (c.items ?? []).length > 0 ? "⚠️" : c.name === "system record" && (c.items ?? []).length > 0 ? "ℹ️" : "✅"} <b>{c.name}</b> — {c.detail}
-              {(c.items ?? []).length > 0 && <ul>{(c.items ?? []).map((i) => <li key={i}>{i}</li>)}</ul>}</li>
-          ))}
-        </ul>
-      )}
+      {checks && <CheckList checks={checks} testId="publish-checklist" />}
+      {waiting && <p className="callout small" role="status" data-testid="publish-waiting">{waiting} Approvers see it in their Inbox.</p>}
       {key && (
         <div className="key-box" data-testid="api-key">
           <p className="small"><b>API key</b> (shown once — copy it now):</p>
@@ -133,6 +136,10 @@ export function PublishSection({ wfId }: { wfId: string }) {
           <code className="mono">{callbackSecret.secret}</code>
         </div>
       )}
+      <ApprovalSection wfId={wfId} />
+      <EnvironmentLadder wfId={wfId} deployments={deps.data ?? []}
+        environments={[...offered, ...(deps.data ?? []).map((d) => d.environment).filter((e) => !offered.includes(e))]} />
+      <h4>Deployments</h4>
       <ul className="version-list">
         {(deps.data ?? []).map((d) => (
           <li key={d.id} data-testid={`deployment-${d.environment}`}>

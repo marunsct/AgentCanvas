@@ -7,6 +7,7 @@ import type { OrgSettingsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { EnvironmentRules } from "./EnvironmentRules";
 import { ScimSettings } from "./ScimSettings";
 import { SsoGroups } from "./SsoGroups";
 
@@ -81,6 +82,8 @@ export function OrgSettings() {
             onClick={() => { setEnvs([...envs, newEnv]); setNewEnv(""); }}>Add</button>
         </div>
       )}
+
+      <EnvironmentRules envs={q.data.offered_environments} admin={admin} />
 
       <SsoGroups data={d} admin={admin} />
       <ScimSettings />

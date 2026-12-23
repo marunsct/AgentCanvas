@@ -44,12 +44,12 @@ webhook is added or its secret replaced (**New secret**, or `PATCH` with `"new_s
 |---|---|---|
 | `run.completed` | a run finished successfully (test and evaluation runs are left out) | `run_id`, `thread_id`, `workflow_id`, `status`, `deployment_id`, `version_id`, `trigger_id`, `origin` |
 | `run.failed` | a run ended with an error | as `run.completed` |
-| `deployment.published` | a version was published to an environment | `workflow_id`, `deployment_id`, `version_id`, `environment`, `semver` |
+| `deployment.published` | a version was published to an environment | `workflow_id`, `deployment_id`, `version_id`, `environment`, `semver`, `release_id`, `from_environment`, `request_id` (when it was approved) |
 | `deployment.promoted` | a tested version was promoted to another environment | as `deployment.published` |
 | `deployment.rolled_back` | an environment went back to an earlier version | as `deployment.published` |
 | `deployment.unpublished` | a deployment was unpublished | `workflow_id`, `deployment_id`, `version_id`, `environment` |
-| `release.requested` | someone asked for a release to be approved | the release request's ids |
-| `release.approved` | a release request was approved | the release request's ids |
+| `release.requested` | someone asked for a release to be approved | `release_request_id`, `workflow_id`, `version_id`, `environment`, `action`, `from_environment`, `requested_by` |
+| `release.approved` | a release request was approved, and the version released | as `release.requested`, plus `decided_by` and `deployment_id` |
 | `gate.failed` | a release gate stopped a publish | `workflow_id`, `environment`, `gate_id`, `requested_by` |
 | `approval.requested` | a run waits for a person's approval or answer in the Inbox | `interrupt_id`, `kind`, `thread_id`, `run_id`, `deployment_id` |
 | `approval.decided` | someone decided an Inbox item | `interrupt_id`, `kind`, `thread_id`, `run_id`, `decision`, `decided_by` |

@@ -1116,6 +1116,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .settings-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 22px 20px; box-shadow: var(--shadow-sm); }
 .settings-card > h2 { margin: 0 0 4px; font-size: 17px; }
 .settings-card > h2 + p { margin-top: 0; }
+.settings-subcard { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 8px 12px 10px; margin: 8px 0; display: grid; gap: 6px; }
 .row.wrap { flex-wrap: wrap; }
 .table td.actions { text-align: right; white-space: nowrap; }
 @media (max-width: 760px) {
