@@ -203,6 +203,10 @@ async def callback(
     row, back = await _connections(request).complete(
         session, org_id=user.org_id, user_id=user.id, code=body.code, state=body.state, iss=body.iss
     )
+    if row.resource.startswith("connector:"):  # a business connector may keep something of its own (its hook)
+        from agentcanvas import connectors
+
+        await connectors.after_connect(row)
     note(
         request,
         target=f"server={oauth.host_of(row.resource)}",

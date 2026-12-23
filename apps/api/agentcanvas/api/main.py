@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 from structlog.contextvars import bind_contextvars, clear_contextvars
 
-from agentcanvas import observability, version
+from agentcanvas import connectors, observability, version
 from agentcanvas.adapters import get_adapter, installed_adapters, model_service
 from agentcanvas.adapters.langchain import interop
 from agentcanvas.adapters.langchain.answer_cache import DatabaseAnswerCache
@@ -220,6 +220,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )  # sign-ins to app connectors (G-7); with no address for the web app, a sign-in says so when it starts
             app.state.oauth_tokens = oauth.ConnectionTokens(db, app.state.keyring, public_only=hosted)
             oauth.install(app.state.oauth_tokens)
+            connectors.install(
+                connectors.Runtime(
+                    db, app.state.keyring, app.state.oauth_tokens, public_only=hosted,
+                    timeout=settings.connector_http_timeout_s, enabled=settings.connectors_enabled,
+                )
+            )  # fmt: skip
             nesting.install(settings.secret_key)  # runs' A2A and MCP calls name the run (one org's nested runs)
             # decrypted at startup, reloaded when another instance changed them (each project's secrets_version)
             app.state.secrets = SecretCache(db, lambda: app.state.keyring, app.state.projects.secrets)
@@ -401,6 +407,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     yield
             finally:
                 oauth.install(None)
+                connectors.install(None)
                 nesting.install(None)
                 await app.state.wind_down.begin()  # begun at the signal already, or now
                 # after the drain: runs finishing in it are scored and indexed too, both at once (AFTER_DRAIN_S)

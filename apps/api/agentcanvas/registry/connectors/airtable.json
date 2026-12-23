@@ -1,0 +1,74 @@
+{
+  "id": "airtable",
+  "title": "Airtable",
+  "description": "Read and add records in Airtable bases.",
+  "category": "Data",
+  "icon": "table",
+  "docs": "https://airtable.com/developers/web/api/introduction",
+  "auth": {
+    "type": "api_key",
+    "header": "Authorization",
+    "prefix": "Bearer ",
+    "help": "Create a personal access token at airtable.com/create/tokens with the data.records scopes and the bases it may reach."
+  },
+  "base_url": "https://api.airtable.com/v0",
+  "allowed_hosts": ["api.airtable.com"],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Airtable user the token belongs to.",
+      "effect": "read",
+      "request": {"method": "GET", "path": "/meta/whoami"},
+      "output": {"fields": ["id", "email"]}
+    },
+    {
+      "name": "list_records",
+      "title": "List records",
+      "description": "Records of a table, optionally through a view or a formula filter.",
+      "effect": "read",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200, "description": "table name or ID"},
+          "view": {"type": "string", "maxLength": 200},
+          "filter": {"type": "string", "maxLength": 2000, "description": "an Airtable formula"}
+        },
+        "required": ["base_id", "table"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ args.base_id }}/{{ args.table }}",
+        "query": {"view": "{{ args.view }}", "filterByFormula": "{{ args.filter }}", "pageSize": 100}
+      },
+      "items_path": "records",
+      "paginate": {"style": "cursor", "cursor_path": "offset", "cursor_param": "offset", "max_pages": 10},
+      "output": {"fields": ["id", "fields", "createdTime"]}
+    },
+    {
+      "name": "create_record",
+      "title": "Add a record",
+      "description": "Add a record to a table; field names as in the table.",
+      "effect": "write",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"},
+          "table": {"type": "string", "minLength": 1, "maxLength": 200},
+          "fields": {"type": "object", "maxProperties": 500}
+        },
+        "required": ["base_id", "table", "fields"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{{ args.base_id }}/{{ args.table }}",
+        "body": {"fields": "{{ args.fields }}", "typecast": true}
+      },
+      "output": {"fields": ["id", "fields", "createdTime"]}
+    }
+  ]
+}

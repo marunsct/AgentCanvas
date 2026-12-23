@@ -109,6 +109,12 @@ def canonical(server_url: str) -> str:
 
 
 def host_of(resource: str) -> str:
+    """The host a connection is for, as people read it (a business connector's title for `connector:<id>`)."""
+    if resource.startswith("connector:"):
+        from agentcanvas.connectors.manifest import builtin
+
+        found = builtin().get(resource.removeprefix("connector:"))
+        return found.title if found is not None else resource.removeprefix("connector:")
     return urlsplit(resource).hostname or resource
 
 

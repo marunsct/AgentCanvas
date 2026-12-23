@@ -42,10 +42,10 @@ from agentcanvas.db.models import (
     InterruptTask,
     Membership,
     OAuthClient,
-    OrgConnector,
     OAuthConnection,
     OAuthFlow,
     Organization,
+    OrgConnector,
     OrgDataKey,
     OrgExport,
     OrgNotifier,
@@ -409,7 +409,8 @@ class OffboardingJob:
         """The organisation's own rows, its audit log but for the deletion's entries, and the tombstone."""
         async with self.db.sessionmaker() as s:
             for table in (PersonalToken, OAuthConnection, OAuthFlow, OAuthClient, OrgConnector, OrgPolicy, ScimGroup,
-                          OrgDataKey, OrgExport, SpendCapAlert, OrgNotifier, ApprovalNotice, DigestNotice, Membership):  # fmt: skip
+                          OrgDataKey, OrgExport, SpendCapAlert, OrgNotifier, ApprovalNotice, DigestNotice,
+                          Membership):  # fmt: skip
                 await s.execute(delete(table).where(table.org_id == org_id))
             now = datetime.now(UTC)
             await s.execute(
