@@ -21,13 +21,17 @@ Please test only against an installation you run yourself, never against someone
 
 ## Supported versions
 
-AgentCanvas is released as one line of versions (0.x, see [CHANGELOG.md](../CHANGELOG.md)). Security fixes go into
-the next release from `main`; older releases are not patched. Run the latest release.
+Releases are tagged `v<major>.<minor>.<patch>` and published signed, with provenance and a bill of materials
+([releases](../docs/user-guide/releases.md), [CHANGELOG.md](../CHANGELOG.md)). Which release lines get security fixes,
+and for how long, is the [support policy](../docs/user-guide/support-policy.md): in short, the newest minor line and
+the one before it, each for 12 months, and a long-term support line if one is named.
 
 | Version | Security fixes |
 |---|---|
-| the latest release and `main` | yes |
-| any earlier release | no: upgrade |
+| the newest minor line (N) and `main` | yes |
+| the minor line before it (N-1), for 12 months from its first release | yes |
+| a line named long-term support | critical and high, for its support period |
+| any other release | no: upgrade |
 
 ## Response targets
 

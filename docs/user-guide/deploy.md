@@ -88,8 +88,18 @@ API. The sandbox and egress containers do not read it (they get only their own t
 
 ## Option 2: Kubernetes with Helm
 
-The chart is in `infra/helm/agentcanvas`. No AgentCanvas image is published: build both images and push them to a
-registry your cluster can pull from.
+The chart is in `infra/helm/agentcanvas`, and each tagged release publishes it to
+`oci://ghcr.io/marunsct/charts/agentcanvas` with its images (`ghcr.io/marunsct/agentcanvas-api` and `-web`, for
+linux/amd64 and linux/arm64), all signed, with build provenance and a bill of materials
+([Releases](releases.md) says how to verify them, and how to install without internet access). The chart's image
+defaults are those released images:
+
+```bash
+helm install agentcanvas oci://ghcr.io/marunsct/charts/agentcanvas --version 1.2.3 -f my-values.yaml
+```
+
+To run a commit that is not released, or your own changes, build both images and push them to a registry your
+cluster can pull from:
 
 ```bash
 REGISTRY=registry.example.com/acme   # yours

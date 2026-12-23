@@ -136,7 +136,10 @@ jobs:
             apps/api/uv.lock
             apps/api/framework-locks/*.txt
       - run: uv sync --frozen
-      - run: uv run $(printf -- '--with %s ' ${{ matrix.with }}) python scripts/smoke_frameworks.py ${{ matrix.check }}
+      - env: { WITH: "${{ matrix.with }}", CHECK: "${{ matrix.check }}" }
+        run: |
+          # shellcheck disable=SC2046,SC2086  # one --with per package: split on purpose
+          uv run $(printf -- '--with %s ' $WITH) python scripts/smoke_frameworks.py "$CHECK"
 
   web:
     runs-on: ubuntu-latest
@@ -265,7 +268,10 @@ jobs:
           # secrets, and has no route out
           docker compose -f infra/compose.prod.yml exec -T sandbox id -u | grep -qx 10001
           test -z "$(docker compose -f infra/compose.prod.yml exec -T sandbox env | grep -E 'DATABASE_URL|SECRET_KEY|AES_KEY|API_KEY')"
-          ! docker compose -f infra/compose.prod.yml exec -T sandbox python -c "import socket; socket.create_connection(('1.1.1.1', 443), 3)"
+          # (an `if`, not `! cmd`: bash's errexit ignores a negated command, so the check could never fail)
+          if docker compose -f infra/compose.prod.yml exec -T sandbox python -c "import socket; socket.create_connection(('1.1.1.1', 443), 3)"; then
+            echo "the sandbox reached the internet"; exit 1
+          fi
           # the API's database role is an ordinary one, so row-level security applies to it
           docker compose -f infra/compose.prod.yml exec -T postgres psql -U agentcanvas -tAc \
             "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'agentcanvas_app'" | grep -qx f
@@ -305,6 +311,17 @@ jobs:
         # helm lint --strict, values.schema.json, and the rendered manifests against the Kubernetes API schemas
         # (kubeconform: a wrong field passes lint and template)
         run: scripts/helm-check.sh
+
+  release-dry-run:
+    # OPS-1: what release.yml checks before it publishes, on every pull request: one version in every file, the
+    # release notes, the chart packaged and the air-gap bundle planned (no image pulled); every workflow linted. The
+    # images job above builds both images for linux/amd64 from the same Dockerfiles and arguments.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
+      - run: scripts/ci-release.sh
 
   export:
     # S16: every template exports to every target; the deploy files lint; each export passes its own tests with its
