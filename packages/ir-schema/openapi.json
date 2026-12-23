@@ -1874,6 +1874,28 @@
         "title": "CatalogOut",
         "type": "object"
       },
+      "CatalogueOut": {
+        "properties": {
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSummary"
+            },
+            "title": "Connectors",
+            "type": "array"
+          },
+          "enabled": {
+            "description": "false: business connectors are switched off on this server",
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "connectors"
+        ],
+        "title": "CatalogueOut",
+        "type": "object"
+      },
       "ChainAnchor": {
         "properties": {
           "expired_at": {
@@ -2766,6 +2788,25 @@
         "title": "Connect",
         "type": "object"
       },
+      "ConnectIn": {
+        "properties": {
+          "return_to": {
+            "default": "/",
+            "description": "the page of this app to come back to",
+            "maxLength": 500,
+            "title": "Return To",
+            "type": "string"
+          },
+          "service": {
+            "default": false,
+            "description": "connect the organisation's service identity (admins) instead of you",
+            "title": "Service",
+            "type": "boolean"
+          }
+        },
+        "title": "ConnectIn",
+        "type": "object"
+      },
       "ConnectionOut": {
         "properties": {
           "created_at": {
@@ -2839,6 +2880,188 @@
         "title": "ConnectionOut",
         "type": "object"
       },
+      "ConnectionState": {
+        "properties": {
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the organisation's service connection, likewise",
+            "title": "Service"
+          },
+          "you": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "your connection: 'active', 'reconnect', or null (none)",
+            "title": "You"
+          }
+        },
+        "title": "ConnectionState",
+        "type": "object"
+      },
+      "ConnectorDetail": {
+        "properties": {
+          "action_details": {
+            "description": "each action with its description and input schema",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Action Details",
+            "type": "array"
+          },
+          "actions": {
+            "description": "name, title, effect (read or write)",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "allowed_hosts": {
+            "description": "the only hosts its requests may go to",
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Hosts",
+            "type": "array"
+          },
+          "auth": {
+            "enum": [
+              "oauth2",
+              "api_key",
+              "basic"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "auth_help": {
+            "description": "where to make the OAuth app or the key",
+            "title": "Auth Help",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionState"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "docs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "knowledge": {
+            "title": "Knowledge",
+            "type": "boolean"
+          },
+          "org": {
+            "$ref": "#/components/schemas/OrgState"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/ParamOut"
+            },
+            "title": "Params",
+            "type": "array"
+          },
+          "redirect_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OAuth: the redirect address to register at the provider",
+            "title": "Redirect Uri"
+          },
+          "scopes": {
+            "description": "OAuth: what it asks for at sign-in",
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger_details": {
+            "description": "each trigger with its input schema and a sample",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Trigger Details",
+            "type": "array"
+          },
+          "triggers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Triggers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "category",
+          "icon",
+          "docs",
+          "auth",
+          "actions",
+          "triggers",
+          "knowledge",
+          "org",
+          "connection",
+          "params",
+          "scopes",
+          "auth_help",
+          "redirect_uri",
+          "allowed_hosts",
+          "action_details",
+          "trigger_details"
+        ],
+        "title": "ConnectorDetail",
+        "type": "object"
+      },
       "ConnectorSecret": {
         "properties": {
           "name": {
@@ -2860,6 +3083,93 @@
           "name"
         ],
         "title": "ConnectorSecret",
+        "type": "object"
+      },
+      "ConnectorSummary": {
+        "properties": {
+          "actions": {
+            "description": "name, title, effect (read or write)",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "auth": {
+            "enum": [
+              "oauth2",
+              "api_key",
+              "basic"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionState"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "docs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs"
+          },
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "knowledge": {
+            "title": "Knowledge",
+            "type": "boolean"
+          },
+          "org": {
+            "$ref": "#/components/schemas/OrgState"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "triggers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Triggers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "category",
+          "icon",
+          "docs",
+          "auth",
+          "actions",
+          "triggers",
+          "knowledge",
+          "org",
+          "connection"
+        ],
+        "title": "ConnectorSummary",
         "type": "object"
       },
       "Context": {
@@ -3434,6 +3744,56 @@
           }
         },
         "title": "CreateWorkflow",
+        "type": "object"
+      },
+      "CredentialsIn": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for a connector that takes a key",
+            "title": "Api Key"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "service": {
+            "default": false,
+            "description": "the organisation's service identity (admins) instead of you",
+            "title": "Service",
+            "type": "boolean"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for a connector that takes a user name",
+            "title": "Username"
+          }
+        },
+        "title": "CredentialsIn",
         "type": "object"
       },
       "Criterion": {
@@ -11525,6 +11885,64 @@
         "title": "OnlinePatch",
         "type": "object"
       },
+      "OrgConnectorIn": {
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OAuth: the client id of the provider's app",
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "OAuth: kept encrypted; left out with the same client id, the old one stays",
+            "title": "Client Secret"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the connector's settings; replaces them all",
+            "title": "Params"
+          }
+        },
+        "title": "OrgConnectorIn",
+        "type": "object"
+      },
       "OrgLimits": {
         "description": "What an organisation sets for itself; a field left out keeps its value, null returns it to the server's.",
         "properties": {
@@ -12054,6 +12472,68 @@
           "security"
         ],
         "title": "OrgSettingsOut",
+        "type": "object"
+      },
+      "OrgState": {
+        "properties": {
+          "enabled": {
+            "description": "an admin switched it on for this organisation",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_client": {
+            "description": "OAuth: an admin entered the client id and secret of the provider's app",
+            "title": "Has Client",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "the organisation's settings for it (a subdomain, say)",
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "enabled",
+          "params",
+          "has_client"
+        ],
+        "title": "OrgState",
+        "type": "object"
+      },
+      "ParamOut": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "example": {
+            "title": "Example",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "example",
+          "required"
+        ],
+        "title": "ParamOut",
         "type": "object"
       },
       "Peer": {
@@ -18180,6 +18660,17 @@
         "title": "TestCaseOut",
         "type": "object"
       },
+      "TestIn": {
+        "properties": {
+          "service": {
+            "default": false,
+            "title": "Service",
+            "type": "boolean"
+          }
+        },
+        "title": "TestIn",
+        "type": "object"
+      },
       "TestResult": {
         "properties": {
           "channel": {
@@ -19642,6 +20133,57 @@
         "title": "TriggerOut",
         "type": "object"
       },
+      "TryIn": {
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "title": "Args",
+            "type": "object"
+          },
+          "send": {
+            "default": false,
+            "description": "false: show the request without sending it; true: send it",
+            "title": "Send",
+            "type": "boolean"
+          },
+          "service": {
+            "default": false,
+            "description": "sign with the service connection (admins) instead of yours",
+            "title": "Service",
+            "type": "boolean"
+          }
+        },
+        "title": "TryIn",
+        "type": "object"
+      },
+      "TryOut": {
+        "properties": {
+          "request": {
+            "additionalProperties": true,
+            "description": "what is (or would be) sent, the credential left out",
+            "title": "Request",
+            "type": "object"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the action's result, when it was sent",
+            "title": "Result"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "TryOut",
+        "type": "object"
+      },
       "UpdateMeta": {
         "additionalProperties": false,
         "description": "Change name / description / metadata / framework of the workflow.",
@@ -20600,6 +21142,24 @@
           "function"
         ],
         "title": "ToolCall",
+        "type": "object"
+      },
+      "agentcanvas__api__v1__connectors__TestOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "detail"
+        ],
+        "title": "TestOut",
         "type": "object"
       },
       "agentcanvas__api__v1__datasets__PushIn": {
@@ -23005,6 +23565,502 @@
         "summary": "Delete Connection",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/v1/connectors": {
+      "get": {
+        "description": "The business connectors this server ships, with this organisation's set-up and your connection to each.",
+        "operationId": "list_connectors_v1_connectors_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Connectors",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{connector_id}": {
+      "get": {
+        "description": "One connector: its actions and triggers, settings, sign-in, and this organisation's set-up.",
+        "operationId": "get_connector_v1_connectors__connector_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Connector",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{connector_id}/actions/{action}/try": {
+      "post": {
+        "description": "Try an action while building: the request it would send, and with `send` its result. A write action is\nreally carried out when sent.",
+        "operationId": "try_action_v1_connectors__connector_id__actions__action__try_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Try Action",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{connector_id}/authorize": {
+      "post": {
+        "description": "Start signing in to an OAuth connector's provider: the address to send the browser to. It comes back\nthrough `POST /connections/callback`.",
+        "operationId": "authorize_connector_v1_connectors__connector_id__authorize_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Authorize Connector",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{connector_id}/credentials": {
+      "put": {
+        "description": "Connect a connector that takes a key (or a user name and password): yours, or (admins) the organisation's\nservice connection. Kept encrypted; never shown again.",
+        "operationId": "put_credentials_v1_connectors__connector_id__credentials_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Credentials",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{connector_id}/test": {
+      "post": {
+        "description": "Check a connection works, with the connector's own read-only test call: yours, or (admins) the service's.",
+        "operationId": "test_connector_v1_connectors__connector_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/agentcanvas__api__v1__connectors__TestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test Connector",
+        "tags": [
+          "connectors"
         ]
       }
     },
@@ -31170,6 +32226,92 @@
         "summary": "Verify Audit Log",
         "tags": [
           "organisation"
+        ]
+      }
+    },
+    "/v1/org/connectors/{connector_id}": {
+      "put": {
+        "description": "Switch a connector on or off for the organisation, give its settings and (OAuth) the provider app's client id\nand secret (admins). The client credentials are used for this connector only.",
+        "operationId": "put_org_connector_v1_org_connectors__connector_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgConnectorIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Org Connector",
+        "tags": [
+          "connectors"
         ]
       }
     },

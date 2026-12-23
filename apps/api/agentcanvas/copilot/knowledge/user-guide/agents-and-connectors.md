@@ -309,6 +309,48 @@ server's address; the secret is kept. **Connect** says which sign-in server it s
 own host, so you can check you trust the connector's server before signing in. The operator sets `AGENTCANVAS_PUBLIC_URL`
 ([Deploy](deploy.md)). A workflow exported as code cannot sign in: connectors with this setting need the AgentCanvas server.
 
+## Business connectors
+
+Besides MCP servers, AgentCanvas ships its own connectors for common business apps. This release has **Slack**
+(post a message, list channels, find a person by e-mail; trigger: new message in a channel), **GitHub** (open, list
+and comment on issues; trigger: new issue) and **Airtable** (list and add records). More follow. Each one is a
+description of the app's API that AgentCanvas reads: it knows how to sign in, which hosts it may call, and what each
+action sends.
+
+**An admin sets each one up once.** In this release that is done through the API (`PUT /v1/org/connectors/{id}`;
+`GET /v1/connectors` lists them); the settings page and the canvas blocks follow.
+
+1. Switch the connector on (`"enabled": true`). Nobody in the organisation can use it before that.
+2. Give its settings (`"params"`), if it has any (a subdomain, for example). A setting must match the form the
+   connector expects, because it can be part of an address.
+3. For an app that signs in with OAuth (Slack, GitHub), make an OAuth app at the provider, register the redirect
+   address the connector shows (`redirect_uri`), and enter its `client_id` and `client_secret`. The secret is stored
+   encrypted and never shown again. These credentials are used for this connector only: another connector at the
+   same sign-in server needs them entered for it too.
+
+**People then connect their own account**, as with [Sign-in per person](#sign-in-per-person): sign in for an OAuth
+app (`POST /v1/connectors/{id}/authorize`, which comes back through the same callback), or give an API key
+(`PUT /v1/connectors/{id}/credentials`). An admin can also connect the organisation's **service** account, which
+schedules, webhooks and deployments use. `POST /v1/connectors/{id}/test` checks a connection with a harmless read;
+`POST /v1/connectors/{id}/actions/{action}/try` shows the request an action would send (your token left out), and
+sends it only with `"send": true`. Sending a write action really does it.
+
+What AgentCanvas does to keep connectors safe:
+
+- A connector reaches only the hosts its description lists. A value you give, a page link the app returns or a setting
+  cannot send a request anywhere else, and redirects are not followed. On the hosted edition only public addresses are
+  reached; on other servers never a cloud metadata address.
+- Values that go into an address are encoded, so a name such as `../admin` stays one name.
+- Tokens and keys are stored encrypted with the organisation's key. An expired OAuth token is renewed, once, when the
+  app refuses it; if renewal is refused, or the app refuses a key, the connection shows *expired* and asks to connect
+  again.
+- When an app limits requests, AgentCanvas waits as long as the app asks (up to 30 seconds, twice) and otherwise says
+  when to try again. A write is never sent twice.
+
+The operator can switch business connectors off for the whole server with `AGENTCANVAS_CONNECTORS_ENABLED=false`,
+and set how long one request may take with `AGENTCANVAS_CONNECTOR_HTTP_TIMEOUT_S`
+([server settings](server-settings.md)).
+
 ## Send traces to your observability tool
 
 Under **Settings › Observability**, an admin picks where traces go:
