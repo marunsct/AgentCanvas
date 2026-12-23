@@ -435,6 +435,32 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
     return model, params
 
 
+# Model-call time limits when a block sets no Timeout: a server that takes the connection and never answers (a local
+# server stuck loading a model, a dead tunnel) would otherwise hold the run: the OpenAI SDK waits 10 minutes per try
+# (three tries), Ollama's client forever. The connect limit stays short; the call limit is the longest wait for the
+# answer (or, when streamed, for its next piece). A block's Timeout replaces the call limit.
+CONNECT_TIMEOUT_S = 10.0
+CALL_TIMEOUT_S = 300.0
+HTTPX_TIMEOUTS = ("openai", "azure_openai", "deepseek", "xai", "groq")  # SDKs that take an httpx.Timeout
+
+
+def call_timeouts(model_id: str, args: dict[str, Any]) -> dict[str, Any]:
+    """`init_chat_model` arguments with a connect and a call limit. Other providers keep their SDK's own limits
+    (Anthropic and Google: a short connect limit already), as do cloud models."""
+    import httpx
+
+    provider = model_id.partition(":")[0]
+    seconds = args.get("timeout")
+    call = float(seconds) if isinstance(seconds, int | float) and seconds > 0 else CALL_TIMEOUT_S
+    limit = httpx.Timeout(call, connect=min(CONNECT_TIMEOUT_S, call))
+    if provider in HTTPX_TIMEOUTS and not isinstance(seconds, httpx.Timeout):
+        return {**args, "timeout": limit}
+    if provider == "ollama":  # ChatOllama ignores `timeout`: its HTTP client takes it
+        rest = {k: v for k, v in args.items() if k != "timeout"}
+        return {**rest, "client_kwargs": {"timeout": limit, **(args.get("client_kwargs") or {})}}
+    return args
+
+
 # Providers built on the OpenAI SDK, which takes the hosted edition's public-address client (`pinned.py`).
 PINNABLE = ("openai", "azure_openai")
 ADDRESS_HINTS = ("url", "endpoint", "api_base", "host", "client", "proxy")  # config keys that choose where to connect
@@ -581,9 +607,9 @@ class Resources:
             backup_id, backup_args = chat_model_args(model, own, self._secrets)
             if self.public_only:  # e.g. a local server's default address
                 backup_args = public_only_args(backup_id, backup_args, "backup model")
-            return init_chat_model(backup_id, **backup_args)
+            return init_chat_model(backup_id, **call_timeouts(backup_id, backup_args))
 
-        model = tag_model(init_chat_model(model_id, **args), config["model"])
+        model = tag_model(init_chat_model(model_id, **call_timeouts(model_id, args)), config["model"])
         model = self._cache[key] = tag_model(self.gateway(config, model, backup), config["model"], name)
         while len(self._cache) > MODEL_CACHE_SIZE:
             self._cache.popitem(last=False)  # edited configs would otherwise keep old clients (and keys) forever
