@@ -119,7 +119,7 @@ class CallbackJob(OutboxJob):
         if h.deployment_id is not None:
             self.wake()
 
-    def due(self, now: datetime) -> Select[Any]:
+    def due(self, now: datetime) -> Select[Any, Any]:
         """Only callbacks whose run has ended."""
         return (
             select(RunCallback.run_id, RunCallback.attempts)

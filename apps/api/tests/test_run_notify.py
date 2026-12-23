@@ -26,6 +26,7 @@ SLACK = "https://hooks.slack.com/services/T000/B000/XXXX"
 TEAMS = "https://prod-01.westeurope.logic.azure.com/workflows/abc/triggers/manual/paths/invoke?sig=s3cr3t"
 HOOK = "https://hooks.example.com/results"
 _SENT = itertools.count()
+_SINCE = int(time.time())
 PICKY = linear(script("n_p", "examples.scripts:picky"), channels=("who", "out"))
 
 
@@ -64,7 +65,7 @@ async def _hook(api, wf: str) -> dict:
 
 async def _call(app, api, trig: dict, body: dict) -> str:
     raw = json.dumps(body).encode()
-    stamp = int(time.time()) - next(_SENT)  # the same body twice is a new delivery, not a replay
+    stamp = _SINCE - next(_SENT)  # a distinct signed delivery each time: the same body twice is not a replay
     res = await api.post(f"/v1/hooks/{trig['id']}", content=raw, headers=signed(trig["secret"], raw, stamp))
     assert res.status_code == 202, res.text
     run_id = res.json()["run_id"]

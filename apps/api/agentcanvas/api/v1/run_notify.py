@@ -29,7 +29,7 @@ Event = Literal["success", "failure", "could_not_start", "recovery"]
 Channel = Literal["email", "slack", "teams", "webhook"]
 
 
-class RuleIn(BaseModel):
+class NotifyRuleIn(BaseModel):
     id: str | None = Field(None, description="an existing rule's id: keeps its address when `url` is left out")
     events: list[Event] = Field(min_length=1, max_length=4, description="when to send")
     channel: Channel
@@ -45,18 +45,18 @@ class RuleIn(BaseModel):
     enabled: bool = True
 
 
-class RulesIn(BaseModel):
-    rules: list[RuleIn] = Field(max_length=rn.MAX_RULES)
+class NotifyRulesIn(BaseModel):
+    rules: list[NotifyRuleIn] = Field(max_length=rn.MAX_RULES)
 
 
-class LastNotice(BaseModel):
+class NotifyLastMessage(BaseModel):
     event: str
     status: str
     at: datetime
     error: str | None
 
 
-class RuleOut(BaseModel):
+class NotifyRuleOut(BaseModel):
     id: str
     events: list[str]
     channel: str
@@ -69,22 +69,22 @@ class RuleOut(BaseModel):
     note: str
     enabled: bool
     alerting: bool = Field(description="a failure alert went out and no run has worked since")
-    last: LastNotice | None = Field(description="the latest message and how it went")
+    last: NotifyLastMessage | None = Field(description="the latest message and how it went")
 
 
-class RulesOut(BaseModel):
-    rules: list[RuleOut]
+class NotifyRulesOut(BaseModel):
+    rules: list[NotifyRuleOut]
     email_available: bool = Field(description="the server has a mail server, so e-mail can be sent")
     secrets: dict[str, str] = Field(
         default_factory=dict, description="new webhook rules' signing secrets by rule id, shown this once"
     )
 
 
-class TestIn(BaseModel):
-    rule: RuleIn
+class NotifyTestIn(BaseModel):
+    rule: NotifyRuleIn
 
 
-class TestOut(BaseModel):
+class NotifyTestOut(BaseModel):
     ok: bool
     error: str | None
 
@@ -97,7 +97,7 @@ async def _org(session: AsyncSession, wf_id: str) -> tuple[str, str]:
     return found[0], found[1]
 
 
-async def _out(session: AsyncSession, request: Request, org_id: str, wf_id: str) -> list[RuleOut]:
+async def _out(session: AsyncSession, request: Request, org_id: str, wf_id: str) -> list[NotifyRuleOut]:
     rows = (
         await session.scalars(
             select(RunNotifyRule)
@@ -112,29 +112,32 @@ async def _out(session: AsyncSession, request: Request, org_id: str, wf_id: str)
         q = select(RunNotice).where(RunNotice.rule_id == r.id).order_by(RunNotice.created_at.desc()).limit(1)
         n = await session.scalar(q)
         out.append(
-            RuleOut(
+            NotifyRuleOut(
                 id=r.id, events=list(r.events or []), channel=r.channel, to=list(target.get("to") or []),
                 target_hint=r.target_hint, trigger_id=r.trigger_id, deployment_id=r.deployment_id,
                 consecutive=r.consecutive, fields=list((r.template or {}).get("fields") or []),
                 note=str((r.template or {}).get("note") or ""), enabled=r.enabled, alerting=r.alerting,
-                last=LastNotice(event=n.event, status=n.status, at=n.delivered_at or n.created_at, error=n.last_error)
-                if n else None,
+                last=NotifyLastMessage(
+                    event=n.event, status=n.status, at=n.delivered_at or n.created_at, error=n.last_error,
+                ) if n else None,
             )
         )  # fmt: skip
     return out
 
 
-@router.get("/workflows/{wf_id}/notify-rules", response_model=RulesOut)
-async def get_notify_rules(wf_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> RulesOut:
+@router.get("/workflows/{wf_id}/notify-rules", response_model=NotifyRulesOut)
+async def get_notify_rules(
+    wf_id: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> NotifyRulesOut:
     """Where this workflow's results and failure alerts go."""
     org_id, _ = await _org(session, wf_id)
-    return RulesOut(
+    return NotifyRulesOut(
         rules=await _out(session, request, org_id, wf_id),
         email_available=notifier.smtp_ready(request.app.state.settings),
     )
 
 
-async def _check_scope(session: AsyncSession, wf_id: str, rule: RuleIn) -> None:
+async def _check_scope(session: AsyncSession, wf_id: str, rule: NotifyRuleIn) -> None:
     if rule.trigger_id is not None:
         t = await session.get(Trigger, rule.trigger_id)
         if t is None or t.workflow_id != wf_id:
@@ -145,7 +148,7 @@ async def _check_scope(session: AsyncSession, wf_id: str, rule: RuleIn) -> None:
             raise InvalidInput(f"deployment '{rule.deployment_id}' is not one of this workflow's")
 
 
-def _target(rule: RuleIn, kept: dict | None, request: Request) -> tuple[dict, str, str | None]:
+def _target(rule: NotifyRuleIn, kept: dict | None, request: Request) -> tuple[dict, str, str | None]:
     """The address to keep, its hint, and a new signing secret (webhooks) to show once."""
     settings = request.app.state.settings
     if rule.channel == "email" and not notifier.smtp_ready(settings):
@@ -163,11 +166,11 @@ def _target(rule: RuleIn, kept: dict | None, request: Request) -> tuple[dict, st
     return target, hint, made
 
 
-@router.put("/workflows/{wf_id}/notify-rules", response_model=RulesOut)
+@router.put("/workflows/{wf_id}/notify-rules", response_model=NotifyRulesOut)
 async def put_notify_rules(
-    wf_id: str, body: RulesIn, request: Request, session: AsyncSession = Depends(get_session),
+    wf_id: str, body: NotifyRulesIn, request: Request, session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> RulesOut:  # fmt: skip
+) -> NotifyRulesOut:  # fmt: skip
     """Replace the workflow's rules with these (a rule sent with its `id` keeps its address unless a new one is sent,
     and its failure count). A new webhook rule's signing secret is returned this once."""
     org_id, _ = await _org(session, wf_id)
@@ -202,16 +205,16 @@ async def put_notify_rules(
     # what changed, never an address
     note(request, rules=len(body.rules), channels=sorted({r.channel for r in body.rules}),
          removed=len(set(existing) - kept_ids))  # fmt: skip
-    return RulesOut(
+    return NotifyRulesOut(
         rules=await _out(session, request, org_id, wf_id),
         email_available=notifier.smtp_ready(request.app.state.settings), secrets=secrets,
     )  # fmt: skip
 
 
-@router.post("/workflows/{wf_id}/notify-rules/test", response_model=TestOut)
+@router.post("/workflows/{wf_id}/notify-rules/test", response_model=NotifyTestOut)
 async def test_notify_rule(
-    wf_id: str, body: TestIn, request: Request, session: AsyncSession = Depends(get_session)
-) -> TestOut:
+    wf_id: str, body: NotifyTestIn, request: Request, session: AsyncSession = Depends(get_session)
+) -> NotifyTestOut:
     """Send a sample message to a rule's address now (a saved rule's, by `id`, when no new address is given)."""
     org_id, name = await _org(session, wf_id)
     rule = body.rule
@@ -224,4 +227,4 @@ async def test_notify_rule(
             kept = json.loads((await request.app.state.keyring.fernet(session, org_id)).decrypt(row.target))
     target, _, _ = _target(rule, kept, request)
     error = await request.app.state.run_notify.test(wf_id, name, rule.channel, target)
-    return TestOut(ok=error is None, error=error)
+    return NotifyTestOut(ok=error is None, error=error)

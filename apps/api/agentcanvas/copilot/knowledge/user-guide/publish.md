@@ -485,3 +485,42 @@ Under **Publish › Triggers & schedules**:
 A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft: the panel warns
 when nothing is published, and marks each trigger that runs the draft, since every edit changes what it runs. For starting
 workflows from your own domain events, see [Events](workspace.md#events).
+
+## Results and alerts
+
+Under **Publish › Results & alerts** you choose who hears about the workflow's runs, without code. Each schedule and
+webhook in **Triggers & schedules** also has a **Then send the result to…** line that adds a rule for that trigger
+only.
+
+A rule says:
+
+- **When**: *Every result* (each run that finished), *When it fails* (with the error, what it means and how to fix
+  it), *When a schedule cannot start* (its deployment was unpublished, a spending cap was reached…) and *When it works
+  again* (the first good run after a failure message). For failures you can wait for **2 or more in a row** before
+  hearing about it. While a workflow keeps failing you hear again at most once an hour, not after every run.
+- **Where**: **E-mail** (the server's mail server sends it to the addresses you list), **Slack** (paste an
+  [incoming webhook](https://api.slack.com/messaging/webhooks) address), **Microsoft Teams** (paste the address of a
+  Teams *Post to a channel when a webhook request is received* workflow; the message is an Adaptive Card) or a
+  **Webhook** of your own (a signed JSON `POST`, below).
+- **Which runs**: every unattended run of the workflow (its schedules, webhooks, event handlers and its published
+  versions' API calls), or only one schedule's, webhook's or environment's. Runs you start in the editor, test
+  cases and evaluations are never sent.
+- **What to include**: the result's fields (all of them, or the ones you tick) and a line of your own at the top.
+  Fields listed under the workflow's *never in a trace* setting are never sent: the message says they were left out.
+
+**Send a test** sends a sample message at once and says whether it arrived. The list shows each rule's last message
+and whether it was delivered. Slack, Teams and webhook addresses are stored encrypted and never shown again (only
+their host); e-mail addresses are shown to the project's members.
+
+Messages are queued when the run ends and sent at least once, by whichever server picks them up, and tried again for
+about two hours if the destination does not answer. A webhook rule's `POST` carries
+`{"type": "run.success" | "run.failure" | "run.could_not_start" | "run.recovery", "id", "workflow": {"id", "name"},
+"run_id", "status", "started_by", "result": {field: text}, "error", "help": {"what", "fix"}, "failures_in_a_row",
+"url"}`, signed like webhook triggers: `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of
+"<X-AgentCanvas-Timestamp>." + body>` with the signing secret shown once when you save the rule.
+`X-AgentCanvas-Delivery` stays the same on a retry. Private and internal addresses are refused unless the operator
+sets `AGENTCANVAS_NOTIFY_ALLOW_PRIVATE=true`.
+
+The API: `GET` and `PUT /v1/workflows/{id}/notify-rules` (the whole list; a rule sent with its `id` and no `url`
+keeps its address), `POST /v1/workflows/{id}/notify-rules/test`. For organisation-wide events (every workflow's
+failures, publishes, approvals) see [Event webhooks](events.md).

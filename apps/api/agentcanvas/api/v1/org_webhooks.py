@@ -32,7 +32,7 @@ def _types(v: list[str]) -> list[str]:
     return list(dict.fromkeys(v))
 
 
-class EventTypeOut(BaseModel):
+class WebhookEventTypeOut(BaseModel):
     type: str
     description: str
 
@@ -81,7 +81,7 @@ class WebhookPatch(BaseModel):
         return None if v is None else _types(v)
 
 
-class DeliveryOut(BaseModel):
+class WebhookDeliveryOut(BaseModel):
     id: str
     event_id: str
     type: str
@@ -102,8 +102,8 @@ def _out(row: EventSubscription, secret: str | None = None) -> WebhookSaved:
     )  # fmt: skip
 
 
-def _delivery(d: EventDelivery) -> DeliveryOut:
-    return DeliveryOut(
+def _delivery(d: EventDelivery) -> WebhookDeliveryOut:
+    return WebhookDeliveryOut(
         id=d.id, event_id=d.event_id, type=d.type, status=d.status, attempts=d.attempts, last_status=d.last_status,
         last_error=d.last_error, created_at=d.created_at, delivered_at=d.delivered_at,
         next_at=d.next_at if d.status == "pending" else None, payload=d.payload,
@@ -130,10 +130,10 @@ def _public_only(request: Request) -> bool:
     return request.app.state.settings.edition == "hosted"
 
 
-@router.get("/webhook-event-types", response_model=list[EventTypeOut])
-async def webhook_event_types() -> list[EventTypeOut]:
+@router.get("/webhook-event-types", response_model=list[WebhookEventTypeOut])
+async def webhook_event_types() -> list[WebhookEventTypeOut]:
     """Every event type a webhook can get, with what it means."""
-    return [EventTypeOut(type=t, description=d) for t, d in outbound.EVENT_TYPES.items()]
+    return [WebhookEventTypeOut(type=t, description=d) for t, d in outbound.EVENT_TYPES.items()]
 
 
 @router.get("/webhooks", response_model=list[WebhookOut])
@@ -212,11 +212,11 @@ async def delete_webhook(
     note(request, target=f"webhook_id={hook_id}")
 
 
-@router.post("/webhooks/{hook_id}/test", response_model=DeliveryOut)
+@router.post("/webhooks/{hook_id}/test", response_model=WebhookDeliveryOut)
 async def test_webhook(
     hook_id: str, request: Request, session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> DeliveryOut:  # fmt: skip
+) -> WebhookDeliveryOut:  # fmt: skip
     """Send a `webhook.test` event now and say how it went (tried again later like any delivery, if it failed)."""
     job: outbound.EventWebhookJob = request.app.state.event_webhooks
     row = await job.queue_test(session, await _hook(session, user, hook_id))
@@ -226,13 +226,13 @@ async def test_webhook(
     return _delivery(await _reload(session, row.id))
 
 
-@router.get("/webhooks/{hook_id}/deliveries", response_model=list[DeliveryOut])
+@router.get("/webhooks/{hook_id}/deliveries", response_model=list[WebhookDeliveryOut])
 async def list_deliveries(
     hook_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user),
     status: str | None = Query(None, pattern="^(pending|delivered|failed)$"),
     before: datetime | None = Query(None, description="page: deliveries made before this time"),
     limit: int = Query(50, ge=1, le=200),
-) -> list[DeliveryOut]:  # fmt: skip
+) -> list[WebhookDeliveryOut]:  # fmt: skip
     """The webhook's deliveries, newest first (kept 30 days)."""
     await _hook(session, user, hook_id)
     q = select(EventDelivery).where(EventDelivery.subscription_id == hook_id)
@@ -244,11 +244,13 @@ async def list_deliveries(
     return [_delivery(d) for d in (await session.scalars(q)).all()]
 
 
-@router.post("/webhooks/{hook_id}/deliveries/{delivery_id}/redeliver", response_model=DeliveryOut, status_code=201)
+@router.post(
+    "/webhooks/{hook_id}/deliveries/{delivery_id}/redeliver", response_model=WebhookDeliveryOut, status_code=201
+)
 async def redeliver(
     hook_id: str, delivery_id: str, request: Request, session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> DeliveryOut:  # fmt: skip
+) -> WebhookDeliveryOut:  # fmt: skip
     """Send a delivery's event again, now, as a new delivery with the same event `id`."""
     await _hook(session, user, hook_id)
     old = await session.get(EventDelivery, delivery_id)

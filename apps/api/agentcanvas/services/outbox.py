@@ -173,7 +173,7 @@ class OutboxJob:
             self._wake.clear()
 
     # -------------------------------------------------------------------------------------------- rounds ---
-    def due(self, now: datetime) -> Select[Any]:
+    def due(self, now: datetime) -> Select[Any, Any]:
         """The (key, attempts) of the rows to attempt now, oldest due first."""
         t = self.table
         return (
