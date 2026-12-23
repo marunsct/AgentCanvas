@@ -197,3 +197,13 @@ def test_local_servers_use_their_optional_key(monkeypatch):
     # an explicit key in the config wins; no key anywhere gives the placeholder
     assert chat_model_args("lmstudio:q", {"api_key": "own"}, {"LMSTUDIO_API_KEY": "x"})[1]["api_key"] == "own"
     assert chat_model_args("llamacpp:m", {}, {})[1]["api_key"] == "not-needed"
+
+
+def test_run_error_help_for_a_missing_key_links_to_secrets():
+    from agentcanvas.adapters.langchain.nodes import missing_key_message
+    from agentcanvas.validation.help import run_error_help
+
+    found = run_error_help("MissingKey: " + missing_key_message("anthropic:claude-haiku-5-5", "ANTHROPIC_API_KEY"))
+    assert found is not None and found["link"] == {"to": "/settings/secrets", "label": "Open Secrets"}
+    hosted = run_error_help("AnthropicConnectionError: Connection error.")
+    assert hosted is not None and "Ollama" not in hosted["fix"]  # it is not a local server's fault

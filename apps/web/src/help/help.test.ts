@@ -19,6 +19,19 @@ describe("beginner help", () => {
     expect(runErrorHelp("something nobody has seen")).toBeUndefined();
   });
 
+  it("a hosted provider's connection error does not blame local servers, and a missing key says where to add it", () => {
+    const hosted = runErrorHelp("AnthropicConnectionError: Connection error.");
+    expect(hosted?.what).toMatch(/provider's API over the internet/);
+    expect(hosted?.fix).not.toMatch(/Ollama|LM Studio/);
+    const missing = runErrorHelp("ValueError: model 'anthropic:claude-haiku-5-5' needs ANTHROPIC_API_KEY: add it in Settings > Secrets");
+    expect(missing?.what).toMatch(/needs an API key/);
+    expect(missing?.link).toEqual({ to: "/settings/secrets", label: "Open Secrets" });
+    expect(runErrorHelp("AuthenticationError: invalid x-api-key")?.fix).toMatch(/Settings › Secrets/);
+    for (const h of [...Object.values(DIAGNOSTIC_HELP), runErrorHelp("401")!]) {
+      expect(`${h.what} ${h.fix}`).not.toMatch(/Workspace → Secrets|home page/); // pages that moved to Settings
+    }
+  });
+
   it("every built-in block has a plain label, a known category and described ports", () => {
     for (const m of manifests.values()) {
       expect(CATEGORY_ORDER, m.type).toContain(m.category);
