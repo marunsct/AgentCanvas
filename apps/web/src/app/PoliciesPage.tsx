@@ -7,6 +7,7 @@ import type * as G from "../api/generated";
 import { maturaMode } from "../api/auth";
 import { canOrg, orgPortalUrl } from "../api/session";
 import { QueryStatus } from "../ui/QueryStatus";
+import { ApprovedLists } from "./ApprovedLists";
 import { confirmDialog, toast } from "../ui/dialog";
 
 /** The form: every field of a policy, filled in. */
@@ -15,6 +16,11 @@ type Scope = PolicyIn["scope"];
 
 const EMPTY: PolicyIn = {
   name: "", description: "", scope: "node", match: "true", require: "", severity: "error", environments: [], enabled: true,
+  runtime: "block",
+};
+
+const RUNTIME: Record<PolicyIn["runtime"], string> = {
+  block: "refuses runs that break it", warn: "runs note it", off: "editor and publishing only",
 };
 
 // starting points for the two rules most organisations want first
@@ -54,7 +60,7 @@ export function PoliciesPage() {
   return (
     <section className="settings-card policies">
       <h2>Policies</h2>
-      <p className="muted small">Rules every workflow in this organisation is checked against before it runs or is published.</p>
+      <p className="muted small">Rules every workflow in this organisation is checked against in the editor, when it is published, and whenever a run starts (schedules, webhooks and deployments included).</p>
       {maturaMode() && (
         <p className="muted" data-testid="org-settings-in-matura">
           Sign-in, single sign-on, security and member settings of this organisation are in Matura
@@ -84,6 +90,11 @@ export function PoliciesPage() {
             </select>
             <input placeholder="environments (empty: always)" aria-label="environments" value={draft.environments.join(", ")}
               onChange={(e) => edit({ environments: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
+            <select aria-label="when a run starts" title="What the policy does when a run starts" value={draft.runtime}
+              onChange={(e) => edit({ runtime: e.target.value as PolicyIn["runtime"] })}>
+              <option value="block">at run start: block</option><option value="warn">at run start: warn</option>
+              <option value="off">at run start: off</option>
+            </select>
           </div>
           <input placeholder="match (CEL)" aria-label="match" value={draft.match} onChange={(e) => edit({ match: e.target.value })} />
           <input required placeholder="require (CEL)" aria-label="require" value={draft.require} onChange={(e) => edit({ require: e.target.value })} />
@@ -103,7 +114,7 @@ export function PoliciesPage() {
           {(policies.data ?? []).map((p) => (
             <tr key={p.id}>
               <td>
-                <b>{p.name}</b> <span className="muted small">{p.enabled ? "" : "off · "}{p.severity}{p.environments.length ? ` · ${p.environments.join(", ")}` : ""}</span>
+                <b>{p.name}</b> <span className="muted small">{p.enabled ? "" : "off · "}{p.severity}{p.environments.length ? ` · ${p.environments.join(", ")}` : ""} · {RUNTIME[p.runtime]}</span>
                 {p.description && <div className="small">{p.description}</div>}
                 <div className="small muted"><code>{p.scope}</code>{p.match !== "true" && <> where <code>{p.match}</code></>}: <code>{p.require}</code></div>
               </td>
@@ -125,6 +136,7 @@ export function PoliciesPage() {
           ))}
         </tbody>
       </table>
+      <ApprovedLists />
     </section>
   );
 }

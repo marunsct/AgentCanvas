@@ -30,6 +30,18 @@ function Address({ label, url }: { label: string; url: string }) {
   );
 }
 
+/** The organisation's rules changed after this version was published, and it breaks them now (AIQ-01). */
+function PolicyDrift({ d }: { d: LiveDeployment }) {
+  const drift = d.policy_drift ?? [];
+  const blocked = drift.some((b) => b.mode === "block");
+  return (
+    <p className={blocked ? "error-text small" : "warn-text small"} role="status" data-testid={`live-drift-${d.id}`}>
+      <b>Policy drift:</b> {blocked ? "its runs are refused" : "its runs note it"} — this version breaks{" "}
+      {[...new Set(drift.map((b) => `“${b.policy}”`))].join(", ")} (changed since it was published). {drift[0].message}
+    </p>
+  );
+}
+
 function Deployment({ d }: { d: LiveDeployment }) {
   return (
     <li className="live-item" data-testid={`live-deployment-${d.id}`}>
@@ -40,6 +52,7 @@ function Deployment({ d }: { d: LiveDeployment }) {
         <span className="spacer" />
         <span className="muted small" title={exact(d.created_at)}>published {ago(d.created_at)}</span>
       </div>
+      {(d.policy_drift ?? []).length > 0 && <PolicyDrift d={d} />}
       <div className="live-addresses">
         <Address label="API" url={`${d.api_url}/runs/wait`} />
         <Address label="MCP" url={d.mcp_url} />
