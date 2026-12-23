@@ -39,6 +39,8 @@
     "core.llm": "an Agno Agent with the block's model, asked once with agent.arun",
     "core.agent": "an Agno Agent (instructions, model, tools, output_schema); tools named in 'Ask before using' use @tool(requires_confirmation=True): the run pauses, its RunOutput is saved, and acontinue_run goes on once a person confirms, edits or rejects each call",
     "mw.model_call_limit": "the runtime counts the agent's model calls in one turn (Agno's own tool_call_limit counts tool calls): past the limit the agent stops with a note, or the run fails when the block says so",
-    "core.decide": "the step asks its model once (an \"Ask AI\" call) to pick a path and say how sure it is, saves {choice, confidence, reason}, and the flow engine follows the choice (the default path when there is none or it is below the minimum confidence)"
+    "core.decide": "the step asks its model once (an \"Ask AI\" call) to pick a path and say how sure it is, saves {choice, confidence, reason}, and the flow engine follows the choice (the default path when there is none or it is below the minimum confidence)",
+    "connector.app": "business app blocks run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings); an Agent block designed for this framework there can still use the app's actions",
+    "connector.action": "business app steps run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings)"
   }
 }

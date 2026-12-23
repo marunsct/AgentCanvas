@@ -38,6 +38,8 @@
     "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder",
     "core.agent": "an edited tool call is sent back to the agent to make again with the new arguments",
     "mw.model_call_limit": "becomes the agent's max_turns (model calls in one run of the agent); a per-conversation limit is not kept",
-    "core.decide": "an Agent with the block's model is asked once (Runner.run) to pick a path and say how sure it is; the decision {choice, confidence, reason} is saved and the flow follows the choice (the default path when there is none or it is below the minimum confidence)"
+    "core.decide": "an Agent with the block's model is asked once (Runner.run) to pick a path and say how sure it is; the decision {choice, confidence, reason} is saved and the flow follows the choice (the default path when there is none or it is below the minimum confidence)",
+    "connector.app": "business app blocks run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings); an Agent block designed for this framework there can still use the app's actions",
+    "connector.action": "business app steps run on LangGraph flows: run this workflow on LangGraph (Framework in the workflow settings)"
   }
 }

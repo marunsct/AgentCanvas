@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import licensing
+from agentcanvas.connectors.lower import gaps as connector_gaps
 from agentcanvas.designs import AgentDesign, AgentFramework, ToolChoice
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import SECRET_NAME, Workflow
@@ -1056,6 +1057,7 @@ def export_files(
         deps += [r for r in found.requirements if r not in deps]
     secrets = sorted(_secrets([t.config for t in design.tools if t.type != "mcp.server"]))
     found_gaps = gaps(design, workspace, wf.id)
+    found_gaps += [Gap(False, g) for g in connector_gaps(wf)]  # business apps, exported as web API tools
     hosts = sorted(
         {str(h) for t in design.tools if t.type == "tool.http" for h in t.config.get("allowed_domains") or []}
     )

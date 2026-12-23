@@ -39,6 +39,7 @@ from agentcanvas import designs, licensing
 from agentcanvas.adapters.langchain import deploykit
 from agentcanvas.adapters.langchain.codegen import one_line
 from agentcanvas.adapters.langchain.interop import FRAMEWORKS
+from agentcanvas.connectors.lower import gaps as connector_gaps
 from agentcanvas.designs import article
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.files import is_file_schema
@@ -582,6 +583,7 @@ def canvas_only(wf: Workflow, label: str, framework: str | None = None) -> list[
 
     if budget := budget_gap(wf, label):  # the AgentCanvas runner enforces it; this code has no runner
         out.append(budget)
+    out += connector_gaps(wf)  # business app blocks, exported as web API tools
     if defaults := [what for attr, what in names if getattr(wf.settings.node_defaults, attr, None)]:
         out.append(f"The workflow's default {unused(defaults)}: steps run once, with no time limit, and an error ends "
                    "the run.")  # fmt: skip
@@ -654,8 +656,10 @@ def package(
         ),
         "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
-    if gap := budget_gap(wf, "this project", langgraph=True):  # the service enforces the per-run limits only
-        files["GAPS.md"] = f"# What runs differently in this project\n\n- {gap}\n"
+    gaps = [gap] if (gap := budget_gap(wf, "this project", langgraph=True)) else []  # the service: per-run limits
+    gaps += connector_gaps(wf)  # business app blocks, exported as web API tools
+    if gaps:
+        files["GAPS.md"] = "# What runs differently in this project\n\n" + "".join(f"- {g}\n" for g in gaps)
     for rel in RUNTIME_FILES:
         files[f"src/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
     designed = designed_agents(wf)

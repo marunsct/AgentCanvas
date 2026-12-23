@@ -15,6 +15,7 @@ from importlib import metadata
 from pathlib import Path
 
 from agentcanvas import licensing
+from agentcanvas.connectors.lower import gaps as connector_gaps
 from agentcanvas.designs import AGENT_FRAMEWORKS, AgentDesign, article, export_problems, generate
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import SECRET_NAME, Workflow
@@ -60,6 +61,8 @@ def agent_tools(design: AgentDesign) -> str:
             lines.append(f"    found.append(_tool_{i})")
         elif t.type == "tool.http":
             lines.append(f"    found.append(http_tool({json.dumps(t.resource)}, {t.config!r}))")
+        elif t.type != "mcp.server":  # a business app is exported as web API tools (`connectors.lower`) first
+            raise InvalidInput(f"tool '{t.resource}' ({t.type}) cannot be written into an export as it is")
         else:
             args = [json.dumps(t.config.get("url", ""))]
             if t.config.get("headers"):
@@ -266,6 +269,8 @@ def export_files(
         "\n".join([f"{design.model.key_env}=", "# MODEL_BASE_URL=", *[f"{s}=" for s in secrets]]) + "\n"
     )
     files["README.md"] = _readme(design, framework, design.model.key_env, secrets, name)
+    if found_gaps := connector_gaps(wf):  # business apps, exported as web API tools
+        files["GAPS.md"] = "# What runs differently in this export\n\n" + "".join(f"- {g}\n" for g in found_gaps)
     files["pyproject.toml"] = "\n".join([
         "[project]",
         f'name = "{name}"',

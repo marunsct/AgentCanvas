@@ -137,12 +137,14 @@ async def agent_export(
     view = await svc.get(wf_id)
     node, fw = _agent(view.workflow, node_id, framework)
     workspace = request.app.state.projects.workspace(view.row.project_id).root
+    wf = await svc.for_export(view.workflow, view.row.project_id)  # business apps as web API tools, for one
+    node = wf.node(node.id) or node
     if fw == managed.ID:  # G-12: an `ant apply` bundle
-        name, data = managed.export_zip(view.workflow, designs.design_for(view.workflow, node), workspace)
+        name, data = managed.export_zip(wf, designs.design_for(wf, node), workspace)
         return Response(data, media_type="application/zip", headers=attachment(name))
     name, data = export_zip(
-        view.workflow,
-        designs.design_for(view.workflow, node),
+        wf,
+        designs.design_for(wf, node),
         fw,
         workspace=workspace,
     )
