@@ -796,6 +796,77 @@
         "title": "Approval",
         "type": "object"
       },
+      "ApprovalOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "comment": {
+            "default": "",
+            "title": "Comment",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "at"
+        ],
+        "title": "ApprovalOut",
+        "type": "object"
+      },
+      "ApproveOut": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "shown once: when the release created the deployment's first key",
+            "title": "Api Key"
+          },
+          "deployment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeploymentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the deployment, once the last approval released it"
+          },
+          "request": {
+            "$ref": "#/components/schemas/ReleaseRequestOut"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "ApproveOut",
+        "type": "object"
+      },
       "AssistantMessage": {
         "additionalProperties": true,
         "description": "A message from the agent. Content is optional because a turn may consist\nonly of tool calls.",
@@ -3881,6 +3952,18 @@
         "title": "Decision",
         "type": "object"
       },
+      "DecisionIn": {
+        "properties": {
+          "comment": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          }
+        },
+        "title": "DecisionIn",
+        "type": "object"
+      },
       "DefaultModel": {
         "properties": {
           "api_key": {
@@ -4161,6 +4244,151 @@
         "title": "DeploymentOut",
         "type": "object"
       },
+      "DeploymentReleaseOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "publish",
+              "promote",
+              "rollback"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "approved_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approved By",
+            "type": "array"
+          },
+          "approved_by_emails": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approved By Emails",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "description": "the release the environment serves now",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "from_environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Environment"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "previous_semver": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the environment served before it",
+            "title": "Previous Semver"
+          },
+          "released_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released By"
+          },
+          "released_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released By Email"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "semver": {
+            "title": "Semver",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "none: the version was deleted since",
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "id",
+          "deployment_id",
+          "environment",
+          "version_id",
+          "semver",
+          "previous_semver",
+          "action",
+          "from_environment",
+          "released_by",
+          "released_by_email",
+          "approved_by",
+          "approved_by_emails",
+          "request_id",
+          "message",
+          "created_at",
+          "current"
+        ],
+        "title": "DeploymentReleaseOut",
+        "type": "object"
+      },
       "DesignGapOut": {
         "properties": {
           "blocks": {
@@ -4320,6 +4548,70 @@
           "message"
         ],
         "title": "Diagnostic",
+        "type": "object"
+      },
+      "DiffEvidence": {
+        "properties": {
+          "added": {
+            "description": "steps and resources added, by name",
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "breaking": {
+            "description": "breaking changes of its contract (input/output)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Breaking",
+            "type": "array"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "copilot": {
+            "description": "Copilot proposals accepted for this version",
+            "items": {
+              "type": "string"
+            },
+            "title": "Copilot",
+            "type": "array"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the live version's semver; none: the environment's first release",
+            "title": "Previous"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "previous",
+          "summary"
+        ],
+        "title": "DiffEvidence",
         "type": "object"
       },
       "DiffOut": {
@@ -5363,6 +5655,92 @@
           "created_at"
         ],
         "title": "EventLogOut",
+        "type": "object"
+      },
+      "Evidence": {
+        "description": "What the approvers decide on, as it was when the release was asked for.",
+        "properties": {
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/DiffEvidence"
+          },
+          "gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Check"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the release gate's result (none: the environment has no gate)"
+          },
+          "gate_failures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gate Failures",
+            "type": "array"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VersionRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the environment served when it was asked (none: nothing)"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an admin released over a failed release gate: why",
+            "title": "Override Reason"
+          },
+          "red_team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExperimentEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the workflow's latest finished red-team run"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/VersionRef"
+          }
+        },
+        "required": [
+          "taken_at",
+          "version",
+          "live",
+          "diff",
+          "checklist",
+          "gate",
+          "red_team"
+        ],
+        "title": "Evidence",
         "type": "object"
       },
       "Example": {
@@ -13218,6 +13596,66 @@
         "title": "ProjectWorkspaceIn",
         "type": "object"
       },
+      "PromoteIn": {
+        "properties": {
+          "from_environment": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "promote what this environment serves now",
+            "title": "From Environment"
+          },
+          "message": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "admins: promote although the release gate fails (audited)",
+            "title": "Override Reason"
+          },
+          "to_environment": {
+            "description": "the environment that will serve the version",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$",
+            "title": "To Environment",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "or a version by id or semver (when the target's rule allows it)",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "to_environment"
+        ],
+        "title": "PromoteIn",
+        "type": "object"
+      },
       "ProposalDecision": {
         "properties": {
           "commands": {
@@ -14303,6 +14741,372 @@
         "title": "ReleaseOut",
         "type": "object"
       },
+      "ReleasePendingOut": {
+        "properties": {
+          "checklist": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "title": "Checklist",
+            "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/ReleaseRequestOut",
+            "description": "the release, waiting for the environment's approvers"
+          }
+        },
+        "required": [
+          "request",
+          "checklist"
+        ],
+        "title": "ReleasePendingOut",
+        "type": "object"
+      },
+      "ReleaseRequestOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "publish",
+              "promote"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "allow_self": {
+            "title": "Allow Self",
+            "type": "boolean"
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalOut"
+            },
+            "title": "Approvals",
+            "type": "array"
+          },
+          "approver_roles": {
+            "description": "project roles that may approve besides admins",
+            "items": {
+              "type": "string"
+            },
+            "title": "Approver Roles",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decision_comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Comment"
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the deployment it released, once approved",
+            "title": "Deployment Id"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "from_environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Environment"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "may_approve": {
+            "description": "the caller may approve it now",
+            "title": "May Approve",
+            "type": "boolean"
+          },
+          "may_reject": {
+            "description": "the caller is one of its approvers and it still waits",
+            "title": "May Reject",
+            "type": "boolean"
+          },
+          "may_withdraw": {
+            "description": "the caller asked for it (or is an admin) and it still waits",
+            "title": "May Withdraw",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an admin asked to release over a failed release gate: why",
+            "title": "Override Reason"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "requested_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Email"
+          },
+          "required_approvals": {
+            "title": "Required Approvals",
+            "type": "integer"
+          },
+          "semver": {
+            "title": "Semver",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "withdrawn",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the caller may not approve it (none: they may)",
+            "title": "Why Not"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workflow_id",
+          "workflow_name",
+          "project_id",
+          "project_name",
+          "version_id",
+          "semver",
+          "environment",
+          "action",
+          "from_environment",
+          "status",
+          "requested_by",
+          "requested_by_email",
+          "message",
+          "override_reason",
+          "required_approvals",
+          "approver_roles",
+          "allow_self",
+          "approvals",
+          "evidence",
+          "decided_by",
+          "decided_at",
+          "decision_comment",
+          "deployment_id",
+          "expires_at",
+          "created_at",
+          "may_approve",
+          "why_not",
+          "may_reject",
+          "may_withdraw"
+        ],
+        "title": "ReleaseRequestOut",
+        "type": "object"
+      },
+      "ReleaseRule": {
+        "description": "What it takes to release into an environment. The defaults are what an environment without a rule does.",
+        "properties": {
+          "allow_self": {
+            "default": false,
+            "description": "the requester may approve their own release",
+            "title": "Allow Self",
+            "type": "boolean"
+          },
+          "approver_roles": {
+            "description": "project roles that may approve besides admins, who always may",
+            "items": {
+              "enum": [
+                "reviewer",
+                "builder",
+                "admin"
+              ],
+              "type": "string"
+            },
+            "title": "Approver Roles",
+            "type": "array"
+          },
+          "configured": {
+            "default": false,
+            "description": "an admin set this rule (false: the defaults)",
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "direct_publish": {
+            "default": true,
+            "description": "false: the draft is never published here, only promoted",
+            "title": "Direct Publish",
+            "type": "boolean"
+          },
+          "environment": {
+            "pattern": "^[a-z][a-z0-9-]{0,30}$",
+            "title": "Environment",
+            "type": "string"
+          },
+          "must_come_from": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "versions come only by promotion from this environment; publishing the draft is refused",
+            "title": "Must Come From"
+          },
+          "request_ttl_hours": {
+            "default": 168,
+            "description": "a request expires after this",
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Request Ttl Hours",
+            "type": "integer"
+          },
+          "required_approvals": {
+            "default": 0,
+            "description": "people other than the requester who must approve a release (0: none)",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Required Approvals",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "required": [
+          "environment"
+        ],
+        "title": "ReleaseRule",
+        "type": "object"
+      },
       "RemoveNode": {
         "additionalProperties": false,
         "description": "Removes a node and every edge touching it.",
@@ -14678,6 +15482,47 @@
         "title": "RetryPolicySpec",
         "type": "object"
       },
+      "RollbackIn": {
+        "properties": {
+          "message": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a version this environment served before, by id or semver (none: the release before this one)",
+            "title": "Version"
+          }
+        },
+        "title": "RollbackIn",
+        "type": "object"
+      },
+      "RollbackOut": {
+        "properties": {
+          "deployment": {
+            "$ref": "#/components/schemas/DeploymentOut"
+          },
+          "release": {
+            "$ref": "#/components/schemas/DeploymentReleaseOut"
+          }
+        },
+        "required": [
+          "deployment",
+          "release"
+        ],
+        "title": "RollbackOut",
+        "type": "object"
+      },
       "RotateIn": {
         "properties": {
           "overlap_hours": {
@@ -14690,6 +15535,61 @@
           }
         },
         "title": "RotateIn",
+        "type": "object"
+      },
+      "RuleIn": {
+        "properties": {
+          "allow_self": {
+            "default": false,
+            "title": "Allow Self",
+            "type": "boolean"
+          },
+          "approver_roles": {
+            "items": {
+              "enum": [
+                "reviewer",
+                "builder",
+                "admin"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Approver Roles",
+            "type": "array"
+          },
+          "direct_publish": {
+            "default": true,
+            "title": "Direct Publish",
+            "type": "boolean"
+          },
+          "must_come_from": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Must Come From"
+          },
+          "request_ttl_hours": {
+            "default": 168,
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Request Ttl Hours",
+            "type": "integer"
+          },
+          "required_approvals": {
+            "default": 0,
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Required Approvals",
+            "type": "integer"
+          }
+        },
+        "title": "RuleIn",
         "type": "object"
       },
       "Rules": {
@@ -20546,6 +21446,59 @@
         "title": "VersionOut",
         "type": "object"
       },
+      "VersionRef": {
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "semver": {
+            "title": "Semver",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "semver"
+        ],
+        "title": "VersionRef",
+        "type": "object"
+      },
       "VideoPart": {
         "additionalProperties": true,
         "description": "A video part.",
@@ -26217,6 +27170,179 @@
         "summary": "Add Online",
         "tags": [
           "online evaluation"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/releases": {
+      "get": {
+        "description": "The deployment's releases (publish, promote, rollback), newest first.",
+        "operationId": "list_releases_v1_deployments__dep_id__releases_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeploymentReleaseOut"
+                  },
+                  "title": "Response List Releases V1 Deployments  Dep Id  Releases Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Releases",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/rollback": {
+      "post": {
+        "description": "Point the deployment back at a version it served before (by default the release before this one), in one\ncall: its keys, share link and endpoints stay. No new approval (the version was released here before); the quick\nchecks run (validation, policies, secrets).",
+        "operationId": "rollback_v1_deployments__dep_id__rollback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RollbackIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RollbackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rollback",
+        "tags": [
+          "releases"
         ]
       }
     },
@@ -32195,6 +33321,307 @@
         "summary": "Export End User",
         "tags": [
           "organisation"
+        ]
+      }
+    },
+    "/v1/org/environment-rules": {
+      "get": {
+        "description": "The organisation's environment rules (an environment without one takes releases as before).",
+        "operationId": "list_rules_v1_org_environment_rules_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReleaseRule"
+                  },
+                  "title": "Response List Rules V1 Org Environment Rules Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Rules",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/org/environments/{name}/rule": {
+      "delete": {
+        "description": "Remove an environment's rule: releasing there goes back to publishing directly.",
+        "operationId": "delete_rule_v1_org_environments__name__rule_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9-]{0,30}$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Rule",
+        "tags": [
+          "releases"
+        ]
+      },
+      "get": {
+        "description": "An environment's rule (`configured` false: the defaults, no approval needed).",
+        "operationId": "get_rule_v1_org_environments__name__rule_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9-]{0,30}$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Rule",
+        "tags": [
+          "releases"
+        ]
+      },
+      "put": {
+        "description": "Set what it takes to release into an environment (admins). Requests already waiting keep the rule they were\nasked under.",
+        "operationId": "set_rule_v1_org_environments__name__rule_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9-]{0,30}$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Rule",
+        "tags": [
+          "releases"
         ]
       }
     },
@@ -40109,6 +41536,453 @@
         ]
       }
     },
+    "/v1/release-requests": {
+      "get": {
+        "description": "Release requests in the projects the caller sees, newest first; each says whether the caller may approve it.\nThe Inbox shows the pending ones.",
+        "operationId": "list_release_requests_v1_release_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "rejected",
+                    "withdrawn",
+                    "expired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workflow_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workflow Id"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReleaseRequestOut"
+                  },
+                  "title": "Response List Release Requests V1 Release Requests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Release Requests",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/release-requests/{req_id}": {
+      "get": {
+        "operationId": "get_release_request_v1_release_requests__req_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "req_id",
+            "required": true,
+            "schema": {
+              "title": "Req Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Release Request",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/release-requests/{req_id}/approve": {
+      "post": {
+        "description": "Approve a release (admins, or the roles the environment's rule names; not the requester unless the rule allows\nit). The last approval needed releases the pinned version, after the quick checks run once more.",
+        "operationId": "approve_release_v1_release_requests__req_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "req_id",
+            "required": true,
+            "schema": {
+              "title": "Req Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DecisionIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Release",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/release-requests/{req_id}/reject": {
+      "post": {
+        "description": "Turn a release down (its approvers): it does not go live.",
+        "operationId": "reject_release_v1_release_requests__req_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "req_id",
+            "required": true,
+            "schema": {
+              "title": "Req Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DecisionIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reject Release",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
+    "/v1/release-requests/{req_id}/withdraw": {
+      "post": {
+        "description": "Take a release request back (the person who asked, or an admin).",
+        "operationId": "withdraw_release_v1_release_requests__req_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "req_id",
+            "required": true,
+            "schema": {
+              "title": "Req Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Withdraw Release",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
     "/v1/runs/{run_id}": {
       "get": {
         "operationId": "get_run_v1_runs__run_id__get",
@@ -47590,9 +49464,105 @@
         ]
       }
     },
+    "/v1/workflows/{wf_id}/promote": {
+      "post": {
+        "description": "Release a version another environment serves (or a version by id or semver) to `to_environment`, unchanged:\nthe same version id, checked against the target (its policies, secrets, tests, contract and release gate). When\nthe target's rule asks for approvals it waits for them (202).",
+        "operationId": "promote_v1_workflows__wf_id__promote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleasePendingOut"
+                }
+              }
+            },
+            "description": "the environment needs approval: it waits"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Promote",
+        "tags": [
+          "releases"
+        ]
+      }
+    },
     "/v1/workflows/{wf_id}/publish": {
       "post": {
-        "description": "Pre-publish checklist (validation, policies, secrets, test cases), then pin the draft as a version behind a\nkey.",
+        "description": "Pre-publish checklist (validation, policies, secrets, test cases), then pin the draft as a version behind a\nkey. When the environment's rule asks for approvals, the version is pinned and waits for them (202).",
         "operationId": "publish_v1_workflows__wf_id__publish_post",
         "parameters": [
           {
@@ -47643,6 +49613,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleasePendingOut"
+                }
+              }
+            },
+            "description": "the environment needs approval: it waits"
           },
           "422": {
             "content": {
