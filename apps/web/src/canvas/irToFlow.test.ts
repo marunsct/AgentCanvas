@@ -39,3 +39,25 @@ describe("sameData", () => {
     expect(sameData([1], { 0: 1 })).toBe(false);
   });
 });
+
+describe("a run laid over the canvas", () => {
+  it("keeps the objects of the elements the run does not touch", async () => {
+    const { baseFlow, withRun } = await import("./irToFlow");
+    const base = baseFlow(triage(), {}, manifests);
+    const live = withRun(base, { status: { n_cls: "running" }, output: { n_cls: "hel" } });
+    const cls = live.nodes.find((n) => n.id === "n_cls")!;
+    expect(cls.data).toMatchObject({ status: "running", preview: "hel" });
+    for (const n of live.nodes.filter((x) => x.id !== "n_cls")) expect(n).toBe(base.nodes.find((b) => b.id === n.id)); // not rebuilt
+    expect(withRun(base, {}).nodes.every((n, i) => n === base.nodes[i])).toBe(true);
+    expect(base.nodes.find((n) => n.id === "n_cls")!.data.status).toBe("idle"); // the base is left as it was
+  });
+
+  it("is the same as building it in one go", () => {
+    const once = irToFlow(triage(), {}, manifests, [], { n_cls: "ok", n_rt: "running" }, null, { highlight: ["n_cls"] });
+    const edge = (s: string, t: string) => once.edges.find((e) => e.source === s && e.target === t);
+    expect(edge("n_cls", "n_rt")).toMatchObject({ animated: true, style: { stroke: "#22c55e", strokeWidth: 2 } }); // the run went this way
+    expect(edge("n_rt", "n_esc")).toMatchObject({ animated: false, style: { stroke: "var(--flow)" } });
+    expect(once.nodes.find((n) => n.id === "n_cls")!.data).toMatchObject({ status: "ok", highlight: true });
+    expect(once.nodes.find((n) => n.id === "n_esc")!.data).toMatchObject({ status: "idle", highlight: false });
+  });
+});
