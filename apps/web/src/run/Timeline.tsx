@@ -10,6 +10,7 @@ import { QueryStatus } from "../ui/QueryStatus";
 import type { ScoreOut } from "../api/generated";
 import { ScoreBadge } from "../evaluation/ScoreBadge";
 import { TrajectoryView } from "./TrajectoryView";
+import { RunError } from "./RunError";
 
 export interface Checkpoint {
   checkpoint_id: string;
@@ -90,6 +91,7 @@ export function Timeline() {
     return (
       <div className="timeline" data-testid="timeline">
         <div className="row gap"><ThreadScores threadId={threadId} runSeq={runSeq} /><span className="spacer" />{views}</div>
+        <RunError compact />
         <TrajectoryView threadId={threadId} runSeq={runSeq} onPick={(id) => setHighlight([id])} />
       </div>
     );
@@ -98,6 +100,7 @@ export function Timeline() {
   return (
     <div className="timeline" data-testid="timeline">
       <div className="row gap"><ThreadScores threadId={threadId} runSeq={runSeq} /><span className="spacer" />{views}</div>
+      <RunError compact />
       <div className="ticks" role="listbox" aria-label="checkpoints">
         {history.data?.length === HISTORY_LIMIT && <small className="muted" title="Older checkpoints are kept but not listed here">Showing the last {HISTORY_LIMIT} checkpoints</small>}
         {ticks.map((t, i) => (
