@@ -267,6 +267,106 @@ class DeploymentKey(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class DeploymentRelease(Base):
+    """One change of the version a deployment serves (services/releases.py): a publish of the draft, a promotion of a
+    version from another environment, or a rollback to one it served before. The deployment's release history; a
+    rollback by default goes back to the release before the current one."""
+
+    __tablename__ = "deployment_release"
+    __table_args__ = (
+        CheckConstraint("action IN ('publish','promote','rollback')", name="deployment_release_action"),
+        Index("deployment_release_deployment_idx", "deployment_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # rel_<ulid>
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
+    # the version it now serves; NULL once that version is deleted (`semver` still says which it was)
+    version_id: Mapped[str | None] = mapped_column(ForeignKey("workflow_version.id", ondelete="SET NULL"))
+    semver: Mapped[str] = mapped_column(Text)
+    previous_version_id: Mapped[str | None] = mapped_column(Text)  # what it served before (NULL: nothing, or off)
+    action: Mapped[str] = mapped_column(Text)
+    from_environment: Mapped[str | None] = mapped_column(Text)  # a promotion's source environment
+    released_by: Mapped[str | None] = mapped_column(Text)  # who asked for it (a user id)
+    approved_by: Mapped[list[Any]] = mapped_column(Json, default=list)  # user ids, when the environment needs approval
+    request_id: Mapped[str | None] = mapped_column(Text)  # the approved release request, if any
+    message: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
+    created_at: Mapped[datetime] = _now()
+
+
+class EnvironmentRule(Base):
+    """What it takes to release into one of an organisation's environments (services/releases.py). No row: anyone
+    who may publish publishes there directly, as before."""
+
+    __tablename__ = "environment_rule"
+    __table_args__ = (
+        CheckConstraint("required_approvals >= 0 AND required_approvals <= 5", name="environment_rule_approvals"),
+    )
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
+    environment: Mapped[str] = mapped_column(Text, primary_key=True)
+    # people other than the requester who must approve a release before it goes live (0: none)
+    required_approvals: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # project roles that may approve besides admins (admins of the organisation or the project always may)
+    approver_roles: Mapped[list[Any]] = mapped_column(Json, default=list)
+    allow_self: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # versions come only by promotion from this environment (NULL: from anywhere); publishing the draft is refused
+    must_come_from: Mapped[str | None] = mapped_column(Text)
+    direct_publish: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    request_ttl_hours: Mapped[int] = mapped_column(Integer, default=168, server_default=text("168"))
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = _now()
+
+
+PENDING = text("status = 'pending'")
+
+
+class ReleaseRequest(Base):
+    """A release waiting for approval (services/releases.py): a pinned version for an environment whose rule asks for
+    approvals, with the evidence the approvers decide on (diff, checklist, release gate, red team), taken when it
+    was asked. Approving it enough times releases exactly that version."""
+
+    __tablename__ = "release_request"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','approved','rejected','withdrawn','expired')", name="release_request_status"
+        ),
+        CheckConstraint("action IN ('publish','promote')", name="release_request_action"),
+        Index("release_request_workflow_idx", "workflow_id", "created_at"),
+        Index("release_request_status_idx", "status", "expires_at"),
+        # one request waits per workflow and environment at a time
+        Index(
+            "release_request_pending_once",
+            "workflow_id",
+            "environment",
+            unique=True,
+            postgresql_where=PENDING,
+            sqlite_where=PENDING,
+        ),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # rrq_<ulid>
+    workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"))
+    version_id: Mapped[str] = mapped_column(ForeignKey("workflow_version.id", ondelete="CASCADE"))
+    environment: Mapped[str] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text)  # publish | promote
+    from_environment: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default="pending", server_default=text("'pending'"))
+    requested_by: Mapped[str | None] = mapped_column(Text)
+    message: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
+    override_reason: Mapped[str | None] = mapped_column(Text)  # an admin published over a failed release gate
+    # the environment's rule when it was asked: later changes of the rule apply to later requests
+    required_approvals: Mapped[int] = mapped_column(Integer)
+    approver_roles: Mapped[list[Any]] = mapped_column(Json, default=list)
+    allow_self: Mapped[bool] = mapped_column(Boolean, default=False)
+    approvals: Mapped[list[Any]] = mapped_column(Json, default=list)  # [{user_id, at, comment}]
+    evidence: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    live_version_id: Mapped[str | None] = mapped_column(Text)  # what the environment served when it was asked
+    decided_by: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    decision_comment: Mapped[str | None] = mapped_column(Text)
+    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("deployment.id", ondelete="SET NULL"))
+    noticed_at: Mapped[datetime | None] = mapped_column(UtcDateTime())  # announced to the approvers (claimed once)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = _now()
+
+
 class DeploymentShare(Base):
     """A deployment's public share link and chat widget (S23): anyone with the link can chat with the deployment.
 

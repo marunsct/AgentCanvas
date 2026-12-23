@@ -22,7 +22,6 @@ from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep
 from agentcanvas.api.urls import api_url
 from agentcanvas.api.v1.files import FileOut, file_out, file_service, read_upload
-from agentcanvas.api.v1.gates import gate_for
 from agentcanvas.api.v1.gitsync import GitSyncOut, sync_after_version
 from agentcanvas.api.v1.org import ErasedEndUserOut, end_user_ref
 from agentcanvas.api.v1.runs import SSE_HEADERS, _context, _sse, stop_run
@@ -43,12 +42,11 @@ from agentcanvas.db.models import (
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, Unauthorized
 from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import UpdateResource
-from agentcanvas.ir.contract import breaking_changes, contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import nesting
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import annotation, approvers, callbacks, deployment_oauth, gates, networks, system_record
+from agentcanvas.services import annotation, approvers, callbacks, deployment_oauth, gates, networks, releases
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentService
 from agentcanvas.services.disclosure import AI_HEADER, GeneratedBy, marked
@@ -60,7 +58,6 @@ from agentcanvas.services.testcases import TestCaseService
 from agentcanvas.services.versions import VersionService
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.settings import Settings
-from agentcanvas.validation.policies import CODES as POLICY_CODES
 
 router = APIRouter(tags=["deployments"])
 public_router = APIRouter(tags=["deployments"])  # deployment API keys, not user sign-in
@@ -152,7 +149,49 @@ def _key(k: DeploymentKey) -> DeploymentKeyOut:
     )  # fmt: skip
 
 
-@router.post("/workflows/{wf_id}/publish", response_model=PublishOut)
+def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id: str, project_id: str,
+            user: CurrentUser) -> releases.Checker:  # fmt: skip
+    """What the release checklist needs from this server: the project's secrets, its test cases run as `user` (not
+    behind every person's run in the run queue: someone waits to publish), and the release gate's evaluation."""
+    projects = request.app.state.projects
+    tests = TestCaseService(session)
+
+    async def run_tests(wf: Workflow) -> list[Any]:
+        cases = await tests.list(wf_id)
+        return await tests.run(
+            request.app.state.runner, wf, cases, lambda g: _context(wf, g, user), user_id=user.id, priority="normal"
+        )
+
+    async def evaluate(gate: Any, wf: Workflow, live: Any, commit: str | None) -> Check:
+        state = request.app.state
+        return await gates.evaluate(state.db, state.experiments, gate, wf, live, user.id, commit)
+
+    return releases.Checker(
+        workflows=svc, secrets=set(projects.secrets.get(project_id, {})), demo=projects.resources_class is not None,
+        run_tests=run_tests, evaluate=evaluate,
+    )  # fmt: skip
+
+
+async def check_environment(session: AsyncSession, org_id: str, environment: str) -> None:
+    """The environment is one of the organisation's, when it keeps a list."""
+    org = await session.get(Organization, org_id)
+    if org is not None and org.environments and environment not in org.environments:
+        raise InvalidInput(
+            f"'{environment}' is not one of this organisation's environments ({', '.join(org.environments)}); "
+            "an admin adds it in Settings > Organisation"
+        )
+
+
+def pending_response(req: Any, out: releases.ReleaseRequestOut, checks: list[Check]) -> JSONResponse:
+    """202: the release waits for the environment's approvers (the request, with its evidence)."""
+    body = releases.ReleasePendingOut(request=out, checklist=checks)
+    return JSONResponse(status_code=202, content=body.model_dump(mode="json"))
+
+
+PENDING = {202: {"model": releases.ReleasePendingOut, "description": "the environment needs approval: it waits"}}
+
+
+@router.post("/workflows/{wf_id}/publish", response_model=PublishOut, responses=PENDING)  # type: ignore[arg-type]
 async def publish(
     wf_id: str,
     body: PublishIn,
@@ -160,123 +199,54 @@ async def publish(
     session: AsyncSession = Depends(get_session),
     svc: WorkflowService = Depends(service),
     user: CurrentUser = Depends(current_user),
-) -> PublishOut:
+) -> Any:
     """Pre-publish checklist (validation, policies, secrets, test cases), then pin the draft as a version behind a
-    key."""
+    key. When the environment's rule asks for approvals, the version is pinned and waits for them (202)."""
     view = await svc.get(wf_id)
     project_id = view.row.project_id
+    await check_environment(session, user.org_id, body.environment)
+    rel = releases.ReleaseService(session)
+    rule = await rel.require(user.org_id, wf_id, body.environment, "publish")  # before anything is checked or pinned
     # connectors browsed before tool fingerprints were recorded get them now, so the version pins its tools (E-4)
     if refreshed := await refresh_pins(request, view.workflow, project_id):
         fill = [UpdateResource(id=rid, patch={"config": {"discovered": tools}}) for rid, tools in refreshed.items()]
         view, _ = await svc.apply_commands(wf_id, list(fill), view.row.version)
         note(request, pinned_tools_of=sorted(r.name for r in view.workflow.resources if r.id in refreshed))
     wf = view.workflow
-    org = await session.get(Organization, user.org_id)
-    if org is not None and org.environments and body.environment not in org.environments:
-        raise InvalidInput(
-            f"'{body.environment}' is not one of this organisation's environments ({', '.join(org.environments)}); "
-            "an admin adds it in Settings > Organisation"
-        )
-    # the organisation's policies as they apply to this environment (FR-X-19) are their own checklist item
-    diagnostics = await svc._validate(wf, project_id, environment=body.environment)
-    errors = [f"{d.code} {d.message}" for d in diagnostics if d.severity == "error" and d.code not in POLICY_CODES]
-    broken = [f"{d.code} {d.message}" for d in diagnostics if d.severity == "error" and d.code in POLICY_CODES]
-    projects = request.app.state.projects
-    tests = TestCaseService(session)
-
-    async def run_tests():
-        cases = await tests.list(wf_id)
-        # someone waits to publish: the checklist's runs do not wait behind every person's run in the run queue
-        return await tests.run(
-            request.app.state.runner, wf, cases, lambda g: _context(wf, g, user), user_id=user.id, priority="normal"
-        )
-
-    deps = DeploymentService(session)
-    checks = await deps.checklist(
-        wf, errors, set(projects.secrets.get(project_id, {})), run_tests, policies=broken,
-        demo=projects.resources_class is not None,
-    )  # fmt: skip
-    checks.append(await _contract_check(session, wf_id, body.environment, wf))
-    if (record := await _record_check(session, wf_id, body.environment, wf, user.org_id)) is not None:
-        checks.append(record)
-    gate = await gate_for(session, wf_id, body.environment)
     commit = await workspace_commit(request, session, wf_id)
-    if gate is not None and all(c.ok for c in checks):  # an evaluation is costly: only when nothing else failed
-        live, evaluated = await _live(session, wf_id, body.environment), view.row.ir_hash
-        await session.commit()  # an evaluation can take minutes: hold no connection meanwhile
-        evaluation = await gates.evaluate(
-            request.app.state.db, request.app.state.experiments, gate, wf, live, user.id, commit,
-        )  # fmt: skip
+    evaluated = view.row.ir_hash
+    checked = await releases.check(
+        session, checker(request, session, svc, wf_id, project_id, user), wf_id=wf_id, project_id=project_id,
+        org_id=user.org_id, wf=wf, environment=body.environment, commit=commit, user_id=user.id,
+        override_reason=body.override_reason, may_override=user.role == "admin",
+    )  # fmt: skip
+    if checked.evaluated:
         # what gets pinned must be exactly what was evaluated: the draft or workspace may have moved meanwhile
         await session.refresh(view.row)
         if view.row.ir_hash != evaluated or await workspace_commit(request, session, wf_id) != commit:
             raise Conflict("the workflow changed while it was being evaluated; publish again")
-        if not evaluation.ok and body.override_reason:
-            if user.role != "admin":
-                raise Forbidden("only an admin can publish over a failed release gate")
-            evaluation.ok = True
-            evaluation.detail = f"overridden by {user.id}: {body.override_reason} ({evaluation.detail})"
-            note(request, gate_override=body.override_reason, gate_failures=evaluation.items)
-        checks.append(evaluation)
-    failed = [c for c in checks if not c.ok]
-    if failed:
-        raise InvalidInput(
-            "publish refused: " + "; ".join(f"{c.name}: {c.detail}" for c in failed),
-            checklist=[c.model_dump() for c in checks],
-        )
+    if checked.overridden:
+        note(request, **checked.overridden)
+    checked.refuse_if_failed("publish")
+    checks = checked.checks
     version, _ = await VersionService(session).create(
         wf_id, message=body.message or f"published to {body.environment}", workspace_commit=commit,
         created_by=user.id, reuse_unchanged=True,
     )  # fmt: skip
-    dep, key = await deps.publish(view.row, body.environment, version, created_by=user.id)
+    if rule.needs_approval:
+        req = await rel.request(
+            view.row, version, body.environment, rule, user.id, action="publish", checked=checked,
+            message=body.message, override_reason=body.override_reason,
+        )  # fmt: skip
+        note(request, environment=body.environment, version=version.semver, release_request=req.id)
+        out = await releases.request_out(session, req, view.row, version, user.id, user.role)
+        return pending_response(req, out, checks)
+    dep, key = await rel.release(view.row, body.environment, version, user.id, action="publish", message=body.message)
     note(request, environment=body.environment, version=version.semver, deployment=dep.id)  # the record's history
-    prefix = (await deps.newest_prefixes([dep.id])).get(dep.id)
+    prefix = (await DeploymentService(session).newest_prefixes([dep.id])).get(dep.id)
     out = PublishOut(deployment=_dep(dep, version, prefix), api_key=key, checklist=checks)
     out.git = await sync_after_version(request, session, wf_id, version, "publish")  # G-14: never fails the publish
     return out
-
-
-async def _live(session: AsyncSession, wf_id: str, environment: str) -> tuple[Workflow, str, str] | None:
-    """The workflow, version id and semver `environment` serves now (None before its first publish)."""
-    from sqlalchemy import select
-
-    dep = await session.scalar(
-        select(Deployment).where(Deployment.workflow_id == wf_id, Deployment.environment == environment)
-    )
-    live = await session.get(WorkflowVersion, dep.version_id) if dep and dep.active else None
-    return (Workflow.model_validate(live.ir), live.id, live.semver) if live else None
-
-
-async def _contract_check(session: AsyncSession, wf_id: str, environment: str, wf: Workflow) -> Check:
-    """Informational (FR-X-14): breaking contract changes against what this environment serves now."""
-    from sqlalchemy import select
-
-    dep = await session.scalar(
-        select(Deployment).where(Deployment.workflow_id == wf_id, Deployment.environment == environment)
-    )
-    live = await session.get(WorkflowVersion, dep.version_id) if dep and dep.active else None
-    if live is None:
-        return Check(name="contract", ok=True, detail="first publish of this environment")
-    breaking = [
-        c
-        for c in breaking_changes(contract(Workflow.model_validate(live.ir)), contract(wf))
-        if c.severity == "breaking"
-    ]
-    detail = f"{len(breaking)} breaking change(s) vs v{live.semver}" if breaking else f"compatible with v{live.semver}"
-    return Check(name="contract", ok=True, detail=detail, items=[c.message for c in breaking])
-
-
-async def _record_check(session: AsyncSession, wf_id: str, environment: str, wf: Workflow, org_id: str) -> Check | None:
-    """Informational (E-13): the reminders of the environment's AI-system record, once someone has filled it in (a
-    high-risk system without evaluation evidence or an approval step, an owner who left, a review date passed)."""
-    dep = await session.scalar(
-        select(Deployment).where(Deployment.workflow_id == wf_id, Deployment.environment == environment)
-    )
-    if dep is None or not dep.system_record:
-        return None
-    notes = await system_record.notes_at_publish(session, dep, wf, org_id)
-    detail = f"{len(notes)} note(s); publishing goes ahead" if notes else "nothing to note"
-    return Check(name="system record", ok=True, detail=detail, items=notes)
 
 
 @router.get("/workflows/{wf_id}/deployments", response_model=list[DeploymentOut])

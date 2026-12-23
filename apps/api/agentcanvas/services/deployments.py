@@ -24,6 +24,7 @@ from agentcanvas.db import rls
 from agentcanvas.db.models import (
     Deployment,
     DeploymentKey,
+    DeploymentRelease,
     DeploymentShare,
     ShareThread,
     WorkflowRow,
@@ -89,11 +90,12 @@ class DeploymentService:
         wf: Workflow,
         errors: list[str],
         project_secrets: set[str],
-        run_tests: Callable[[], Any],
+        run_tests: Callable[[], Any] | None,
         policies: list[str] | None = None,
         demo: bool = False,
     ) -> list[Check]:
-        """`demo`: every model answers on this server (the key-less demo server), so none needs a key."""
+        """`demo`: every model answers on this server (the key-less demo server), so none needs a key. `run_tests`
+        None: the test cases are not run (a rollback to a version that passed them when it went live)."""
         broken = policies or []
         checks = [
             Check(name="validation", ok=not errors, detail=f"{len(errors)} error(s)" if errors else "no errors",
@@ -109,6 +111,9 @@ class DeploymentService:
         checks.append(await self._model_keys(wf, project_secrets, demo))
         if errors:  # a workflow with errors cannot run its tests
             checks.append(Check(name="tests", ok=False, detail="not run: fix the validation errors first"))
+            return checks
+        if run_tests is None:
+            checks.append(Check(name="tests", ok=True, detail="not run again: this version passed them before"))
             return checks
         results = await run_tests()
         failed = [r for r in results if not r.passed]
@@ -145,12 +150,24 @@ class DeploymentService:
         return Check(name="model keys", ok=True, detail=detail, items=items[:10])
 
     async def publish(
-        self, row: WorkflowRow, environment: str, version: WorkflowVersion, created_by: str | None = None
+        self,
+        row: WorkflowRow,
+        environment: str,
+        version: WorkflowVersion,
+        created_by: str | None = None,
+        *,
+        action: str = "publish",
+        from_environment: str | None = None,
+        approved_by: list[str] | None = None,
+        request_id: str | None = None,
+        message: str = "",
     ) -> tuple[Deployment, str | None]:
         """Point the environment's deployment at `version`; returns (deployment, new key or None). Two first
-        publishes at once: the one that loses the race (unique per workflow and environment) moves the winner's."""
+        publishes at once: the one that loses the race (unique per workflow and environment) moves the winner's.
+        Each call is one release in the deployment's history (`action`: publish, promote or rollback)."""
         q = select(Deployment).where(Deployment.workflow_id == row.id, Deployment.environment == environment)
         dep = await self.s.scalar(q)
+        previous = dep.version_id if dep is not None and dep.active else None
         key = None
         if dep is None:
             dep = Deployment(id=new_id("dep"), workflow_id=row.id, version_id=version.id, environment=environment)
@@ -169,6 +186,14 @@ class DeploymentService:
                 _, key = self._add_key(dep.id, "default", created_by, None)
             dep.version_id, dep.active = version.id, True
             dep.tool_drift = None  # the new version pins the tools as they were browsed for it
+        self.s.add(
+            DeploymentRelease(
+                id=new_id("rel"), deployment_id=dep.id, version_id=version.id, semver=version.semver,
+                previous_version_id=previous, action=action, from_environment=from_environment,
+                released_by=created_by, approved_by=list(approved_by or []), request_id=request_id,
+                message=message[:500], created_at=datetime.now(UTC),  # to the microsecond: the history's order
+            )
+        )  # fmt: skip
         await self.s.commit()
         await self.s.refresh(dep)
         return dep, key

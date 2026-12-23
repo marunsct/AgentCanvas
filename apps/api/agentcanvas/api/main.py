@@ -69,6 +69,7 @@ from agentcanvas.services.presence import PresenceHub
 from agentcanvas.services.projects import ProjectRegistry
 from agentcanvas.services.ratelimit import RateLimiter
 from agentcanvas.services.redeploy import HandoverJob
+from agentcanvas.services.releases import ReleaseAnnouncer
 from agentcanvas.services.retention import RetentionJob
 from agentcanvas.services.run_gate import RunGate
 from agentcanvas.services.run_search import RunSearchService
@@ -333,6 +334,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.notifier,
             )  # fmt: skip
             app.state.notifier.rounds.append(app.state.digests.deliver)  # sent through the approval channels
+            app.state.notifier.rounds.append(ReleaseAnnouncer(app.state.notifier))  # releases waiting for approval
             app.state.handover = HandoverJob(
                 db, runner, handover_target, settings.handover_interval_s, settings.orphan_after_s
             )

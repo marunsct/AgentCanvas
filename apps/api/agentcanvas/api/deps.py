@@ -261,6 +261,7 @@ SCOPED_PARAMS = {
     "aq_id": "annotation_queue",
     "item_id": "annotation_item",
     "kb_id": "knowledge_base",
+    "req_id": "release_request",
 }
 
 
@@ -357,6 +358,9 @@ ROLE_EXCEPTIONS = {
     ("PUT", "/projects/{project_id}/spending-caps"): "admin",
     ("PUT", "/projects/{project_id}/members"): "admin",  # who works in a project: its admins (E-10)
     ("DELETE", "/projects/{project_id}/members/{member_id}"): "admin",
+    # a release's approvers: admins, or the roles the environment's rule names (services/releases.py checks which)
+    ("POST", "/release-requests/{req_id}/approve"): "reviewer",
+    ("POST", "/release-requests/{req_id}/reject"): "reviewer",
 }
 
 

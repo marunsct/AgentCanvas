@@ -101,6 +101,9 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "scim_group_member": ("group_id", "scim_group"),
     "org_export": ("org_id", None),
     "org_export_part": ("export_id", "org_export"),
+    "environment_rule": ("org_id", None),
+    "release_request": ("workflow_id", "workflow"),
+    "deployment_release": ("deployment_id", "deployment"),
 }
 # tables without a policy, and why
 EXEMPT: dict[str, str] = {
