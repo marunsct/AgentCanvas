@@ -1,6 +1,11 @@
 """A fake business provider for the connector tests: the OAuth endpoints a manifest names, and its API answering a
 script of expected exchanges (tests/connectors/<id>.json), checked strictly.
 
+A scripted request names its `method`, `url`, `query` and either its whole `json` body, or `json_subset` (these keys
+at least: for bodies holding a time or a built MIME message) or `content_has` (strings a raw body contains: a
+multipart upload), and optionally `headers` it must carry. A scripted response gives `status`, `headers` and `json`,
+or `text` (an exported document) with its content type in `headers`.
+
 The token endpoint verifies the code, PKCE (when the manifest uses it), client id and secret (in the form or as HTTP
 Basic, as the manifest says), the redirect address, and that no RFC 8707 `resource` parameter is sent; refresh tokens
 rotate and work once. An API request must carry a token (or key) the provider issued, or it gets 401 without using up
@@ -109,6 +114,8 @@ class FakeProvider:
         want = self.script.pop(0)
         self.check(request, want["request"])
         r = want.get("response", {})
+        if "text" in r:
+            return httpx.Response(r.get("status", 200), text=r["text"], headers=r.get("headers") or {})
         return httpx.Response(r.get("status", 200), json=r.get("json"), headers=r.get("headers") or {})
 
     def _authorised(self, request: httpx.Request) -> bool:
@@ -136,6 +143,13 @@ class FakeProvider:
             assert query == {k: str(v) for k, v in want["query"].items()}, (query, want["query"])
         if "json" in want:
             assert json.loads(request.content or b"null") == want["json"], (request.content, want["json"])
+        if "json_subset" in want:
+            got = json.loads(request.content or b"null")
+            assert _subset(want["json_subset"], got), (got, want["json_subset"])
+        for text in want.get("content_has", []):
+            assert text.encode() in request.content, (text, request.content[:500])
+        for name, value in (want.get("headers") or {}).items():
+            assert request.headers.get(name, "").startswith(value), (name, request.headers.get(name), value)
 
     def token(self, request: httpx.Request) -> httpx.Response:
         auth = self.m.auth
@@ -170,3 +184,11 @@ class FakeProvider:
             self.refresh.discard(f["refresh_token"])  # rotation: each works once
             return httpx.Response(200, json=self._issue())
         return httpx.Response(400, json={"error": "unsupported_grant_type"})
+
+
+def _subset(want: Any, got: Any) -> bool:
+    if isinstance(want, dict):
+        return isinstance(got, dict) and all(k in got and _subset(v, got[k]) for k, v in want.items())
+    if isinstance(want, list):
+        return isinstance(got, list) and len(want) == len(got) and all(map(_subset, want, got))
+    return want == got
