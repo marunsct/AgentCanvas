@@ -1,6 +1,83 @@
 {
   "components": {
     "schemas": {
+      "AcceptIn": {
+        "properties": {
+          "commands": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the indices of the changes to apply; null = all",
+            "title": "Commands"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the indices of the files to write; null = all",
+            "title": "Files"
+          },
+          "notes": {
+            "default": true,
+            "description": "add the proposal's notes to the project's Copilot notes",
+            "title": "Notes",
+            "type": "boolean"
+          },
+          "tests": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the indices of the tests to save; null = all",
+            "title": "Tests"
+          }
+        },
+        "title": "AcceptIn",
+        "type": "object"
+      },
+      "AcceptOut": {
+        "properties": {
+          "workflow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommandResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the saved draft and the inverse batch (one undo step); null when no change was kept"
+          }
+        },
+        "required": [
+          "workflow"
+        ],
+        "title": "AcceptOut",
+        "type": "object"
+      },
       "ActivityMessage": {
         "additionalProperties": true,
         "description": "Structured progress that is not conversation content, materialised as a\nmessage so it keeps its place in the sequence. Stands alone rather than\ncomposing BaseMessage, because its content is an object rather than a\nstring.",
@@ -41989,7 +42066,7 @@
     },
     "/v1/workflows/{wf_id}/copilot/proposals/{proposal_id}": {
       "post": {
-        "description": "Record what the person did with a proposal (the editor applies accepted commands itself; tests, notes and\nworkspace files are saved here).",
+        "description": "Record what the person did with a proposal: rejected, or accepted with its commands already applied by the\nclient (tests, notes and workspace files are saved here). The editor accepts through `\u2026/accept` instead, which\napplies the commands too, all or nothing.",
         "operationId": "decide_proposal_v1_workflows__wf_id__copilot_proposals__proposal_id__post",
         "parameters": [
           {
@@ -42070,6 +42147,117 @@
           }
         ],
         "summary": "Decide Proposal",
+        "tags": [
+          "copilot"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept": {
+      "post": {
+        "description": "Accept a proposal, or the ticked part of it, all or nothing: the kept changes are applied to the draft the\neditor has (`If-Match`), its tests and notes saved, its workspace files written and the proposal marked\naccepted, or none of it happens. Refused (409) when the draft or a file changed since in a way the proposal no\nlonger fits; refused (422) when leaving changes out would break the workflow (a step without the field it\nwrites, a wire without its step).",
+        "operationId": "accept_proposal_v1_workflows__wf_id__copilot_proposals__proposal_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Proposal",
         "tags": [
           "copilot"
         ]
