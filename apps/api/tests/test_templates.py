@@ -95,6 +95,10 @@ async def test_gallery_endpoint_and_created_workflows_drop_gallery_metadata(api_
     assert infos["support_triage"]["category"] is None  # a template without gallery metadata still lists
     wf = (await api_client.post(f"{P}/workflows", json={"name": "FAQ", "template": "faq_bot"})).json()
     assert "gallery" not in wf["ir"].get("metadata", {})
+    # its sample input is kept: the Run panel starts from it rather than from empty fields
+    assert wf["ir"]["metadata"]["sample_input"] == faq["sample_input"]
+    blank = (await api_client.post(f"{P}/workflows", json={"name": "Blank"})).json()
+    assert "sample_input" not in blank["ir"].get("metadata", {})
 
 
 def _agent_network(monkeypatch) -> dict:

@@ -55,6 +55,7 @@ def with_default_model(doc: Any, default: dict[str, Any]) -> Any:
 
 
 GALLERY = "gallery"  # a template's `metadata.gallery`: category, tags, difficulty, sample_input (S23)
+SAMPLE_INPUT = "sample_input"  # a workflow's `metadata.sample_input`: its template's, the Run tab's first input
 GALLERY_CATEGORIES = (
     "Getting started", "Customer support", "Content", "Sales", "Data extraction", "Research", "HR", "Engineering",
     "Operations",
@@ -213,7 +214,10 @@ class WorkflowService:
             doc = list_templates(self.settings).get(template)
             if doc is None:
                 raise NotFound(f"template '{template}' not found")
+            sample = template_gallery(doc).get(SAMPLE_INPUT)
             doc = without_gallery(doc)
+            if isinstance(sample, dict) and sample:  # the Run panel starts from it, not from empty fields
+                doc["metadata"] = {**(doc.get("metadata") or {}), SAMPLE_INPUT: sample}
             default = (project.settings or {}).get("default_model")
             if default:
                 doc = with_default_model(doc, default)
