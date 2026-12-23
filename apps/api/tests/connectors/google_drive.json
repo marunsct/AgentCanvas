@@ -1,0 +1,458 @@
+{
+ "connector": "google_drive",
+ "params": {},
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/about",
+      "query": {
+       "fields": "user(displayName,emailAddress)"
+      }
+     },
+     "response": {
+      "json": {
+       "user": {
+        "kind": "drive#user",
+        "displayName": "Ana Silva",
+        "emailAddress": "ana@example.com",
+        "permissionId": "0123"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "displayName": "Ana Silva",
+    "emailAddress": "ana@example.com"
+   }
+  },
+  {
+   "name": "search by text in a folder, quotes escaped, over two pages",
+   "action": "search_files",
+   "args": {
+    "text": "O'Brien contract",
+    "folder_id": "0BxFolder"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/files",
+      "query": {
+       "q": "fullText contains 'O\\'Brien contract' and '0BxFolder' in parents and trashed = false",
+       "pageSize": 100,
+       "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink)",
+       "supportsAllDrives": "true",
+       "includeItemsFromAllDrives": "true"
+      }
+     },
+     "response": {
+      "json": {
+       "files": [
+        {
+         "id": "f1",
+         "name": "O'Brien contract.pdf",
+         "mimeType": "application/pdf",
+         "modifiedTime": "2026-12-01T10:00:00.000Z",
+         "size": "52000",
+         "webViewLink": "https://drive.google.com/file/d/f1/view"
+        }
+       ],
+       "nextPageToken": "n2"
+      }
+     }
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/files",
+      "query": {
+       "q": "fullText contains 'O\\'Brien contract' and '0BxFolder' in parents and trashed = false",
+       "pageSize": 100,
+       "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink)",
+       "supportsAllDrives": "true",
+       "includeItemsFromAllDrives": "true",
+       "pageToken": "n2"
+      }
+     },
+     "response": {
+      "json": {
+       "files": [
+        {
+         "id": "f2",
+         "name": "O'Brien contract v2",
+         "mimeType": "application/vnd.google-apps.document",
+         "modifiedTime": "2026-12-02T10:00:00.000Z",
+         "webViewLink": "https://docs.google.com/document/d/f2/edit"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "f1"
+     },
+     {
+      "id": "f2",
+      "mimeType": "application/vnd.google-apps.document"
+     }
+    ],
+    "more": false
+   }
+  },
+  {
+   "name": "search by name and type",
+   "action": "search_files",
+   "args": {
+    "name_contains": "budget",
+    "mime_type": "application/vnd.google-apps.spreadsheet"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/files",
+      "query": {
+       "q": "name contains 'budget' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false",
+       "pageSize": 100,
+       "fields": "nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink)",
+       "supportsAllDrives": "true",
+       "includeItemsFromAllDrives": "true"
+      }
+     },
+     "response": {
+      "json": {
+       "files": []
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [],
+    "more": false
+   }
+  },
+  {
+   "name": "describe a file",
+   "action": "get_file",
+   "args": {
+    "file_id": "f1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/files/f1",
+      "query": {
+       "fields": "id,name,mimeType,size,createdTime,modifiedTime,webViewLink,parents,owners(displayName,emailAddress)",
+       "supportsAllDrives": "true"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "f1",
+       "name": "O'Brien contract.pdf",
+       "mimeType": "application/pdf",
+       "parents": [
+        "0BxFolder"
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "f1",
+    "parents": [
+     "0BxFolder"
+    ]
+   }
+  },
+  {
+   "name": "read a Google Doc as text",
+   "action": "export_document",
+   "args": {
+    "file_id": "f2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/files/f2/export",
+      "query": {
+       "mimeType": "text/plain"
+      }
+     },
+     "response": {
+      "text": "﻿Contract\r\n\r\nBetween Acme and O'Brien.",
+      "headers": {
+       "content-type": "text/plain; charset=utf-8"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "value": "﻿Contract\r\n\r\nBetween Acme and O'Brien."
+   }
+  },
+  {
+   "name": "read a Sheet as CSV",
+   "action": "export_document",
+   "args": {
+    "file_id": "s1",
+    "format": "text/csv"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/files/s1/export",
+      "query": {
+       "mimeType": "text/csv"
+      }
+     },
+     "response": {
+      "text": "Name,Email\r\nAna,ana@example.com\r\n",
+      "headers": {
+       "content-type": "text/csv"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "value": "Name,Email\r\nAna,ana@example.com\r\n"
+   }
+  },
+  {
+   "name": "exporting a file that is not a Google Doc says why",
+   "action": "export_document",
+   "args": {
+    "file_id": "f1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/files/f1/export",
+      "query": {
+       "mimeType": "text/plain"
+      }
+     },
+     "response": {
+      "status": 403,
+      "json": {
+       "error": {
+        "code": 403,
+        "message": "Export only supports Docs Editors files.",
+        "errors": [
+         {
+          "reason": "fileNotExportable"
+         }
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "error": "403: Export only supports Docs Editors files."
+  },
+  {
+   "name": "read a text file",
+   "action": "read_file_text",
+   "args": {
+    "file_id": "t1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/drive/v3/files/t1",
+      "query": {
+       "alt": "media",
+       "supportsAllDrives": "true"
+      }
+     },
+     "response": {
+      "text": "# Notes\nship it",
+      "headers": {
+       "content-type": "text/markdown"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "value": "# Notes\nship it"
+   }
+  },
+  {
+   "name": "upload a text file into a folder as one multipart request",
+   "action": "upload_file",
+   "args": {
+    "name": "notes.md",
+    "content": "# Notes\nship it",
+    "mime_type": "text/markdown",
+    "folder_id": "0BxFolder"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://www.googleapis.com/upload/drive/v3/files",
+      "query": {
+       "uploadType": "multipart",
+       "fields": "id,name,mimeType,webViewLink",
+       "supportsAllDrives": "true"
+      },
+      "headers": {
+       "content-type": "multipart/related; boundary=ac_"
+      },
+      "content_has": [
+       "Content-Type: application/json; charset=UTF-8\r\n\r\n{\"name\": \"notes.md\", \"parents\": [\"0BxFolder\"]}\r\n",
+       "Content-Type: text/markdown; charset=UTF-8\r\n\r\n# Notes\nship it\r\n"
+      ]
+     },
+     "response": {
+      "json": {
+       "id": "u1",
+       "name": "notes.md",
+       "mimeType": "text/markdown",
+       "webViewLink": "https://drive.google.com/file/d/u1/view",
+       "kind": "drive#file"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "u1",
+    "name": "notes.md",
+    "mimeType": "text/markdown",
+    "webViewLink": "https://drive.google.com/file/d/u1/view"
+   }
+  },
+  {
+   "name": "upload a CSV converted to a Google Sheet",
+   "action": "upload_file",
+   "args": {
+    "name": "leads",
+    "content": "Name\nAna\n",
+    "mime_type": "text/csv",
+    "convert": true
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://www.googleapis.com/upload/drive/v3/files",
+      "content_has": [
+       "{\"name\": \"leads\", \"mimeType\": \"application/vnd.google-apps.spreadsheet\"}"
+      ]
+     },
+     "response": {
+      "json": {
+       "id": "u2",
+       "name": "leads",
+       "mimeType": "application/vnd.google-apps.spreadsheet"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "u2",
+    "mimeType": "application/vnd.google-apps.spreadsheet"
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "new files in a folder: the first poll asks newest first, later polls after the cursor oldest first",
+   "trigger": "new_file",
+   "inputs": {
+    "folder_id": "0BxFolder"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/drive/v3/files",
+        "query": {
+         "q": "'0BxFolder' in parents and trashed = false",
+         "orderBy": "createdTime desc",
+         "pageSize": 100,
+         "fields": "files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
+         "supportsAllDrives": "true",
+         "includeItemsFromAllDrives": "true"
+        }
+       },
+       "response": {
+        "json": {
+         "files": [
+          {
+           "id": "b",
+           "name": "b",
+           "createdTime": "2026-12-02T00:00:00.000Z"
+          },
+          {
+           "id": "a",
+           "name": "a",
+           "createdTime": "2026-12-01T00:00:00.000Z"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "a",
+      "b"
+     ],
+     "next_cursor": "2026-12-02T00:00:00.000Z"
+    },
+    {
+     "cursor": "2026-12-02T00:00:00.000Z",
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/drive/v3/files",
+        "query": {
+         "q": "'0BxFolder' in parents and trashed = false and createdTime > '2026-12-02T00:00:00.000Z'",
+         "orderBy": "createdTime",
+         "pageSize": 100,
+         "fields": "files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
+         "supportsAllDrives": "true",
+         "includeItemsFromAllDrives": "true"
+        }
+       },
+       "response": {
+        "json": {
+         "files": [
+          {
+           "id": "c",
+           "name": "c",
+           "createdTime": "2026-12-03T00:00:00.000Z"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "c"
+     ],
+     "next_cursor": "2026-12-03T00:00:00.000Z"
+    }
+   ]
+  }
+ ]
+}
