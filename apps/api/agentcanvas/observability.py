@@ -45,6 +45,13 @@ RUN_DURATION = Histogram(
 RUNS_ACTIVE = Gauge("agentcanvas_runs_active", "Runs in progress in this process (waiting in the run queue too)")
 # the run queue (runtime/admission.py), per process: no organisation label, so the series stay few
 RUNS_QUEUED = Gauge("agentcanvas_runs_queued", "Runs of this process waiting for a slot in the run queue")
+OLDEST_RUN = Gauge(
+    "agentcanvas_oldest_run_seconds", "How long the oldest running run of this process has run, from its slot (0: none)"
+)
+RUNS_OVERDUE = Gauge(
+    "agentcanvas_runs_overdue",
+    "Runs of this process still going more than the close timeout and a minute past their time limit (stuck)",
+)
 RUN_QUEUE_WAIT = Histogram(
     "agentcanvas_run_queue_wait_seconds",
     "How long a run waited in the run queue before it took its slot",

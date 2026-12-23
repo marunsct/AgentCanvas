@@ -1,10 +1,11 @@
 # AgentCanvas Helm values (M8-T2). Secrets never go here: create a Secret and name it in `secrets.existingSecret`.
 
-# No image is published: build both (infra/Dockerfile.api, infra/Dockerfile.web), push them to your registry and set
-# the repositories here, e.g. registry.example.com/agentcanvas-api. Required.
+# The released images (signed, with provenance and a bill of materials: docs/user-guide/releases.md), from the
+# first tagged release on. Your own builds or a mirror (air-gapped installs): set the repositories to your registry,
+# e.g. registry.example.com/agentcanvas-api. Pin by digest with tag: "1.2.3@sha256:..." if you like.
 image:
-  api: { repository: "", tag: "", pullPolicy: IfNotPresent }   # tag "" = the chart's appVersion
-  web: { repository: "", tag: "", pullPolicy: IfNotPresent }
+  api: { repository: ghcr.io/marunsct/agentcanvas-api, tag: "", pullPolicy: IfNotPresent }   # tag "" = appVersion
+  web: { repository: ghcr.io/marunsct/agentcanvas-web, tag: "", pullPolicy: IfNotPresent }
 imagePullSecrets: []
 
 secrets:
@@ -237,3 +238,10 @@ networkPolicy:
   # only the web pods (and the ingress controller through them) reach the API; this is what makes
   # config.forwardedAllowIps "*" safe
   enabled: true
+
+# `helm test <release>` runs the preflight (python -m agentcanvas.doctor) in a pod with the API's image, settings and
+# Secret: the database, the workspaces volume, the sandbox and egress proxy, the identity provider. Run it after every
+# install and upgrade; it changes nothing. Off: no test pod (and the sandbox's NetworkPolicy lets only the API in)
+tests:
+  doctor:
+    enabled: true

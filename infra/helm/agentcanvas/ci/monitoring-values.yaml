@@ -1,0 +1,6 @@
+# On top of test-values.yaml: Prometheus Operator objects (ServiceMonitor, PrometheusRule) and OpenTelemetry traces.
+observability:
+  metrics: { podAnnotations: false }
+  serviceMonitor: { enabled: true, labels: { release: kube-prometheus-stack } }
+  prometheusRule: { enabled: true, labels: { release: kube-prometheus-stack } }
+  otlpEndpoint: http://otel-collector.monitoring:4318

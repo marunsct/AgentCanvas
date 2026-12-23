@@ -1,0 +1,8 @@
+# On top of test-values.yaml: sign-in, organisations and roles from Matura.
+config:
+  authMode: matura
+  matura:
+    url: http://matura.matura:8000
+    publicUrl: https://matura.example.com
+    auditUrl: http://matura.matura:8000/audit
+    syncIntervalS: "600"

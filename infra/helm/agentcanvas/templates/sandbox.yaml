@@ -24,6 +24,7 @@ spec:
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       automountServiceAccountToken: false
+      enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml)
       securityContext:
         {{- include "agentcanvas.podSecurity" . | nindent 8 }}
       {{- include "agentcanvas.spread" (dict "root" . "component" "sandbox") | nindent 6 }}
@@ -99,6 +100,11 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "agentcanvas.selector" (dict "root" . "component" "api") | nindent 14 }}
+        {{- if .Values.tests.doctor.enabled }}
+        - podSelector:   # `helm test`: the doctor checks the service answers and accepts the token
+            matchLabels:
+              {{- include "agentcanvas.selector" (dict "root" . "component" "doctor") | nindent 14 }}
+        {{- end }}
       ports:
         - { port: 8090 }
   {{- if .Values.sandbox.egress.enabled }}
@@ -142,6 +148,7 @@ spec:
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       automountServiceAccountToken: false
+      enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml)
       securityContext:
         {{- include "agentcanvas.podSecurity" . | nindent 8 }}
       {{- include "agentcanvas.spread" (dict "root" . "component" "egress") | nindent 6 }}
@@ -200,6 +207,11 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "agentcanvas.selector" (dict "root" . "component" "sandbox") | nindent 14 }}
+        {{- if .Values.tests.doctor.enabled }}
+        - podSelector:   # `helm test`: the doctor checks the proxy accepts connections (it holds no signed list)
+            matchLabels:
+              {{- include "agentcanvas.selector" (dict "root" . "component" "doctor") | nindent 14 }}
+        {{- end }}
       ports:
         - { port: 3128 }
   egress:

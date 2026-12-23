@@ -88,8 +88,18 @@ API. The sandbox and egress containers do not read it (they get only their own t
 
 ## Option 2: Kubernetes with Helm
 
-The chart is in `infra/helm/agentcanvas`. No AgentCanvas image is published: build both images and push them to a
-registry your cluster can pull from.
+The chart is in `infra/helm/agentcanvas`, and each tagged release publishes it to
+`oci://ghcr.io/marunsct/charts/agentcanvas` with its images (`ghcr.io/marunsct/agentcanvas-api` and `-web`, for
+linux/amd64 and linux/arm64), all signed, with build provenance and a bill of materials
+([Releases](releases.md) says how to verify them, and how to install without internet access). The chart's image
+defaults are those released images:
+
+```bash
+helm install agentcanvas oci://ghcr.io/marunsct/charts/agentcanvas --version 1.2.3 -f my-values.yaml
+```
+
+To run a commit that is not released, or your own changes, build both images and push them to a registry your
+cluster can pull from:
 
 ```bash
 REGISTRY=registry.example.com/acme   # yours
@@ -147,6 +157,20 @@ issuer and audience, and `helm install` / `helm upgrade` fail when the Secret la
 a Helm hook Job before the API starts; it fails after `migrations.activeDeadlineSeconds` (600) and retries
 `migrations.backoffLimit` (2) times, so for a large database raise the first and give `helm upgrade` a `--timeout`
 above it (the commands below use `--timeout 15m`).
+
+The chart carries a schema (`values.schema.json`): a misspelt or misplaced key (`api.replica`, `backup.enabeld`) or a
+value of the wrong kind fails `helm install`, `helm upgrade` and `helm template` with its name, instead of being
+ignored. After every install and upgrade, run the preflight in the cluster:
+
+```bash
+helm test agentcanvas --logs
+```
+
+It starts a pod with the API's image, settings and Secret and runs `python -m agentcanvas.doctor`: the settings
+(refused combinations, misspelt `AGENTCANVAS_*` names), the database (reachable, migrated), the workspaces volume
+(writable), the sandbox service and its token, the egress proxy, the identity provider and the mail server. The test
+fails when any check fails; `--logs` prints the table. It changes nothing. `tests.doctor.enabled: false` leaves the
+test pod out (and the sandbox's NetworkPolicy then admits only the API pods).
 
 **A cloud identity instead of keys.** AWS Bedrock and Google Vertex AI models (and a KMS master key) can use the API
 pods' own cloud identity, so no access key is stored anywhere. Set `api.serviceAccount.create: true` and give the

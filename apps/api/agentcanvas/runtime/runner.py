@@ -124,6 +124,9 @@ class RunHandle:
     admitted: asyncio.Event = field(default_factory=asyncio.Event)
     created_at: float = field(default_factory=time.perf_counter)
     admitted_at: float | None = None
+    # the longest it may run from its slot (s): its budget's time limit, else the server's or organisation's backstop
+    # (`Runner.max_run_seconds_of`, AGENTCANVAS_MAX_RUN_SECONDS); None: no limit
+    time_limit_s: float | None = None
 
     @property
     def queued_s(self) -> float:
@@ -407,6 +410,9 @@ async def running_spend(s: Any, workflow_id: str) -> dict[str, tuple[float, floa
 # how long one read of a workflow's day and month spending serves all its runs on this server, between their model
 # calls: a day or month budget may be passed by what the workflow's other runs spend in that time
 SPEND_READ_S = 2.0
+# past its time limit and the close timeout, how much longer a run may take to save before it counts as overdue (s)
+OVERDUE_GRACE_S = 60.0
+_LEFT_BEHIND: set[asyncio.Future[Any]] = set()  # event streams that did not close in time, still winding down
 
 
 class Runner:
@@ -448,6 +454,12 @@ class Runner:
         # G-5: files sent inline in a run's input (AGENTCANVAS_MAX_UPLOAD_MB, AGENTCANVAS_MAX_PROJECT_FILES_MB)
         self.max_file_bytes, self.max_project_file_bytes = DEFAULT_MAX_BYTES, 0
         self.admission: Admission | None = None  # the run queue, with a concurrent-run limit (runtime/admission.py)
+        # project id -> the longest a run whose budget sets no time limit may take, in seconds (0: no limit): the
+        # server's AGENTCANVAS_MAX_RUN_SECONDS or its organisation's lower one. None: no backstop (a bare Runner)
+        self.max_run_seconds_of: Callable[[str | None], Awaitable[float]] | None = None
+        # how long a stopped run's framework gets to close before the run is saved anyway
+        # (AGENTCANVAS_RUN_CLOSE_TIMEOUT_S)
+        self.close_timeout_s = 30.0
         self.caps: SpendCaps | None = None  # the organisations' and projects' spending caps (services/spend_caps.py)
         # workflow id -> (good until, USD spent today, this month, its running runs' share): `_concurrent_spend`
         self._spend_reads: dict[str, tuple[float, float, float, dict[str, tuple[float, float]]]] = {}
@@ -948,8 +960,9 @@ class Runner:
             hide = sizing_masker(list((getattr(resources, "_secrets", None) or {}).values()))
             adapter = self.adapter_for(spec.workflow)
             h.holds_pauses = supports(adapter, "thread_state")
+            h.time_limit_s = await self._time_limit(h, budget)
             events = adapter.execute(spec, resources)
-            async with asyncio.timeout(budget.max_seconds if budget and budget.max_seconds else None):
+            async with asyncio.timeout(h.time_limit_s):
                 async for unmasked in events:
                     raw, size = hide(unmasked)
                     if raw["type"] == "CUSTOM" and raw.get("name") == "ac.usage":
@@ -985,13 +998,20 @@ class Runner:
                         ev = {**raw, "runId": h.run_id, "threadId": h.thread_id}
                     await emit(ev, size if ev is raw else None)
         except (BudgetExceeded, TimeoutError) as exc:
-            status = "error"
+            status, code = "error", "budget_exceeded"
             seconds = budget.max_seconds if budget else None
             error = str(exc) if isinstance(exc, BudgetExceeded) else f"budget exceeded: ran longer than {seconds} s"
+            if isinstance(exc, TimeoutError) and not seconds:  # the backstop, not the workflow's own limit
+                code = "run_timeout"
+                error = (
+                    f"stopped: ran longer than {h.time_limit_s:g} s, the longest a run may take here "
+                    "(AGENTCANVAS_MAX_RUN_SECONDS, or the organisation's lower limit); give the workflow a time limit "
+                    "of its own in its budget if it needs longer"
+                )
             await emit(
                 {
                     "type": "RUN_ERROR",
-                    "code": "budget_exceeded",
+                    "code": code,
                     "message": error,
                     "usage": dict(h.usage),
                     "runId": h.run_id,
@@ -1064,10 +1084,7 @@ class Runner:
         """Save a run's outcome, free its thread, publish its last events and run the finish hooks."""
         try:
             if events is not None:
-                try:
-                    await events.aclose()  # stops the graph if we left early (budget, cancel)
-                except Exception:  # an adapter that fails to stop must not leave the run "running" until a sweep
-                    log.exception("run.close_failed", run_id=h.run_id)
+                await self._close_events(h, events)
             h.status = status
             await self._finish(h, status, error, interrupts)
         finally:  # even if finalising was cut short: the thread is released and the last events are published
@@ -1076,6 +1093,23 @@ class Runner:
             for event in held:
                 await self._emit(h, event)
         await self._hooks(self.finish_hooks, h, status, error, interrupts)
+
+    async def _close_events(self, h: RunHandle, events: Any) -> None:
+        """Close the adapter's event stream (stops the graph if we left early: budget, time limit, cancel), giving it
+        `close_timeout_s`. A framework stuck in a call that ignores cancellation is left to finish in the background
+        (not awaited: `wait_for` would wait for the cancellation too) and the run is saved anyway, so its thread and
+        its slot are freed."""
+        closing = asyncio.ensure_future(events.aclose())
+        done, _ = await asyncio.wait({closing}, timeout=self.close_timeout_s)
+        if not done:
+            log.warning("run.close_timeout", run_id=h.run_id, seconds=self.close_timeout_s)
+            _LEFT_BEHIND.add(closing)  # kept referenced until it ends, whenever that is
+            closing.add_done_callback(_LEFT_BEHIND.discard)
+            closing.cancel()
+            return
+        if not closing.cancelled() and (exc := closing.exception()) is not None:
+            # an adapter that fails to stop must not leave the run "running" until a sweep
+            log.error("run.close_failed", run_id=h.run_id, error=_without_secrets(f"{type(exc).__name__}: {exc}"))
 
     @staticmethod
     async def _hooks(hooks: list[Callable[..., Any]], h: RunHandle, *args: Any) -> None:
@@ -1433,6 +1467,32 @@ class Runner:
 
     def active(self) -> list[str]:
         return [h.run_id for h in self.handles.values() if h.task and not h.done.is_set()]
+
+    async def _time_limit(self, h: RunHandle, budget: Budget | None) -> float | None:
+        """The longest the run may take from now: its budget's time limit, else the backstop (None: no limit)."""
+        if budget is not None and budget.max_seconds:
+            return float(budget.max_seconds)
+        if self.max_run_seconds_of is None:
+            return None
+        seconds = await self.max_run_seconds_of(h.project_id)
+        return float(seconds) if seconds and seconds > 0 else None
+
+    def _running(self) -> list[RunHandle]:
+        """Runs of this process that have their slot and have not ended (not those waiting in the queue)."""
+        return [h for h in self.handles.values() if h.task and h.admitted_at and not h.waiting and not h.done.is_set()]
+
+    def oldest_run_s(self) -> float:
+        """How long the oldest running run of this process has been running, from its slot (0: none runs)."""
+        now = time.perf_counter()
+        return max((now - (h.admitted_at or now) for h in self._running()), default=0.0)
+
+    def overdue_runs(self) -> int:
+        """Runs still going well past their time limit: stopping them should have taken at most the close timeout,
+        so these are stuck in the save or in a framework that ignores cancellation (alert AgentCanvasRunStuck)."""
+        now, grace = time.perf_counter(), self.close_timeout_s + OVERDUE_GRACE_S
+        return sum(
+            1 for h in self._running() if h.time_limit_s and now - (h.admitted_at or now) > h.time_limit_s + grace
+        )
 
     async def heartbeat(self) -> list[str]:
         """Mark this instance's running runs as alive (the orphan sweep skips them). A run that is no longer

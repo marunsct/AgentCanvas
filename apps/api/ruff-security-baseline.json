@@ -1,0 +1,247 @@
+[
+ {
+  "rule": "S102",
+  "file": "agentcanvas/adapters/crewai/worker.py",
+  "line": "exec(compile(source, \"<crewai flow>\", \"exec\"), module.__dict__)  # the server's generated code"
+ },
+ {
+  "rule": "S102",
+  "file": "agentcanvas/adapters/flowworker.py",
+  "line": "exec(compile(source, \"<workflow>\", \"exec\"), module.__dict__)  # the server's generated code"
+ },
+ {
+  "rule": "S102",
+  "file": "agentcanvas/adapters/google_adk/worker.py",
+  "line": "exec(compile(source, \"<adk workflow>\", \"exec\"), module.__dict__)  # the server's generated code"
+ },
+ {
+  "rule": "S102",
+  "file": "agentcanvas/adapters/langchain/interop.py",
+  "line": "exec(compile(source or \"\", f\"<{label} agent {name}>\", \"exec\"), mod.__dict__)  # our generated code"
+ },
+ {
+  "rule": "S102",
+  "file": "agentcanvas/adapters/langchain/part_worker.py",
+  "line": "exec(compile(source, \"<designed agent>\", \"exec\"), mod.__dict__)  # the host's generated code"
+ },
+ {
+  "rule": "S102",
+  "file": "agentcanvas/adapters/openai_agents/__init__.py",
+  "line": "exec(compile(source, f\"<{wf.name} flow>\", \"exec\"), module.__dict__)  # our generated code"
+ },
+ {
+  "rule": "S102",
+  "file": "agentcanvas/bridges/kit/flowkit.py",
+  "line": "exec(compile(str(source), \"flow_generated.py\", \"exec\"), module)  # code generated from flow.json"
+ },
+ {
+  "rule": "S104",
+  "file": "agentcanvas/sandbox/egress.py",
+  "line": "async def start(self, host: str = \"0.0.0.0\", port: int = 3128) -> int:"
+ },
+ {
+  "rule": "S104",
+  "file": "agentcanvas/sandbox/egress.py",
+  "line": "parser.add_argument(\"--host\", default=\"0.0.0.0\")"
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/security/auth.py",
+  "line": "DEV_SECRET_KEY = \"dev-only-change-me\""
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/services/share.py",
+  "line": "TOKEN_PREFIX = \"sh_\""
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/settings.py",
+  "line": "secret_key: str = \"dev-only-change-me\"  # signs sessions and links; staging and prod refuse the default"
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/mcp.py",
+  "line": "\"--pids-limit\", str(MCP_PROCESSES), \"--read-only\", \"--tmpfs\", f\"/tmp:size={TMP_MB}m\","
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/mcp.py",
+  "line": "env = {\"HOME\": \"/tmp\", **dict(server.env), **({\"AC_EGRESS_UPSTREAM\": proxy} if proxy else {})}"
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/runners.py",
+  "line": "\"--read-only\", \"--tmpfs\", \"/tmp:size=16m\", \"--cap-drop\", \"ALL\", \"--security-opt\", \"no-new-privileges\","
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/runners.py",
+  "line": "env = {\"PATH\": \"/usr/bin:/bin\", \"AC_BLOCK_NETWORK\": \"1\", \"PYTHONDONTWRITEBYTECODE\": \"1\", \"HOME\": \"/tmp\"}"
+ },
+ {
+  "rule": "S110",
+  "file": "agentcanvas/adapters/langchain/interop.py",
+  "line": "except Exception:  # noqa: BLE001 - outside a graph run there is no stream to record to"
+ },
+ {
+  "rule": "S110",
+  "file": "agentcanvas/adapters/langchain/nodes.py",
+  "line": "except Exception:  # noqa: BLE001 - outside a graph run there is no stream to record to"
+ },
+ {
+  "rule": "S110",
+  "file": "agentcanvas/sandbox/langsmith.py",
+  "line": "except Exception:  # noqa: BLE001 - already gone (TTL) is fine"
+ },
+ {
+  "rule": "S110",
+  "file": "agentcanvas/services/langsmith_sync.py",
+  "line": "except Exception:  # noqa: BLE001 - the tag is a convenience; the push itself succeeded"
+ },
+ {
+  "rule": "S112",
+  "file": "agentcanvas/adapters/langchain/deploykit.py",
+  "line": "except Exception:  # noqa: BLE001 - an invalid subgraph cannot be exported anyway"
+ },
+ {
+  "rule": "S112",
+  "file": "agentcanvas/adapters/langchain/events.py",
+  "line": "except Exception:  # noqa: BLE001 - invalid subgraphs never run (E018)"
+ },
+ {
+  "rule": "S112",
+  "file": "agentcanvas/copilot/evals.py",
+  "line": "except Exception:  # noqa: BLE001 - a mutation that does not fit this template is skipped"
+ },
+ {
+  "rule": "S112",
+  "file": "agentcanvas/services/trajectory.py",
+  "line": "except Exception:  # noqa: BLE001 - an invalid subflow never ran (E018)"
+ },
+ {
+  "rule": "S311",
+  "file": "agentcanvas/db/retry.py",
+  "line": "return full / 2 + random.uniform(0, full / 2)"
+ },
+ {
+  "rule": "S311",
+  "file": "agentcanvas/runtime/admission.py",
+  "line": "await asyncio.wait_for(wake.wait(), self.poll_s * random.uniform(0.75, 1.25))"
+ },
+ {
+  "rule": "S311",
+  "file": "agentcanvas/services/audit_sink.py",
+  "line": "return min(BASE_DELAY_S * 2 ** max(attempts - 1, 0), MAX_DELAY_S) * random.uniform(0.8, 1.2)"
+ },
+ {
+  "rule": "S311",
+  "file": "agentcanvas/services/callbacks.py",
+  "line": "return min(30 * 3 ** (attempts - 1), 3600) * random.uniform(0.8, 1.2)"
+ },
+ {
+  "rule": "S311",
+  "file": "agentcanvas/services/triggers.py",
+  "line": "await asyncio.sleep(random.uniform(0, self.jitter_s))"
+ },
+ {
+  "rule": "S314",
+  "file": "agentcanvas/services/knowledge.py",
+  "line": "root = ET.fromstring(xml)"
+ },
+ {
+  "rule": "S324",
+  "file": "agentcanvas/workspace/loader.py",
+  "line": "name = \"_acws_\" + hashlib.sha1(str(root).encode()).hexdigest()[:10]"
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/adapters/crewai/__init__.py",
+  "line": "self.proc = subprocess.Popen("
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/adapters/langchain/parts.py",
+  "line": "self.proc = subprocess.Popen(  # our own worker, with the part's Python"
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/adapters/mastra/__init__.py",
+  "line": "out = subprocess.run([found, \"--version\"], capture_output=True, text=True, timeout=10, check=False).stdout"
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/designs/kit/managed_doctor.py",
+  "line": "done = subprocess.run(command, capture_output=True, text=True, timeout=20, check=False)"
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/sandbox/mcp_child.py",
+  "line": "proc = subprocess.Popen(argv, env=env)  # stdin, stdout and stderr are this process's"
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/services/ocr.py",
+  "line": "done = subprocess.run("
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/workspace/store.py",
+  "line": "proc = subprocess.run("
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/workspace/store.py",
+  "line": "return subprocess.run("
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/adapters/langchain/codegen.py",
+  "line": "[\"ruff\", \"format\", \"-\"], input=source, capture_output=True, text=True, check=False, timeout=RUFF_TIMEOUT_S"
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/workspace/store.py",
+  "line": "[\"git\", *args], cwd=self.root, capture_output=True, text=True, check=False, env={**os.environ, **env},"
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/workspace/store.py",
+  "line": "[\"ruff\", \"check\", \"--output-format=json\", \"--no-cache\", \"--isolated\", \"--select\", \"E,F,W,B\", *target],"
+ },
+ {
+  "rule": "S608",
+  "file": "agentcanvas/db/rls.py",
+  "line": "f\"SELECT current_setting('{ALL_TENANTS}', true) IS DISTINCT FROM 'on'\""
+ },
+ {
+  "rule": "S608",
+  "file": "agentcanvas/db/rls.py",
+  "line": "own = f'EXISTS (SELECT 1 FROM {parent} p WHERE p.id = \"{table}\".{column})'"
+ },
+ {
+  "rule": "S608",
+  "file": "agentcanvas/services/knowledge.py",
+  "line": "f\"SELECT id, 1 - ({column} <=> {q}) AS score FROM knowledge_chunk WHERE kb_id = :kb AND dims = {int(dims)} \""
+ },
+ {
+  "rule": "S608",
+  "file": "agentcanvas/services/knowledge.py",
+  "line": "f\"SELECT id, doc_id, ordinal, text, page, heading, {vector_col} AS vector FROM \""
+ },
+ {
+  "rule": "S608",
+  "file": "agentcanvas/services/knowledge.py",
+  "line": "f\"WITH m AS (SELECT id, tsv FROM knowledge_chunk WHERE kb_id = :kb AND tsv @@ ({any_term})), \""
+ },
+ {
+  "rule": "S608",
+  "file": "agentcanvas/services/matura.py",
+  "line": "res = await conn.execute(text(f\"DELETE FROM {table} WHERE tenant_id = :t\"), {\"t\": tid})"
+ },
+ {
+  "rule": "S701",
+  "file": "agentcanvas/adapters/langchain/codegen.py",
+  "line": "_env = Environment("
+ }
+]
