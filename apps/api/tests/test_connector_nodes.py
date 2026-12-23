@@ -216,3 +216,19 @@ def test_approval_names_follow_the_block_s_policy():
     assert blocks.approval_names("gh", every) == ["gh_create_issue", "gh_list_issues"]  # the app's order
     assert blocks.approvals(["mine"], [("connector.app", "gh", {"connector": "github", "actions": ["create_issue"]}),
                                        ("tool.http", "web", {})]) == ["mine", "gh_create_issue"]  # fmt: skip
+
+
+def test_the_system_record_lists_business_apps_and_their_default_approvals():
+    from types import SimpleNamespace
+
+    from agentcanvas.registry import default_registry
+    from agentcanvas.services.system_record import approvals_of, tools_of
+
+    wf = agent_wf({"actions": ["list_issues", "create_issue"]})
+    wf.nodes.append(step_wf(SLACK_POST).nodes[0])
+    tools = {t.name: t for t in tools_of(wf, SimpleNamespace(tool_drift=None), default_registry())}
+    assert tools["github"].address == "api.github.com"
+    assert [p.name for p in tools["github"].pinned] == ["create_issue", "list_issues"]  # the app's order
+    assert tools["post"].type == "connector.action" and tools["post"].address == "slack.com"
+    (agent,) = approvals_of(wf, default_registry())
+    assert agent.step == "agent" and "github_create_issue" in agent.what
