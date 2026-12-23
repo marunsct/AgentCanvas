@@ -205,8 +205,8 @@
       "fix": "Select the step and list the hosts it may call under Allowed domains, e.g. api.example.com."
     },
     "E131": {
-      "what": "A step that sends (Send email, HTTP request) names a connection this project does not have, or one of the wrong kind.",
-      "fix": "Add the connection under Settings \u203a Connections with that name, or pick another one in the step's \u201cSend from\u201d or \u201cSign in with\u201d setting.",
+      "what": "A step that sends (Send email, HTTP request, Post message, Add row) names a connection this project does not have, or one of the wrong kind.",
+      "fix": "Add the connection under Settings \u203a Connections with that name, or pick another one in the step's \u201cSend from\u201d, \u201cSign in with\u201d, \u201cPost to\u201d or \u201cOr send the row to\u201d setting.",
       "link": {"to": "/settings/action-connections", "label": "Open Connections"}
     },
     "E098": {
@@ -216,6 +216,11 @@
     "E099": {
       "what": "This app connector is not one of your organisation's approved connectors, so runs that use it are refused.",
       "fix": "Use an approved connector, or ask an admin to add its gallery name or its address's host in Settings \u203a Policies."
+    },
+    "E132": {
+      "what": "An Add row step needs one place to add the row: a table of this project, or a webhook connection. It names neither, or both.",
+      "fix": "In the step, pick a table (or type a new table's name), or pick a connection under \u201cOr send the row to\u201d, and leave the other empty.",
+      "link": {"to": "/tables", "label": "Open Tables"}
     },
     "E999": {
       "what": "One of the checks failed while checking this workflow (a problem in AgentCanvas, not in your workflow). The other checks still ran.",

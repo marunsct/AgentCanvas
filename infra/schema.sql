@@ -4710,6 +4710,7 @@ CREATE POLICY agentcanvas_tenant ON public.run_notify_rule USING (((current_sett
 --
 -- Name: run_score agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
+
 CREATE POLICY agentcanvas_tenant ON public.run_score USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.workflow p
   WHERE ((p.id)::text = (run_score.workflow_id)::text)))));
