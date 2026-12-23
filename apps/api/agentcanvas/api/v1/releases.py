@@ -23,6 +23,7 @@ from agentcanvas.api.v1.deployments import (
     _dep,
     check_environment,
     checker,
+    gate_failed,
     pending_response,
 )
 from agentcanvas.api.v1.gitsync import sync_after_version
@@ -139,6 +140,7 @@ async def promote(
     )  # fmt: skip
     if checked.overridden:
         note(request, **checked.overridden)
+    await gate_failed(request, checked, wf_id, project_id, body.to_environment, user)
     checked.refuse_if_failed("promote")
     message = body.message or f"promoted from {source or 'v' + version.semver} to {body.to_environment}"
     note(request, environment=body.to_environment, version=version.semver, from_environment=source)
