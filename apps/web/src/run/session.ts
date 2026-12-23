@@ -51,6 +51,9 @@ export function stopStreaming(): void {
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000, 15_000, 15_000, 15_000, 15_000, 15_000];
 /** How often a run followed on another server (no stream to follow here) is asked how it is going. */
 export const POLL_MS = 3000;
+/** How long a run is asked about before the panel lets go of it (a run whose server stopped can read "running" until
+ * the orphan sweep picks it up): Run and the History rows are usable again, and the panel says where to look. */
+export const POLL_FOR_MS = 15 * 60_000;
 
 const LOST = "Connection lost — the run goes on on the server. Reopen the workflow to see how it ended.";
 
@@ -69,7 +72,9 @@ type RunOutLike = { id: string; status: string; error?: string | null; tokens_in
 /** The end of a run that streams on another server (or ended before it could be followed again), read from the run and
  * its conversation once the run has finished: the events the stream would have ended with. */
 async function followByPolling(runId: string, threadId: string, push: (e: RunEvent) => void, signal: AbortSignal): Promise<boolean> {
+  const until = Date.now() + POLL_FOR_MS;
   for (;;) {
+    if (Date.now() > until) return false;
     let run: RunOutLike;
     try {
       run = await apiFetch<RunOutLike>(`/runs/${runId}`);

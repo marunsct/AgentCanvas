@@ -135,7 +135,7 @@ describe("approve, continue and fork", () => {
 describe("a dropped run stream", () => {
   const started: RunEvent = { type: "RUN_STARTED", runId: "run_1", threadId: "t1", workflowId: "wf_1", seq: 1 };
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     useRun.setState({ threadId: "t1", running: false, starting: false, error: null, finalOutput: null });
     vi.mocked(getStream).mockReset();
     apiFetch.mockReset();
@@ -170,6 +170,17 @@ describe("a dropped run stream", () => {
     await done;
     expect(useRun.getState()).toMatchObject({ running: false, error: null, finalOutput: { answer: "done" } });
     expect(useRun.getState().usage).toMatchObject({ input_tokens: 3, output_tokens: 4 });
+  });
+
+  it("lets go of a run that reads \"running\" for a quarter of an hour", async () => {
+    events = [started];
+    vi.mocked(getStream).mockRejectedValueOnce(new ApiError(404, { detail: "running on another server" }));
+    apiFetch.mockImplementation(async () => ({ id: "run_1", status: "running" })); // its server stopped: never ends
+    const done = continueRun();
+    await vi.runAllTimersAsync();
+    await done;
+    expect(useRun.getState()).toMatchObject({ running: false, reconnecting: false });
+    expect(useRun.getState().error).toMatch(/Connection lost/);
   });
 
   it("gives up after about two minutes and says so", async () => {
