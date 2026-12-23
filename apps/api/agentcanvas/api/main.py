@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import re
 import sys
@@ -75,7 +76,7 @@ from agentcanvas.services.spend_caps import SpendCaps
 from agentcanvas.services.timers import TimerJob
 from agentcanvas.services.trace_export import Exporter, TraceExportHook
 from agentcanvas.services.triggers import CronScheduler
-from agentcanvas.settings import Settings, get_settings
+from agentcanvas.settings import Settings, get_settings, setting_warnings
 
 log = get_logger(__name__)
 
@@ -128,7 +129,9 @@ def plain_openapi(app: FastAPI) -> dict[str, Any]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    configure_logging(json=settings.log_json)
+    configure_logging(json=settings.log_json, level=logging.getLevelNamesMapping()[settings.log_level.upper()])
+    for event, hint in setting_warnings(settings, os.environ):  # a misspelt name, SMTP without a sender
+        log.warning(event, hint=hint)
     check_auth_settings(settings)
     default_registry()  # a malformed AGENTCANVAS_MODEL_PRICES stops the start, not the first run that needs a price
 

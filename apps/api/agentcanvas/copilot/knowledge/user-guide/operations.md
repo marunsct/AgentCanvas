@@ -60,6 +60,20 @@ How to install it is in [Deploy and operate](deploy.md#option-2-kubernetes-with-
 
 The settings to decide first are in [Deploy and operate](deploy.md#essential-settings). Some behaviour behind them:
 
+- **Preflight (`python -m agentcanvas.doctor`).** Run it where the API runs, with the same settings (compose:
+  `docker compose -f infra/compose.prod.yml exec api python -m agentcanvas.doctor`; Kubernetes: `kubectl exec
+  deploy/<release>-api -- python -m agentcanvas.doctor`; from source: `cd apps/api && uv run python -m
+  agentcanvas.doctor`). It changes nothing and prints one line per check: the settings (a combination the API refuses,
+  an `AGENTCANVAS_*` name nothing reads with the setting it is closest to, SMTP without a sender), the database
+  (reachable, at this release's migration), the workspaces folder (writable), the sandbox service and its token, the
+  egress proxy, the identity provider's discovery document and signing keys (oidc and matura sign-in), the mail server,
+  and every project's default model (a local server answers; a hosted provider's key is in the server's environment).
+  `ERROR` lines make it exit 1, so it can gate a deploy; `WARN` lines are worth reading; `--json` prints one object
+  per check. The API logs the settings warnings itself when it starts (`settings.unknown`,
+  `settings.smtp_without_sender`).
+- **Log level.** `AGENTCANVAS_LOG_LEVEL` (`debug`, `info`, `warning` or `error`; default `info`) leaves out the API's
+  own log lines below it.
+
 - **Required in production:** `AGENTCANVAS_ENV=prod`, `DATABASE_URL`, `AGENTCANVAS_SECRET_KEY` (64+ random chars), `LANGGRAPH_AES_KEY`, `AGENTCANVAS_AUTH_MODE=oidc` with `AGENTCANVAS_OIDC_ISSUER`, `AGENTCANVAS_OIDC_AUDIENCE` and `AGENTCANVAS_OIDC_CLIENT_ID`, `AGENTCANVAS_CORS_ORIGINS`. The API refuses to start in staging, prod or the hosted edition with `AUTH_MODE=dev`.
 - **Sign-in tokens.** The web app uses authorization code + PKCE (post-logout URI `https://<app>/`). The API checks the access token's signature (JWKS from the issuer's discovery document, or `AGENTCANVAS_OIDC_JWKS_URL`), `iss`, `aud` and `exp`. The default scopes (`AGENTCANVAS_OIDC_SCOPES`) include `offline_access`, so the client gets a refresh token and renews the access token silently; allow refresh tokens for the client at the provider (or drop the scope to fall back to a hidden-iframe renewal, which browsers that block third-party cookies break). Optional: `AGENTCANVAS_OIDC_EMAIL_CLAIM`, `AGENTCANVAS_OIDC_TRUST_EMAIL=true` for providers that send no `email_verified` but own the email domain.
 - **Database connections.** Requests give their connection back when the response starts, so open streams hold none (load test M8-T5: 200 concurrent streams on two replicas, p95 time to first event 89 ms). The pool sizes and the sum Postgres must allow are in [Deploy and operate](deploy.md#option-1-docker-compose-on-one-host).

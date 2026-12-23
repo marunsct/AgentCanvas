@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import difflib
+import re
+from collections.abc import Mapping
 from functools import cache
 from typing import Literal
 
@@ -133,6 +136,7 @@ class Settings(BaseSettings):
     # their address changed). Switch it off again once the list is fixed.
     ignore_org_networks: bool = False
     log_json: bool = False  # one JSON object per log line (for a log collector) instead of readable text
+    log_level: Literal["debug", "info", "warning", "error"] = "info"  # the API's own log lines below it are left out
     metrics_enabled: bool = True  # Prometheus at GET /metrics
     # conversations (threads, their checkpoints and runs) are deleted this many days after their last activity
     # unless the organisation sets its own; 0 keeps them forever
@@ -255,6 +259,49 @@ class Settings(BaseSettings):
         for network in value:
             ipaddress.ip_network(network, strict=False)  # a typo stops the start, not a request
         return value
+
+
+# AGENTCANVAS_* variables read where they are used, not through Settings (docs/user-guide/server-settings.md lists
+# where; tests/test_settings_checks.py keeps this in step with the code), and a framework's own Python
+DIRECT_ENV = frozenset({
+    "AGENTCANVAS_ADAPTERS", "AGENTCANVAS_DOCS_DIR", "AGENTCANVAS_GIT_SHA", "AGENTCANVAS_IN_DOCKER",
+    "AGENTCANVAS_KNOWLEDGE_DIR", "AGENTCANVAS_LOCAL_MODELS_HOST", "AGENTCANVAS_MASTRA_DIR", "AGENTCANVAS_MODEL_PRICES",
+    "AGENTCANVAS_NODE", "AGENTCANVAS_PERSISTENCE_POOL_SIZE", "AGENTCANVAS_SANDBOX_CONCURRENCY",
+    "AGENTCANVAS_SANDBOX_SWEEP",
+})  # fmt: skip
+_FRAMEWORK_PYTHON = re.compile(r"AGENTCANVAS_[A-Z0-9_]+_PYTHON")  # designs.framework_python: AGENTCANVAS_<ID>_PYTHON
+
+
+def known_env() -> set[str]:
+    """Every AGENTCANVAS_* variable something reads (the settings' own names, upper case)."""
+    return {f"AGENTCANVAS_{name.upper()}" for name in Settings.model_fields} | DIRECT_ENV
+
+
+def unknown_env(environ: Mapping[str, str]) -> list[tuple[str, str | None]]:
+    """AGENTCANVAS_* variables nothing reads, each with the known name it is closest to (a misspelling), if any.
+    Settings ignores names it does not know, so a typo would otherwise leave the default in place without a word."""
+    known = known_env()
+    out = []
+    for name in sorted(environ):
+        upper = name.upper()  # pydantic-settings reads names in any case
+        if not upper.startswith("AGENTCANVAS_") or upper in known or _FRAMEWORK_PYTHON.fullmatch(upper):
+            continue
+        close = difflib.get_close_matches(upper, known, n=1, cutoff=0.75)
+        out.append((name, close[0] if close else None))
+    return out
+
+
+def setting_warnings(settings: Settings, environ: Mapping[str, str]) -> list[tuple[str, str]]:
+    """(log event, what to do) for settings that are accepted but cannot work as meant. The API logs them when it
+    starts; `python -m agentcanvas.doctor` shows them too."""
+    out = []
+    for name, close in unknown_env(environ):
+        hint = f"did you mean {close}?" if close else "no setting has this name"
+        out.append(("settings.unknown", f"{name} is not read by anything: {hint}"))
+    if settings.smtp_host and not settings.smtp_from:
+        hint = "AGENTCANVAS_SMTP_HOST is set but AGENTCANVAS_SMTP_FROM is not: e-mail is not offered until it is"
+        out.append(("settings.smtp_without_sender", hint))
+    return out
 
 
 @cache
