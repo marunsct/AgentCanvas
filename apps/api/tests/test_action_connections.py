@@ -18,7 +18,8 @@ URL = "/v1/projects/prj_default/action-connections"
 MAILBOX = {"name": "Support mailbox", "kind": "smtp", "config": {"host": "smtp.example.com", "port": 587,
            "username": "support", "from": "support@example.com"}, "secret": {"password": "pw_s3cret"}}  # fmt: skip
 API_KEY = {"name": "Tickets", "kind": "http_auth", "config": {"scheme": "api_key", "header": "X-Api-Key",
-           "hosts": ["api.example.com"], "test_url": "https://api.example.com/me"}, "secret": {"token": "tok_s3cret"}}  # fmt: skip
+           "hosts": ["api.example.com"], "test_url": "https://api.example.com/me"},
+           "secret": {"token": "tok_s3cret"}}  # fmt: skip
 
 
 async def test_a_secret_is_kept_encrypted_and_never_returned(app, api_client):
@@ -53,8 +54,10 @@ async def test_a_change_keeps_the_secret_unless_a_new_one_is_given(app, api_clie
     ("body", "error"),
     [
         ({**API_KEY, "config": {"scheme": "bearer", "hosts": []}}, "list the hosts"),
-        ({**API_KEY, "config": {"scheme": "bearer", "hosts": ["api.example.com"], "test_url": "https://x.org/"}},
-         "test address"),  # fmt: skip
+        (
+            {**API_KEY, "config": {"scheme": "bearer", "hosts": ["api.example.com"], "test_url": "https://x.org/"}},
+            "test address",
+        ),
         ({**MAILBOX, "config": {**MAILBOX["config"], "from": "nobody"}}, "not an e-mail address"),
         ({**MAILBOX, "config": {**MAILBOX["config"], "security": "none"}}, "never sent without encryption"),
         ({**MAILBOX, "config": {**MAILBOX["config"], "tls": True}}, "has no setting tls"),
