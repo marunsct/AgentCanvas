@@ -3,6 +3,7 @@ helm is installed) and the compose files read as YAML. Static checks only: nothi
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -319,9 +320,71 @@ def test_backups_hold_the_workspaces_and_a_restore_creates_the_api_role_before_t
     assert "pg_dump" in backup and "tar -C /data/workspaces -czf -" in backup
     assert "--no-owner" not in backup  # the owners of the API's own tables come back with the data
     role, data = restore.index("agentcanvas.db.app_role"), restore.index("pg_restore")
-    assert role < data < restore.index("tar -xzf - -C /data/workspaces") < restore.index("up -d --wait migrate api")
+    assert role < data < restore.index("tar -xzf - -C /data/workspaces") < restore.index("up -d --wait $migrate api")
     for key in ["AGENTCANVAS_SECRET_KEY", "AGENTCANVAS_KMS_KEY", "LANGGRAPH_AES_KEY"]:
         assert key in backup and f"`{key}`" in (ROOT / "docs" / "user-guide" / "deploy.md").read_text(), key
+
+
+FAKE_COMPOSE = """#!/bin/sh
+# docker compose, as far as backup.sh and restore.sh use it: every call is written down
+echo "$*" >> "$CALLS"
+case "$*" in
+  "config --services") printf '%s\\n' $SERVICES ;;
+  *pg_dump*) printf 'PGDMP the database' ;;
+  *alembic_version*) printf 'c5e1a9b3d7f4\\r\\n' ;;
+  *"tar -C /data/workspaces -czf -"*) printf 'the workspaces' ;;
+  *importlib.metadata*) echo 0.32.3 ;;
+  *pg_restore*) cat > "$CALLS.restored" ;;
+esac
+"""
+
+
+def _sh(script: Path, *args: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["sh", str(script), *map(str, args)], env=env, capture_output=True, text=True, check=False)
+
+
+def _backup_tools(tmp_path: Path, services: str) -> tuple[dict[str, str], Path]:
+    fake = tmp_path / "compose"
+    fake.write_text(FAKE_COMPOSE)
+    fake.chmod(0o755)
+    calls = tmp_path / "calls"
+    return {**os.environ, "COMPOSE": str(fake), "CALLS": str(calls), "SERVICES": services}, calls
+
+
+@pytest.mark.parametrize(("services", "tools"), [("postgres migrate api web", "migrate"), ("postgres api web", "api")])
+def test_a_backup_of_any_compose_stack_writes_a_manifest_that_the_restore_checks(tmp_path, services, tools):
+    """backup.sh knew only compose prod: the Docker app (make backup) has no `migrate` service to mount the
+    workspaces, and no API role to create. The manifest says what the backup is and lets the restore refuse a
+    damaged file before it drops the database."""
+    scripts = ROOT / "infra" / "scripts"
+    env, calls = _backup_tools(tmp_path, services)
+    dump = tmp_path / "out" / "nightly.dump"
+    dump.parent.mkdir()
+    done = _sh(scripts / "backup.sh", dump, env=env)
+    assert done.returncode == 0, done.stderr
+    manifest = json.loads((tmp_path / "out" / "nightly.manifest.json").read_text())
+    assert manifest["version"] == "0.32.3" and manifest["alembic_revision"] == "c5e1a9b3d7f4"
+    archive = tmp_path / "out" / "nightly.workspaces.tar.gz"
+    assert archive.read_text() == "the workspaces"
+    for f in (dump, archive):
+        entry = manifest["files"][f.name]
+        assert entry == {"bytes": f.stat().st_size, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+    assert f"run --rm --no-deps -T {tools} tar -C /data/workspaces -czf -" in calls.read_text()
+
+    calls.unlink()
+    done = _sh(scripts / "restore.sh", dump, env=env)
+    assert done.returncode == 0, done.stderr
+    assert "release 0.32.3" in done.stdout and "database revision c5e1a9b3d7f4" in done.stdout
+    made = calls.read_text().splitlines()
+    assert ("run --rm --no-deps -T migrate python -m agentcanvas.db.app_role" in made) == (tools == "migrate")
+    assert made[-1] == ("up -d --wait migrate api web" if tools == "migrate" else "up -d --wait api web")
+    assert (tmp_path / "calls.restored").read_text() == "PGDMP the database"
+
+    calls.unlink()
+    dump.write_bytes(b"PGDMP a damaged copy")
+    done = _sh(scripts / "restore.sh", dump, env=env)
+    assert done.returncode == 1 and "does not match its sha256" in done.stderr
+    assert not calls.exists()  # refused before it stopped anything
 
 
 def test_the_alerts_watch_series_the_api_exports_and_link_to_runbooks_that_exist():
@@ -550,6 +613,33 @@ def test_the_image_drops_the_pip_of_the_python_it_downloads_for_crewai():
     assert "/app/.python/cpython-*/lib/python3.*/ensurepip/_bundled" in crewai
 
 
+def _stages(dockerfile: str) -> dict[str, str]:
+    """Each named stage of a Dockerfile: its name and its instructions (comments dropped)."""
+    out: dict[str, str] = {}
+    for part in re.split(r"^FROM ", dockerfile, flags=re.M)[1:]:
+        header, _, body = part.partition("\n")
+        out[header.split(" AS ")[-1].strip()] = "\n".join(
+            line for line in body.splitlines() if not line.lstrip().startswith("#")
+        )
+    return out
+
+
+def test_a_code_change_does_not_reinstall_the_framework_environments():
+    """`COPY . .` came before the seven framework steps, so any change to the API's code reinstalled every framework
+    (several GB with FRAMEWORKS=all). They are built in a stage that sees only their locks, and the runtime stage puts
+    them, the API's environment and the code in /app as separate layers, slowest-changing first."""
+    stages = _stages((ROOT / "infra" / "Dockerfile.api").read_text())
+    frameworks = re.sub(r"\s*\\\n\s*", " ", stages["frameworks"])  # one line per instruction
+    assert re.findall(r"^(?:COPY|ADD) .*", frameworks, re.M) == ["COPY framework-locks/ framework-locks/"]
+    assert frameworks.count("uv pip sync --require-hashes") == 7 and "uv pip sync" not in stages["build"]
+    copies = re.findall(r"^COPY .*/app.*$", stages["runtime"], re.M)
+    assert copies == [
+        "COPY --from=frameworks --chown=app:app /app /app",
+        "COPY --from=build --chown=app:app /app/.venv /app/.venv",
+        "COPY --chown=app:app . /app",
+    ]
+
+
 def test_dependabot_leaves_the_framework_locks_to_their_script():
     """The weekly uv update for apps/api also rewrote the hashed requirement files in framework-locks/ (PR #92): it
     moved packages in place without the new ones they need (openai 3 without httpx2 for LlamaIndex) and past a hold
@@ -750,3 +840,137 @@ def test_the_api_can_run_as_a_service_account_with_a_cloud_identity():
     existing = render("api.serviceAccount.name=bedrock-caller")
     assert pod_spec(existing, "-api")["serviceAccountName"] == "bedrock-caller"
     assert not find(existing, "ServiceAccount", "-api")
+
+
+def test_every_make_target_is_phony():
+    makefile = (ROOT / "Makefile").read_text()
+    targets = set(re.findall(r"^([a-z0-9][a-z0-9-]*):", makefile, re.M))
+    phony = set(re.search(r"^\.PHONY:((?:.*\\\n)*.*)$", makefile, re.M)[1].replace("\\\n", " ").split())  # type: ignore[index]
+    assert targets - phony == set() and phony - targets == set()
+    assert {"docker-matura-logs", "backup", "restore", "docker-doctor"} <= targets
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make is not installed")
+@pytest.mark.parametrize(
+    ("given", "local", "frameworks", "mastra"),
+    [
+        ({}, "", "all", "true"),
+        ({}, 'FRAMEWORKS="crewai,agno"\n', "crewai,agno", "false"),  # infra/.env.local is respected
+        ({"FRAMEWORKS": "mastra"}, "FRAMEWORKS=crewai\n", "mastra", "true"),  # the command line still wins
+    ],
+)
+def test_make_docker_up_takes_the_frameworks_from_the_local_settings(tmp_path, given, local, frameworks, mastra):
+    """`make docker-up` exported FRAMEWORKS=all, and the shell's environment wins over --env-file in compose, so a
+    FRAMEWORKS in infra/.env.local was never used."""
+    (tmp_path / "infra").mkdir()
+    (tmp_path / "Makefile").write_text((ROOT / "Makefile").read_text())
+    if local:
+        (tmp_path / "infra" / ".env.local").write_text(f"WEB_PORT=7788\n{local}")
+    env = {k: v for k, v in os.environ.items() if k not in ("FRAMEWORKS", "MAKEFLAGS", "MFLAGS")}
+    args = ["make", "-s", "-n", "docker-up", *(f"{k}={v}" for k, v in given.items())]
+    done = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert f'FRAMEWORKS="{frameworks}"' in done.stdout and f"WITH_MASTRA={mastra}" in done.stdout
+    assert "port web 8080" in done.stdout  # the address it prints is the port Docker published
+
+
+def api_upstream(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """The web image's start-up step that splits API_UPSTREAM for nginx's upstream block, and what it exports."""
+    script = ROOT / "infra" / "web" / "18-api-upstream.envsh"
+    names = "API_UPSTREAM_SCHEME API_UPSTREAM_SERVER API_UPSTREAM_PATH API_UPSTREAM_RESOLVE API_RESOLVER_DIRECTIVE"
+    show = " ".join(f'"${n}"' for n in names.split())
+    return subprocess.run(
+        ["sh", "-c", f'. "{script}" && printf "%s|" {show}'],
+        capture_output=True, text=True, timeout=10, check=False,
+        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")} | env,
+    )  # fmt: skip
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+@pytest.mark.parametrize(
+    ("env", "exported"),
+    [
+        ({"API_UPSTREAM": "http://api:8000", "API_RESOLVER": "127.0.0.11"},
+         "http|api:8000|| resolve|resolver 127.0.0.11 valid=10s ipv6=off;|"),
+        ({"API_UPSTREAM": "http://api:8000", "API_RESOLVER": "off"}, "http|api:8000||||"),
+        ({"API_UPSTREAM": "https://api.internal/prefix/", "API_RESOLVER": "off"}, "https|api.internal:443|/prefix|||"),
+        ({"API_UPSTREAM": "http://[fd00::5]:8000", "API_RESOLVER": "off"}, "http|[fd00::5]:8000||||"),
+        ({"API_UPSTREAM": "http://agentcanvas-api.default.svc:80", "API_RESOLVER": "off"},
+         "http|agentcanvas-api.default.svc:80||||"),
+    ],
+)  # fmt: skip
+def test_the_web_image_reaches_the_api_through_an_upstream_that_compose_re_resolves(env, exported):
+    """nginx kept the API's address from its own start: an API container recreated on its own (a new image, a changed
+    setting) got a new address, and every request answered 502 until the web container was restarted too. Under
+    Docker's DNS the upstream is looked up again every 10 s; elsewhere (Kubernetes Services) once, as before."""
+    done = api_upstream(env)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == exported
+    template = (ROOT / "infra" / "nginx.conf").read_text()
+    assert "${API_UPSTREAM}" not in template and template.count("${API_UPSTREAM_SCHEME}://agentcanvas_api") == 3
+    assert "server ${API_UPSTREAM_SERVER}${API_UPSTREAM_RESOLVE};" in template and "zone agentcanvas_api" in template
+    docker = (ROOT / "infra" / "Dockerfile.web").read_text()
+    assert "infra/web/18-api-upstream.envsh /docker-entrypoint.d/18-api-upstream.envsh" in docker
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+@pytest.mark.parametrize("bad", ["api:8000", "ftp://api", "http://api;evil", "http://api:8000/a b", "http://"])
+def test_an_api_upstream_that_is_not_an_address_stops_the_web_image(bad):
+    done = api_upstream({"API_UPSTREAM": bad, "API_RESOLVER": "off"})
+    assert done.returncode != 0 and "API_UPSTREAM" in done.stderr
+
+
+def test_compose_waits_for_the_api_to_be_ready_not_only_alive():
+    """The API image's health check is what Compose's `depends_on: service_healthy` and `up --wait` use."""
+    dockerfile = (ROOT / "infra" / "Dockerfile.api").read_text()
+    check = dockerfile.split("\nHEALTHCHECK ", 1)[1].split("\nCMD [", 1)[0]
+    assert "http://127.0.0.1:8000/readyz" in check and "/healthz" not in check
+
+
+def test_the_charts_alert_rules_are_the_ones_in_infra_observability():
+    """The PrometheusRule renders files/alerts.yaml (a chart reads only its own files): a copy of the alerts."""
+    assert (CHART / "files" / "alerts.yaml").read_text() == (
+        ROOT / "infra" / "observability" / "alerts.yaml"
+    ).read_text()
+
+
+@needs_helm
+def test_monitoring_autoscaling_and_backups_are_off_unless_asked_for():
+    docs = render()
+    for kind in ("ServiceMonitor", "PrometheusRule", "HorizontalPodAutoscaler", "CronJob"):
+        assert not [d for d in docs if d["kind"] == kind], kind
+    assert find(docs, "Deployment", "-api")["spec"]["replicas"] == 2  # type: ignore[index]
+
+
+@needs_helm
+def test_the_chart_can_scale_the_api_watch_it_with_the_operator_and_back_it_up():
+    docs = render(
+        "observability.serviceMonitor.enabled=true", "observability.serviceMonitor.labels.release=kps",
+        "observability.prometheusRule.enabled=true", "api.autoscaling.enabled=true", "api.autoscaling.minReplicas=3",
+        "api.autoscaling.activeRunsPerPod=4", "backup.enabled=true", "secrets.migrateExistingSecret=owner",
+    )  # fmt: skip
+    api_service = find(docs, "Service", "-api")
+    monitor = find(docs, "ServiceMonitor", "-api")
+    assert api_service and monitor and monitor["metadata"]["labels"]["release"] == "kps"
+    assert monitor["spec"]["selector"]["matchLabels"].items() <= api_service["metadata"]["labels"].items()
+    assert monitor["spec"]["endpoints"][0]["port"] == api_service["spec"]["ports"][0]["name"] == "http"
+    rule = next(d for d in docs if d["kind"] == "PrometheusRule")
+    assert rule["spec"] == yaml.safe_load((ROOT / "infra" / "observability" / "alerts.yaml").read_text())
+
+    hpa = find(docs, "HorizontalPodAutoscaler", "-api")
+    assert hpa and hpa["spec"]["minReplicas"] == 3 and hpa["spec"]["scaleTargetRef"]["name"].endswith("-api")
+    assert [m["type"] for m in hpa["spec"]["metrics"]] == ["Resource", "Pods"]
+    assert "replicas" not in find(docs, "Deployment", "-api")["spec"]  # type: ignore[index]  # the HPA sets it
+    assert find(docs, "PodDisruptionBudget", "-api")  # three replicas at least: a budget, as with api.replicas
+
+    job = find(docs, "CronJob", "-backup")
+    assert job is not None
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    assert [s["secretRef"]["name"] for s in container["envFrom"]][-1] == "owner"  # the owner dumps every table
+    assert {m["mountPath"]: m.get("readOnly", False) for m in container["volumeMounts"]}["/data/workspaces"] is True
+    script = container["command"][2]
+    assert "pg_dump --format=custom" in script and "manifest.json" in script and "sha256sum" in script
+    done = subprocess.run(["sh", "-n", "-c", script], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert find(docs, "PersistentVolumeClaim", "-backups")

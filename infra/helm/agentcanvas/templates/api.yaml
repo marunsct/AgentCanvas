@@ -7,7 +7,9 @@ metadata:
     {{- include "agentcanvas.labels" . | nindent 4 }}
     app.kubernetes.io/component: api
 spec:
-  replicas: {{ .Values.api.replicas }}
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.api.replicas }}   # with autoscaling the HorizontalPodAutoscaler sets it (hpa.yaml)
+  {{- end }}
   selector:
     matchLabels:
       {{- include "agentcanvas.selector" (dict "root" . "component" "api") | nindent 6 }}

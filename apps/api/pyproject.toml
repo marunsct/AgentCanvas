@@ -77,6 +77,8 @@ dev = [
     # the cloud model providers (the models-aws and models-gcp extras), so their tests run
     "langchain-aws>=1.9,<2",
     "langchain-google-vertexai>=3.2,<4",
+    "pytest-xdist>=3.9.0",
+    "pytest-timeout>=2.4.0",
 ]
 
 [build-system]
@@ -105,6 +107,10 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", 
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# `pytest -n 4` (pytest-xdist) keeps each file's tests on one worker: server-wide Postgres roles and module state
+# stay with one process (tests/worker_db.py gives each worker its own database). No effect without -n.
+addopts = "--dist loadfile"
+timeout = 300  # pytest-timeout: a hung test fails with its stack instead of holding the run until CI's job limit
 
 [tool.pyright]
 include = ["agentcanvas"]

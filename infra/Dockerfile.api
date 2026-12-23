@@ -11,10 +11,12 @@ FROM ghcr.io/astral-sh/uv:0.13@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e
 
 FROM python:3.14-slim@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170 AS python
 
-FROM python AS build
+FROM python AS uv-python
 COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
+
+FROM uv-python AS build
 # the cloud KMS clients for a master key in AGENTCANVAS_KMS_KEY=aws:/gcp: (about 60 MB for both). Both by default, so
 # the image starts with either; a build that keeps its master key in a file can leave them out: --build-arg KMS=""
 ARG KMS="aws gcp"
@@ -26,17 +28,21 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project \
     $(for k in $KMS; do printf -- '--extra kms-%s ' "$k"; done) \
     $(for m in $MODELS; do printf -- '--extra models-%s ' "$m"; done)
-# 2) the application
+# 2) the application, installed into the environment (the runtime stage copies the code itself from the context)
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev \
     $(for k in $KMS; do printf -- '--extra kms-%s ' "$k"; done) \
     $(for m in $MODELS; do printf -- '--extra models-%s ' "$m"; done)
-# 3)-7) optional frameworks, each in a Python environment of its own so its workflows run here: name them in
+
+# 3)-7) optional frameworks, each in a Python environment of its own so its workflows run here, built in a stage that
+#   sees only their locks (a change to the application's code does not reinstall several GB of them): name them in
 #   FRAMEWORKS (space- or comma-separated ids, or "all"), e.g. --build-arg FRAMEWORKS="crewai google_adk" (the Docker
 #   app: `make docker-up`, all by default), or with the older WITH_<ID>=true arguments. Without them those workflows can
 #   still be designed and exported. The Docker app (infra/compose.local.yml) passes FRAMEWORKS=all by default.
 #   Each environment is installed from its lock in framework-locks/ (every package pinned, with hashes), so two builds
 #   ship the same packages; `scripts/framework_versions.py lock` regenerates the locks from the pins.
+FROM uv-python AS frameworks
+COPY framework-locks/ framework-locks/
 ARG FRAMEWORKS=""
 # 3) optional (S27): CrewAI in an environment of its own, so workflows designed for CrewAI run here (about 800 MB):
 #   docker build --build-arg WITH_CREWAI=true ...   Without it they can still be designed and exported.
@@ -81,6 +87,8 @@ ARG WITH_LLAMAINDEX=false
 RUN --mount=type=cache,target=/root/.cache/uv if [ "$WITH_LLAMAINDEX" = "true" ] || echo " $FRAMEWORKS " | tr , " " | grep -Eq " (all|llamaindex) "; then \
       uv venv .frameworks/llamaindex \
       && uv pip sync --require-hashes --python .frameworks/llamaindex/bin/python framework-locks/llamaindex.txt; fi
+#   what the runtime stage copies from here: .frameworks/ and .python/ (CrewAI's Python), when they were asked for
+RUN rm -r framework-locks
 
 # 8) optional (S36): Mastra workflows run on Node.js 22.18+ with Mastra from npm, in /opt/mastra (node in bin/):
 #   --build-arg WITH_MASTRA=true (the Docker app sets it unless FRAMEWORKS leaves Mastra out). Otherwise the folder stays empty.
@@ -121,7 +129,11 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     && python -m pip uninstall -y pip
 # ^ the base image's pip (and the old urllib3, certifi and msgpack it vendors) is not used at run time: the app runs
 #   from /app/.venv, which uv built; leaving pip out also leaves out what scanners flag in its vendored copies
-COPY --from=build --chown=app:app /app /app
+# /app in three layers, slowest-changing first: the framework environments (steps 3-7), the API's own environment
+# (steps 1-2) and the application's code, so a code change rebuilds only the last one
+COPY --from=frameworks --chown=app:app /app /app
+COPY --from=build --chown=app:app /app/.venv /app/.venv
+COPY --chown=app:app . /app
 COPY --from=mastra --chown=app:app /opt/mastra /opt/mastra
 # the connectors and their browser belong to root: a connector's program cannot change them (step 9)
 COPY --from=browser /opt/mcp-servers /opt/mcp-servers
@@ -156,8 +168,11 @@ ENV PATH=/app/.venv/bin:/opt/mastra/bin:$PATH \
     FORWARDED_ALLOW_IPS=127.0.0.1
 USER 10001
 EXPOSE 8000
-HEALTHCHECK --interval=15s --timeout=3s --start-period=20s \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)" || exit 1
+# ready, not only alive: the database, the run store and the workspaces volume answer (GET /readyz), so Compose's
+# `depends_on: service_healthy` and `up --wait` wait for them. The sandbox and egress services run from this image too,
+# with health checks of their own in the compose files
+HEALTHCHECK --interval=15s --timeout=8s --start-period=20s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=7)" || exit 1
 # --timeout-graceful-shutdown: SIGTERM lets open streams finish for up to 30 s while the runs drain (the orchestrator
 # waits longer: agentcanvas/api/shutdown.py has the budget)
 CMD ["uvicorn", "agentcanvas.api.main:app", "--host", "0.0.0.0", "--port", "8000", \

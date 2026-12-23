@@ -1,7 +1,8 @@
 {{- /* A voluntary disruption (a node drain, a cluster upgrade) leaves at least one pod of each component that runs two
 or more; with one replica a PDB would block every drain, so none is made. */}}
 {{- if .Values.podDisruptionBudget.enabled }}
-{{- $components := dict "api" .Values.api.replicas "web" .Values.web.replicas }}
+{{- $api := ternary .Values.api.autoscaling.minReplicas .Values.api.replicas .Values.api.autoscaling.enabled }}
+{{- $components := dict "api" $api "web" .Values.web.replicas }}
 {{- if .Values.sandbox.enabled }}
 {{- $_ := set $components "sandbox" .Values.sandbox.replicas }}
 {{- if .Values.sandbox.egress.enabled }}{{ $_ := set $components "egress" .Values.sandbox.egress.replicas }}{{ end }}

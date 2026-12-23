@@ -1,0 +1,41 @@
+#!/bin/sh
+# API_UPSTREAM (http://api:8000, https://api.internal:8443, http://10.0.0.5:8000/prefix) becomes the template's
+# `upstream` block: its scheme, host:port and path. With Docker's DNS (Compose: 127.0.0.11 in /etc/resolv.conf),
+# nginx looks the API's name up again every 10 s (`resolve`), so an API container that was recreated (a new image, a
+# settings change) is reached at its new address; before, nginx kept the address it saw at start and answered 502
+# until it was restarted too. Elsewhere (Kubernetes: a Service's address does not change, and nginx's resolver would
+# not use the search domains a short name needs) the name is looked up once, at start, as before.
+# API_RESOLVER: a DNS server to look the name up with instead (an address), or "off".
+upstream="${API_UPSTREAM:-http://api:8000}"
+case $upstream in
+  http://*) scheme=http ;;
+  https://*) scheme=https ;;
+  *) echo "API_UPSTREAM: '$upstream' must start with http:// or https://" >&2; exit 1 ;;
+esac
+rest=${upstream#*://}
+server=${rest%%/*}
+path=""
+case $rest in */*) path="/${rest#*/}" ;; esac
+path=${path%/}
+case $server in
+  ""|*[!A-Za-z0-9.:_\[\]-]*) echo "API_UPSTREAM: '$upstream' has no host, or a host with other characters" >&2; exit 1 ;;
+esac
+case $path in
+  *[!A-Za-z0-9._~/-]*) echo "API_UPSTREAM: the path in '$upstream' may hold only letters, digits and . _ ~ / -" >&2; exit 1 ;;
+esac
+case $server in
+  \[*\]:*|*:*:*) ;;          # [v6]:port, or a bare IPv6 address (left as it is)
+  *:*) ;;                    # host:port
+  *) [ "$scheme" = https ] && server="$server:443" || server="$server:80" ;;
+esac
+resolver="${API_RESOLVER:-}"
+if [ -z "$resolver" ]; then
+  first=$(awk '$1 == "nameserver" { print $2; exit }' /etc/resolv.conf 2>/dev/null)
+  [ "$first" = 127.0.0.11 ] && resolver=127.0.0.11 || resolver=off
+fi
+case $resolver in
+  off) export API_RESOLVER_DIRECTIVE="" API_UPSTREAM_RESOLVE="" ;;
+  *[!0-9A-Fa-f:.\[\]]*) echo "API_RESOLVER: '$resolver' is not an address (or off)" >&2; exit 1 ;;
+  *) export API_RESOLVER_DIRECTIVE="resolver $resolver valid=10s ipv6=off;" API_UPSTREAM_RESOLVE=" resolve" ;;
+esac
+export API_UPSTREAM_SCHEME="$scheme" API_UPSTREAM_SERVER="$server" API_UPSTREAM_PATH="$path"

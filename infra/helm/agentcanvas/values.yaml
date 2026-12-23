@@ -68,11 +68,33 @@ observability:
     # namespaces allowed through the NetworkPolicy to scrape the API (matched by label)
     scraperNamespaceSelector:
       matchLabels: { kubernetes.io/metadata.name: monitoring }
+  # Prometheus Operator (kube-prometheus-stack): a ServiceMonitor for the API's /metrics, instead of the pod
+  # annotations above. Needs the operator's CRDs; `labels` are what your Prometheus selects ServiceMonitors by
+  # (kube-prometheus-stack: release: <its release name>)
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+  # the alerts of infra/observability/alerts.yaml as a PrometheusRule (the operator's CRDs again); each links to its
+  # runbook in docs/user-guide/operations.md
+  prometheusRule:
+    enabled: false
+    labels: {}
   # OpenTelemetry traces: the OTLP/HTTP endpoint of your collector, e.g. http://otel-collector.monitoring:4318
   otlpEndpoint: ""
 
 api:
-  replicas: 2
+  replicas: 2                     # unless autoscaling is on
+  # a HorizontalPodAutoscaler: replicas follow the pods' CPU (needs metrics-server) and, with activeRunsPerPod above 0,
+  # the runs in flight per pod (agentcanvas_runs_active, served by a custom metrics adapter such as
+  # prometheus-adapter). Scale-down is slow on purpose: a leaving pod drains its runs and hands the rest over
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    activeRunsPerPod: 0
   resources:
     requests: { cpu: 500m, memory: 1Gi }
     limits: { memory: 2Gi }
@@ -147,6 +169,25 @@ migrations:
   enabled: true                   # migrations (`python -m agentcanvas.db.migrate`) as a pre-install / pre-upgrade hook Job
   activeDeadlineSeconds: 600      # the Job fails after this long; raise it for a big database, with helm's --timeout above it
   backoffLimit: 2                 # retries of a failed migration pod
+
+# A nightly backup into a volume of its own: pg_dump of the database (as the owner, MIGRATE_DATABASE_URL from
+# secrets.migrateExistingSecret when set, else DATABASE_URL) and an archive of the workspaces volume (mounted read-only:
+# it must be ReadWriteMany, as by default), each with a manifest of sizes and sha256 like infra/scripts/backup.sh.
+# With managed Postgres rely on its point-in-time recovery first: this is a portable second copy. Copy the files off
+# the cluster too (a volume snapshot, or kubectl cp from a pod that mounts it)
+backup:
+  enabled: false
+  schedule: "17 3 * * *"          # daily at 03:17 (the cluster's time zone, usually UTC)
+  keep: 7                         # the newest backups kept; older ones are deleted
+  image: postgres:17-alpine       # pg_dump at least as new as the server
+  activeDeadlineSeconds: 3600
+  persistence:
+    storageClass: ""
+    size: 20Gi
+    existingClaim: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
 
 workspaces:
   # project workspaces (git repositories) are shared by every API replica: a ReadWriteMany volume

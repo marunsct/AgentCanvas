@@ -72,6 +72,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_REFUSE_CLIENTS` | `[]` | networks whose requests get 403: the one the API shares with the sandbox service (compose: sandbox-control), so workspace code there cannot call the API from inside |
 | `AGENTCANVAS_IGNORE_ORG_NETWORKS` | `False` | an emergency switch: true ignores every organisation's IP allow-list, for an admin locked out by their own (say, their address changed). Switch it off again once the list is fixed. |
 | `AGENTCANVAS_LOG_JSON` | `False` | one JSON object per log line (for a log collector) instead of readable text |
+| `AGENTCANVAS_LOG_LEVEL` | `"info"` | the API's own log lines below it are left out |
 | `AGENTCANVAS_METRICS_ENABLED` | `True` | Prometheus at GET /metrics |
 | `AGENTCANVAS_RETENTION_DAYS` | `90` | conversations (threads, their checkpoints and runs) are deleted this many days after their last activity unless the organisation sets its own; 0 keeps them forever |
 | `AGENTCANVAS_AUDIT_RETENTION_DAYS` | `400` | audit-log rows older than this are deleted; 0 keeps them forever |

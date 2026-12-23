@@ -1,4 +1,5 @@
-# The whole app on your own computer with Docker: Postgres, the API (with migrations) and the web app.
+# The whole app on your own computer with Docker: Postgres, a dump before each start's migrations (predump), the API
+# (it migrates the database), two sandboxes for workspace code, their egress proxy and the web app.
 #   make docker-up          (or: docker compose -f infra/compose.local.yml up -d --build --wait)
 # then open http://localhost:7777 and choose your model on the first-run screen (hosted or local).
 # No sign-in: every request is the built-in local admin. Not for servers others can reach: use compose.prod.yml.
@@ -19,6 +20,36 @@ services:
       interval: 3s
       retries: 30
     restart: unless-stopped
+
+  # Before the API starts (and migrates the database to its release): a pg_dump of the database into the `backups`
+  # volume, the newest PREMIGRATE_KEEP (3) kept; nothing on a first start. PREMIGRATE_DUMP=false turns it off.
+  # `make docker-dumps` lists them and copies them to backups/; `make restore DUMP=backups/<file>.dump` restores one.
+  predump:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16@sha256:0dd3149a06e4579a0d70d8fef9945636cd514005e7237deb27f9b67886f8dc4f}
+    environment:
+      PGHOST: postgres
+      PGUSER: agentcanvas
+      PGDATABASE: agentcanvas
+      PGPASSWORD: ${POSTGRES_PASSWORD:-agentcanvas-local}
+      PREMIGRATE_DUMP: ${PREMIGRATE_DUMP:-true}
+      PREMIGRATE_KEEP: ${PREMIGRATE_KEEP:-3}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -eu
+        [ "$$PREMIGRATE_DUMP" != false ] || { echo "pre-migration dump: off (PREMIGRATE_DUMP=false)"; exit 0; }
+        rev=$$(psql -tAc "SELECT version_num FROM alembic_version" 2>/dev/null || true)
+        [ -n "$$rev" ] || { echo "pre-migration dump: no database yet"; exit 0; }
+        f=/backups/pre-migrate-$$(date -u +%Y%m%dT%H%M%SZ)-$$rev.dump
+        pg_dump --format=custom -f "$$f.part" \
+          || { echo "pre-migration dump failed, so the API does not start (PREMIGRATE_DUMP=false: without one)"; exit 1; }
+        mv "$$f.part" "$$f"
+        ls -1t /backups/pre-migrate-*.dump | tail -n +$$((PREMIGRATE_KEEP + 1)) | xargs -r rm -f --
+        echo "pre-migration dump: $$f ($$(wc -c < "$$f") bytes)"
+    volumes: ["backups:/backups"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
 
   api:
     build:
@@ -67,6 +98,7 @@ services:
     networks: [default, front, sandbox-control]
     depends_on:
       postgres: { condition: service_healthy }
+      predump: { condition: service_completed_successfully }
       sandbox: { condition: service_healthy }
     restart: unless-stopped
 
@@ -147,3 +179,4 @@ networks:
 volumes:
   pgdata:
   workspaces:
+  backups:   # the pre-migration dumps (predump)

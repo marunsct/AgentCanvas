@@ -371,7 +371,8 @@ With Matura already running locally through its own Compose file, with real sign
 3. Create an organisation in Matura and, as its owner, enable AgentCanvas under **App access**.
 4. `make docker-matura`, then open http://localhost:7777.
 
-`make docker-matura-down` stops it and keeps its data, which is separate from that of `make docker-up`.
+`make docker-matura-logs` follows its logs; `make docker-matura-down` stops it and keeps its data, which is separate
+from that of `make docker-up`.
 
 #### When access ends
 
@@ -464,7 +465,7 @@ credential's kind and first characters (`personal token act_AbCdEf`, as the app 
 
 ## Observability
 
-- **Health:** `/healthz` (process up) and `/readyz` (database and run store reachable).
+- **Health:** `/healthz` (process up) and `/readyz` (database and run store reachable, workspaces volume writable; `?verbose=1` lists each check, the sandbox service's included).
 - **Version:** which release and commit a server runs: `GET /v1/version` (signed in; Settings › You › About shows
   it), the `agentcanvas_build_info{version,commit}` metric, the `api.started` log line, and the images' labels
   (`docker inspect --format '{{json .Config.Labels}}' <image>`). The commit is known when the image was built with
@@ -479,13 +480,24 @@ The metrics, the log fields and what to do when an alert fires are in the
 
 ## Backups
 
-`infra/scripts/backup.sh` writes a `pg_dump` of the compose prod database (`agentcanvas-<time>.dump`) and an archive
-of the workspaces volume beside it (`agentcanvas-<time>.workspaces.tar.gz`, the projects' git repositories).
-`infra/scripts/restore.sh <file.dump>` stops the API and web, recreates the database, creates the API's database role
-(`agentcanvas_app`, with `POSTGRES_APP_PASSWORD`) before loading the dump, restores the workspaces when their archive
-lies beside the dump (or is given as the second argument), runs the migrations (an older backup is brought up to the
-running version) and starts everything again. With managed Postgres, rely on its point-in-time recovery and run the
-backup nightly as a portable second copy; back the workspaces volume up with your platform's snapshots.
+`infra/scripts/backup.sh` writes a `pg_dump` of the compose prod database (`agentcanvas-<time>.dump`), an archive
+of the workspaces volume beside it (`agentcanvas-<time>.workspaces.tar.gz`, the projects' git repositories) and a
+manifest (`agentcanvas-<time>.manifest.json`: the release and database revision it was taken at, each file's size and
+sha256). `infra/scripts/restore.sh <file.dump>` first checks the files against the manifest when it lies beside the
+dump (a damaged copy stops it before anything changes), then stops the API and web, recreates the database, creates
+the API's database role (`agentcanvas_app`, with `POSTGRES_APP_PASSWORD`) before loading the dump, restores the
+workspaces when their archive lies beside the dump (or is given as the second argument), runs the migrations (an
+older backup is brought up to the running version) and starts everything again. With managed Postgres, rely on its
+point-in-time recovery and run the backup nightly as a portable second copy; back the workspaces volume up with your
+platform's snapshots.
+
+Both scripts work on any of the Compose stacks: `ENV_FILE` names compose prod's settings (default `infra/.env.prod`),
+and `COMPOSE` replaces the whole `docker compose ...` command for another stack. The Docker app on your computer has
+its own targets: `make backup` (into `backups/`; `BACKUP=backups/<name>.dump` to choose the name) and `make restore
+DUMP=backups/<name>.dump`, and `make docker-matura-backup` / `make docker-matura-restore DUMP=...` with Matura. The
+Docker app also takes a dump each time it starts on an existing database, before the API migrates it (the `predump`
+service; the newest three are kept in the `backups` volume, `PREMIGRATE_KEEP` changes that and
+`PREMIGRATE_DUMP=false` in `infra/.env.local` turns it off): `make docker-dumps` copies them into `backups/`.
 
 **Keep the keys with the backup, stored apart from it.** A dump without them restores, but what they encrypted
 cannot be read:

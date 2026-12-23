@@ -40,7 +40,7 @@ Not sure where to start? Describe what you want and the **AI Copilot** builds th
 
 ```bash
 git clone https://github.com/marunsct/AgentCanvas.git && cd AgentCanvas
-make docker-up    # Postgres (pgvector) + migrations + API + web app on http://localhost:7777
+make docker-up    # Postgres (pgvector), the API, two sandboxes, an egress proxy, the web app: http://localhost:7777
 ```
 
 The image carries every framework (several GB); `FRAMEWORKS=none WITH_MASTRA=false make docker-up` builds a

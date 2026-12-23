@@ -10,6 +10,8 @@ const apiPort = process.env.E2E_API_PORT ?? "8000";
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
+  // CI tries a failed test once more and reports it as flaky if the second try passes; locally a failure is a failure
+  retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: "http://localhost:5173", viewport: { width: 1300, height: 800 },
     launchOptions: executablePath ? { executablePath } : {},

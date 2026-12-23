@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import re
 import sys
@@ -32,6 +33,7 @@ from agentcanvas.api.audit import record as audit_record
 from agentcanvas.api.deps import release_sessions
 from agentcanvas.api.limits import BodyLimit, RefuseClients
 from agentcanvas.api.problems import install_problem_handlers, problem_responses, unexpected_error
+from agentcanvas.api.ready import ReadyChecks
 from agentcanvas.api.scim import router as scim_router
 from agentcanvas.api.shutdown import WindDown
 from agentcanvas.api.v1 import router as v1_router
@@ -75,7 +77,7 @@ from agentcanvas.services.spend_caps import SpendCaps
 from agentcanvas.services.timers import TimerJob
 from agentcanvas.services.trace_export import Exporter, TraceExportHook
 from agentcanvas.services.triggers import CronScheduler
-from agentcanvas.settings import Settings, get_settings
+from agentcanvas.settings import Settings, get_settings, setting_warnings
 
 log = get_logger(__name__)
 
@@ -128,7 +130,9 @@ def plain_openapi(app: FastAPI) -> dict[str, Any]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    configure_logging(json=settings.log_json)
+    configure_logging(json=settings.log_json, level=logging.getLevelNamesMapping()[settings.log_level.upper()])
+    for event, hint in setting_warnings(settings, os.environ):  # a misspelt name, SMTP without a sender
+        log.warning(event, hint=hint)
     check_auth_settings(settings)
     default_registry()  # a malformed AGENTCANVAS_MODEL_PRICES stops the start, not the first run that needs a price
 
@@ -417,6 +421,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     docs: dict = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.env == "prod" else {}
     app = FastAPI(title="AgentCanvas API", version=version.VERSION, lifespan=lifespan, **docs)
     app.state.settings = settings
+    app.state.ready_checks = ReadyChecks(settings)  # /readyz: the workspaces folder and the sandbox service
     app.openapi = lambda: plain_openapi(app)  # type: ignore[method-assign]
     install_problem_handlers(app)
     observability.setup_tracing(app)
@@ -481,8 +486,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/readyz", tags=["ops"], responses={503: {"description": "a dependency does not answer"}})
-    async def readyz(request: Request) -> JSONResponse:
-        """Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s."""
+    async def readyz(request: Request, verbose: bool = False) -> JSONResponse:
+        """Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the
+        workspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) is checked too but
+        does not make the server unready: everything but workspace code still works, and taking every replica out of
+        the load balancer for it would stop all of that as well; it is listed in `degraded`. `?verbose=1` lists each
+        check's result."""
 
         async def database() -> None:
             async with request.app.state.db.engine.connect() as conn:
@@ -493,16 +502,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         if request.app.state.runner.draining:  # shutting down: send no more traffic here (FR-X-10)
             return JSONResponse({"status": "draining"}, status_code=503)
-        failed = []
-        for name, check in (("database", database), ("store", store)):
+        results: dict[str, str] = {}
+        more = request.app.state.ready_checks
+        for name, check in (("database", database), ("store", store), ("workspaces", more.workspaces),
+                            ("sandbox", more.sandbox)):  # fmt: skip
             try:
-                await asyncio.wait_for(check(), 2)
+                results[name] = await asyncio.wait_for(check(), 2) or "ok"
             except Exception as exc:  # noqa: BLE001 - any failure means not ready
                 log.warning("readyz.failed", dependency=name, error=repr(exc))
-                failed.append(name)
-        if failed:
-            return JSONResponse({"status": "unavailable", "failed": failed}, status_code=503)
-        return JSONResponse({"status": "ready"})
+                results[name] = f"failed: {type(exc).__name__}"  # the class only: this answers anyone who asks
+        failed = [n for n, r in results.items() if r.startswith("failed") and n != "sandbox"]
+        degraded = [n for n, r in results.items() if r.startswith("failed") and n == "sandbox"]
+        body: dict[str, Any] = {"status": "unavailable", "failed": failed} if failed else {"status": "ready"}
+        if degraded:
+            body["degraded"] = degraded
+        if verbose:
+            body["checks"] = results
+        return JSONResponse(body, status_code=503 if failed else 200)
 
     app.include_router(v1_router)
     app.include_router(scim_router)  # /scim/v2: the organisation's SCIM token (G-13)
