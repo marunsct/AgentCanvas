@@ -208,6 +208,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 log.info("memory.adopted", org_id=DEV_ORG, items=moved)
             app.state.projects = ProjectRegistry(settings, adapter, getattr(app.state, "resources_class", None))
             projects_module.CURRENT = app.state.projects
+            app.state.projects.db = db  # workspace changes lock across replicas through it (`workspace.locks`)
             app.state.keyring = Keyring.from_settings(settings)
             hosted = settings.edition == "hosted"
             app.state.oauth = oauth.Connections(

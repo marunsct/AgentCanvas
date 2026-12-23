@@ -1,9 +1,14 @@
-"""Per-key locks and wake-up events are dropped once nobody uses them (2026-12-23 review)."""
+"""Per-key locks and wake-up events are dropped once nobody uses them, and workspace changes are ordered across
+replicas, not only within one process (2026-12-23 review)."""
 
 from __future__ import annotations
 
 import asyncio
 import gc
+
+import pytest
+
+from agentcanvas.workspace import Workspace, locks
 
 
 async def test_a_workflows_wake_event_is_dropped_when_nobody_watches_it(app):
@@ -34,3 +39,43 @@ def test_an_oauth_refresh_lock_is_dropped_when_idle():
         del lock
         gc.collect()
         assert not locks_of
+
+
+async def test_a_workspace_change_waits_for_another_replicas(app, tmp_path):
+    """Workspace changes took a lock in this process only: two replicas on one volume committed into one repository
+    at once (git's `index.lock`, or one's files in the other's commit)."""
+    ws = Workspace(tmp_path / "prj_shared").ensure()
+    order: list[str] = []
+    first_in = asyncio.Event()
+
+    async def replica(name: str, hold: float) -> None:
+        async with locks.across_replicas(ws.root, app.state.db):  # another process: its own local lock
+            order.append(f"{name} in")
+            first_in.set()
+            await asyncio.sleep(hold)
+            order.append(f"{name} out")
+
+    a = asyncio.create_task(replica("a", 0.3))
+    await first_in.wait()
+    b = asyncio.create_task(replica("b", 0))
+    await asyncio.gather(a, b)
+    assert order == ["a in", "a out", "b in", "b out"]
+
+
+async def test_a_workspace_lock_nobody_holds_is_dropped(tmp_path):
+    ws = Workspace(tmp_path / "prj_once").ensure()
+    async with locks.held(ws.root):
+        assert str(ws.root) in locks._LOCAL
+    gc.collect()
+    assert str(ws.root) not in locks._LOCAL
+
+
+async def test_a_workspace_held_too_long_is_reported_busy(tmp_path, monkeypatch):
+    from agentcanvas.errors import Unavailable
+
+    monkeypatch.setattr(locks, "WAIT_S", 0.2)
+    ws = Workspace(tmp_path / "prj_busy").ensure()
+    async with locks.across_replicas(ws.root):
+        with pytest.raises(Unavailable, match="busy"):
+            async with locks.across_replicas(ws.root):
+                pass
