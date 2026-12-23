@@ -49,8 +49,8 @@ The **Problems** list at the bottom now says *No problems — the workflow can r
 Want a person to check the answer before it is used? Click the arrow into Finish, press Delete, then click the
 Ask AI block's right-hand dot and choose **Ask for approval**; connect that to Finish and run again.
 
-Prefer to learn by doing with a checklist? On the home page, press **Start the guided build**: a card walks you
-through six steps and ticks each one off as you do it.
+Prefer to learn by doing with a checklist? On the home page, press **Start the guided build**: it opens a workflow
+that is ready to run, and a card walks you through four steps, ticking each one off as you do it.
 
 ## Try a model first: the Playground
 

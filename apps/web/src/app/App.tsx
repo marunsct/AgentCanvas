@@ -23,6 +23,7 @@ const OAuthCallback = lazy(() => import("../settings/OAuthCallback").then((m) =>
 const SharePage = lazy(() => import("../share/SharePage").then((m) => ({ default: m.SharePage })));
 const ApprovalLinkPage = lazy(() => import("../inbox/ApprovalLinkPage").then((m) => ({ default: m.ApprovalLinkPage })));
 const PlaygroundPage = lazy(() => import("../playground/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
+const LivePage = lazy(() => import("../live/LivePage").then((m) => ({ default: m.LivePage })));
 const WorkspacePage = lazy(() => import("../workspace/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
 
 // one retry: an unreachable API shows its error (with a Retry button) in seconds, not after three back-offs
@@ -58,6 +59,7 @@ const routes = createRoutesFromElements(
       <Route path="/oauth/callback" element={<OAuthCallback />} />
       <Route path="/playground" element={<PlaygroundPage />} />
       <Route path="/runs" element={<RunsPage />} />
+      <Route path="/live" element={<LivePage />} />
       <Route path="/inbox" element={<InboxPage />} />
       <Route path="/memory" element={<MemoryPage />} />
       <Route path="/knowledge" element={<KnowledgePage />} />

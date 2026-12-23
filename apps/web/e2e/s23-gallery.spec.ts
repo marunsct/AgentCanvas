@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, test, confirmTemplate } from "./fixtures";
 
 // Sprint 23: the template gallery — filter by category, search, create from a template and land in the editor.
 
@@ -35,10 +35,13 @@ test("filter the gallery by category, search it, and open a template in the edit
   await expect(search).toHaveValue("");
   await expect(page.getByTestId("template-faq_bot")).toBeVisible();
 
-  // keyboard: a card is a button; Enter creates the workflow and opens it in the editor
+  // keyboard: a card is a button; Enter opens its preview (steps, what it needs), and "Use this template" creates it
   await search.fill("faq");
   await page.getByTestId("template-faq_bot").focus();
   await page.keyboard.press("Enter");
+  await expect(page.getByTestId("template-steps")).toBeVisible();
+  await expect(page.getByTestId("template-needs")).toContainText("Model");
+  await confirmTemplate(page);
   await expect(page).toHaveURL(/\/workflows\/wf_/);
   await expect(page.getByTestId("node-faq_agent")).toBeVisible();
   await expect(page.getByTestId("node-chat_model")).toBeVisible();
@@ -54,6 +57,8 @@ test("filter by level; an advanced template adds its kit, says so, and opens wit
   await expect(page.getByTestId("template-kit-lead_scoring_pro")).toContainText("Also adds 3 workspace files, a dataset of 4 examples");
   await page.getByLabel("workflow name").fill(`Leads ${Date.now()}`);
   await card.click();
+  await expect(page.getByTestId("template-needs")).toContainText("Also adds");
+  await confirmTemplate(page);
   await expect(page).toHaveURL(/\/workflows\/wf_/);
   await expect(page.getByTestId("toasts")).toContainText(/Also added .*a dataset, 2 evaluators, 2 saved tests/);
   await expect(page.getByTestId("node-score_lead")).toBeVisible(); // the kit's custom block is on the canvas

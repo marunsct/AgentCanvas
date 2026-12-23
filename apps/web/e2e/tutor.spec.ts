@@ -1,19 +1,20 @@
-import { expect, test } from "./fixtures";
+import { expect, runInput, runOutput, startGuidedBuild, test } from "./fixtures";
 
-// Sprint 9 (FR-X-24): the guided build advances as the real workflow takes shape.
+// Sprint 9 (FR-X-24): the guided build starts on a ready-to-run workflow and advances as the real workflow changes.
 
-test("guided build starts from home and advances with the workflow", async ({ page }) => {
+test("guided build starts from home on a ready-to-run workflow and advances with it", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("start-tour").click();
-  await expect(page.getByTestId("tutor-step")).toHaveText("Give the workflow a memory");
-  await expect(page.getByTestId("tutor")).toContainText("step 1 of 6");
+  await startGuidedBuild(page);
+  await expect(page.getByTestId("tutor-step")).toHaveText("Run your first workflow");
+  await expect(page.getByTestId("tutor")).toContainText("step 1 of 4");
+  await expect(page.getByTestId("node-ask_ai")).toBeVisible(); // the starter: Start → Ask AI → Finish, a model plugged in
 
-  const id = page.url().split("/workflows/")[1];
-  const cur = await (await page.request.get(`/api/v1/workflows/${id}`)).json();
-  const ir = { ...cur.ir, state: { channels: [{ name: "question" }, { name: "answer" }] } };
-  await page.request.put(`/api/v1/workflows/${id}`, { data: { ir }, headers: { "If-Match": String(cur.version) } });
-  await page.reload();
-  await expect(page.getByTestId("tutor-step")).toHaveText("Add a step that thinks");
+  // the first result in the first step
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
+  await (await runInput(page)).fill('{"question": "What is a graph?"}');
+  await page.getByRole("button", { name: "▶ Run" }).click();
+  await runOutput(page);
+  await expect(page.getByTestId("tutor-step")).toHaveText("Give it another data field");
 
   await page.getByRole("button", { name: "close the guided build" }).click();
   await expect(page.getByTestId("tutor")).toHaveCount(0);

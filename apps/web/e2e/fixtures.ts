@@ -83,3 +83,32 @@ export async function runnableWorkflow(api: import("@playwright/test").APIReques
   expect((await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } })).ok()).toBeTruthy();
   return wf;
 }
+
+/** Past the "Set up a model first" prompt when it shows: the e2e server's fake models answer without one. */
+async function pastModelGate(scope: import("@playwright/test").Locator, go: import("@playwright/test").Locator): Promise<void> {
+  const anyway = scope.getByTestId("model-gate-anyway");
+  await expect(go.or(anyway).first()).toBeVisible();
+  if (await anyway.isVisible()) await anyway.click();
+}
+
+/** "Use this template" in an open template preview (a card click or Enter opens it). */
+export async function confirmTemplate(page: import("@playwright/test").Page): Promise<void> {
+  const preview = page.getByTestId("template-preview");
+  const use = preview.getByTestId("use-template");
+  await pastModelGate(preview, use);
+  await use.click();
+}
+
+/** A new workflow from a gallery template on the home page: its card opens a preview, then "Use this template". */
+export async function fromTemplate(page: import("@playwright/test").Page, id: string): Promise<void> {
+  await page.getByTestId(`template-${id}`).click();
+  await confirmTemplate(page);
+}
+
+/** The guided build from the home page, past the "Set up a model first" prompt when it shows. */
+export async function startGuidedBuild(page: import("@playwright/test").Page): Promise<void> {
+  await page.getByTestId("start-tour").click();
+  const gate = page.getByTestId("tour-model-gate");
+  await expect(page.getByTestId("tutor").or(gate).first()).toBeVisible();
+  if (await gate.isVisible()) await gate.getByTestId("model-gate-anyway").click();
+}

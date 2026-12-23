@@ -1,0 +1,117 @@
+/** Live: everything the project has published, scheduled or listening for webhooks, in one place — per workflow its
+ * deployments (version, API, MCP and A2A addresses, share link), schedules (next and last run) and webhooks, with a
+ * way into the workflow to change them. Read-only: publishing and triggers are managed in the editor's Versions tab. */
+import { Radio } from "lucide-react";
+import { Link } from "react-router";
+import { PROJECT_NAME } from "../api/queries";
+import { type LiveDeployment, type LiveTrigger, publishState, runState, until, useLive, withSomethingLive, type WorkflowLive } from "../app/live";
+import { Badge } from "../ui/Badge";
+import { toast } from "../ui/dialog";
+import { EmptyState } from "../ui/EmptyState";
+import { PageHeader } from "../ui/PageHeader";
+import { QueryStatus } from "../ui/QueryStatus";
+import { ago, exact } from "../ui/time";
+
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Copied.");
+  } catch {
+    toast("Could not copy: select the address and copy it yourself.");
+  }
+}
+
+function Address({ label, url }: { label: string; url: string }) {
+  return (
+    <span className="live-address">
+      <span className="muted small">{label}</span> <code title={url}>{url}</code>
+      <button type="button" className="link small" onClick={() => void copy(url)} aria-label={`copy the ${label} address`}>Copy</button>
+    </span>
+  );
+}
+
+function Deployment({ d }: { d: LiveDeployment }) {
+  return (
+    <li className="live-item" data-testid={`live-deployment-${d.id}`}>
+      <div className="row gap">
+        <b>{d.environment === "prod" ? "Production" : d.environment}</b>
+        <Badge tone={d.active ? "ok" : "warn"}>{d.active ? `v${d.semver}` : `v${d.semver} · switched off`}</Badge>
+        {d.draft_changed && <span className="muted small" title="The draft has changes that are not published yet">draft edited since</span>}
+        <span className="spacer" />
+        <span className="muted small" title={exact(d.created_at)}>published {ago(d.created_at)}</span>
+      </div>
+      <div className="live-addresses">
+        <Address label="API" url={`${d.api_url}/runs/wait`} />
+        <Address label="MCP" url={d.mcp_url} />
+        <Address label="A2A" url={d.a2a_url} />
+        {d.share_path && (
+          <span className="live-address">
+            <span className="muted small">Share link</span> <a href={d.share_path} target="_blank" rel="noreferrer">{location.origin}{d.share_path}</a>
+            <button type="button" className="link small" onClick={() => void copy(location.origin + d.share_path)} aria-label="copy the share link">Copy</button>
+          </span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Trigger({ t, deployments }: { t: LiveTrigger; deployments: LiveDeployment[] }) {
+  const runs = t.deployment_id ? deployments.find((d) => d.id === t.deployment_id) : null;
+  const what = t.deployment_id ? (runs ? `runs v${runs.semver}` : "runs a deployment") : "runs the draft";
+  return (
+    <li className="live-item" data-testid={`live-trigger-${t.id}`}>
+      <div className="row gap">
+        <b>{t.kind === "cron" ? "Schedule" : "Webhook"}</b>
+        <Badge tone={t.enabled ? "running" : "neutral"}>{t.enabled ? "on" : "off"}</Badge>
+        <span className="muted small">{what}</span>
+        {(t.failures ?? 0) > 0 && <Badge tone="err" title={t.last_error ?? undefined}>{t.failures} failed to start</Badge>}
+      </div>
+      {t.kind === "cron" ? (
+        <p className="small">
+          <code>{t.schedule}</code> <span className="muted">({t.timezone})</span>
+          {t.next_run && <> · next <span title={exact(t.next_run)}>{until(t.next_run)}</span></>}
+          {t.last_fired && <> · last <span title={exact(t.last_fired)}>{ago(t.last_fired)}</span></>}
+          {t.last_run_status && <> <Badge tone={runState(t.last_run_status).tone}>{runState(t.last_run_status).label}</Badge></>}
+        </p>
+      ) : t.url && <div className="live-addresses"><Address label="POST" url={t.url} /></div>}
+    </li>
+  );
+}
+
+function WorkflowCard({ w }: { w: WorkflowLive }) {
+  const pub = publishState(w);
+  const run = w.last_run;
+  return (
+    <section className="live-card" aria-label={w.name} data-testid={`live-${w.id}`}>
+      <div className="row gap live-card-head">
+        <h2><Link to={`/workflows/${w.id}`}>{w.name}</Link></h2>
+        <Badge tone={pub.tone} title={pub.title}>{pub.label}</Badge>
+        <span className="spacer" />
+        {run && <span className="small" title={`${exact(run.started_at)}${run.error ? ` — ${run.error}` : ""}`}>
+          Last run <Badge tone={runState(run.status).tone}>{runState(run.status).label}</Badge> <span className="muted">{ago(run.started_at)}</span>
+        </span>}
+        <Link to={`/workflows/${w.id}`} className="button small" title="Publishing and triggers are in the editor's Versions tab">Open</Link>
+      </div>
+      {w.deployments.length > 0 && <ul className="live-list" aria-label="deployments">{w.deployments.map((d) => <Deployment key={d.id} d={d} />)}</ul>}
+      {w.triggers.length > 0 && <ul className="live-list" aria-label="triggers">{w.triggers.map((t) => <Trigger key={t.id} t={t} deployments={w.deployments} />)}</ul>}
+    </section>
+  );
+}
+
+export function LivePage() {
+  const live = useLive();
+  const shown = withSomethingLive(live.data ?? []);
+  return (
+    <div className="page live">
+      <PageHeader title="Live" description={`What ${PROJECT_NAME} has published, scheduled or listening for webhooks.`} />
+      <QueryStatus q={live} what="what is live" />
+      {live.data && shown.length === 0 && (
+        <EmptyState icon={Radio} title="Nothing is live yet" testId="live-empty">
+          Publish a workflow from its Versions tab to give it an API, MCP and A2A address and a share link, or add a
+          schedule or a webhook there.
+        </EmptyState>
+      )}
+      {shown.map((w) => <WorkflowCard key={w.id} w={w} />)}
+    </div>
+  );
+}

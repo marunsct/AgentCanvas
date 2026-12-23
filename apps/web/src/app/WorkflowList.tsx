@@ -1,5 +1,5 @@
-/** Home's list of the project's workflows: a compact table, five at a time, found by name, filtered by when it
- * changed, sorted; per workflow open, rename, duplicate or delete. */
+/** Home's list of the project's workflows: a compact table, 25 at a time, found by name, filtered by when it
+ * changed, sorted; per workflow whether it is live, its last run and its triggers; open, rename, duplicate or delete. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, LayoutGrid, MoreHorizontal } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -13,10 +13,14 @@ import { QueryStatus } from "../ui/QueryStatus";
 import { Table } from "../ui/Table";
 import { ago, exact } from "../ui/time";
 import { EmptyState } from "../ui/EmptyState";
+import { Badge } from "../ui/Badge";
 import { CHANGED, type Changed, listPage, pageNumbers, type Sort } from "./workflowList";
+import { publishState, runState, triggerBadges, useLive } from "./live";
 
 export function WorkflowList() {
   const workflows = useWorkflows();
+  const live = useLive(); // the status columns: a failure leaves them empty, the list still works
+  const status = useMemo(() => new Map((live.data ?? []).map((w) => [w.id, w])), [live.data]);
   const canBuild = useCan("builder");
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -24,7 +28,7 @@ export function WorkflowList() {
   const [sort, setSort] = useState<Sort>("updated");
   const [changed, setChanged] = useState<Changed>("any");
   const [page, setPage] = useState(1);
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["workflows"] });
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["workflows"] }); void qc.invalidateQueries({ queryKey: ["live"] }); };
   const act = useMutation({
     mutationFn: async ({ kind, id, name }: { kind: "rename" | "duplicate" | "delete"; id: string; name?: string }) => {
       if (kind === "rename") return apiFetch(`/workflows/${id}`, { method: "PATCH", json: { name } });
@@ -66,13 +70,26 @@ export function WorkflowList() {
       )}
       {act.error && <p className="error-text small" role="alert">{(act.error as Error).message}</p>}
       {view.total > 0 && <Table className="wf-table" bodyTestId="workflow-list" columns={[
-        { label: "Name" }, { label: "Version", className: "wf-version" }, { label: "Last changed" }, { label: "Actions", hidden: true },
+        { label: "Name" }, { label: "Status" }, { label: "Last run", className: "wf-run" }, { label: "Triggers", className: "wf-triggers" },
+        { label: "Last changed", className: "wf-changed" }, { label: "Actions", hidden: true },
       ]}>
-        {view.rows.map((w) => (
+        {view.rows.map((w) => {
+          const st = status.get(w.id);
+          const pub = publishState(st);
+          const run = st?.last_run;
+          return (
           <tr key={w.id}>
             <td className="wf-name"><Link to={`/workflows/${w.id}`}>{w.name}</Link></td>
-            <td className="wf-version muted small">v{w.version}</td>
-            <td className="muted small" title={exact(w.updated_at)}>{ago(w.updated_at)}</td>
+            <td className="wf-status" data-testid={`wf-status-${w.name}`}>{live.data && <Badge tone={pub.tone} title={pub.title}>{pub.label}</Badge>}</td>
+            <td className="wf-run small">{run
+              ? <span title={`${exact(run.started_at)}${run.error ? ` — ${run.error}` : ""}`}>
+                  <Badge tone={runState(run.status).tone}>{runState(run.status).label}</Badge> <span className="muted">{ago(run.started_at)}</span>
+                </span>
+              : live.data && <span className="muted">Never run</span>}</td>
+            <td className="wf-triggers">{triggerBadges(st?.triggers).map((b) => (
+              <Badge key={b.kind} tone={b.on ? "running" : "neutral"} title={b.title}>{b.label}{b.on ? "" : " (off)"}</Badge>
+            ))}</td>
+            <td className="wf-changed muted small" title={`${exact(w.updated_at)} · draft v${w.version}`}>{ago(w.updated_at)}</td>
             <td className="wf-actions">{canBuild && (
               <Menu testId={`workflow-menu-${w.name}`} title={`More for ${w.name}`} className="row-menu"
                 label={<MoreHorizontal size={16} aria-label={`more for ${w.name}`} />}>
@@ -98,7 +115,8 @@ export function WorkflowList() {
               </Menu>
             )}</td>
           </tr>
-        ))}
+          );
+        })}
       </Table>}
       {view.pages > 1 && (
         <nav className="pager" aria-label="workflow pages">

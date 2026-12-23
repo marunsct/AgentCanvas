@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, test, fromTemplate } from "./fixtures";
 
 // First-run setup on a project of its own (the default project is shared with the other journeys): choose a
 // provider, test the connection (the demo model answers on the key-less dev server), save, and templates use it.
@@ -23,7 +23,7 @@ test("first-run setup picks any provider's model and templates use it", async ({
   await page.getByRole("button", { name: "Save", exact: true }).click();
 
   await expect(page.getByTestId("default-model")).toContainText("ollama:qwen3");
-  await page.getByTestId("template-chat_assistant").click();
+  await fromTemplate(page, "chat_assistant");
   await page.getByTestId("node-chat_model").click();
   await expect(page.locator("input[id$='_model']")).toHaveValue("ollama:qwen3");
   await expect(page.getByTestId("model-provider-hint")).toContainText("Ollama");

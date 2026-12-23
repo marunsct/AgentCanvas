@@ -1,11 +1,11 @@
-import { expect, runInput, test } from "./fixtures";
+import { expect, fromTemplate, runInput, test } from "./fixtures";
 
 // Sprint 27: a workflow designed for CrewAI becomes a native CrewAI flow (read in the Code tab) and runs; a Crew
 // block (CrewAI only) runs a team of agents as one step.
 
 test("switch a template to CrewAI, read its flow, run it", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-classify_and_route").click();
+  await fromTemplate(page, "classify_and_route");
   await expect(page.getByTestId("node-classify")).toBeVisible();
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
   await page.getByLabel("framework", { exact: true }).selectOption("crewai");

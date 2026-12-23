@@ -10,17 +10,29 @@ On first start, Home shows **Set up your model**. Click **Choose a model**, pick
 server such as Ollama), enter the key if it needs one, **Test connection** and **Save**. Templates then use that
 model. See [Models and API keys](models.md). You can skip this when running with the demo models.
 
+Until a model is set up, the Copilot box, a template and the guided build first say **Set up a model first**, with a
+link to it; **Continue anyway** goes ahead (for a server that has keys of its own).
+
 ## Option A: the guided build
 
-On **Home**, click **Start the guided build**. A six-step tutorial walks you through state, steps, flow, a model, a
-run and a human approval, and advances by itself as the real canvas takes shape. It is the fastest way to learn
-the editor.
+On **Home**, click **Start the guided build**. It opens a ready-to-run workflow (▶ Start → Ask AI → ■ Finish, with
+your model plugged in) and a card with four steps: run it, add a data field and use it in the instructions, add a
+**Choose a path** step, and put a human approval before Finish. Each step ticks itself off as the real canvas takes
+shape. It is the fastest way to learn the editor.
 
-## Option B: start from a template
+## Option B: describe it to the Copilot
+
+On **Home**, type what you want under **What do you want to build?** (for example *read support emails, sort them by
+topic and draft a reply for me to approve*) and press **Build it with the Copilot**. A new workflow opens with the
+[Copilot](copilot.md) in Build mode, already working on your description; you review each change it proposes before
+it is applied. A project with fewer than three workflows shows this box, the guided build and the templates first.
+
+## Option C: start from a template
 
 On **Home**, the [template gallery](templates.md) creates a ready-to-run workflow from one of 38 templates, beginner to advanced:
 customer support bots, content writers, data extraction, research, sales, HR, engineering and operations helpers.
-Search it or pick a category, then click a card. The ones to start with:
+Search it or pick a category, then click a card: a preview shows its steps in order and what it needs (the model,
+tools, app connectors, knowledge, approvals, secrets). **Use this template** creates it. The ones to start with:
 
 | Template | What it shows |
 |---|---|
@@ -33,7 +45,7 @@ examples, used in the smoke test.
 
 ## Your first run
 
-1. Click **Classify and route**. The editor opens:
+1. Click **Classify and route**, then **Use this template**. The editor opens:
     - the **palette** of widgets on the left,
     - the **canvas** in the middle,
     - the **Inspector / Copilot / Run / Tests / Versions / Code** tabs on the right,

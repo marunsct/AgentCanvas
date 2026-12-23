@@ -1,6 +1,7 @@
 /** Memory inspector (M4-T12, FR-MEM-04): browse namespaces, search and delete memories, erase a namespace. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import { QueryStatus } from "../ui/QueryStatus";
 import type { NamespaceOut as Namespace, MemoryItem } from "../api/generated";
@@ -9,11 +10,13 @@ import { PageHeader } from "../ui/PageHeader";
 import { useCan } from "../api/session";
 import { ago, exact } from "../ui/time";
 import { EmptyState } from "../ui/EmptyState";
+import { useDebounced } from "../ui/useDebounced";
 import { Brain } from "lucide-react";
 
 
 
 const qs = (params: Record<string, string>) => new URLSearchParams(params).toString();
+export const SEARCH_DELAY_MS = 300;
 
 export function MemoryPage() {
   const qc = useQueryClient();
@@ -23,9 +26,10 @@ export function MemoryPage() {
   const [search, setSearch] = useState("");
   const spaces = useQuery({ queryKey: ["memory", "namespaces"], queryFn: () => apiFetch<Namespace[]>("/memory/namespaces") });
   const current = selected ?? spaces.data?.[0]?.namespace ?? null;
+  const q = useDebounced(search.trim(), SEARCH_DELAY_MS); // one search when the typing pauses, not one per key
   const items = useQuery({
-    queryKey: ["memory", "items", current, search],
-    queryFn: () => apiFetch<MemoryItem[]>(`/memory/items?${qs({ namespace: current!, ...(search ? { q: search } : {}) })}`),
+    queryKey: ["memory", "items", current, q],
+    queryFn: () => apiFetch<MemoryItem[]>(`/memory/items?${qs({ namespace: current!, ...(q ? { q } : {}) })}`),
     enabled: Boolean(current),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["memory"] });
@@ -45,6 +49,7 @@ export function MemoryPage() {
       {spaces.data?.length === 0 && (
         <EmptyState icon={Brain} title="Nothing has been remembered yet" testId="memory-empty">
           Agents with long-term memory, and Remember blocks, store what they learn here, per space and person.
+          Documents for workflows to search go in <Link to="/knowledge">Knowledge</Link>.
         </EmptyState>
       )}
       <div className="memory-layout">

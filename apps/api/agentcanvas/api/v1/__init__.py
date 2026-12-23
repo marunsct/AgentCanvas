@@ -31,6 +31,7 @@ from agentcanvas.api.v1 import (
     gitsync,
     guide,
     knowledge,
+    live,
     matura,
     memory,
     model_choices,
@@ -65,6 +66,7 @@ signed_in.include_router(org.org_router)
 signed_in.include_router(connections.router)
 signed_in.include_router(tokens.router)
 signed_in.include_router(projects.router)
+signed_in.include_router(live.router)
 signed_in.include_router(model_choices.router)
 signed_in.include_router(workflows.router)
 signed_in.include_router(designs.router)

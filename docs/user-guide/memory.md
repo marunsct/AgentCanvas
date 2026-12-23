@@ -29,8 +29,9 @@ Same space + same sharing = same memories, whichever widget reads or writes them
 - **Saved files folder** blocks mount a Planning Agent folder (e.g. `/memories/`) on long-term memory, so files the agent writes
   there survive the conversation. The *Research brief* template does this.
 
-The *RAG Q&A* template answers questions from the `knowledge` space: fill it first with a Remember step or from
-the Memory page.
+To answer questions from documents (manuals, policies, help pages), use a [knowledge base](knowledge.md) and the
+*Ask your documents* template, not memory: memory is for what workflows learn as they run, such as a person's
+preferences. The *Q&A from memory* template answers from facts saved in the `knowledge` space by Remember steps.
 
 ## The Memory page
 

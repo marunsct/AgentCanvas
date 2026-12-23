@@ -4,6 +4,16 @@ A **knowledge base** is a set of documents your workflows can search: policies, 
 Open it from **Knowledge** in the top bar. A workflow searches it with the **Search knowledge** block, which finds
 the passages that best answer a question and numbers them so the answer can cite them as [1], [2].
 
+## Knowledge or memory?
+
+| Use | For | In a workflow |
+|---|---|---|
+| **Knowledge** (this page) | Documents you add: manuals, policies, help pages, notes. Split, indexed and cited | **Search knowledge** block; the *Ask your documents* template |
+| **[Memory](memory.md)** | What workflows learn as they run, per person or per workflow: preferences, past answers | **Remember**, **Recall** and **Forget** blocks, memory tools |
+
+To build question answering over your documents (often called RAG), start from **Ask your documents**: a Search
+knowledge step finds the passages, and an Ask AI step answers only from them, citing them as [1], [2].
+
 ## Try the sample
 
 Click **Load the sample handbook**. It adds `handbook`: 22 pages of the employee handbook of Lumen Labs, a made-up

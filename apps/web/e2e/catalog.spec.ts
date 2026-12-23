@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { answerDialog, expect, runInput, test } from "./fixtures";
+import { answerDialog, expect, fromTemplate, runInput, test } from "./fixtures";
 
 // Sprint 5 acceptance: map-reduce research with a Deep Agent, and the structured-output designer.
 
@@ -8,7 +8,7 @@ const handle = (page: Page, node: string, id: string) =>
 
 test("research template: map fans out per topic and the Deep Agent saves findings to /memories/", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-research_brief").click();
+  await fromTemplate(page, "research_brief");
   await expect(page.getByTestId("node-writer")).toBeVisible();
   await expect(handle(page, "each_topic", "each")).toBeAttached();
   await expect(handle(page, "each_topic", "empty")).toBeAttached();
@@ -45,7 +45,7 @@ test("research template: map fans out per topic and the Deep Agent saves finding
 
 test("structured output designer adds a schema; the missing channel is reported until declared", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("template-chat_assistant").click();
+  await fromTemplate(page, "chat_assistant");
   await expect(page.getByTestId("node-assistant")).toBeVisible();
   await page.getByTestId("node-assistant").click();
   await page.getByRole("button", { name: "+ Field" }).click();
