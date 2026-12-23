@@ -1,0 +1,86 @@
+{
+  "connector": "github",
+  "params": {},
+  "actions": [
+    {
+      "name": "who am I",
+      "action": "who_am_i",
+      "args": {},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.github.com/user", "query": {}},
+         "response": {"json": {"login": "octocat", "id": 1, "name": "The Octocat", "site_admin": false}}}
+      ],
+      "expect": {"login": "octocat", "id": 1, "name": "The Octocat"}
+    },
+    {
+      "name": "open an issue with labels",
+      "action": "create_issue",
+      "args": {"owner": "acme", "repo": "app", "title": "Checkout fails", "body": "Steps...", "labels": ["bug"]},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.github.com/repos/acme/app/issues", "json": {"title": "Checkout fails", "body": "Steps...", "labels": ["bug"]}},
+         "response": {"status": 201, "json": {"number": 42, "html_url": "https://github.com/acme/app/issues/42", "title": "Checkout fails", "state": "open", "user": {"login": "octocat"}}}}
+      ],
+      "expect": {"number": 42, "html_url": "https://github.com/acme/app/issues/42", "state": "open"}
+    },
+    {
+      "name": "an issue with only a title sends only a title",
+      "action": "create_issue",
+      "args": {"owner": "acme", "repo": "app", "title": "Short"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.github.com/repos/acme/app/issues", "json": {"title": "Short"}},
+         "response": {"status": 201, "json": {"number": 43, "html_url": "https://github.com/acme/app/issues/43", "title": "Short", "state": "open"}}}
+      ],
+      "expect": {"number": 43}
+    },
+    {
+      "name": "a refused call says why",
+      "action": "create_issue",
+      "args": {"owner": "acme", "repo": "gone", "title": "x"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.github.com/repos/acme/gone/issues", "json": {"title": "x"}},
+         "response": {"status": 404, "json": {"message": "Not Found", "documentation_url": "https://docs.github.com/rest"}}}
+      ],
+      "error": "404: Not Found"
+    },
+    {
+      "name": "list issues follows the Link header",
+      "action": "list_issues",
+      "args": {"owner": "acme", "repo": "app", "state": "open"},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/issues", "query": {"state": "open", "per_page": 100}},
+         "response": {"json": [{"number": 2, "title": "b", "state": "open", "html_url": "https://github.com/acme/app/issues/2", "created_at": "2026-12-02T00:00:00Z", "body": "long"}],
+                      "headers": {"Link": "<https://api.github.com/repositories/1/issues?state=open&per_page=100&page=2>; rel=\"next\", <https://api.github.com/repositories/1/issues?state=open&per_page=100&page=2>; rel=\"last\""}}},
+        {"request": {"method": "GET", "url": "https://api.github.com/repositories/1/issues", "query": {"state": "open", "per_page": 100, "page": 2}},
+         "response": {"json": [{"number": 1, "title": "a", "state": "open", "html_url": "https://github.com/acme/app/issues/1", "created_at": "2026-12-01T00:00:00Z"}]}}
+      ],
+      "expect": {"items": [{"number": 2, "title": "b", "state": "open", "html_url": "https://github.com/acme/app/issues/2", "created_at": "2026-12-02T00:00:00Z"}, {"number": 1, "title": "a", "state": "open", "html_url": "https://github.com/acme/app/issues/1", "created_at": "2026-12-01T00:00:00Z"}], "more": false}
+    },
+    {
+      "name": "comment on an issue",
+      "action": "comment_on_issue",
+      "args": {"owner": "acme", "repo": "app", "number": 42, "body": "Fixed in #44"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.github.com/repos/acme/app/issues/42/comments", "json": {"body": "Fixed in #44"}},
+         "response": {"status": 201, "json": {"id": 900, "html_url": "https://github.com/acme/app/issues/42#issuecomment-900"}}}
+      ],
+      "expect": {"id": 900}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new issues after the cursor, oldest first",
+      "trigger": "new_issue",
+      "inputs": {"owner": "acme", "repo": "app"},
+      "polls": [
+        {"cursor": null,
+         "exchanges": [{"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/issues", "query": {"state": "all", "sort": "created", "direction": "asc", "per_page": 100}},
+                        "response": {"json": [{"id": 11, "created_at": "2026-12-01T00:00:00Z"}, {"id": 12, "created_at": "2026-12-02T00:00:00Z"}]}}],
+         "ids": ["11", "12"], "next_cursor": "2026-12-02T00:00:00Z"},
+        {"cursor": "2026-12-02T00:00:00Z",
+         "exchanges": [{"request": {"method": "GET", "url": "https://api.github.com/repos/acme/app/issues", "query": {"state": "all", "since": "2026-12-02T00:00:00Z", "sort": "created", "direction": "asc", "per_page": 100}},
+                        "response": {"json": [{"id": 12, "created_at": "2026-12-02T00:00:00Z"}, {"id": 13, "created_at": "2026-12-03T00:00:00Z"}]}}],
+         "ids": ["13"], "next_cursor": "2026-12-03T00:00:00Z"}
+      ]
+    }
+  ]
+}

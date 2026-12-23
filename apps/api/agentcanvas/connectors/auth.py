@@ -101,6 +101,7 @@ async def save_secret(
     if isinstance(manifest.auth, OAuth2):
         raise InvalidInput(f"{manifest.title} signs in with OAuth: use Connect")
     resource = resource_for(manifest.id)
+    fernet = await keyring.fernet(s, org_id)
     row = await s.scalar(
         select(OAuthConnection).where(
             OAuthConnection.org_id == org_id, OAuthConnection.owner == owner, OAuthConnection.resource == resource
@@ -109,7 +110,6 @@ async def save_secret(
     if row is None:
         row = OAuthConnection(id=new_id("oac"), org_id=org_id, owner=owner, resource=resource, created_by=created_by)
         s.add(row)
-    fernet = await keyring.fernet(s, org_id)
     row.issuer, row.token_endpoint, row.client_id, row.client_secret_enc = "", "", "", None
     row.revocation_endpoint, row.refresh_token_enc, row.expires_at, row.scope = None, None, None, None
     row.access_token_enc = fernet.encrypt(secret.encode())

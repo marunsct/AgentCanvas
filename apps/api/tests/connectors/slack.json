@@ -1,0 +1,85 @@
+{
+  "connector": "slack",
+  "params": {},
+  "actions": [
+    {
+      "name": "who am I",
+      "action": "who_am_i",
+      "args": {},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://slack.com/api/auth.test", "query": {}},
+         "response": {"json": {"ok": true, "team": "Acme", "team_id": "T1", "user": "canvas", "user_id": "U9", "url": "https://acme.slack.com/"}}}
+      ],
+      "expect": {"team": "Acme", "team_id": "T1", "user": "canvas", "user_id": "U9"}
+    },
+    {
+      "name": "post a message, no thread",
+      "action": "post_message",
+      "args": {"channel": "C0123456789", "text": "Deploy finished"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://slack.com/api/chat.postMessage", "json": {"channel": "C0123456789", "text": "Deploy finished"}},
+         "response": {"json": {"ok": true, "channel": "C0123456789", "ts": "1766570400.000200", "message": {"text": "Deploy finished"}}}}
+      ],
+      "expect": {"channel": "C0123456789", "ts": "1766570400.000200"}
+    },
+    {
+      "name": "post into a thread",
+      "action": "post_message",
+      "args": {"channel": "C0123456789", "text": "Done", "thread_ts": "1766570400.000100"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://slack.com/api/chat.postMessage", "json": {"channel": "C0123456789", "text": "Done", "thread_ts": "1766570400.000100"}},
+         "response": {"json": {"ok": true, "channel": "C0123456789", "ts": "1766570400.000300"}}}
+      ],
+      "expect": {"ts": "1766570400.000300"}
+    },
+    {
+      "name": "Slack's ok:false is an error",
+      "action": "post_message",
+      "args": {"channel": "C404", "text": "x"},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://slack.com/api/chat.postMessage", "json": {"channel": "C404", "text": "x"}},
+         "response": {"json": {"ok": false, "error": "channel_not_found"}}}
+      ],
+      "error": "channel_not_found"
+    },
+    {
+      "name": "list channels over two pages",
+      "action": "list_channels",
+      "args": {},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://slack.com/api/conversations.list", "query": {"limit": 200, "types": "public_channel", "exclude_archived": "true"}},
+         "response": {"json": {"ok": true, "channels": [{"id": "C1", "name": "general", "is_private": false, "num_members": 9, "topic": {"value": "x"}}], "response_metadata": {"next_cursor": "dGVhbTpDMDYx"}}}},
+        {"request": {"method": "GET", "url": "https://slack.com/api/conversations.list", "query": {"limit": 200, "types": "public_channel", "exclude_archived": "true", "cursor": "dGVhbTpDMDYx"}},
+         "response": {"json": {"ok": true, "channels": [{"id": "C2", "name": "random", "is_private": false, "num_members": 4}], "response_metadata": {"next_cursor": ""}}}}
+      ],
+      "expect": {"items": [{"id": "C1", "name": "general", "is_private": false, "num_members": 9}, {"id": "C2", "name": "random", "is_private": false, "num_members": 4}], "more": false}
+    },
+    {
+      "name": "find a person by e-mail",
+      "action": "find_user_by_email",
+      "args": {"email": "ana@example.com"},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://slack.com/api/users.lookupByEmail", "query": {"email": "ana@example.com"}},
+         "response": {"json": {"ok": true, "user": {"id": "U1", "name": "ana", "real_name": "Ana Silva", "tz": "Europe/Lisbon", "is_admin": true}}}}
+      ],
+      "expect": {"id": "U1", "name": "ana", "real_name": "Ana Silva", "tz": "Europe/Lisbon"}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "first poll, then new messages only",
+      "trigger": "new_message",
+      "inputs": {"channel": "C1"},
+      "polls": [
+        {"cursor": null,
+         "exchanges": [{"request": {"method": "GET", "url": "https://slack.com/api/conversations.history", "query": {"channel": "C1", "limit": 100}},
+                        "response": {"json": {"ok": true, "messages": [{"ts": "1766570400.000200", "text": "b"}, {"ts": "1766570400.000100", "text": "a"}]}}}],
+         "ids": ["1766570400.000100", "1766570400.000200"], "next_cursor": "1766570400.000200"},
+        {"cursor": "1766570400.000200",
+         "exchanges": [{"request": {"method": "GET", "url": "https://slack.com/api/conversations.history", "query": {"channel": "C1", "oldest": "1766570400.000200", "limit": 100}},
+                        "response": {"json": {"ok": true, "messages": [{"ts": "1766570460.000100", "text": "c"}, {"ts": "1766570400.000200", "text": "b"}]}}}],
+         "ids": ["1766570460.000100"], "next_cursor": "1766570460.000100"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "connector": "airtable",
+  "params": {},
+  "actions": [
+    {
+      "name": "who am I",
+      "action": "who_am_i",
+      "args": {},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.airtable.com/v0/meta/whoami", "query": {}},
+         "response": {"json": {"id": "usr1", "email": "ops@example.com", "scopes": ["data.records:read"]}}}
+      ],
+      "expect": {"id": "usr1", "email": "ops@example.com"}
+    },
+    {
+      "name": "list records over pages, a table name with a space",
+      "action": "list_records",
+      "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Open tickets", "filter": "{Status}='Open'"},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Open tickets", "query": {"filterByFormula": "{Status}='Open'", "pageSize": 100}},
+         "response": {"json": {"records": [{"id": "rec1", "fields": {"Name": "A"}, "createdTime": "2026-12-01T00:00:00.000Z"}], "offset": "itr1/rec1"}}},
+        {"request": {"method": "GET", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Open tickets", "query": {"filterByFormula": "{Status}='Open'", "pageSize": 100, "offset": "itr1/rec1"}},
+         "response": {"json": {"records": [{"id": "rec2", "fields": {"Name": "B"}, "createdTime": "2026-12-02T00:00:00.000Z"}]}}}
+      ],
+      "expect": {"items": [{"id": "rec1", "fields": {"Name": "A"}, "createdTime": "2026-12-01T00:00:00.000Z"}, {"id": "rec2", "fields": {"Name": "B"}, "createdTime": "2026-12-02T00:00:00.000Z"}], "more": false}
+    },
+    {
+      "name": "a table name cannot climb out of its path segment",
+      "action": "list_records",
+      "args": {"base_id": "appABCDEFGHIJKLMN", "table": "../../meta/whoami"},
+      "exchanges": [
+        {"request": {"method": "GET", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/..%2F..%2Fmeta%2Fwhoami", "query": {"pageSize": 100}},
+         "response": {"status": 404, "json": {"error": {"type": "TABLE_NOT_FOUND", "message": "Could not find table"}}}}
+      ],
+      "error": "404"
+    },
+    {
+      "name": "add a record keeps the fields' types",
+      "action": "create_record",
+      "args": {"base_id": "appABCDEFGHIJKLMN", "table": "Leads", "fields": {"Name": "Ana", "Score": 7, "Tags": ["vip"]}},
+      "exchanges": [
+        {"request": {"method": "POST", "url": "https://api.airtable.com/v0/appABCDEFGHIJKLMN/Leads", "json": {"fields": {"Name": "Ana", "Score": 7, "Tags": ["vip"]}, "typecast": true}},
+         "response": {"json": {"id": "rec9", "fields": {"Name": "Ana", "Score": 7, "Tags": ["vip"]}, "createdTime": "2026-12-24T00:00:00.000Z"}}}
+      ],
+      "expect": {"id": "rec9", "fields": {"Name": "Ana", "Score": 7, "Tags": ["vip"]}}
+    }
+  ],
+  "triggers": []
+}
