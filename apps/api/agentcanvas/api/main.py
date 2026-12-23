@@ -49,10 +49,10 @@ from agentcanvas.runtime import masking, nesting
 from agentcanvas.runtime import paused as paused_runs
 from agentcanvas.runtime.admission import Admission
 from agentcanvas.runtime.paused import DatabasePaused, DatabaseReplies, MemoryPaused
-from agentcanvas.runtime.runner import Runner
+from agentcanvas.runtime.runner import Runner, StartCheck
 from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import audit_sink, oauth, routing
+from agentcanvas.services import audit_sink, oauth, routing, run_hold
 from agentcanvas.services import projects as projects_module
 from agentcanvas.services.callbacks import CallbackJob
 from agentcanvas.services.digest import DigestJob
@@ -66,6 +66,7 @@ from agentcanvas.services.offboarding import OffboardingJob
 from agentcanvas.services.online import OnlineScorer
 from agentcanvas.services.org_settings import OrgSettingsCache
 from agentcanvas.services.outbound import EventWebhookJob
+from agentcanvas.services.policy_gate import PolicyGate
 from agentcanvas.services.presence import PresenceHub
 from agentcanvas.services.projects import ProjectRegistry
 from agentcanvas.services.ratelimit import RateLimiter
@@ -73,6 +74,7 @@ from agentcanvas.services.redeploy import HandoverJob
 from agentcanvas.services.releases import ReleaseAnnouncer
 from agentcanvas.services.retention import RetentionJob
 from agentcanvas.services.run_gate import RunGate
+from agentcanvas.services.run_hold import RunHolds
 from agentcanvas.services.run_notify import RunNotifyJob
 from agentcanvas.services.run_search import RunSearchService
 from agentcanvas.services.secrets import SecretCache
@@ -287,6 +289,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     lambda wf: app.state.projects.workspace(app.state.projects.project_of(wf.id)).revision(),
                 )
             )
+            # SEC-10: new runs an admin held (the kill switch's second half), then the organisation's policies and
+            # approved models and connectors (AIQ-01), checked at every run start whatever started it
+            app.state.run_holds = RunHolds(db, ttl=0 if settings.env == "test" else run_hold.TTL_S)
+
+            async def held(start: StartCheck) -> list[dict[str, Any]]:
+                if not start.handed_over:  # a run handed over was admitted when it started: Stop all runs stops it
+                    await app.state.run_holds.refuse(start.org_id, start.workflow.id, start.deployment_id)
+                return []
+
+            runner.start_checks.append(held)
+            app.state.policy_gate = PolicyGate(
+                db,
+                lambda project_id: app.state.projects.registry(project_id),  # noqa: PLW0108 - read when called
+                lambda project_id: app.state.projects.workspace(project_id).revision(),
+                ttl=0 if settings.env == "test" else 5.0,
+            )
+            runner.start_checks.append(app.state.policy_gate)
             app.state.events = EventService(db, runner, app.state.projects)
             runner.after_hooks.append(app.state.events.on_run_finished)
             runner.start_hooks.append(observability.run_started)

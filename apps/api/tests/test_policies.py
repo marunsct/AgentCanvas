@@ -197,10 +197,12 @@ def test_policies_stay_fast_on_large_workflows():
     assert time.perf_counter() - start < 1.5
 
 
-async def test_policies_do_not_stop_draft_runs(api_client):
-    """Policies are reported in the editor and enforced at publish; builders can still try the draft."""
+async def test_policies_off_at_run_start_do_not_stop_draft_runs(api_client):
+    """A policy whose `runtime` is off is reported in the editor and enforced at publish only; builders can still try
+    the draft (blocking and warning policies at run start: tests/test_policy_gate.py)."""
     wf = await make_greeter(api_client)
-    r = await api_client.post("/v1/org/policies", json={"name": "never", "scope": "workflow", "require": "false"})
+    body = {"name": "never", "scope": "workflow", "require": "false", "runtime": "off"}
+    r = await api_client.post("/v1/org/policies", json=body)
     assert r.status_code == 201, r.text
     diags = (await api_client.get(f"/v1/workflows/{wf}")).json()["diagnostics"]
     assert "E095" in {d["code"] for d in diags}

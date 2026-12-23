@@ -27,6 +27,7 @@ from agentcanvas.services.org_settings import OrgLimits
 from agentcanvas.services.spend_caps import periods, project_caps, spent_by_project
 from agentcanvas.services.spending import spending
 from agentcanvas.services.sso_groups import GroupMapping
+from agentcanvas.validation import allow_lists
 from agentcanvas.validation.policies import check_policy
 
 log = get_logger(__name__)
@@ -338,6 +339,22 @@ class StopRunsIn(BaseModel):
     )
     deployment_id: str | None = Field(None, description="only the runs of this deployment")
     workflow_id: str | None = Field(None, description="only the runs of this workflow (drafts and deployments)")
+    hold: bool = Field(
+        False, description="also hold new runs of the same scope until an admin releases them (or `hold_until`)"
+    )
+    hold_until: datetime | None = Field(None, description="with `hold`: when the hold ends by itself")
+
+
+class RunHoldOut(BaseModel):
+    id: str
+    scope: Literal["org", "workflow", "deployment"]
+    target_id: str | None = Field(description="the workflow or deployment held; null for the whole organisation")
+    reason: str
+    until: datetime | None = Field(description="when it ends by itself; null: when an admin releases it")
+    created_by: str | None
+    created_at: datetime
+    released_at: datetime | None = None
+    released_by: str | None = None
 
 
 class StopRunsOut(BaseModel):
@@ -345,6 +362,52 @@ class StopRunsOut(BaseModel):
     cancelled: list[str] = Field(
         description="runs that ran nowhere: waiting for another server to continue them, or paused at a Wait step"
     )
+    hold: RunHoldOut | None = Field(None, description="the hold on new runs, when one was asked for")
+
+
+class RunHoldIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] = Field(
+        description="why, for the audit log and for whoever's run is refused"
+    )
+    deployment_id: str | None = Field(None, description="hold only this deployment's runs")
+    workflow_id: str | None = Field(None, description="hold only this workflow's runs (drafts and deployments)")
+    until: datetime | None = Field(None, description="when the hold ends by itself; null: when an admin releases it")
+
+
+def _hold_out(row: Any) -> RunHoldOut:
+    return RunHoldOut(
+        id=row.id, scope=row.scope, target_id=row.target_id, reason=row.reason, until=row.until,
+        created_by=row.created_by, created_at=row.created_at, released_at=row.released_at,
+        released_by=row.released_by,
+    )  # fmt: skip
+
+
+async def _take_hold(
+    request: Request, session: AsyncSession, user: CurrentUser, reason: str, deployment_id: str | None,
+    workflow_id: str | None, until: datetime | None,
+) -> Any:  # fmt: skip
+    """Hold new runs of the organisation, or of one of its workflows or deployments (checked to be its own)."""
+    from agentcanvas.db.models import Deployment, WorkflowRow
+    from agentcanvas.services import outbound, run_hold
+
+    if deployment_id and workflow_id:
+        raise InvalidInput("hold a deployment or a workflow, not both")
+    scope: run_hold.Scope = "deployment" if deployment_id else "workflow" if workflow_id else "org"
+    target = deployment_id or workflow_id
+    if scope != "org":
+        wf_id = workflow_id
+        if deployment_id:
+            wf_id = await session.scalar(select(Deployment.workflow_id).where(Deployment.id == deployment_id))
+        owner = select(Project.org_id).join(WorkflowRow, WorkflowRow.project_id == Project.id)
+        org = await session.scalar(owner.where(WorkflowRow.id == wf_id)) if wf_id else None
+        if org != user.org_id:
+            raise NotFound(f"{scope} '{target}' not found")
+    row = await run_hold.take(session, user.org_id, scope, target, reason, until, user.id)
+    request.app.state.run_holds.forget(user.org_id)
+    data = {"hold_id": row.id, "scope": scope, "target_id": row.target_id, "until": until}
+    if await outbound.emit(session, user.org_id, None, "runs.held", data):
+        await session.commit()
+    return row
 
 
 @router.post("/runs/stop", response_model=StopRunsOut)
@@ -355,16 +418,69 @@ async def stop_all_runs(
     user: CurrentUser = Depends(current_user),
 ) -> StopRunsOut:
     """The kill switch (admins): stop every run in flight in the organisation, or of one deployment or workflow.
-    Audited with its reason. It does not refuse new runs; stop a deployment on its page for that."""
+    Audited with its reason. With `hold`, new runs of the same scope are also refused until an admin releases the
+    hold (`DELETE /v1/org/runs/holds/{hold_id}`) or `hold_until` passes."""
     from agentcanvas.services.kill_switch import stop_runs
 
+    held = None
+    if body.hold:  # first, so no new run starts while the ones in flight are being stopped
+        held = await _take_hold(request, session, user, body.reason, body.deployment_id, body.workflow_id,
+                                body.hold_until)  # fmt: skip
     done = await stop_runs(session, request.app.state.runner, user.org_id, deployment_id=body.deployment_id,
                            workflow_id=body.workflow_id)  # fmt: skip
     scope = f"deployment_id={body.deployment_id}" if body.deployment_id else (
         f"wf_id={body.workflow_id}" if body.workflow_id else f"org_id={user.org_id}")  # fmt: skip
     cancelled = [*done.handed_over, *done.waiting]
-    note(request, target=scope, reason=body.reason, stopping=len(done.running), cancelled=len(cancelled))
-    return StopRunsOut(stopping=done.running, cancelled=cancelled)
+    note(request, target=scope, reason=body.reason, stopping=len(done.running), cancelled=len(cancelled),
+         hold_id=held.id if held else None)  # fmt: skip
+    return StopRunsOut(stopping=done.running, cancelled=cancelled, hold=_hold_out(held) if held else None)
+
+
+@router.get("/runs/holds", response_model=list[RunHoldOut])
+async def run_holds(
+    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+) -> list[RunHoldOut]:
+    """The holds on new runs in force now: while one is on, the runs it covers are refused when they start (409
+    `runs-held`), and schedules and webhooks skip."""
+    from agentcanvas.services import run_hold
+
+    return [_hold_out(r) for r in await run_hold.active(session, user.org_id)]
+
+
+@router.post("/runs/holds", response_model=RunHoldOut, status_code=201)
+async def hold_runs(
+    body: RunHoldIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> RunHoldOut:
+    """Hold new runs (admins) without stopping the ones in flight: of the organisation, or of one workflow or
+    deployment. Every server refuses them within 15 seconds (this one at once). Audited with its reason."""
+    row = await _take_hold(request, session, user, body.reason, body.deployment_id, body.workflow_id, body.until)
+    scope = f"deployment_id={row.target_id}" if row.scope == "deployment" else (
+        f"wf_id={row.target_id}" if row.scope == "workflow" else f"org_id={user.org_id}")  # fmt: skip
+    note(request, target=scope, reason=body.reason, hold_id=row.id, until=row.until.isoformat() if row.until else None)
+    return _hold_out(row)
+
+
+@router.delete("/runs/holds/{hold_id}", response_model=RunHoldOut)
+async def release_run_hold(
+    hold_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> RunHoldOut:
+    """Release a hold (admins): the runs it held back may start again (on other servers within 15 seconds).
+    Schedules catch up only on minutes they have not skipped."""
+    from agentcanvas.services import outbound, run_hold
+
+    row = await run_hold.release(session, user.org_id, hold_id, user.id)
+    request.app.state.run_holds.forget(user.org_id)
+    if await outbound.emit(session, user.org_id, None, "runs.released", {"hold_id": row.id, "scope": row.scope,
+                                                                          "target_id": row.target_id}):  # fmt: skip
+        await session.commit()
+    note(request, target=f"hold_id={row.id}", scope=row.scope, target_id=row.target_id)
+    return _hold_out(row)
 
 
 class DeleteOrgIn(BaseModel):
@@ -550,6 +666,11 @@ class PolicyIn(BaseModel):
         default_factory=list, description="enforce only when publishing to these (empty: always, also in the editor)"
     )
     enabled: bool = True
+    runtime: Literal["off", "warn", "block"] = Field(
+        "block",
+        description="when a run starts: block refuses a run that breaks it, warn lets the run go on and notes the "
+        "breach, off leaves it to the editor and publishing. Policies from before run-start checks warn",
+    )
 
 
 class PolicyOut(PolicyIn):
@@ -562,7 +683,8 @@ class PolicyOut(PolicyIn):
 def _policy(p) -> PolicyOut:
     return PolicyOut(
         id=p.id, name=p.name, description=p.description, scope=p.scope, match=p.match, require=p.require,
-        severity=p.severity, environments=p.environments, enabled=p.enabled, created_at=p.created_at,
+        severity=p.severity, environments=p.environments, enabled=p.enabled, runtime=p.runtime,
+        created_at=p.created_at,
     )  # fmt: skip
 
 
@@ -847,7 +969,8 @@ async def create_policy(
     user: CurrentUser = Depends(current_user),
 ) -> PolicyOut:
     p = await PolicyRepo(session).save(user.org_id, _checked(body), created_by=user.id)
-    note(request, target=f"policy_id={p.id}", name=p.name)
+    _rules_changed(request, user.org_id)
+    note(request, target=f"policy_id={p.id}", name=p.name, runtime=p.runtime)
     return _policy(p)
 
 
@@ -860,16 +983,104 @@ async def replace_policy(
     user: CurrentUser = Depends(current_user),
 ) -> PolicyOut:
     p = await PolicyRepo(session).save(user.org_id, _checked(body), policy_id=policy_id)
-    note(request, name=p.name, enabled=p.enabled)
+    _rules_changed(request, user.org_id)
+    note(request, name=p.name, enabled=p.enabled, runtime=p.runtime)
     return _policy(p)
 
 
 @router.delete("/policies/{policy_id}", status_code=204)
 async def delete_policy(
-    policy_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    policy_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> Response:
     await PolicyRepo(session).delete(user.org_id, policy_id)
+    _rules_changed(request, user.org_id)
     return Response(status_code=204)
+
+
+def _rules_changed(request: Request, org_id: str) -> None:
+    """This server checks the next run start against the new rules (the others within a few seconds)."""
+    gate = getattr(request.app.state, "policy_gate", None)
+    if gate is not None:
+        gate.forget(org_id)
+
+
+class RunPolicyIn(BaseModel):
+    """The organisation's approved models and connectors; a field left out keeps its value."""
+
+    models: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]] | None = (
+        Field(
+            None, max_length=allow_lists.MAX_ENTRIES,
+            description="provider:model names, or prefixes ending in * (anthropic:*); []: every model",
+        )
+    )  # fmt: skip
+    connectors: (
+        list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]] | None
+    ) = Field(
+        None, max_length=allow_lists.MAX_ENTRIES,
+        description="app and business connectors by id (github, slack) or an app connector's host "
+        "(mcp.example.com, *.example.com); []: every connector",
+    )  # fmt: skip
+    mode: Literal["warn", "block"] | None = Field(
+        None, description="block: a run using something not on a list is refused; warn: it goes on and notes it"
+    )
+
+
+class RunPolicyOut(BaseModel):
+    models: list[str] = Field(description="[]: every model is approved")
+    connectors: list[str] = Field(description="[]: every connector is approved")
+    mode: Literal["warn", "block"]
+    gallery: list[str] = Field(description="the connector gallery's and the business connectors' ids, to pick from")
+
+
+def _run_policy_out(lists: allow_lists.AllowLists) -> RunPolicyOut:
+    from agentcanvas.registry import load_connector_manifests, load_gallery
+
+    ids = [str(c["id"]) for c in load_gallery()["connectors"]] + list(load_connector_manifests())
+    return RunPolicyOut(models=lists.models, connectors=lists.connectors, mode=lists.mode,
+                        gallery=sorted(set(ids)))  # fmt: skip
+
+
+@router.get("/run-policy", response_model=RunPolicyOut)
+async def get_run_policy(
+    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+) -> RunPolicyOut:
+    """The models and connectors the organisation approves: the editor flags others, publishing refuses them and a
+    run that uses one is refused (or, in warn mode, notes it) when it starts."""
+    org = await session.get(Organization, user.org_id)
+    if org is None:
+        raise NotFound(f"organisation '{user.org_id}' not found")
+    return _run_policy_out(allow_lists.of(org.settings))
+
+
+@router.put("/run-policy", response_model=RunPolicyOut)
+async def put_run_policy(
+    body: RunPolicyIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> RunPolicyOut:
+    """Change the approved models and connectors (admins). Checked at the next run start on this server, within a
+    few seconds on the others."""
+    org = await session.get(Organization, user.org_id, with_for_update=True, populate_existing=True)
+    if org is None:
+        raise NotFound(f"organisation '{user.org_id}' not found")
+    lists = allow_lists.of(org.settings)
+    changes = body.model_dump(include=body.model_fields_set, exclude_none=True)
+    if "models" in changes:
+        changes["models"] = list(dict.fromkeys(m.lower() for m in changes["models"]))
+    if "connectors" in changes:
+        changes["connectors"] = list(dict.fromkeys(c.lower() for c in changes["connectors"]))
+    lists = lists.model_copy(update=changes)
+    rest = {k: v for k, v in (org.settings or {}).items() if k != allow_lists.KEY}
+    org.settings = {**rest, allow_lists.KEY: lists.model_dump()} if not lists.empty or lists.mode != "block" else (
+        rest or None)  # fmt: skip
+    await session.commit()
+    _rules_changed(request, user.org_id)
+    note(request, target=f"org_id={user.org_id}", models=lists.models, connectors=lists.connectors, mode=lists.mode)
+    return _run_policy_out(lists)
 
 
 class SpendTotal(BaseModel):

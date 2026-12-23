@@ -116,6 +116,7 @@ class RunHandle:
     event_times: list[int] = field(default_factory=list)  # wall clock (ns) of each event, for trace export (S15)
     alerted: set[tuple[str, float]] = field(default_factory=set)  # (period, share) cost alerts this run checked
     routing: list[dict[str, Any]] = field(default_factory=list)  # the model each routed block got (services/routing.py)
+    start_notes: list[dict[str, Any]] = field(default_factory=list)  # the start checks' events (`ac.policy`)
     fresh: bool = False  # it started a new conversation (created its thread)
     project_id: str | None = None
     priority: int = 0  # in the run queue: 1 high, 0 normal, -1 low (runtime/admission.py)
@@ -416,6 +417,20 @@ OVERDUE_GRACE_S = 60.0
 _LEFT_BEHIND: set[asyncio.Future[Any]] = set()  # event streams that did not close in time, still winding down
 
 
+@dataclass(frozen=True)
+class StartCheck:
+    """What a start check (`Runner.start_checks`) sees of a run about to start."""
+
+    workflow: Workflow  # as the run executes it (models routed)
+    run_id: str
+    org_id: str | None
+    project_id: str | None
+    deployment_id: str | None
+    origin: str
+    handed_over: bool
+    resume: bool
+
+
 class Runner:
     def __init__(
         self,
@@ -446,6 +461,9 @@ class Runner:
         self.start_hooks: list[Callable[[RunHandle], None]] = []
         # awaited before a run starts (the project's secrets, reloaded when another instance changed them)
         self.prepare_hooks: list[Callable[[Workflow], Awaitable[None]]] = []
+        # awaited once the run's organisation is known, before anything is saved (held runs, the policy gate): one
+        # raises to refuse the run, or returns events the run publishes first (`ac.policy`)
+        self.start_checks: list[Callable[[StartCheck], Awaitable[list[dict[str, Any]]]]] = []
         self.draining = False  # shutting down: no new runs (FR-X-10)
         # picks the models of blocks that list `cheapest_of` (db session, workflow, project id -> workflow, notes)
         self.router: Callable[[Any, Workflow, str], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None = None
@@ -662,6 +680,11 @@ class Runner:
                         routed, routing = await self.router(s, wf, project_id)
                     except Exception:
                         log.exception("run.routing_failed", run_id=run_id)
+                check = StartCheck(
+                    workflow=routed, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=deployment_id,
+                    origin=origin, handed_over=handed_over, resume=resume is not None,
+                )  # fmt: skip
+                notes = [ev for start_check in self.start_checks for ev in await start_check(check)]
                 if input and project_id is not None:  # G-5: files as the project keeps them, bytes stored first
                     schemas = {c.name: c.type for c in wf.state.channels}
                     input = await FileService(s, self.max_file_bytes, self.max_project_file_bytes).claim(
@@ -749,6 +772,7 @@ class Runner:
         handle.traced = trace_ref(run_id) is not None
         handle.event_depth, handle.handed_over = event_depth, handed_over
         handle.routing = routing
+        handle.start_notes = notes
         handle.project_id, handle.priority = project_id, priority_of(priority, origin)
         handle.fresh = fresh
         handle.caller_run_id = caller_run_id
@@ -944,6 +968,8 @@ class Runner:
             )
             for note in h.routing:
                 await self._emit(h, {"type": "CUSTOM", "name": "ac.route", "value": note})
+            for event in h.start_notes:
+                await self._emit(h, event)
             if self.admission is not None:  # past the organisation's concurrent-run limit it waits for a slot
 
                 async def queued(place: dict[str, Any]) -> None:

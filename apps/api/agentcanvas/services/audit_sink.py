@@ -60,10 +60,11 @@ SECURITY_ACTIONS = frozenset({
     "decide_by_link",  # an approval decided with the link an approval e-mail carried
     "approval_escalated",  # nobody decided an approval in time: its step handed it to another role
     "edit_state",  # a conversation's state changed by hand, past what was approved
-    "stop_all_runs",  # the organisation's kill switch
+    "stop_all_runs", "hold_runs", "release_run_hold",  # the organisation's kill switch, and holds on new runs
     "set_member", "remove_member", "accept_invitation",  # members and roles (dev and oidc modes)
     "put_project_member", "delete_project_member",  # who works in a project, with what role
     "put_org_settings", "create_policy", "replace_policy", "delete_policy",  # organisation settings and policies
+    "put_run_policy",  # the approved models and connectors every run start checks
     "put_notifications",  # where approval notifications (and what they say) go
     "delete_project", "delete_workflow", "erase",  # deletions that cannot be undone (memory erasure)
     "connect", "disconnect", "push", "push_to_github",  # workflow code sent to a git remote
