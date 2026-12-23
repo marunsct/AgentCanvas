@@ -23,6 +23,8 @@ Fixes from the seven-angle review ([product-review-2026-12-23.md](docs/developer
 - Runs refreshes while a run is going on and has a Refresh button.
 - Stop shows "Stopping…"; New conversation during a run stops it first.
 - History rows can be opened from the keyboard.
+- The Run tab's form shows and sends a field a block reads that no block writes (the guided build's tone), so the
+  guided build's later runs no longer fail on a field the form had hidden under More fields.
 
 #### Editor and publishing
 - An edit that cannot reach the server (offline, server error, no answer) stays in the editor and is sent again; the

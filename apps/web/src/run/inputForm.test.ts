@@ -47,6 +47,20 @@ describe("run input form", () => {
     expect(input).not.toHaveProperty("gone");
   });
 
+  it("shows and sends a field a block reads that no block writes, as the guided build's tone", () => {
+    const wf = normalize({
+      ...brief(),
+      nodes: [
+        { id: "n_ask", type: "core.llm", name: "ask", config: { prompt: "In a {{ state.tone }} tone: {{ state['question'] }}", output: "draft" } },
+      ],
+      state: { channels: [...brief().state.channels, { name: "tone" }] },
+    } as unknown as WF);
+    const fields = inputFields(wf);
+    expect(fields.find((f) => f.name === "tone")?.primary).toBe(true);
+    expect(fields.find((f) => f.name === "draft")?.primary).toBe(false); // the prompt's output: a step writes it
+    expect(buildInput(fields, initialDrafts(wf, fields), {}).input).toHaveProperty("tone", "");
+  });
+
   it("sends the other fields only once they are filled in", () => {
     const wf = brief();
     const fields = inputFields(wf);

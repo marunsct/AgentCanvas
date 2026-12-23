@@ -84,7 +84,7 @@ export const STEPS: TutorStep[] = [
     id: "approval",
     title: "Put a human in the loop",
     concept: "An “Ask for approval” step pauses the run until a person approves or rejects in the Run tab or the Inbox; the run then continues exactly where it stopped.",
-    todo: "Add an “Ask for approval” step between Ask AI and Finish (what the person reviews: answer), then run again and approve it.",
+    todo: "Add an “Ask for approval” step between Ask AI and Finish (what the person reviews: answer), then run again (fill in tone in the Run tab, e.g. friendly) and approve it.",
     done: (wf, run) => nodesOf(wf, "core.approval").some((n) => onRunPath(wf, n.id)) && run.interrupted,
   },
 ];

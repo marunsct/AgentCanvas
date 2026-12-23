@@ -42,12 +42,37 @@ function kindOf(c: Channel, sample: unknown): FieldKind {
   }
 }
 
+/** Fields a block's text reads (`state.tone`, `state["tone"]`) that no block writes (its `output`, a Set values
+ * block's keys): only the run's input can fill them in, so the form shows and sends them (the guided build adds
+ * `tone` to a prompt, then runs again). */
+export function readOnlyFromInput(wf: WF): Set<string> {
+  const read = new Set<string>();
+  const written = new Set<string>();
+  const walk = (v: unknown) => {
+    if (typeof v === "string") {
+      for (const m of v.matchAll(/\bstate(?:\.([A-Za-z_]\w*)|\[\s*["']([^"']+)["']\s*\])/g)) read.add(m[1] ?? m[2]);
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  for (const n of wf.nodes) {
+    const config = (n.config ?? {}) as Record<string, unknown>;
+    walk(config);
+    if (typeof config.output === "string") written.add(config.output);
+    if (n.type === "core.set" && config.values && typeof config.values === "object") {
+      for (const k of Object.keys(config.values)) written.add(k);
+    }
+  }
+  return new Set([...read].filter((name) => !written.has(name)));
+}
+
 /** The form's fields: the input channels (files are attached below the form), in channel order. The ones the sample
- * fills in and the ones only read (`io: in`) come first; when there are none, the first four. */
+ * fills in, the ones only read (`io: in`) and the ones a block reads that no block writes come first; when there are
+ * none, the first four. */
 export function inputFields(wf: WF): InputField[] {
   const sample = sampleOf(wf);
   const channels = wf.state.channels.filter((c) => isInput(c) && !isFileSchema(c.type));
-  const main = new Set(channels.filter((c) => c.name in sample || c.io === "in").map((c) => c.name));
+  const needed = readOnlyFromInput(wf);
+  const main = new Set(channels.filter((c) => c.name in sample || c.io === "in" || needed.has(c.name)).map((c) => c.name));
   if (main.size === 0) for (const c of channels.filter((c) => c.reducer !== "add_messages").slice(0, 4)) main.add(c.name);
   return channels.map((c) => {
     const props = schemaOf(c).properties;
