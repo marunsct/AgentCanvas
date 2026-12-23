@@ -690,7 +690,7 @@
     },
     "Trigger": {
       "additionalProperties": false,
-      "description": "Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far).",
+      "description": "Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far). A provider\nthat says where to start next time (Gmail's `historyId`) names it with `next_cursor_path`: it is kept when every\nnew item was returned, so the cursor moves on even when nothing happened.",
       "properties": {
         "name": {
           "pattern": "^[a-z][a-z0-9_]{0,63}$",
@@ -733,6 +733,20 @@
         },
         "cursor": {
           "$ref": "#/$defs/Cursor"
+        },
+        "next_cursor_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the answer's own cursor for the next poll",
+          "title": "Next Cursor Path"
         },
         "sample": {
           "additionalProperties": true,
@@ -901,7 +915,8 @@
         "enum": [
           "after_connect",
           "build_body",
-          "sign"
+          "sign",
+          "shape"
         ],
         "type": "string"
       },

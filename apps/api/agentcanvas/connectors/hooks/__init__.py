@@ -6,8 +6,13 @@ manifest lists the ones it uses (`"hooks": ["build_body"]`). Most connectors nee
   `await ctx.call(method, url, params=..., json=...)` makes a request with the new connection (on the connector's
   hosts only) and returns its `executor.Answer` (status, headers, content, json).
 - `build_body(action: str, args: dict, body: Any) -> Any`: the body of one of the connector's actions, built in code
-  (Gmail's MIME message).
+  (Gmail's MIME message). It may return `executor.Raw(content, content_type)` to send bytes as they are (Google
+  Drive's multipart upload) instead of JSON or a form.
 - `sign(request: httpx.Request, credential: str) -> None`: change the finished request (S3's SigV4 signature).
+- `shape(kind: str, name: str, body: Any) -> Any`: the provider's answer to an action or trigger (`kind` is `action`
+  or `trigger`), reshaped before items, fields and cursors are picked from it (Gmail's message parts decoded, a
+  sheet's rows numbered). It returns the body unchanged for what it does not know. The module lists the actions it
+  reshapes in `SHAPED`, so an export can say which tools return the app's raw answer instead.
 
 Hooks are part of AgentCanvas's own code, reviewed like it: an organisation's own manifest cannot name one.
 """
@@ -42,3 +47,11 @@ def get(manifest: Manifest, name: str) -> Callable[..., Any] | None:
     if not callable(fn):
         raise RuntimeError(f"connector {manifest.id} lists the hook {name}, which hooks/{manifest.id}.py lacks")
     return fn
+
+
+def shaped(manifest: Manifest) -> set[str]:
+    """The actions whose answers the connector's `shape` hook changes (its module's `SHAPED`)."""
+    if "shape" not in manifest.hooks:
+        return set()
+    module = registered.get(manifest.id) or importlib.import_module(f"{__name__}.{manifest.id}")
+    return set(getattr(module, "SHAPED", ()))

@@ -16,6 +16,7 @@ import contextlib
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -210,6 +211,14 @@ class Credential:
 
 
 @dataclass
+class Raw:
+    """A body sent as these bytes with this content type, as a `build_body` hook makes it (a multipart upload)."""
+
+    content: bytes
+    content_type: str
+
+
+@dataclass
 class Spec:
     method: str
     url: str
@@ -238,7 +247,9 @@ class Calls:
 
     def names(self, **extra: Any) -> dict[str, Any]:
         values = self.credential.values if self.credential else {}
-        return {"params": self.params, "connection": values, "args": {}, "cursor": None, "item": {}, **extra}
+        now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        names = {"params": self.params, "connection": values, "args": {}, "cursor": None, "item": {}, "now": now}
+        return {**names, **extra}
 
     def check_url(self, url: str) -> str:
         parts = urlsplit(url)
@@ -284,7 +295,10 @@ class Calls:
             headers[auth.header] = f"{auth.prefix}<your key>"
         else:
             headers["Authorization"] = "Bearer <your token>" if auth.type == "oauth2" else "Basic <your password>"
-        return {"method": spec.method, "url": spec.url, "query": query, "headers": headers, "body": spec.body}
+        body = spec.body
+        if isinstance(body, Raw):
+            body = f"<{len(body.content)} bytes of {body.content_type}>"
+        return {"method": spec.method, "url": spec.url, "query": query, "headers": headers, "body": body}
 
     def _sign(self, headers: dict[str, str], query: dict[str, Any], secret: str) -> None:
         auth = self.manifest.auth
@@ -308,7 +322,10 @@ class Calls:
             query = dict(spec.query)
             self._sign(headers, query, secret)
             kw: dict[str, Any] = {}
-            if spec.body is not None:
+            if isinstance(spec.body, Raw):
+                kw["content"] = spec.body.content
+                headers["Content-Type"] = spec.body.content_type
+            elif spec.body is not None:
                 kw["json" if spec.body_type == "json" else "data"] = spec.body
             request = self.client.build_request(spec.method, spec.url, params=query or None, headers=headers, **kw)
             if sign is not None:
@@ -359,7 +376,14 @@ class Calls:
         if self.manifest.error_ok_path and pick(ans.json, self.manifest.error_ok_path) is False:
             why = pick(ans.json, self.manifest.error_message_path) if self.manifest.error_message_path else None
             raise ConnectorError(f"{title} refused the call{': ' + str(why)[:300] if why else ''}", ans.status)
+        if ans.json is None and ans.content and _is_text(ans.headers.get("content-type", "")):
+            return ans.content.decode("utf-8", errors="replace")  # an exported document, a CSV: its text
         return ans.json
+
+    def shaped(self, kind: str, name: str, body: Any) -> Any:
+        """The answer as the connector's `shape` hook reshapes it, if it has one."""
+        hook = hooks.get(self.manifest, "shape")
+        return body if hook is None else hook(kind, name, body)
 
     # --- what callers do -------------------------------------------------------------------------------------------
 
@@ -367,7 +391,8 @@ class Calls:
         names = self.names(args=args)
         if act.paginate is None:  # a 503 may have done a write: only a read is sent again
             spec = self.build(act.request, names, action=act.name)
-            return as_result(_shape(self.parse(await self.send(spec, retry_503=act.effect == "read")), act.output))
+            body = self.parse(await self.send(spec, retry_503=act.effect == "read"))
+            return as_result(_shape(self.shaped("action", act.name, body), act.output))
         items, more = await self._pages(act, act.paginate, names, max_items)
         return {"items": _shape(items, Output(path=None, fields=act.output.fields)), "more": more}
 
@@ -386,7 +411,7 @@ class Calls:
                 extra[pg.page_param or ""] = page
             spec = self.build(act.request, {**names, "cursor": cursor}, url=url, query=extra, action=act.name)
             ans = await self.send(spec, retry_503=True)
-            body = self.parse(ans)
+            body = self.shaped("action", act.name, self.parse(ans))
             got = pick(body, act.items_path)
             if not isinstance(got, list):
                 raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
@@ -412,9 +437,10 @@ class Calls:
         self, trigger: Trigger, inputs: dict[str, Any], cursor: Any, max_items: int
     ) -> tuple[list[dict[str, Any]], Any]:
         """New items since `cursor`, oldest first, at most `max_items` (the rest come next time), and the cursor to
-        keep. The first poll (no cursor) returns what is there now: the caller notes the cursor and fires nothing."""
+        keep. The first poll (no cursor) returns what is there now, and the cursor past all of it (not only past the
+        first `max_items`): the caller notes the cursor and fires nothing, so what was there is never an event."""
         spec = self.build(trigger.request, self.names(args=inputs, cursor=cursor))
-        body = self.parse(await self.send(spec, retry_503=True))
+        body = self.shaped("trigger", trigger.name, self.parse(await self.send(spec, retry_503=True)))
         found = pick(body, trigger.items_path)
         if not isinstance(found, list):
             raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
@@ -428,7 +454,14 @@ class Calls:
                 continue  # seen already (providers' "since" is often inclusive)
             rows.append({"id": str(ident), "cursor": key, "data": item})
         rows.sort(key=lambda r: _order(r["cursor"]))
+        complete = len(rows) <= max_items
+        given = pick(body, trigger.next_cursor_path) if trigger.next_cursor_path else None
+        if cursor is None:  # the first poll: start after everything there is now
+            ends = [r["cursor"] for r in rows] + ([given] if given not in (None, "") else [])
+            return rows[:max_items], (max(ends, key=_order) if ends else None)
         rows = rows[:max_items]
+        if complete and given not in (None, "") and _order(given) >= _order(rows[-1]["cursor"] if rows else cursor):
+            return rows, given  # the provider's own "start here next time", past what it returned
         return rows, (rows[-1]["cursor"] if rows else cursor)
 
     async def fetch(self, fetch: KnowledgeFetch, config: dict[str, Any], item: dict[str, Any]) -> Answer:
@@ -436,6 +469,11 @@ class Calls:
         if ans.status >= 300:
             self.parse(ans)
         return ans
+
+
+def _is_text(content_type: str) -> bool:
+    kind = content_type.split(";")[0].strip().lower()
+    return kind.startswith("text/") or kind in ("application/csv", "application/xml", "application/x-yaml")
 
 
 def _retry_after(value: str | None) -> float | None:
@@ -450,8 +488,6 @@ def _retry_after(value: str | None) -> float | None:
             when = parsedate_to_datetime(value)
         except (TypeError, ValueError):
             return None
-        from datetime import UTC, datetime
-
         return max(0.0, (when - datetime.now(UTC)).total_seconds())
 
 

@@ -4,8 +4,8 @@ source, as data (`registry/connectors/<id>.json`, checked against `registry/conn
 Templates are Jinja, rendered in the sandbox the rest of AgentCanvas uses (`expr.render_template`), with these names:
 `args` (an action's arguments), `params` (the organisation's settings for the connector, e.g. a subdomain), `cursor`
 (where a list or poll left off), `item` (a knowledge item being fetched) and `connection` (what a connector's
-`after_connect` hook kept, e.g. Salesforce's instance address). In a request's `path` or `url` every value is
-percent-encoded first, so an argument cannot step into another path or host.
+`after_connect` hook kept, e.g. Salesforce's instance address), and `now` (the time in UTC, ISO 8601 with `Z`). In a
+request's `path` or `url` every value is percent-encoded first, so an argument cannot step into another path or host.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from agentcanvas.errors import InvalidInput, NotFound
 ID = r"^[a-z][a-z0-9_]{1,40}$"
 NAME = r"^[a-z][a-z0-9_]{0,63}$"
 PATH = r"^[A-Za-z0-9_\-]+(\.[A-Za-z0-9_\-]+)*$"  # a dotted path into a JSON answer: `response_metadata.next_cursor`
-HOOKS = ("after_connect", "build_body", "sign")  # the functions a connector's hooks module may define
+HOOKS = ("after_connect", "build_body", "sign", "shape")  # the functions a connector's hooks module may define
 HOST = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 METHODS = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
 
@@ -237,7 +237,9 @@ class Cursor(_Strict):
 
 
 class Trigger(_Strict):
-    """Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far)."""
+    """Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far). A provider
+    that says where to start next time (Gmail's `historyId`) names it with `next_cursor_path`: it is kept when every
+    new item was returned, so the cursor moves on even when nothing happened."""
 
     name: str = Field(pattern=NAME)
     title: str
@@ -247,6 +249,7 @@ class Trigger(_Strict):
     items_path: str | None = Field(None, pattern=PATH)
     id_path: str = Field(pattern=PATH)
     cursor: Cursor
+    next_cursor_path: str | None = Field(None, pattern=PATH, description="the answer's own cursor for the next poll")
     sample: dict[str, Any] = Field(description="one item as the provider sends it, for mapping fields")
     scopes: list[str] = Field(default_factory=list)
 
@@ -292,7 +295,7 @@ class Manifest(_Strict):
     actions: list[Action] = Field(min_length=1)
     triggers: list[Trigger] = Field(default_factory=list)
     knowledge: Knowledge | None = None
-    hooks: list[Literal["after_connect", "build_body", "sign"]] = Field(default_factory=list)
+    hooks: list[Literal["after_connect", "build_body", "sign", "shape"]] = Field(default_factory=list)
     test: str = Field(description="a read action that checks a connection works")
 
     @model_validator(mode="after")
