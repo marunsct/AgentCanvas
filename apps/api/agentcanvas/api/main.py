@@ -65,12 +65,14 @@ from agentcanvas.services.notifier import NotifierJob
 from agentcanvas.services.offboarding import OffboardingJob
 from agentcanvas.services.online import OnlineScorer
 from agentcanvas.services.org_settings import OrgSettingsCache
+from agentcanvas.services.outbound import EventWebhookJob
 from agentcanvas.services.presence import PresenceHub
 from agentcanvas.services.projects import ProjectRegistry
 from agentcanvas.services.ratelimit import RateLimiter
 from agentcanvas.services.redeploy import HandoverJob
 from agentcanvas.services.retention import RetentionJob
 from agentcanvas.services.run_gate import RunGate
+from agentcanvas.services.run_notify import RunNotifyJob
 from agentcanvas.services.run_search import RunSearchService
 from agentcanvas.services.secrets import SecretCache
 from agentcanvas.services.spend_caps import SpendCaps
@@ -294,6 +296,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # E-2: deployment runs' completion callbacks, delivered by every server
             app.state.callbacks = CallbackJob(db, runner, app.state.keyring, public_only=settings.edition == "hosted")
             runner.finish_hooks.append(app.state.callbacks.on_run_finished)
+            # DEV-4: the organisation's event webhooks; HELP-2: result messages and failure alerts. One lifecycle hook
+            # feeds both (services/run_notify.py), and both deliver from an outbox like the callbacks
+            app.state.event_webhooks = EventWebhookJob(db, app.state.keyring, public_only=settings.edition == "hosted")
+            app.state.run_notify = RunNotifyJob(db, app.state.keyring, settings)
+            runner.finish_hooks.append(app.state.run_notify.on_run_finished)
             if settings.sandbox_mcp:  # a run's app connector sandboxes stop when it ends
                 from agentcanvas.sandbox.mcp import SESSIONS
 
@@ -310,6 +317,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 catchup_s=settings.cron_catchup_s,
                 jitter_s=0.0 if settings.env == "test" else 2.0,
             )
+            app.state.cron.start_failed_hooks.append(app.state.run_notify.could_not_start)
             app.state.ratelimit = RateLimiter(db)
             app.state.retention = RetentionJob(
                 db, runner, settings.retention_days, settings.retention_interval_s,
@@ -350,6 +358,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.crawl.start()
                 app.state.handover.start()
                 app.state.callbacks.start()
+                app.state.event_webhooks.start()
+                app.state.run_notify.start()
                 app.state.online.start()
                 app.state.secrets.start()
             app.state.matura_feed = None
@@ -394,6 +404,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # server neither sweeps nor claims), so no other server takes them for orphaned and runs them twice
                 await app.state.handover.stop()
                 await app.state.callbacks.stop()  # after the drain: the runs that ended in it are called back
+                await app.state.event_webhooks.stop()
+                await app.state.run_notify.stop()
 
             app.state.wind_down = WindDown(wind_down)
             try:

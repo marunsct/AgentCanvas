@@ -31,6 +31,13 @@ def flaky(state: dict) -> dict:
     return {"out": "finally"}
 
 
+def picky(state: dict) -> dict:
+    """Fails when asked to (result delivery and failure alert tests): `who: "fail"` raises."""
+    if state.get("who") == "fail":
+        raise ValueError("the order number could not be read")
+    return {"out": f"Order for {state.get('who')} is on its way"}
+
+
 def counted(state: dict) -> dict:
     CALLS["counted"] += 1
     return {"out": f"call {CALLS['counted']}"}

@@ -16,6 +16,7 @@ from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.diff import WorkflowDiff, diff_workflows
 from agentcanvas.ir.models import Workflow
+from agentcanvas.services import outbound
 
 Bump = Literal["major", "minor", "patch"]
 FIRST = "1.0.0"
@@ -104,6 +105,8 @@ class VersionService:
                 created_at=now,
             )
             self.s.add(version)
+            data = {"version_id": version.id, "semver": version.semver, "created_by": created_by}
+            await outbound.emit_for_workflow(self.s, wf_id, "version.created", data)
             try:
                 await self.s.commit()
             except IntegrityError:  # another snapshot took this semver first

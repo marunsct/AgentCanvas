@@ -48,7 +48,16 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import nesting
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import annotation, approvers, callbacks, deployment_oauth, gates, networks, system_record
+from agentcanvas.services import (
+    annotation,
+    approvers,
+    callbacks,
+    deployment_oauth,
+    gates,
+    networks,
+    outbound,
+    system_record,
+)
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentService
 from agentcanvas.services.disclosure import AI_HEADER, GeneratedBy, marked
@@ -218,6 +227,9 @@ async def publish(
             evaluation.detail = f"overridden by {user.id}: {body.override_reason} ({evaluation.detail})"
             note(request, gate_override=body.override_reason, gate_failures=evaluation.items)
         checks.append(evaluation)
+        if not evaluation.ok:  # the publish is refused below: the event is committed on its own
+            data = {"workflow_id": wf_id, "environment": body.environment, "gate_id": gate.id, "requested_by": user.id}
+            await outbound.emit_detached(request.app.state.db, user.org_id, project_id, "gate.failed", data)
     failed = [c for c in checks if not c.ok]
     if failed:
         raise InvalidInput(

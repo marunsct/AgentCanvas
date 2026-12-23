@@ -38,10 +38,12 @@ from agentcanvas.api.v1 import (
     notifications,
     online,
     org,
+    org_webhooks,
     playground,
     presence,
     projects,
     protocols,
+    run_notify,
     runs,
     secrets,
     server,
@@ -62,6 +64,7 @@ signed_in.include_router(auth.router)
 signed_in.include_router(catalog.router)
 signed_in.include_router(org.router)
 signed_in.include_router(notifications.router)
+signed_in.include_router(org_webhooks.router)
 signed_in.include_router(org.org_router)
 signed_in.include_router(connections.router)
 signed_in.include_router(tokens.router)
@@ -98,6 +101,7 @@ signed_in.include_router(deployments.router)
 signed_in.include_router(share.router)
 signed_in.include_router(system_record.router)
 signed_in.include_router(triggers.router)
+signed_in.include_router(run_notify.router)
 signed_in.include_router(server.router)
 signed_in.include_router(guide.router)
 

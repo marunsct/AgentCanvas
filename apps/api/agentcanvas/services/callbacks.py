@@ -32,7 +32,7 @@ from agentcanvas.errors import InvalidInput
 from agentcanvas.log import get_logger
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import outbox
-from agentcanvas.services.outbox import ClientFactory, Outcome, OutboxJob
+from agentcanvas.services.outbox import ClientFactory, OutboxJob, Outcome
 from agentcanvas.services.run_results import ResultRepo
 
 log = get_logger(__name__)

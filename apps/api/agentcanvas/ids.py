@@ -54,6 +54,10 @@ PREFIXES = {
     "rdg",  # a weekly run digest (F-11)
     "dgn",  # a weekly run digest to send on one channel (F-11)
     "pmb",  # a person or group bound to a project (E-10)
+    "ewh",  # an organisation's event webhook (DEV-4)
+    "dlv",  # one event to send to one event webhook (DEV-4)
+    "rnr",  # where a workflow's results and failure alerts go (HELP-2)
+    "rnt",  # one result message or failure alert to send (HELP-2)
 }
 
 
