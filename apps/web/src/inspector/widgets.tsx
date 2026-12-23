@@ -1,11 +1,15 @@
 /** Custom RJSF widgets for AgentCanvas config formats (M2-T7). */
 import type { WidgetProps } from "@rjsf/utils";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { apiFetch } from "../api/client";
-import { PROJECT_ID, useModelProviders, useModels } from "../api/queries";
+import { PROJECT_ID, useModelHealth, useModelProviders } from "../api/queries";
+import type { TestOut } from "../api/generated";
+import { innerWorkflow } from "../ir/model";
+import { ModelPicker } from "../ui/ModelPicker";
+import { ModelStatus } from "../ui/ModelStatus";
 import type { ProviderInfo } from "../api/types";
 import { useEditor } from "../editor/store";
 import { estimateTokens } from "./schema";
@@ -94,25 +98,46 @@ export function providerHint(p: ProviderInfo): string {
   return parts.join(" · ");
 }
 
+/** The config of the selected model block (its address and key, for Test connection), in a subgraph too. */
+function useSelectedConfig(): Record<string, unknown> | undefined {
+  return useEditor((s) => {
+    const wf = s.wf && s.drill.length ? innerWorkflow(s.wf, s.drill) : s.wf;
+    return wf?.resources.find((r) => r.id === s.selected)?.config as Record<string, unknown> | undefined;
+  });
+}
+
 export function ModelWidget(props: WidgetProps) {
   const { id, value, onChange, disabled, readonly } = props;
-  const { data } = useModels();
   const providers = useModelProviders().data ?? [];
   const text = typeof value === "string" ? value : "";
   const provider = providers.find((p) => p.id === text.split(":")[0]);
+  const config = useSelectedConfig();
+  const health = useModelHealth(text, text.includes(":"));
+  const test = useMutation({
+    mutationFn: () => apiFetch<TestOut>(`/projects/${PROJECT_ID}/model-health/test`, {
+      method: "POST", json: { model: text, base_url: config?.base_url || null, api_key: config?.api_key || null },
+    }),
+  });
   return (
     <>
-      <input id={id} list={`${id}-models`} value={text} disabled={disabled || readonly}
-        placeholder="provider:model" onChange={(e) => onChange(e.target.value)} />
-      <datalist id={`${id}-models`}>
-        {(data ?? []).filter((m) => m.provider !== "fake").map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-        {providers.map((p) => <option key={p.id} value={`${p.id}:`}>{p.label}: {p.example}</option>)}
-      </datalist>
+      <ModelPicker id={id} label="model" value={text} disabled={disabled || readonly}
+        onChange={(m) => { test.reset(); onChange(m || undefined); }} />
       {text.includes(":") && (
         <p className="small muted" data-testid="model-provider-hint">
           {provider ? providerHint(provider) : `Unknown provider "${text.split(":")[0]}": AgentCanvas passes it to LangChain's init_chat_model as is.`}
         </p>
       )}
+      {text.includes(":") && (
+        <div className="row gap wrap small" data-testid="model-block-status">
+          <ModelStatus health={health.data} />
+          {!readonly && <button type="button" className="small" disabled={test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? "Testing…" : "Test connection"}
+          </button>}
+        </div>
+      )}
+      {test.data?.ok && <p className="ok-text small" data-testid="model-test">Connected. The model replied: “{test.data.reply}”</p>}
+      {test.data && !test.data.ok && <p className="error-text small" data-testid="model-test">{test.data.error}</p>}
+      {test.error && <p className="error-text small">{(test.error as Error).message}</p>}
     </>
   );
 }
