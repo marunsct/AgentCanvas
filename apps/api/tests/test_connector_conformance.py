@@ -70,8 +70,10 @@ def test_the_manifest_is_what_a_reviewer_expects(cid):
     for a in m.actions:
         if a.effect == "write":
             assert a.request.method != "GET", f"{cid}.{a.name} writes with GET"
-        else:
-            assert a.request.method == "GET" or a.request.graphql is not None, f"{cid}.{a.name} reads with a write"
+        else:  # a search that takes its filters in a POST body (HubSpot's) is still a read
+            search = a.request.method == "POST" and (a.request.path or a.request.url or "").endswith("/search")
+            reads = a.request.method == "GET" or a.request.graphql is not None or search
+            assert reads, f"{cid}.{a.name} reads with a write"
     assert m.action(m.test).effect == "read"
     assert len(m.allowed_hosts) <= 3, "a connector reaches a handful of hosts, not the internet"
 
@@ -89,7 +91,9 @@ async def test_conformance(cclient, monkeypatch, cid, kind, case):  # noqa: F811
     f = fixture(cid)
     fake = provider_for(monkeypatch, cid, f.get("params"))
     await enable(cclient, cid, f.get("params"))
+    fake.script = list(f.get("connect", []))  # what an after_connect hook asks when the connection is made
     await connect(cclient, fake, cid, service=True)
+    assert fake.script == [], "not every request of the after_connect hook was made"
     if kind == "action":
         fake.script = list(case["exchanges"])
         with as_service():

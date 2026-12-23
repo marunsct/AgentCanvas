@@ -311,11 +311,22 @@ own host, so you can check you trust the connector's server before signing in. T
 
 ## Business connectors
 
-Besides MCP servers, AgentCanvas ships its own connectors for common business apps. This release has **Slack**
-(post a message, list channels, find a person by e-mail; trigger: new message in a channel), **GitHub** (open, list
-and comment on issues; trigger: new issue) and **Airtable** (list and add records). More follow. Each one is a
-description of the app's API that AgentCanvas reads: it knows how to sign in, which hosts it may call, and what each
-action sends.
+Besides MCP servers, AgentCanvas ships its own connectors for common business apps:
+
+| App | Actions | Triggers |
+|---|---|---|
+| [Gmail](connectors/gmail.md) | send, search and read e-mail | new e-mail |
+| [Google Sheets](connectors/google_sheets.md) | read a range or rows, add a row, update cells | new row |
+| [Google Drive](connectors/google_drive.md) | search, read Docs and text files as text, upload | new file in a folder |
+| [Jira Cloud](connectors/jira.md) | create, update, search (JQL), comment on and move issues | new issue |
+| [HubSpot](connectors/hubspot.md) | find, create and update contacts and deals, link them, add notes | new contact, new deal |
+| [Slack](connectors/slack.md) | post and read messages, react, list channels, find a person | new message |
+| [GitHub](connectors/github.md) | open, list and comment on issues | new issue |
+| [Airtable](connectors/airtable.md) | list and add records | |
+
+Each one is a description of the app's API that AgentCanvas reads: it knows how to sign in, which hosts it may call,
+and what each action sends. Each app's page says how to make the OAuth app at the provider, which scopes it asks for
+and the redirect address to register ([all of them](connectors/index.md)).
 
 **An admin sets each one up once**, in **Settings › Connectors** (or through the API: `PUT /v1/org/connectors/{id}`;
 `GET /v1/connectors` lists them). Open the app there and:
@@ -323,7 +334,7 @@ action sends.
 1. Switch it on. Nobody in the organisation can use it before that.
 2. Fill in its settings, if it has any (a subdomain, for example). A setting must match the form the app expects,
    because it can be part of an address.
-3. For an app that signs in with OAuth (Slack, GitHub), make an OAuth app at the provider, register the redirect
+3. For an app that signs in with OAuth (all but Airtable), make an OAuth app at the provider, register the redirect
    address shown on the page, and enter its client id and client secret. The secret is stored encrypted and never
    shown again. These credentials are used for this app only: another app at the same sign-in server needs them
    entered for it too.

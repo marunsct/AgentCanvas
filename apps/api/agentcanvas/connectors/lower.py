@@ -21,7 +21,7 @@ import re
 from typing import Any
 from urllib.parse import urlencode
 
-from agentcanvas.connectors import blocks
+from agentcanvas.connectors import blocks, hooks
 from agentcanvas.connectors.manifest import Action, Manifest
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow
@@ -197,9 +197,15 @@ def _http_config(
 ) -> dict[str, Any] | None:
     """The `tool.http` settings of one action, or None (with a note) when a plain request cannot do it."""
     label = f"{where}: {m.title} '{act.title}'"
-    if {"build_body", "sign"} & set(m.hooks):
+    if act.name in hooks.built(m):
         notes.append(f"{label} is built or signed by AgentCanvas code, which an export cannot carry: left out.")
         return None
+    if "connection." in str(act.request.model_dump()):
+        notes.append(f"{label} needs what AgentCanvas finds when you connect (e.g. which site), which an export "
+                     "cannot look up: left out.")  # fmt: skip
+        return None
+    if act.name in hooks.shaped(m):
+        notes.append(f"{label} returns {m.title}'s raw answer in the export, not the tidied one AgentCanvas gives.")
     if m.auth.type == "api_key" and m.auth.query:
         notes.append(f"{label} sends its key in the address, which an export keeps out of its code: left out.")
         return None

@@ -1,0 +1,124 @@
+{
+  "id": "gmail",
+  "title": "Gmail",
+  "description": "Send, search and read e-mail, and react to new e-mail in a mailbox.",
+  "category": "Communication",
+  "icon": "mail",
+  "docs": "https://developers.google.com/workspace/gmail/api/reference/rest",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://accounts.google.com",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "authorize_params": {"access_type": "offline", "prompt": "consent"},
+    "help": "Create an OAuth client (type: Web application) in the Google Cloud console under APIs & Services > Credentials, switch on the Gmail API, add the scopes listed here to the consent screen, and register the redirect address shown."
+  },
+  "base_url": "https://gmail.googleapis.com/gmail/v1/users/me",
+  "allowed_hosts": ["gmail.googleapis.com"],
+  "hooks": ["build_body", "shape"],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The mailbox the connection signs in to.",
+      "effect": "read",
+      "request": {"method": "GET", "path": "/profile"},
+      "output": {"fields": ["emailAddress", "messagesTotal", "threadsTotal"]}
+    },
+    {
+      "name": "send_email",
+      "title": "Send an e-mail",
+      "description": "Send a plain-text e-mail (with an optional HTML version) from the connected mailbox. To reply in a conversation, give its thread_id and the Message-ID of the message answered as in_reply_to.",
+      "effect": "write",
+      "scopes": ["https://www.googleapis.com/auth/gmail.send"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to": {"type": "array", "minItems": 1, "maxItems": 50, "items": {"type": "string", "maxLength": 320, "pattern": "^[^\\s@<>,;]+@[^\\s@<>,;]+$"}, "description": "e-mail addresses"},
+          "cc": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 320, "pattern": "^[^\\s@<>,;]+@[^\\s@<>,;]+$"}},
+          "bcc": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 320, "pattern": "^[^\\s@<>,;]+@[^\\s@<>,;]+$"}},
+          "subject": {"type": "string", "maxLength": 998, "pattern": "^[^\\r\\n]*$"},
+          "text": {"type": "string", "maxLength": 1000000, "description": "the message, as plain text"},
+          "html": {"type": "string", "maxLength": 1000000, "description": "the same message as HTML (optional)"},
+          "thread_id": {"type": "string", "pattern": "^[A-Za-z0-9]{1,64}$", "description": "send into this conversation"},
+          "in_reply_to": {"type": "string", "pattern": "^<[^<>\\s]{1,900}>$", "description": "the Message-ID header of the message answered, e.g. <abc@mail.example.com>"}
+        },
+        "required": ["to", "subject", "text"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/messages/send",
+        "body": {"raw": "", "threadId": "{{ args.thread_id }}"}
+      },
+      "output": {"fields": ["id", "threadId", "labelIds"]}
+    },
+    {
+      "name": "search_emails",
+      "title": "Search e-mail",
+      "description": "Messages matching a Gmail search, newest first, as ids (read each with Read an e-mail). The query is what you would type in Gmail's search box, e.g. from:ana@example.com is:unread newer_than:7d.",
+      "effect": "read",
+      "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string", "maxLength": 2000, "description": "Gmail search, e.g. subject:invoice is:unread"},
+          "label": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$", "description": "only messages with this label id (INBOX, UNREAD, Label_12...)"}
+        },
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/messages",
+        "query": {"q": "{{ args.query }}", "labelIds": "{{ args.label }}", "maxResults": 100}
+      },
+      "items_path": "messages",
+      "paginate": {"style": "cursor", "cursor_path": "nextPageToken", "cursor_param": "pageToken", "max_pages": 5},
+      "output": {"fields": ["id", "threadId"]}
+    },
+    {
+      "name": "read_email",
+      "title": "Read an e-mail",
+      "description": "One message: who sent it, to whom, its subject, date, text (HTML turned into text when there is no plain version) and its attachments' names.",
+      "effect": "read",
+      "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"id": {"type": "string", "pattern": "^[A-Za-z0-9]{1,64}$", "description": "message id"}},
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/messages/{{ args.id }}", "query": {"format": "full"}}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_email",
+      "title": "New e-mail",
+      "description": "A message arrives with a label (the inbox by default). It gives the message's id: read it with Read an e-mail.",
+      "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"label": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$", "description": "label id; INBOX when left out"}},
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ 'history' if cursor else 'profile' }}",
+        "query": {
+          "startHistoryId": "{{ cursor }}",
+          "historyTypes": "{{ 'messageAdded' if cursor else '' }}",
+          "labelId": "{% if cursor %}{{ args.label | default('INBOX') }}{% endif %}",
+          "maxResults": "{{ 500 if cursor else '' }}"
+        }
+      },
+      "items_path": "messages",
+      "id_path": "id",
+      "cursor": {"field": "history_id", "param": "startHistoryId"},
+      "next_cursor_path": "history_id",
+      "sample": {"id": "18d2c4f5a6b7c8d9", "thread_id": "18d2c4f5a6b7c8d9", "label_ids": ["INBOX", "UNREAD"], "history_id": 987654}
+    }
+  ]
+}

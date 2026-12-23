@@ -1,0 +1,517 @@
+{
+ "connector": "jira",
+ "params": {},
+ "connect": [
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://api.atlassian.com/oauth/token/accessible-resources"
+   },
+   "response": {
+    "json": [
+     {
+      "id": "11223344-a1b2-c3d4-e5f6-77889900aabb",
+      "url": "https://acme.atlassian.net",
+      "name": "acme",
+      "scopes": [
+       "read:jira-work",
+       "write:jira-work",
+       "read:jira-user"
+      ],
+      "avatarUrl": "https://x"
+     },
+     {
+      "id": "99999999-0000-0000-0000-000000000000",
+      "url": "https://acme.atlassian.net",
+      "name": "acme",
+      "scopes": [
+       "read:confluence-content.all"
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/myself",
+      "query": {}
+     },
+     "response": {
+      "json": {
+       "accountId": "5b10ac8d82e05b22cc7d4ef5",
+       "displayName": "Ana Silva",
+       "emailAddress": "ana@example.com",
+       "timeZone": "Europe/Lisbon",
+       "active": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "accountId": "5b10ac8d82e05b22cc7d4ef5",
+    "displayName": "Ana Silva"
+   }
+  },
+  {
+   "name": "search with JQL over two pages",
+   "action": "search_issues",
+   "args": {
+    "jql": "project = PROJ AND status != Done"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/search/jql",
+      "query": {
+       "jql": "project = PROJ AND status != Done",
+       "fields": "summary,status,assignee,priority,issuetype,labels,created,updated",
+       "maxResults": 50
+      }
+     },
+     "response": {
+      "json": {
+       "issues": [
+        {
+         "id": "10001",
+         "key": "PROJ-1",
+         "self": "https://x",
+         "fields": {
+          "summary": "a"
+         }
+        }
+       ],
+       "nextPageToken": "tok2",
+       "isLast": false
+      }
+     }
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/search/jql",
+      "query": {
+       "jql": "project = PROJ AND status != Done",
+       "fields": "summary,status,assignee,priority,issuetype,labels,created,updated",
+       "maxResults": 50,
+       "nextPageToken": "tok2"
+      }
+     },
+     "response": {
+      "json": {
+       "issues": [
+        {
+         "id": "10002",
+         "key": "PROJ-2",
+         "fields": {
+          "summary": "b"
+         }
+        }
+       ],
+       "isLast": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "10001",
+      "key": "PROJ-1",
+      "fields": {
+       "summary": "a"
+      }
+     },
+     {
+      "id": "10002",
+      "key": "PROJ-2",
+      "fields": {
+       "summary": "b"
+      }
+     }
+    ],
+    "more": false
+   }
+  },
+  {
+   "name": "bad JQL says why",
+   "action": "search_issues",
+   "args": {
+    "jql": "project = = PROJ"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/search/jql"
+     },
+     "response": {
+      "status": 400,
+      "json": {
+       "errorMessages": [
+        "Error in the JQL Query: Expecting either a value, list or function but got '='."
+       ],
+       "errors": {}
+      }
+     }
+    }
+   ],
+   "error": "400: Error in the JQL Query"
+  },
+  {
+   "name": "read an issue",
+   "action": "get_issue",
+   "args": {
+    "issue": "PROJ-42"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/issue/PROJ-42",
+      "query": {
+       "fields": "summary,description,status,assignee,reporter,priority,issuetype,labels,created,updated,comment"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "10042",
+       "key": "PROJ-42",
+       "self": "https://x",
+       "expand": "x",
+       "fields": {
+        "summary": "Checkout fails",
+        "description": "Steps: ..."
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "10042",
+    "key": "PROJ-42",
+    "fields": {
+     "summary": "Checkout fails",
+     "description": "Steps: ..."
+    }
+   }
+  },
+  {
+   "name": "create an issue: plain-text description, optional fields left out",
+   "action": "create_issue",
+   "args": {
+    "project": "PROJ",
+    "issue_type": "Bug",
+    "summary": "Checkout fails",
+    "description": "Steps:\n1. Pay"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/issue",
+      "json": {
+       "fields": {
+        "project": {
+         "key": "PROJ"
+        },
+        "issuetype": {
+         "name": "Bug"
+        },
+        "summary": "Checkout fails",
+        "description": "Steps:\n1. Pay"
+       }
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "10043",
+       "key": "PROJ-43",
+       "self": "https://api.atlassian.com/ex/jira/x/rest/api/2/issue/10043"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "10043",
+    "key": "PROJ-43"
+   }
+  },
+  {
+   "name": "a refused create says why",
+   "action": "create_issue",
+   "args": {
+    "project": "NOPE",
+    "issue_type": "Bug",
+    "summary": "x"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/issue",
+      "json": {
+       "fields": {
+        "project": {
+         "key": "NOPE"
+        },
+        "issuetype": {
+         "name": "Bug"
+        },
+        "summary": "x"
+       }
+      }
+     },
+     "response": {
+      "status": 400,
+      "json": {
+       "errorMessages": [],
+       "errors": {
+        "project": "valid project is required"
+       }
+      }
+     }
+    }
+   ],
+   "error": "400: project: valid project is required"
+  },
+  {
+   "name": "update an issue's labels only",
+   "action": "update_issue",
+   "args": {
+    "issue": "PROJ-43",
+    "labels": [
+     "web",
+     "checkout"
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/issue/PROJ-43",
+      "json": {
+       "fields": {
+        "labels": [
+         "web",
+         "checkout"
+        ]
+       }
+      }
+     },
+     "response": {
+      "status": 204
+     }
+    }
+   ],
+   "expect": {
+    "value": null
+   }
+  },
+  {
+   "name": "comment on an issue",
+   "action": "add_comment",
+   "args": {
+    "issue": "PROJ-43",
+    "body": "Fixed in build 812."
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/issue/PROJ-43/comment",
+      "json": {
+       "body": "Fixed in build 812."
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "10100",
+       "created": "2026-12-24T10:00:00.000+0000",
+       "body": "Fixed in build 812."
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "10100",
+    "created": "2026-12-24T10:00:00.000+0000"
+   }
+  },
+  {
+   "name": "list transitions",
+   "action": "list_transitions",
+   "args": {
+    "issue": "PROJ-43"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/issue/PROJ-43/transitions"
+     },
+     "response": {
+      "json": {
+       "expand": "transitions",
+       "transitions": [
+        {
+         "id": "21",
+         "name": "In Progress",
+         "to": {
+          "name": "In Progress"
+         },
+         "hasScreen": false
+        },
+        {
+         "id": "31",
+         "name": "Done",
+         "to": {
+          "name": "Done"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "21",
+      "name": "In Progress",
+      "to": {
+       "name": "In Progress"
+      }
+     },
+     {
+      "id": "31",
+      "name": "Done",
+      "to": {
+       "name": "Done"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "move an issue to Done",
+   "action": "transition_issue",
+   "args": {
+    "issue": "10043",
+    "transition_id": "31"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/issue/10043/transitions",
+      "json": {
+       "transition": {
+        "id": "31"
+       }
+      }
+     },
+     "response": {
+      "status": 204
+     }
+    }
+   ],
+   "expect": {
+    "value": null
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "the first poll asks for the newest issues; later polls for ids after the cursor",
+   "trigger": "new_issue",
+   "inputs": {
+    "project": "PROJ"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/search/jql",
+        "query": {
+         "jql": "project = \"PROJ\" ORDER BY key DESC",
+         "fields": "summary,status,issuetype,priority,reporter,assignee,labels,created",
+         "maxResults": 100
+        }
+       },
+       "response": {
+        "json": {
+         "issues": [
+          {
+           "id": "10043",
+           "key": "PROJ-43",
+           "fields": {}
+          },
+          {
+           "id": "10042",
+           "key": "PROJ-42",
+           "fields": {}
+          }
+         ],
+         "isLast": true
+        }
+       }
+      }
+     ],
+     "ids": [
+      "10042",
+      "10043"
+     ],
+     "next_cursor": "10043"
+    },
+    {
+     "cursor": "10043",
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://api.atlassian.com/ex/jira/11223344-a1b2-c3d4-e5f6-77889900aabb/rest/api/2/search/jql",
+        "query": {
+         "jql": "project = \"PROJ\" AND id > 10043 ORDER BY key ASC",
+         "fields": "summary,status,issuetype,priority,reporter,assignee,labels,created",
+         "maxResults": 100
+        }
+       },
+       "response": {
+        "json": {
+         "issues": [
+          {
+           "id": "10044",
+           "key": "PROJ-44",
+           "fields": {
+            "summary": "new"
+           }
+          }
+         ],
+         "isLast": true
+        }
+       }
+      }
+     ],
+     "ids": [
+      "10044"
+     ],
+     "next_cursor": "10044"
+    }
+   ]
+  }
+ ]
+}

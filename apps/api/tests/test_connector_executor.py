@@ -253,3 +253,90 @@ async def test_a_poll_returns_new_items_oldest_first_and_carries_the_rest():
         assert [i["id"] for i in items] == ["11"] and cursor == 11
         items, cursor = await c.poll(m.trigger("new"), {}, 11, max_items=10)
         assert items == [] and cursor == 11
+
+
+async def test_the_first_poll_starts_after_everything_there_is_not_after_the_first_page():
+    m = manifest(triggers=[{
+        "name": "new", "title": "New", "description": "d", "request": {"method": "GET", "path": "/events"},
+        "items_path": "events", "id_path": "id", "cursor": {"field": "seq", "param": "after"}, "sample": {},
+    }])  # fmt: skip
+    events = {"events": [{"id": i, "seq": i} for i in range(1, 8)]}
+    async with calls(lambda r: json_answer(events), m) as c:
+        items, cursor = await c.poll(m.trigger("new"), {}, None, max_items=3)
+    # the caller fires nothing on the first poll: the old events 4..7 must not come back next time as new
+    assert len(items) == 3 and cursor == 7
+
+
+async def test_a_trigger_keeps_the_provider_s_own_next_cursor_when_it_got_everything():
+    m = manifest(triggers=[{
+        "name": "new", "title": "New", "description": "d",
+        "request": {"method": "GET", "path": "/history", "query": {"start": "{{ cursor }}"}},
+        "items_path": "events", "id_path": "id", "cursor": {"field": "seq", "param": "start"},
+        "next_cursor_path": "latest", "sample": {},
+    }])  # fmt: skip
+    answers = iter([
+        {"events": [], "latest": 50},  # first poll: nothing listed, but the provider says where to start
+        {"events": [], "latest": 61},  # nothing new: the cursor still moves (a provider's history expires)
+        {"events": [{"id": "a", "seq": 62}, {"id": "b", "seq": 63}], "latest": 70},
+        {"events": [{"id": "c", "seq": 71}, {"id": "d", "seq": 72}], "latest": 80},  # cut by max_items below
+    ])  # fmt: skip
+    seen = []
+
+    def handler(r):
+        seen.append(r.url.params.get("start"))
+        return json_answer(next(answers))
+
+    async with calls(handler, m) as c:
+        t = m.trigger("new")
+        assert await c.poll(t, {}, None, 10) == ([], 50)
+        assert await c.poll(t, {}, 50, 10) == ([], 61)
+        items, cursor = await c.poll(t, {}, 61, 10)
+        assert [i["id"] for i in items] == ["a", "b"] and cursor == 70
+        items, cursor = await c.poll(t, {}, 70, 1)
+        assert [i["id"] for i in items] == ["c"] and cursor == 71  # not 80: "d" is still to come
+    assert seen == [None, "50", "61", "70"]
+
+
+async def test_a_shape_hook_reshapes_answers_and_a_raw_body_is_sent_as_bytes(monkeypatch):
+    class Hooks:
+        SHAPED = frozenset({"get"})
+
+        @staticmethod
+        def shape(kind, name, body):
+            return {"wrapped": body, "kind": kind} if name == "get" else body
+
+        @staticmethod
+        def build_body(action, args, body):
+            return executor.Raw(b"--b\r\nhello\r\n--b--", "multipart/related; boundary=b") if action == "make" else body
+
+    monkeypatch.setitem(hooks.registered, "acme", Hooks)
+    m = manifest(hooks=["shape", "build_body"])
+    seen = []
+
+    def handler(r):
+        seen.append((r.headers.get("content-type"), r.content))
+        return json_answer({"id": 1})
+
+    async with calls(handler, m) as c:
+        assert await c.action(m.action("get"), {"id": "1"}) == {"wrapped": {"id": 1}, "kind": "action"}
+        assert await c.action(m.action("make"), {"name": "z"}) == {"id": 1}
+        preview = c.preview(c.build(m.action("make").request, c.names(args={"name": "z"}), action="make"))
+    assert seen[1] == ("multipart/related; boundary=b", b"--b\r\nhello\r\n--b--")
+    assert preview["body"] == "<17 bytes of multipart/related; boundary=b>"
+    assert hooks.shaped(m) == {"get"} and hooks.shaped(manifest()) == set()
+
+
+async def test_a_text_answer_comes_back_as_its_text_and_now_is_a_template_name():
+    m = manifest(actions=[
+        {"name": "get", "title": "Get", "description": "d", "effect": "read",
+         "request": {"method": "GET", "path": "/doc", "query": {"at": "{{ now }}"}}},
+    ])  # fmt: skip
+    seen = []
+
+    def handler(r):
+        seen.append(r.url.params["at"])
+        return httpx.Response(200, text="Hello\nworld", headers={"content-type": "text/plain; charset=utf-8"})
+
+    async with calls(handler, m) as c:
+        assert await c.action(m.action("get"), {}) == {"value": "Hello\nworld"}
+    assert seen[0].endswith("Z") and seen[0][:2] == "20" and "T" in seen[0]
