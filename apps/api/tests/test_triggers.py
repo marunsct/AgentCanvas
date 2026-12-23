@@ -408,6 +408,10 @@ def test_the_triggers_module_imports_first_in_a_fresh_interpreter():
     import sys
 
     done = subprocess.run(
-        [sys.executable, "-c", "import agentcanvas.services.triggers"], capture_output=True, text=True, timeout=120, check=False
+        [sys.executable, "-c", "import agentcanvas.services.triggers"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
     )
     assert done.returncode == 0, done.stderr[-800:]
