@@ -82,6 +82,7 @@ SECURITY_ACTIONS = frozenset({
     "scim_create_group", "scim_replace_group", "scim_patch_group", "scim_delete_group",
     "sso_role_sync", "sso_member_removed",  # roles from the sign-in token's groups
     "put_spending_caps", "spend_cap_warning", "spend_cap_reached",  # spending caps, and spending reaching them
+    "put_deployment_limits",  # what each end user of a deployment may call and spend
     "mcp_tool_drift",  # an app connector's server changed tools a deployment pinned (runs leave them out)
     "delete_organization", "cancel_organization_deletion", "purge_organization",  # offboarding (E-7)
     "erase_member", "erase_end_user", "api_erase_end_user",  # data-subject erasure (E-7)

@@ -51,6 +51,7 @@ from agentcanvas.services import (
     approvers,
     callbacks,
     deployment_oauth,
+    enduser_limits,
     gates,
     networks,
     outbound,
@@ -468,6 +469,26 @@ async def put_deployment_oauth(
     return _oauth_out(request, dep)
 
 
+@router.get("/deployments/{dep_id}/limits", response_model=enduser_limits.EndUserLimits)
+async def get_deployment_limits(dep_id: str, session: AsyncSession = Depends(get_session)) -> Any:
+    """The deployment's limits for each of its end users (null: none): API callers by the `user_id` they pass or the
+    person signed in with OAuth, and share link visitors."""
+    return enduser_limits.of(await DeploymentService(session).require(dep_id))
+
+
+@router.put("/deployments/{dep_id}/limits", response_model=enduser_limits.EndUserLimits)
+async def put_deployment_limits(
+    dep_id: str, body: enduser_limits.EndUserLimits, request: Request, session: AsyncSession = Depends(get_session)
+) -> Any:
+    """Set the deployment's limits for each end user (every field; null: no limit). A call over one answers 429 with
+    `Retry-After` before its run starts."""
+    dep = await DeploymentService(session).require(dep_id)
+    dep.limits = None if body.empty else body.model_dump(exclude_none=True)
+    await session.commit()
+    note(request, **body.model_dump())
+    return body
+
+
 @router.delete("/deployments/{dep_id}", status_code=204)
 async def unpublish(dep_id: str, session: AsyncSession = Depends(get_session)) -> Response:
     await DeploymentService(session).unpublish(dep_id)
@@ -657,9 +678,12 @@ async def _start(
         body = body.model_copy(update={"user_id": who.user_id})
     version_id = dep.version_id
     callback = await _callback_url(request, session, dep, body.callback_url)
+    who = end_user_label(dep.id, body.user_id) if body.user_id else None
     if body.thread_id:
-        await own_thread(session, dep, body.thread_id, bound_end_user(request, dep))
+        thread = await own_thread(session, dep, body.thread_id, bound_end_user(request, dep))
+        who = who or thread.end_user
         wf, version_id = await _continue_on(session, dep, wf, body.thread_id)
+    await enduser_limits.check(request, session, dep, who)  # AIQ-09: each end user's share of the deployment
     h = await request.app.state.runner.start(
         wf, thread_id=body.thread_id, input=body.input, context=await _api_context(session, dep, wf, body),
         deployment_id=dep.id, version_id=version_id, labels={**body.metadata, **(labels or {})},
@@ -986,7 +1010,8 @@ async def api_resume(
     your own)."""
     dep, wf = await _caller(request, session, dep_id, authorization)
     response.headers.update(AI_HEADER)
-    await own_thread(session, dep, thread_id, bound_end_user(request, dep))
+    thread = await own_thread(session, dep, thread_id, bound_end_user(request, dep))
+    await enduser_limits.check(request, session, dep, thread.end_user)
     note(request, interrupt_id=body.interrupt_id, payload_sha256=payload_hash(body.value))
     iid = await approvers.check_pending(session, thread_id, body.interrupt_id, approvers.CALLER)
     note(request, interrupt_id=iid)  # the pause it answers, also when the caller named none

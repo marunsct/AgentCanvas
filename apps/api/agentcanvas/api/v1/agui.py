@@ -55,7 +55,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.observability import counted_stream
 from agentcanvas.runtime import agui, nesting
 from agentcanvas.runtime.types import CLIENT_TOOL, ResumeSpec
-from agentcanvas.services import approvers
+from agentcanvas.services import approvers, enduser_limits
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.disclosure import AI_HEADER, marked
 from agentcanvas.services.run_results import ResultRepo
@@ -280,6 +280,8 @@ async def api_ag_ui(
     version_id = dep.version_id
     if thread is not None:
         wf, version_id = await _continue_on(session, dep, wf, thread.id)
+    end_user = end_user_label(dep.id, user_id) if user_id else (thread.end_user if thread is not None else None)
+    await enduser_limits.check(request, session, dep, end_user)  # AIQ-09
     adapter = runner.adapter_for(wf)
     if (tools or context) and not supports(adapter, "browser_tools"):
         warnings.append("this deployment's framework cannot offer the application's tools and context to its agents")
