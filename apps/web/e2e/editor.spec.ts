@@ -68,7 +68,7 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
   await expect(page.getByText("No problems — the workflow can run.")).toBeVisible({ timeout: 10_000 });
 
   // run it: the step finishes and its answer lands in the output (what the model says is not asserted)
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await (await runInput(page)).fill('{"question": "What is 2+2?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   const out = await runOutput(page);

@@ -638,8 +638,11 @@ export function Gates({ wfId }: { wfId: string }) {
                 <td className="small">{Object.entries(g.min_scores ?? {}).map(([k, v]) => `${k} ≥ ${v}`).join(", ") || "each evaluator's threshold"}</td>
                 <td>{g.max_regression == null ? "—" : pct(g.max_regression)}</td>
                 <td>{can("admin") && (
-                  <button type="button" className="link small" onClick={() => {
-                    if (window.confirm(`Remove the release gate on ${g.environment}? Publishing there will need no evaluation.`)) remove.mutate(g.environment);
+                  <button type="button" className="link small" onClick={async () => {
+                    if (await confirmDialog({
+                      title: `Remove the release gate on ${g.environment}?`, body: "Publishing there will need no evaluation.",
+                      confirm: "Remove gate", danger: true,
+                    })) remove.mutate(g.environment);
                   }}>Remove</button>
                 )}</td>
               </tr>

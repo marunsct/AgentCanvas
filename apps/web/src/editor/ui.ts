@@ -5,6 +5,7 @@ import { savePreference } from "../api/preferences";
 import { loadSimple, saveSimple } from "./simple";
 
 export type DockTab = "problems" | "timeline" | "explain" | "runs";
+export type PublishTab = "api" | "share" | "triggers" | "export";
 
 interface UiState {
   paletteOpen: boolean;
@@ -16,6 +17,7 @@ interface UiState {
   portMenu: (PortRef & { x: number; y: number }) | null; // "what can connect here?" for a clicked port (screen x/y)
   help: boolean; // the beginner guide drawer
   simple: boolean; // Simple mode: beginner blocks and panels only (S31)
+  publish: PublishTab | null; // the Publish drawer and its open tab (null: closed)
   openPalette: (at?: { x: number; y: number } | null) => void;
   closePalette: () => void;
   setDock: (d: DockTab) => void;
@@ -25,6 +27,7 @@ interface UiState {
   openPortMenu: (m: UiState["portMenu"]) => void;
   setHelp: (on: boolean) => void;
   setSimple: (on: boolean) => void;
+  setPublish: (tab: PublishTab | null) => void;
 }
 
 export const useUi = create<UiState>((set) => ({
@@ -46,4 +49,6 @@ export const useUi = create<UiState>((set) => ({
   setHelp: (help) => set({ help }),
   simple: loadSimple(),
   setSimple: (simple) => { saveSimple(simple); set({ simple }); savePreference({ simple_mode: simple }); },
+  publish: null,
+  setPublish: (publish) => set({ publish }),
 }));

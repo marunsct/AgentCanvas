@@ -13,7 +13,7 @@ test("a mixed-framework template runs, with its CrewAI writer as a part", async 
   await page.getByTestId("node-researcher").click();
   await expect(page.getByTestId("part-note")).toHaveCount(0); // the OpenAI Agents SDK fits next to LangGraph
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("chat message").fill("Honey bees in cities");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByTestId("node-writer")).toHaveClass(/status-ok/, { timeout: 60_000 });

@@ -15,7 +15,7 @@ test("research template: map fans out per topic and the Deep Agent saves finding
   await expect(handle(page, "fact_checker", "model")).toBeAttached(); // resources can take inputs (subagent model)
   await expect(page.locator(".problems")).not.toContainText("E0");
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await expect(await runInput(page)).toHaveValue(/"topics": \[\s*"solar"/); // the template's sample input
   await (await runInput(page)).fill(JSON.stringify({ question: "Hot drinks", topics: ["tea", "coffee", "cocoa"] }));
   await page.getByRole("button", { name: "▶ Run" }).click();
@@ -69,7 +69,7 @@ test("connector gallery: a GitHub connector is one double-click away (S15)", asy
   const api = page.request;
   const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name: `Connectors ${Date.now()}` } })).json();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByLabel("Search widgets").fill("github");
+  await page.getByLabel("Search blocks").fill("github");
   await page.getByTestId("palette-connector-github").dblclick();
   await expect(page.getByTestId("node-github")).toBeVisible();
   const ir = await (async () => {

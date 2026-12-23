@@ -12,7 +12,7 @@ async function openTriage(page: Page) {
 }
 
 async function run(page: Page, ticket: string) {
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await (await runInput(page)).fill(JSON.stringify({ ticket }));
   await page.getByRole("button", { name: "▶ Run" }).click();
 }
@@ -54,7 +54,7 @@ test("chat mode keeps a multi-turn conversation on one thread", async ({ page })
   await page.goto("/");
   await page.getByTestId("template-chat_assistant").click();
   await expect(page.getByTestId("node-assistant")).toBeVisible();
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("chat message").fill("Hello there");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator(".bubble.ai")).toHaveCount(1, { timeout: 10_000 });
@@ -91,8 +91,8 @@ test("tidy, live code diff, copy/paste and command palette", async ({ page }) =>
   await expect(page.getByTestId("code-view")).toContainText("escalate");
   await page.getByTestId("node-escalate").click();
   await page.getByRole("tab", { name: "Inspector" }).click();
-  await page.getByLabel("node label").fill("Escalate now");
-  await page.getByLabel("node label").blur();
+  await page.getByLabel("block label").fill("Escalate now");
+  await page.getByLabel("block label").blur();
   await page.getByRole("tab", { name: "Code" }).click();
   await expect(page.getByTestId("code-changed")).toContainText("Last edit changed", { timeout: 10_000 });
   await expect(page.locator(".code-view .changed")).toContainText("Escalate now");

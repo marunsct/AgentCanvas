@@ -21,7 +21,7 @@ describe("names (W-10)", () => {
   it("says why a block name cannot be used instead of dropping it", () => {
     useEditor.setState({ selected: "n_cls" });
     render(withQueries(<Inspector />));
-    const name = screen.getByLabelText("node name") as HTMLInputElement;
+    const name = screen.getByLabelText("block name") as HTMLInputElement;
     fireEvent.change(name, { target: { value: "Bad Name" } });
     fireEvent.blur(name);
     expect(screen.getByRole("alert").textContent).toMatch(/lowercase letters/);
@@ -39,8 +39,8 @@ describe("names (W-10)", () => {
   it("follows undo and redo: the name and label shown are the block's current ones", () => {
     useEditor.setState({ dispatch: useEditor.getInitialState().dispatch, selected: "n_cls" });
     render(withQueries(<Inspector />));
-    const name = () => screen.getByLabelText("node name") as HTMLInputElement;
-    const label = () => screen.getByLabelText("node label") as HTMLInputElement;
+    const name = () => screen.getByLabelText("block name") as HTMLInputElement;
+    const label = () => screen.getByLabelText("block label") as HTMLInputElement;
     fireEvent.change(name(), { target: { value: "sorter" } });
     fireEvent.blur(name());
     fireEvent.change(label(), { target: { value: "The sorter" } });

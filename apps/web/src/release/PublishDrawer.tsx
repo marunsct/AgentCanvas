@@ -1,0 +1,95 @@
+/** The Publish surface: everything that takes the workflow out of the editor — publishing it behind an API, sharing it
+ * as a chat page or widget, starting it from webhooks and schedules, and exporting it — opened from the top bar's
+ * Publish button. Versions (save, compare, restore) stay in the side panel's Versions tab. */
+import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { apiFetch } from "../api/client";
+import type { DeploymentOut, VersionOut } from "../api/generated";
+import { useEditor } from "../editor/store";
+import { TabList, TabPanel, tabId } from "../editor/Tabs";
+import { type PublishTab, useUi } from "../editor/ui";
+import { AgentSpecExport } from "./AgentSpec";
+import { ExportSection } from "./ExportSection";
+import { PublishSection } from "./PublishSection";
+import { ShareSection } from "./ShareSection";
+import { TriggersSection } from "./TriggersSection";
+
+const TABS: { id: PublishTab; label: string; testId: string }[] = [
+  { id: "api", label: "Publish & API", testId: "publish-tab-api" },
+  { id: "share", label: "Share & embed", testId: "publish-tab-share" },
+  { id: "triggers", label: "Triggers & schedules", testId: "publish-tab-triggers" },
+  { id: "export", label: "Export", testId: "publish-tab-export" },
+];
+
+export function PublishDrawer() {
+  const tab = useUi((s) => s.publish);
+  const wf = useEditor((s) => s.wf);
+  const open = tab !== null;
+  useEffect(() => {
+    if (!open) return;
+    // the keyboard lands on the open tab; Escape closes and goes back to the Publish button
+    document.getElementById(tabId("publish", useUi.getState().publish ?? "api"))?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector("[data-testid=dialog]")) return; // a confirm dialog closes first
+      useUi.getState().setPublish(null);
+      document.querySelector<HTMLElement>("[data-testid=publish-button]")?.focus();
+    };
+    // capture: seen before a confirm dialog's own Escape handler removes the dialog
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]);
+  if (!tab || !wf) return null;
+  const close = () => useUi.getState().setPublish(null);
+  return (
+    <aside className="publish-drawer" role="dialog" aria-label="Publish" data-testid="publish-drawer">
+      <div className="row gap publish-drawer-head">
+        <h3>Publish</h3>
+        <span className="muted small">{wf.name}</span>
+        <button type="button" className="link publish-close" onClick={close} aria-label="close Publish">✕</button>
+      </div>
+      <TabList prefix="publish" label="Publish" value={tab} onChange={(t) => useUi.getState().setPublish(t)} tabs={TABS} />
+      <TabPanel prefix="publish" id={tab} className="publish-drawer-body">
+        {tab === "api" && <PublishSection wfId={wf.id} />}
+        {tab === "share" && <ShareTab wfId={wf.id} />}
+        {tab === "triggers" && <TriggersSection wfId={wf.id} />}
+        {tab === "export" && <ExportTab wfId={wf.id} name={wf.name} />}
+      </TabPanel>
+    </aside>
+  );
+}
+
+/** Each live deployment's share link and website widget; a workflow that is not published has nothing to share yet. */
+function ShareTab({ wfId }: { wfId: string }) {
+  const deps = useQuery({ queryKey: ["deployments", wfId], queryFn: () => apiFetch<DeploymentOut[]>(`/workflows/${wfId}/deployments`) });
+  const live = (deps.data ?? []).filter((d) => d.active);
+  if (deps.isPending) return <p className="muted" role="status">Loading…</p>;
+  if (deps.isError) return <p className="error-text small" role="alert">Could not load the deployments: {(deps.error as Error).message}</p>;
+  if (!live.length) {
+    return (
+      <div data-testid="share-none">
+        <p className="muted">A share link opens a published version: publish the workflow first.</p>
+        <button type="button" className="small" onClick={() => useUi.getState().setPublish("api")}>Go to Publish &amp; API</button>
+      </div>
+    );
+  }
+  return (
+    <ul className="version-list">
+      {live.map((d) => (
+        <li key={d.id}>
+          <div className="row gap"><b>{d.environment}</b> v{d.semver}</div>
+          <ShareSection deployment={d} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ExportTab({ wfId, name }: { wfId: string; name: string }) {
+  const versions = useQuery({ queryKey: ["versions", wfId], queryFn: () => apiFetch<VersionOut[]>(`/workflows/${wfId}/versions`) });
+  return (
+    <>
+      <ExportSection wfId={wfId} versions={versions.data ?? []} />
+      <AgentSpecExport wfId={wfId} name={name} />
+    </>
+  );
+}

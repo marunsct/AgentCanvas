@@ -38,8 +38,8 @@ test("script node: scaffold its file, edit it with ruff feedback, run the new co
   await page.locator("input[id$='_import_path']").fill("");
   await page.locator("input[id$='_import_path']").blur();
   // a unique node name keeps parallel runs of this journey apart (one shared workspace)
-  await page.getByLabel("node name").fill(`shout_${stamp}`);
-  await page.getByLabel("node name").blur();
+  await page.getByLabel("block name").fill(`shout_${stamp}`);
+  await page.getByLabel("block name").blur();
   await page.getByRole("button", { name: `+ Create the code file shout_${stamp}.py` }).click();
   await expect(page.getByTestId("open-script")).toBeVisible();
 
@@ -59,7 +59,7 @@ test("script node: scaffold its file, edit it with ruff feedback, run the new co
   await expect(page.getByTestId("lint")).toContainText("ruff: no problems");
 
   await page.goto(editorUrl);
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await (await runInput(page)).fill('{"text": "hello"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("HELLO!", { timeout: 10_000 });
@@ -100,7 +100,7 @@ test("custom node from the workspace appears in the palette and runs", async ({ 
   await connect(page, handle(page, "START", "next"), handle(page, nodeName, "in"));
   await connect(page, handle(page, nodeName, "next"), handle(page, "END", "in"));
   await expect(page.getByText("No problems — the workflow can run.")).toBeVisible({ timeout: 10_000 });
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await (await runInput(page)).fill('{"text": "Ada"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("Hi, Ada!", { timeout: 10_000 });

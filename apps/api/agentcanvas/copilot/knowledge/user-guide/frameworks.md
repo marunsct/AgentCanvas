@@ -182,7 +182,7 @@ whether every block can run there; the ones that cannot are listed with P001.
   one after a restart) continues them.
 - **What it does not have.** No saved conversation history, state editing, replay or breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
-- **Export.** The Versions tab exports an OpenAI Agents SDK project: the flow, the small runtime it needs, a
+- **Export.** **Publish › Export** exports an OpenAI Agents SDK project: the flow, the small runtime it needs, a
   command-line runner (`python -m <name> '{"input": {...}}'`; a paused run is saved in `.runs/` and continued with
   `{"thread_id": ..., "resume": <answer>}`), each model block reached over its provider's OpenAI-compatible API, and
   tests that replay the saved test cases with the SDK's scripted model. No LangChain inside.
@@ -223,7 +223,7 @@ and export CrewAI workflows; a run says how to install it.
   breakpoints. Planning agents, maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay
   on LangGraph for now. The Crew and Agent task blocks run only on
   CrewAI.
-- **Export.** The Versions tab exports a CrewAI project: the flow, the small runtime it needs, a command-line runner
+- **Export.** **Publish › Export** exports a CrewAI project: the flow, the small runtime it needs, a command-line runner
   that saves a paused run in `.runs/` and continues it, each model block reached over its provider's
   OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
@@ -256,7 +256,7 @@ says how to install it.
 - **Paused runs** are kept in the database with their conversation: any server continues them, after a restart too.
 - **What it does not have yet.** Saved conversation history, state editing, replay and breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
-- **Export.** The Versions tab exports an ADK project: the workflow, the small runtime it needs, a command-line
+- **Export.** **Publish › Export** exports an ADK project: the workflow, the small runtime it needs, a command-line
   runner that saves a paused run in `.runs/` and continues it, each model block reached through LiteLLM over its
   provider's OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
@@ -292,7 +292,7 @@ the canvas draws it, and the AI blocks are the framework's own agents:
 - **Paused runs** are kept in the database with their conversation: any server continues them, after a restart too.
 - **What they do not have yet.** Saved conversation history, state editing, replay and breakpoints. Planning agents,
   maps, subflows, memory blocks, HTTP and MCP tools, guard blocks and other add-ons stay on LangGraph for now.
-- **Export.** The Versions tab exports a project for the framework: the flow, the small runtime it needs, a
+- **Export.** **Publish › Export** exports a project for the framework: the flow, the small runtime it needs, a
   command-line runner that saves a paused run in `.runs/` and continues it, each model block reached over its
   provider's OpenAI-compatible API, and tests that replay the saved test cases with a scripted model.
 
@@ -421,7 +421,7 @@ pass the conformance kit (`apps/api/agentcanvas/conformance`); see ADR 0018.
 
 ## A whole workflow on another framework (preview)
 
-The Export box (Versions tab) can also write a whole workflow for LangGraph through Agent Spec, WayFlow or the
+The Export tab (under **Publish**) can also write a whole workflow for LangGraph through Agent Spec, WayFlow or the
 OpenAI Agents SDK, and lists first what does not carry over. See
 [Export a whole workflow to another framework](export.md#export-a-whole-workflow-to-another-framework-preview).
 

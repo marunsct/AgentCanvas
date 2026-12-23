@@ -179,11 +179,11 @@ member of the organisation).
 Select a step and click **○ Add breakpoint** in the Inspector. A run pauses *before* that step
 (*Paused at a breakpoint before …*); inspect the state, then **⏵ Continue**.
 
-## History
+## Run history
 
-The **History** tab of the editor's dock lists this workflow's past conversations, newest first, with their status;
-click one (or Tab to its name and press Enter) to open it in the **Timeline**. A failed or stopped run shows its
-error at the top of the Timeline and in the Run tab, with what it means, how to fix it and **✦ Ask the Copilot
+The **Run history** tab of the editor's dock lists this workflow's past conversations, newest first, with their
+status; click one (or Tab to its name and press Enter) to open it in the **Timeline**. A failed or stopped run shows
+its error at the top of the Timeline and in the Run tab, with what it means, how to fix it and **✦ Ask the Copilot
 why**; a run waiting for a decision shows its decision cards in the Run tab, and a run still going on is followed
 live, with **■ Stop**. The project's conversations of every workflow are on the **Runs** page
 ([Settings and moving around](settings.md#your-workflows-and-the-runs-page)), which reads its list again every few
@@ -290,6 +290,6 @@ masked as `***`; list fields under **Hide these fields from traces** in the Work
 ## Save a run as a test
 
 After a run, **Save as test case** in the Run tab records the input and the expected status, route and output.
-The **Tests** tab runs all saved cases (**▶ Run tests**) against the draft or any version. **Record as test**
+The **Test cases** tab runs all saved cases (**▶ Run tests**) against the draft or any version. **Record as test**
 turns a recorded run (including a production run) into a deterministic regression test that replays the model
 and tool answers instead of calling them. See [Publish and integrate](publish.md#tests-before-you-ship).

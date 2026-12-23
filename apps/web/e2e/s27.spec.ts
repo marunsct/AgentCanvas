@@ -17,7 +17,7 @@ test("switch a template to CrewAI, read its flow, run it", async ({ page }) => {
   await expect(page.locator(".code-view")).toContainText("from crewai.flow import");
   await expect(page.locator(".code-view")).toContainText("@router(classify)");
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await (await runInput(page)).fill('{"request": "Where is my order?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("run-output")).toContainText("reply", { timeout: 30_000 });
@@ -52,7 +52,7 @@ test("a Crew block runs a team of agents as one step", async ({ page }) => {
   await expect(page.locator("#cfg_n_crew_agents__title")).toContainText("Agents");
   await expect(page.locator("#cfg_n_crew_tasks_0__title")).toContainText("Task");
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await (await runInput(page)).fill('{"topic": "bees"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByTestId("node-research")).toHaveClass(/status-ok/, { timeout: 30_000 });

@@ -24,7 +24,7 @@ for (const fw of FRAMEWORKS) {
     await expect(page.locator(".code-view")).toContainText("FLOW = rt.Flow(");
     await expect(page.locator(".code-view")).toContainText('approve=["send_reply"]');
 
-    await page.getByRole("tab", { name: "Run" }).click();
+    await page.getByRole("tab", { name: "Run", exact: true }).click();
     await (await runInput(page)).fill('{"ticket": "Where is my invoice?"}');
     await page.getByRole("button", { name: "▶ Run" }).click();
     await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });

@@ -22,7 +22,7 @@ test("attach an image to a file field in the Run tab and run with it", async ({ 
   const put = await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } });
   expect(put.ok(), await put.text()).toBeTruthy();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
 
   // the sample input leaves the file out; the picker is below it
   await expect(await runInput(page)).not.toContainText("photo");

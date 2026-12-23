@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, openPublish, test } from "./fixtures";
 
 // After the roadmap: the export writes a workflow for any installed framework, a non-LangGraph workflow's export
 // shows no deploy-kit error, and the editor's top bar fits a laptop window in Full mode.
@@ -9,7 +9,7 @@ test("export a workflow for another framework, and a CrewAI workflow without the
     data: { name: `Any framework ${Date.now()}`, template: "classify_and_route" },
   })).json();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page, "Export");
   await page.getByTestId("export-open").click();
   await expect(page.getByLabel("Where it will run")).toBeVisible();
 
@@ -26,7 +26,7 @@ test("export a workflow for another framework, and a CrewAI workflow without the
   })).json();
   await api.put(`/api/v1/workflows/${crew.id}`, { data: { ir: { ...crew.ir, framework: "crewai" } }, headers: { "If-Match": "1" } });
   await page.goto(`/workflows/${crew.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page, "Export");
   await page.getByTestId("export-open").click();
   await expect(page.getByTestId("export-framework-note")).toContainText("A CrewAI project");
   await expect(page.getByTestId("export-box").getByRole("alert")).toHaveCount(0);

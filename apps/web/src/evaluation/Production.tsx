@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type { AlertOut, BucketOut, DeploymentOut, EvaluatorOut, OnlineOut, ScoredRunOut } from "../api/generated";
 import { can } from "../api/session";
+import { confirmDialog } from "../ui/dialog";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { fmt, pct } from "./compare";
 import { ScoreBadge } from "./ScoreBadge";
@@ -100,8 +101,8 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
                 <td className="small">{describe(o)}</td>
                 <td className="small">{rules(o)} <span className="muted">({o.window_minutes} min, ≥ {o.min_samples} runs)</span></td>
                 <td>{can("builder") && (
-                  <button type="button" className="link small" onClick={() => {
-                    if (window.confirm(`Stop scoring ${dep.environment} runs with ${o.evaluator}?`)) remove.mutate(o.id);
+                  <button type="button" className="link small" onClick={async () => {
+                    if (await confirmDialog({ title: `Stop scoring ${dep.environment} runs with ${o.evaluator}?`, confirm: "Remove", danger: true })) remove.mutate(o.id);
                   }}>Remove</button>
                 )}</td>
               </tr>

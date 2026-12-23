@@ -18,8 +18,8 @@ examples, 2 evaluators, 2 saved tests"), and a message after you create it confi
 - **Workspace files**: an event handler (`events/`), a script (`scripts/`), a custom block (`nodes/`) or Python
   tools (`tools/`), written to your [Workspace](workspace.md). A file you already have is kept as it is.
 - **An evaluation dataset** with **evaluators**, ready for an experiment in the [Evaluation Studio](evaluation.md).
-- **Saved tests**, in the editor's **Tests** tab.
-- **A schedule**, under **Versions › Triggers**. It is created switched off; turn it on when you are ready.
+- **Saved tests**, in the editor's **Test cases** tab.
+- **A schedule**, under **Publish › Triggers & schedules**. It is created switched off; turn it on when you are ready.
 
 Templates use the model you chose in first-run setup. Every template validates with no problems and runs end to end
 on the demo model, so you can press **▶ Run** straight away; the run input is pre-filled with the workflow's input

@@ -17,7 +17,7 @@ test("switch a template to the OpenAI Agents SDK, read its code, run it through 
   await expect(page.locator(".code-view")).toContainText("from agents import Agent");
   await expect(page.locator(".code-view")).toContainText("def reply_drafter_agent(run: rt.Run) -> Agent:");
 
-  await page.getByRole("tab", { name: "Run" }).click();
+  await page.getByRole("tab", { name: "Run", exact: true }).click();
   await (await runInput(page)).fill('{"ticket": "Where is my invoice?"}');
   await page.getByRole("button", { name: "▶ Run" }).click();
   await expect(page.getByRole("group", { name: "Approval needed" })).toBeVisible({ timeout: 30_000 });

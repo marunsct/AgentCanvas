@@ -62,3 +62,29 @@ describe("EditorPage loading (W-5)", () => {
     expect(screen.queryByText(/Could not load workflow/)).toBeNull();
   });
 });
+
+describe("SaveState", () => {
+  it("says the edits are not saved and will be sent again while the server cannot be reached", async () => {
+    const { SaveState } = await import("./EditorPage");
+    render(<SaveState saving unsaved={null} retrying="Your edits are kept in this tab: the server could not be reached." />);
+    const badge = screen.getByTestId("save-state");
+    expect(badge.textContent).toBe("Not saved — retrying"); // not "Saving…" for ever, and never "Edit rejected"
+    expect(badge.getAttribute("title")).toMatch(/kept in this tab/);
+  });
+});
+
+describe("HistoryButtons", () => {
+  it("are off with nothing to undo or redo, and for a viewer", async () => {
+    const { HistoryButtons } = await import("./EditorPage");
+    const undo = () => screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const redo = () => screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement;
+    const { rerender } = render(<HistoryButtons canBuild />);
+    expect([undo().disabled, redo().disabled]).toEqual([true, true]); // they used to look ready and do nothing
+    act(() => useEditor.setState({ undoStack: [[{ op: "UpdateMeta", name: "a" } as never]] }));
+    expect([undo().disabled, redo().disabled]).toEqual([false, true]);
+    act(() => useEditor.setState({ undoStack: [], redoStack: [[{ op: "UpdateMeta", name: "a" } as never]] }));
+    expect([undo().disabled, redo().disabled]).toEqual([true, false]);
+    rerender(<HistoryButtons canBuild={false} />);
+    expect([undo().disabled, redo().disabled]).toEqual([true, true]);
+  });
+});

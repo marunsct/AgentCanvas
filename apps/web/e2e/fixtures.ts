@@ -29,6 +29,15 @@ export async function answerDialog(page: import("@playwright/test").Page, text?:
   await expect(dialog).toHaveCount(0);
 }
 
+/** Open the editor's Publish drawer (release/PublishDrawer.tsx) on one of its tabs. */
+export async function openPublish(
+  page: import("@playwright/test").Page, tab: "Publish & API" | "Share & embed" | "Triggers & schedules" | "Export" = "Publish & API",
+): Promise<void> {
+  const drawer = page.getByTestId("publish-drawer");
+  if (!(await drawer.isVisible())) await page.getByTestId("publish-button").click();
+  await drawer.getByRole("tab", { name: tab }).click();
+}
+
 /** Every section of the Settings page (settings/SettingsPage.tsx), for sweeps that visit every page. */
 export const SETTINGS = ["general", "models", "copilot", "secrets", "sandbox", "observability", "organisation", "members", "policies", "audit", "server", "appearance", "shortcuts"].map((s) => `/settings/${s}`);
 

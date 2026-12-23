@@ -134,7 +134,7 @@ test("the editor's History tab lists this workflow's runs and opens one in the T
   const ran = await page.request.post(`/api/v1/workflows/${wf.id}/runs/stream`, { data: { input: {} } });
   const thread = ran.headers()["x-thread-id"];
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "History", exact: true }).click();
+  await page.getByRole("tab", { name: "Run history", exact: true }).click();
   const row = page.getByTestId("run-history").locator("tbody tr").first();
   await expect(row).toContainText("Editor");
   await row.click();

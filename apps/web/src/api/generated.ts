@@ -4527,9 +4527,21 @@ export type Kind17 = string;
  */
 export type LastError3 = string | null;
 /**
+ * cron: the minute (UTC) it last fired for
+ */
+export type LastFired = string | null;
+/**
  * cron: the run it last started
  */
 export type LastRunId1 = string | null;
+/**
+ * cron: the status of the run it last started
+ */
+export type LastRunStatus = string | null;
+/**
+ * cron: the next three times (UTC) its schedule fires, whether or not it is on
+ */
+export type NextRuns = string[];
 export type Secret = string | null;
 export type Url5 = string | null;
 /**
@@ -4552,9 +4564,21 @@ export type Kind19 = string;
  */
 export type LastError4 = string | null;
 /**
+ * cron: the minute (UTC) it last fired for
+ */
+export type LastFired1 = string | null;
+/**
  * cron: the run it last started
  */
 export type LastRunId2 = string | null;
+/**
+ * cron: the status of the run it last started
+ */
+export type LastRunStatus1 = string | null;
+/**
+ * cron: the next three times (UTC) its schedule fires, whether or not it is on
+ */
+export type NextRuns1 = string[];
 export type Url6 = string | null;
 /**
  * what would stop this trigger's runs from working
@@ -10224,7 +10248,10 @@ export interface TriggerCreated {
   id: Id83;
   kind: Kind17;
   last_error?: LastError3;
+  last_fired?: LastFired;
   last_run_id?: LastRunId1;
+  last_run_status?: LastRunStatus;
+  next_runs?: NextRuns;
   secret?: Secret;
   url?: Url5;
   warnings?: Warnings;
@@ -10257,7 +10284,10 @@ export interface TriggerOut {
   id: Id84;
   kind: Kind19;
   last_error?: LastError4;
+  last_fired?: LastFired1;
   last_run_id?: LastRunId2;
+  last_run_status?: LastRunStatus1;
+  next_runs?: NextRuns1;
   url?: Url6;
   warnings?: Warnings1;
 }

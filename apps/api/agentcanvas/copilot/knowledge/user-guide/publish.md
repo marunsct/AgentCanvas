@@ -1,11 +1,14 @@
 # Publish and integrate
 
-Everything about shipping lives on the editor's **Tests** and **Versions** tabs.
+Shipping starts in the editor: saved test cases on the **Test cases** tab, version history on the **Versions** tab,
+and everything that takes the workflow out of the editor under **Publish** in the top bar. Publish opens a panel with
+four tabs: **Publish & API** (deployments, keys and the pre-publish checklist), **Share & embed** (a chat page and a
+website widget), **Triggers & schedules** (webhooks and cron) and **Export**.
 
 ## Tests before you ship
 
 - After a run, **Save as test case** (Run tab) stores the input and the expected final status, route and output.
-- The **Tests** tab lists the cases and runs them all with **▶ Run tests**, against the draft or a version.
+- The **Test cases** tab lists the cases and runs them all with **▶ Run tests**, against the draft or a version.
 - **Record as test** turns a recorded run, including a production run, into a regression test that replays the
   recorded model and tool answers, so it is deterministic and needs no network.
 
@@ -19,7 +22,7 @@ reports breaking contract changes (a removed input, a changed type) against the 
 
 ## Export
 
-**⬇ Export to run in your own environment…** downloads a project you deploy yourself (your computer, a Linux
+**Publish › Export**, **⬇ Export to run in your own environment…**, downloads a project you deploy yourself (your computer, a Linux
 server, Kubernetes, Cloud Run, AWS or Azure), with a service that answers the same API as a deployment and guides
 written for the workflow. See [Export and deploy](export.md).
 
@@ -254,8 +257,8 @@ and `deployment_id`:
  "status": "success", "output": {…}, "interrupts": [], "error": null}
 ```
 
-- **First create the deployment's callback secret:** **Callback secret** next to the deployment on the **Versions**
-  tab (or `POST /v1/deployments/{id}/callback-secret`, as a builder). It is shown once; creating a new one replaces
+- **First create the deployment's callback secret:** **Callback secret** next to the deployment under **Publish ›
+  Publish & API** (or `POST /v1/deployments/{id}/callback-secret`, as a builder). It is shown once; creating a new one replaces
   it at once, also for callbacks not sent yet. A run that asks for a callback before the deployment has a secret is
   refused (`422`).
 - **Check the signature** before you trust a callback, exactly as for [incoming webhooks](#triggers):
@@ -349,8 +352,8 @@ full OpenAPI reference (production included): [API reference](api.md).
 
 ## Share as an app or a chat widget
 
-Once a workflow is published, people who are not developers can use it from a link. On the **Versions** tab, open
-**Share as an app or a chat widget** under the deployment.
+Once a workflow is published, people who are not developers can use it from a link. Under **Publish › Share & embed**,
+open **Share as an app or a chat widget** under the deployment.
 
 1. Tick **Anyone with the link can chat with this deployment**. Sharing starts switched off.
 2. Give the page a **Title**, a **Greeting** (the first thing visitors read) and up to six **Suggested questions**
@@ -454,7 +457,7 @@ field such as `answer`, `reply` or `response`, else the only text output.
 
 ## Triggers
 
-On the Versions tab:
+Under **Publish › Triggers & schedules**:
 
 - **+ Webhook** creates a URL (`POST /v1/hooks/{trigger_id}`) that starts a run. Without a mapping the request
   body is the input; a mapping builds the input from templates over the body, e.g.
@@ -462,9 +465,12 @@ On the Versions tab:
   Senders sign each request: header `X-AgentCanvas-Timestamp: <unix seconds>` and
   `X-AgentCanvas-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>." + body>` using the trigger's secret.
   Requests older than five minutes are refused.
-- **+ Cron** runs the workflow on a 5-field schedule (minute hour day month weekday, e.g. `*/5 9-17 * * 1-5` or
-  `0 8 * * MON-FRI`; `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` work too) with a fixed **Cron input
-  (JSON)**. The schedule is read in the **time zone** next to it (an IANA name such as `Europe/Berlin`; the field
+- **Schedule** runs the workflow on a schedule: pick **Every few minutes**, **Every hour**, **Every day**, **Every
+  weekday** or **Every week** and a time, or **Custom (cron)** and write a 5-field cron schedule (minute hour day
+  month weekday, e.g. `*/5 9-17 * * 1-5` or `0 8 * * MON-FRI`; `@hourly`, `@daily`, `@weekly`, `@monthly` and
+  `@yearly` work too). Below it the panel says what the schedule means and its next three runs; **+ Schedule** adds
+  it, with a fixed **Input for each scheduled run (JSON)**. Each schedule in the list shows its next runs, when it
+  last ran and how that run ended. The schedule is read in the **time zone** next to it (an IANA name such as `Europe/Berlin`; the field
   starts with your browser's, and `UTC` is used when none is sent), so `0 8 * * *` stays 08:00 there through
   daylight saving changes. When the clocks go forward, a time that does not happen that day does not fire; when
   they go back, a set time in the repeated hour fires once (a schedule that runs every hour keeps running through
@@ -475,6 +481,6 @@ On the Versions tab:
   (the operator's `AGENTCANVAS_CRON_CATCHUP_S`); older ones are skipped, as is anything due while the trigger was
   switched off.
 
-A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft (the panel says
-which). For starting
+A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft: the panel warns
+when nothing is published, and marks each trigger that runs the draft, since every edit changes what it runs. For starting
 workflows from your own domain events, see [Events](workspace.md#events).

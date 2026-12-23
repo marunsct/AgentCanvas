@@ -23,14 +23,34 @@ import { QueryStatus } from "../ui/QueryStatus";
 import { type Clip, copySelection, pasteCommands } from "./clipboard";
 import { checkConnection, flowPort, nextOrder } from "./connect";
 import { tidyLayout } from "./layout";
-import { type CanvasData, irToFlow, sameData } from "./irToFlow";
+import { baseFlow, type CanvasData, type Flow, sameData, withRun } from "./irToFlow";
 import { Frames, frameSelection } from "./Frames";
 import { NODE_TYPES } from "./nodes";
 import { PortMenu } from "./PortMenu";
 import { promptDialog } from "../ui/dialog";
 
 export const DND_MIME = "application/agentcanvas";
+const EMPTY: Flow = { nodes: [], edges: [] };
+/** From this many elements, React Flow draws only those in view (a large graph stays smooth to pan and drag). */
+export const VISIBLE_ONLY_FROM = 150;
 let clip: Clip | null = null; // in-memory clipboard shared by all canvases in this tab
+
+/**
+ * The positions a batch of React Flow changes gives the editor's layout, and whether to save them (a drop, not a
+ * mouse move). While a drag is under way, none: only React Flow moves the node, and the layout (and with it every
+ * element derived from the workflow) changes once, when it is dropped, instead of on every mouse move.
+ */
+export function positionsToSave(changes: NodeChange[]): { moved: Record<string, { x: number; y: number }>; persist: boolean } | null {
+  const moved: Record<string, { x: number; y: number }> = {};
+  let persist = false;
+  for (const c of changes) {
+    if (c.type !== "position" || !c.position) continue;
+    if (c.dragging) return null;
+    moved[c.id] = { x: Math.round(c.position.x), y: Math.round(c.position.y) };
+    if (c.dragging === false) persist = true;
+  }
+  return Object.keys(moved).length ? { moved, persist } : null;
+}
 
 export function Canvas() {
   const wf = useEditor((s) => s.wf);
@@ -75,15 +95,16 @@ export function Canvas() {
   useEffect(() => {
     if (readOnly && !view) useEditor.getState().setDrill([]); // the subgraph was removed or inlined
   }, [readOnly, view]);
-  const derived = useMemo(
+  // the workflow's elements change with edits; a run's status, tokens and metrics change several times a second and
+  // are laid over them, so streaming no longer rebuilds every element
+  const base = useMemo(
     () => (view
-      ? irToFlow(view, drill.length ? {} : layout, manifests, readOnly ? [] : diagnostics, status, readOnly ? null : selected,
-        { highlight, breakpoints, output, metrics, pins, diff: ghost ? ghost.diff : readOnly ? null : diff,
-          blast: readOnly ? null : blast })
-      : { nodes: [], edges: [] }),
-    [view, readOnly, drill, ghost, layout, manifests, diagnostics, status, selected, highlight, breakpoints, output, metrics, pins, diff,
-      blast],
+      ? baseFlow(view, drill.length ? {} : layout, manifests, readOnly ? [] : diagnostics, readOnly ? null : selected,
+        { breakpoints, pins, diff: ghost ? ghost.diff : readOnly ? null : diff, blast: readOnly ? null : blast })
+      : EMPTY),
+    [view, readOnly, drill, ghost, layout, manifests, diagnostics, selected, breakpoints, pins, diff, blast],
   );
+  const derived = useMemo(() => withRun(base, { status, highlight, output, metrics }), [base, status, highlight, output, metrics]);
   const [nodes, setNodes] = useState<Node<CanvasData>[]>(derived.nodes);
   const [edges, setEdges] = useState<Edge[]>(derived.edges);
   const lastHint = useRef<string | null>(null);
@@ -163,6 +184,7 @@ export function Canvas() {
         if (!old) return n;
         return {
           ...n, measured: old.measured, width: old.width, height: old.height, dragging: old.dragging,
+          position: old.dragging ? old.position : n.position, // a run's tick mid-drag must not pull the node back
           selected: Boolean(old.selected) || n.selected,
           // the same object when nothing in it changed, so the memoised node does not re-render: a status or a
           // streamed token on one node used to redraw every node
@@ -230,16 +252,11 @@ export function Canvas() {
   const onNodesChange = useCallback((changes: NodeChange<Node<CanvasData>>[]) => {
     setNodes((ns) => applyNodeChanges(changes, ns));
     if (useEditor.getState().drill.length) return; // read-only view: nothing is saved
-    const moved: Record<string, { x: number; y: number }> = {};
-    let done = false;
     for (const c of changes) {
-      if (c.type === "position" && c.position) {
-        moved[c.id] = { x: Math.round(c.position.x), y: Math.round(c.position.y) };
-        if (c.dragging === false) done = true;
-      }
       if (c.type === "select" && c.selected) select(c.id === "START" || c.id === "END" ? null : c.id);
     }
-    if (Object.keys(moved).length) setPositions(moved, done);
+    const save = positionsToSave(changes);
+    if (save) setPositions(save.moved, save.persist);
   }, [select, setPositions]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => setEdges((es) => applyEdgeChanges(changes, es)), []);
@@ -325,6 +342,7 @@ export function Canvas() {
         }}
         zoomOnDoubleClick={false}
         deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]} minZoom={0.1} proOptions={{ hideAttribution: false }}
+        onlyRenderVisibleElements={nodes.length >= VISIBLE_ONLY_FROM}
       >
         <Frames />
         <Background gap={16} />
