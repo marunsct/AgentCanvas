@@ -925,3 +925,52 @@ def test_compose_waits_for_the_api_to_be_ready_not_only_alive():
     dockerfile = (ROOT / "infra" / "Dockerfile.api").read_text()
     check = dockerfile.split("\nHEALTHCHECK ", 1)[1].split("\nCMD [", 1)[0]
     assert "http://127.0.0.1:8000/readyz" in check and "/healthz" not in check
+
+
+def test_the_charts_alert_rules_are_the_ones_in_infra_observability():
+    """The PrometheusRule renders files/alerts.yaml (a chart reads only its own files): a copy of the alerts."""
+    assert (CHART / "files" / "alerts.yaml").read_text() == (
+        ROOT / "infra" / "observability" / "alerts.yaml"
+    ).read_text()
+
+
+@needs_helm
+def test_monitoring_autoscaling_and_backups_are_off_unless_asked_for():
+    docs = render()
+    for kind in ("ServiceMonitor", "PrometheusRule", "HorizontalPodAutoscaler", "CronJob"):
+        assert not [d for d in docs if d["kind"] == kind], kind
+    assert find(docs, "Deployment", "-api")["spec"]["replicas"] == 2  # type: ignore[index]
+
+
+@needs_helm
+def test_the_chart_can_scale_the_api_watch_it_with_the_operator_and_back_it_up():
+    docs = render(
+        "observability.serviceMonitor.enabled=true", "observability.serviceMonitor.labels.release=kps",
+        "observability.prometheusRule.enabled=true", "api.autoscaling.enabled=true", "api.autoscaling.minReplicas=3",
+        "api.autoscaling.activeRunsPerPod=4", "backup.enabled=true", "secrets.migrateExistingSecret=owner",
+    )  # fmt: skip
+    api_service = find(docs, "Service", "-api")
+    monitor = find(docs, "ServiceMonitor", "-api")
+    assert api_service and monitor and monitor["metadata"]["labels"]["release"] == "kps"
+    assert monitor["spec"]["selector"]["matchLabels"].items() <= api_service["metadata"]["labels"].items()
+    assert monitor["spec"]["endpoints"][0]["port"] == api_service["spec"]["ports"][0]["name"] == "http"
+    rule = next(d for d in docs if d["kind"] == "PrometheusRule")
+    assert rule["spec"] == yaml.safe_load((ROOT / "infra" / "observability" / "alerts.yaml").read_text())
+
+    hpa = find(docs, "HorizontalPodAutoscaler", "-api")
+    assert hpa and hpa["spec"]["minReplicas"] == 3 and hpa["spec"]["scaleTargetRef"]["name"].endswith("-api")
+    assert [m["type"] for m in hpa["spec"]["metrics"]] == ["Resource", "Pods"]
+    assert "replicas" not in find(docs, "Deployment", "-api")["spec"]  # type: ignore[index]  # the HPA sets it
+    assert find(docs, "PodDisruptionBudget", "-api")  # three replicas at least: a budget, as with api.replicas
+
+    job = find(docs, "CronJob", "-backup")
+    assert job is not None
+    pod = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    (container,) = pod["containers"]
+    assert [s["secretRef"]["name"] for s in container["envFrom"]][-1] == "owner"  # the owner dumps every table
+    assert {m["mountPath"]: m.get("readOnly", False) for m in container["volumeMounts"]}["/data/workspaces"] is True
+    script = container["command"][2]
+    assert "pg_dump --format=custom" in script and "manifest.json" in script and "sha256sum" in script
+    done = subprocess.run(["sh", "-n", "-c", script], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert find(docs, "PersistentVolumeClaim", "-backups")
