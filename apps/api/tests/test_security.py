@@ -73,6 +73,36 @@ def test_cel_cannot_reach_python_internals():
         eval_condition("state.x.__class__ == 1", {"x": 1})
 
 
+LIST = "[" + ", ".join(str(n) for n in range(40)) + "]"
+
+
+def test_conditions_are_kept_short_and_shallow_when_checked():
+    """M6: a condition runs on the server's event loop too; each macro loops over a list, so nesting them multiplies
+    the work (about a second at three levels over a few dozen items, forty times more per level)."""
+    from agentcanvas.expr import check_condition
+
+    check_condition(f"{LIST}.exists(a, {LIST}.exists(b, a == b))")  # a macro inside a macro is fine
+    with pytest.raises(ExpressionError, match=r"nests macros .* more than 2 deep"):
+        check_condition(f"{LIST}.all(a, {LIST}.all(b, {LIST}.all(c, a + b + c >= 0)))")
+    with pytest.raises(ExpressionError, match="longer than 4,000 characters"):
+        check_condition("state.x == 1 || " * 300 + "true")
+
+
+def test_a_condition_that_takes_too_long_is_stopped(monkeypatch):
+    """M6: and every evaluation has a time limit, a router's, an event filter's and a policy's alike."""
+    from agentcanvas import expr
+
+    monkeypatch.setattr(expr, "CEL_SECONDS", 0.2)
+    state = {"items": list(range(3000))}
+    started = time.monotonic()
+    with pytest.raises(ExpressionError, match=r"took longer than 0\.2 s"):
+        eval_condition("state.items.all(a, state.items.exists(b, b == a + 100000))", state)
+    with pytest.raises(ExpressionError, match=r"took longer than 0\.2 s"):
+        expr.eval_expression("event.items.all(a, event.items.exists(b, b == a + 100000))", {"event": state})
+    assert time.monotonic() - started < 2
+    assert eval_condition("state.items.exists(i, i == 5) && size(state.items) == 3000", state) is True
+
+
 def test_imports_outside_workspace_are_refused(triage):
     with pytest.raises(PermissionError):
         safe_import("os:system")

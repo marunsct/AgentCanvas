@@ -20,7 +20,9 @@ from functools import lru_cache
 from typing import Any
 
 import celpy
+import lark
 from celpy.adapter import json_to_cel
+from celpy.evaluation import Evaluator
 from jinja2 import Environment, StrictUndefined, nodes
 from jinja2.nodes import EvalContext
 from jinja2.runtime import Context
@@ -308,16 +310,79 @@ class BoundedEnvironment(SandboxedEnvironment):
 _jinja = BoundedEnvironment(undefined=StrictUndefined, autoescape=False)
 
 
+# ------------------------------------------------------------- bounded conditions ----
+# A condition runs inside the server process too, on its event loop. Each macro (`exists`, `all`, `map`…) loops over a
+# list, so nesting them multiplies the work (about 40 times per level over a few dozen items, a second at three
+# levels): conditions are kept short and shallow when they are checked, and every evaluation has a time limit.
+CEL_SECONDS = 1.0  # a condition that takes longer stops with an error
+MAX_CONDITION = 4_000  # characters
+MAX_MACRO_DEPTH = 2  # a macro inside a macro, not deeper
+MACROS = frozenset({"all", "exists", "exists_one", "map", "filter"})
+
+_cel_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar("cel_deadline", default=None)
+
+
+class ConditionTooSlow(Exception):  # not a ValueError: celpy would turn that into a value and go on
+    pass
+
+
+class _BoundedEvaluator(Evaluator):
+    """celpy's evaluator, checking the deadline at each step, in macros' sub-evaluations too."""
+
+    def sub_evaluator(self, ast: lark.Tree) -> Evaluator:
+        return _BoundedEvaluator(ast, activation=self.activation)
+
+    def visit_children(self, tree: lark.Tree) -> list[Any]:
+        deadline = _cel_deadline.get()
+        if deadline is not None and time.monotonic() > deadline:
+            raise ConditionTooSlow(f"the condition took longer than {CEL_SECONDS:g} s")
+        return super().visit_children(tree)
+
+
+class _BoundedRunner(celpy.InterpretedRunner):
+    def evaluate(self, context: Any) -> Any:
+        token = _cel_deadline.set(time.monotonic() + CEL_SECONDS)
+        try:
+            return _BoundedEvaluator(ast=self.ast, activation=self.new_activation()).evaluate(context)
+        except ConditionTooSlow as exc:
+            raise ExpressionError(str(exc)) from None
+        finally:
+            _cel_deadline.reset(token)
+
+
+def _macro_depth(tree: lark.Tree) -> int:
+    """How deeply macros nest in a parsed condition."""
+    deepest, stack = 0, [(tree, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if node.data == "member_dot_arg" and any(
+            isinstance(c, lark.Token) and str(c) in MACROS for c in node.children
+        ):  # fmt: skip
+            depth += 1
+            deepest = max(deepest, depth)
+        stack.extend((c, depth) for c in node.children if isinstance(c, lark.Tree))
+    return deepest
+
+
 @lru_cache(maxsize=1024)
 def _compile_cel(source: str):
+    if len(source) > MAX_CONDITION:
+        raise ExpressionError(f"the condition is longer than {MAX_CONDITION:,} characters")
     try:
-        return _cel_env.program(_cel_env.compile(source))
+        ast = _cel_env.compile(source)
     except Exception as exc:  # celpy raises several error types
         raise ExpressionError(f"invalid condition '{source}': {exc}") from exc
+    if _macro_depth(ast) > MAX_MACRO_DEPTH:
+        raise ExpressionError(
+            f"the condition nests macros (all, exists, map, filter…) more than {MAX_MACRO_DEPTH} deep: each level "
+            "multiplies the work; split it into steps"
+        )
+    return _BoundedRunner(_cel_env, ast)
 
 
 def check_condition(source: str) -> None:
-    """Raise ExpressionError if the condition does not compile (used by the validator)."""
+    """Raise ExpressionError if the condition does not compile, or is too long or nests macros too deeply (used by
+    the validator)."""
     _compile_cel(source)
 
 
