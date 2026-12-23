@@ -15,6 +15,7 @@ from starlette.responses import JSONResponse
 
 from agentcanvas.api.deps import get_session
 from agentcanvas.api.urls import api_base
+from agentcanvas.db import rls
 from agentcanvas.errors import DomainError
 from agentcanvas.services import networks, scim
 from agentcanvas.services.scim import ScimError, ScimService
@@ -63,6 +64,7 @@ async def scim_service(request: Request, session: AsyncSession = Depends(get_ses
         raise ScimError(401, "send Authorization: Bearer scim_...")
     org = await scim.organisation_of(session, token.strip())
     networks.check(request, org.id, org.settings, "SCIM")
+    await rls.scope(session, org.id)  # the token is checked: from here the database shows this organisation only
     return ScimService(session, org.id)
 
 

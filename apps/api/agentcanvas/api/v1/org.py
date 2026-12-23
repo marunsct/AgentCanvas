@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note, record_read
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session, members_here, refuse_token
+from agentcanvas.db import rls
 from agentcanvas.db.models import Organization, Project, SpendCapAlert
 from agentcanvas.db.repositories import AuditRepo, MemberRepo, PolicyRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
@@ -316,6 +317,7 @@ async def download_org_export(token: str, request: Request, session: AsyncSessio
     if (owner := found.first()) is not None:
         networks.check(request, owner[0], owner[1], "export link")
     row = await org_export.use_link(session, token)
+    await rls.scope(session, row.org_id)  # the link is used: from here the database shows this organisation only
     entry = AuditLog(
         org_id=row.org_id, actor_id=None, action="download_org_export", target=f"export_id={row.id}",
         detail={"caller": "export link", "size": row.size}, ip=request.client.host if request.client else None,

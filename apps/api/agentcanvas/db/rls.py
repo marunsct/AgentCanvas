@@ -1,4 +1,4 @@
-"""Row-level security on AgentCanvas's own tables (TS26, Matura contract §4 rule 4; doc 18 T5).
+"""Row-level security on AgentCanvas's own tables (TS26, Matura contract §4 rule 4; doc 18 T5; SEC-1).
 
 On Postgres every organisation-owned table has the policy `agentcanvas_tenant` (migration `a3c7e9b1d5f2`): a row is
 visible, and may be written, only when it belongs to the organisation named by the setting `matura.tenant_id`. Tables
@@ -9,24 +9,30 @@ Two settings decide what a connection sees:
 
 | `agentcanvas.all_tenants` | `matura.tenant_id` | rows visible                                                   |
 |---------------------------|--------------------|----------------------------------------------------------------|
-| `on`                      | (any)              | every organisation's: background work, public deployment calls |
+| `on`                      | (any)              | every organisation's: background work, named cross-org reads   |
 | not `on`                  | an organisation id | that organisation's only                                       |
 | not `on`                  | unset or empty     | none (fails closed)                                            |
 
 The API's own connections start with `agentcanvas.all_tenants=on` (a startup option, see `Database`, and the API
-role's own default, see `app_role`, which survives a pooler that drops startup options), so jobs that
-work across organisations (runs handed over, retention, triggers, the public run API) and the `dev` and `oidc` modes
-behave as before. In `matura` mode a signed-in request narrows its database session to the token's organisation for
-every transaction (`scope`), and so does every other session opened while serving it or by work it started
-(`TenantSession`), so a query that forgets its `org_id` filter still returns nothing of another tenant.
+role's own default, see `app_role`, which survives a pooler that drops startup options), so the background jobs
+named in `BACKGROUND_JOBS` see every organisation. Every request narrows its database session to one organisation
+for every transaction (`scope`) as soon as its caller is known, in every sign-in mode: a person signed in through
+`oidc` or `matura`, the `dev` administrator, a personal API token, the SCIM token, a deployment key, a share link
+and a signed webhook. Every other session opened while serving it, or by work it started (`TenantSession`), is
+narrowed too, so a query that forgets its `org_id` filter still returns nothing of another tenant. A read that must
+cross organisations while serving a request names itself with `all_tenants(session, why)`.
+
+The setting keeps the name `matura.tenant_id` (the Matura contract's) whatever the sign-in mode.
 
 Postgres superusers and roles with `BYPASSRLS` skip every policy: connect the API as an ordinary role (the
-migration forces the policies on the tables' owner too). SQLite has no row-level security; there the API's own
-filters are the only isolation, as before.
+migration forces the policies on the tables' owner too; `python -m agentcanvas.doctor` warns about such a role).
+SQLite has no row-level security; there the API's own filters are the only isolation, as before.
 """
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
 
@@ -109,6 +115,25 @@ EXEMPT: dict[str, str] = {
     "membership": "who belongs where; sign-in reads all of a user's memberships",
     "rate_window": "request counters keyed by deployment or webhook, holding no organisation data",
 }
+# work that is no request's and keeps seeing every organisation (its connections stay in all-tenants mode): each
+# finds what is due in any organisation, then acts on one row at a time
+BACKGROUND_JOBS: dict[str, str] = {
+    "cron": "services/triggers.py CronScheduler: schedules that are due, in every organisation",
+    "timers": "services/timers.py TimerJob: Wait steps whose time came or whose event arrived",
+    "handover": "services/redeploy.py HandoverJob: runs left by a server that stopped, and redeploys",
+    "experiments": "services/experiments.py ExperimentJob: experiments left by a server that stopped",
+    "retention": "services/retention.py RetentionJob: what each organisation's retention period has expired",
+    "offboarding": "services/offboarding.py OffboardingJob: organisations whose deletion is due, and old exports",
+    "notifier": "services/notifier.py NotifierJob: approval and digest notices still to send",
+    "digests": "services/digest.py DigestJob: each project's weekly run digest",
+    "crawl": "services/knowledge.py crawl job: knowledge sources due for a refresh",
+    "callbacks": "services/callbacks.py: run callbacks still to deliver",
+    "online": "services/online.py: online evaluation metrics of every deployment",
+    "secrets": "services/secrets.py: each project's secrets, kept in step across servers",
+    "audit_forward": "services/audit_sink.py AuditForwarder: the audit outbox, to its destinations",
+    "matura_feed": "services/matura.py MaturaFeed: Matura's change feed (organisations, members, workspaces)",
+    "startup": "api/main.py lifespan: migrations, seed data, paused runs and A2A replies kept across restarts",
+}
 
 
 def policy_condition(table: str) -> str:
@@ -129,42 +154,78 @@ def connect_options(url: str, connect_args: dict[str, Any] | None = None) -> dic
 
 
 REQUEST_ORG: ContextVar[str | None] = ContextVar("agentcanvas_request_org", default=None)
+TENANT_ORG = "tenant_org"  # session.info: the organisation the session is narrowed to (`scope`)
+WIDENED = "all_tenants"  # session.info: inside `all_tenants`, how deep
 _NARROW = text(f"SELECT set_config('{TENANT}', :org, true), set_config('{ALL_TENANTS}', 'off', true)")
+_WIDEN = text(f"SELECT set_config('{ALL_TENANTS}', 'on', true)")
 
 
 class TenantSession(Session):
-    """The API's sessions. One opened while a Matura request is being served (or by work it started) is narrowed
-    to the request's organisation like the request's own session, not left in all-tenants mode."""
+    """The API's sessions. One opened while a request is being served (or by work it started) is narrowed to the
+    request's organisation like the request's own session, not left in all-tenants mode."""
 
 
 @event.listens_for(TenantSession, "after_begin")
 def _narrow_request_sessions(session: Session, _transaction: Any, connection: Any) -> None:
-    org = REQUEST_ORG.get()
-    if org is None or "matura_org" in session.info or connection.dialect.name != "postgresql":
+    if connection.dialect.name != "postgresql" or session.info.get(WIDENED):
         return
-    connection.execute(_NARROW, {"org": org})
+    org = session.info.get(TENANT_ORG) or REQUEST_ORG.get()  # its own organisation first (`scope`)
+    if org is not None:
+        connection.execute(_NARROW, {"org": org})
+
+
+def _postgres(session: AsyncSession) -> bool:
+    return session.bind is not None and session.bind.dialect.name == "postgresql"
 
 
 async def scope(session: AsyncSession, org_id: str) -> None:
     """Limit `session` to one organisation: now, if a transaction is open, and at the start of every later one.
+    Every other session opened by this task, and by tasks it starts, is limited to it too (`TenantSession`).
 
     `set_config(..., true)` lasts until the transaction ends, so a pooled connection goes back to all-tenants mode
     on its own. No-op outside Postgres.
     """
-    if session.bind is None or session.bind.dialect.name != "postgresql":
+    if not _postgres(session):
         return
     REQUEST_ORG.set(org_id)  # other sessions this request opens are narrowed too (TenantSession)
-    first = "matura_org" not in session.info
-    session.info["matura_org"] = org_id
-    sql = text(f"SELECT set_config('{TENANT}', :org, true), set_config('{ALL_TENANTS}', 'off', true)")
-    if first:
+    if not isinstance(session.sync_session, TenantSession) and TENANT_ORG not in session.info:
+        event.listen(session.sync_session, "after_begin", _narrow_request_sessions)  # a session made elsewhere
+    session.info[TENANT_ORG] = org_id
+    if session.in_transaction() and not session.info.get(WIDENED):
+        await session.execute(_NARROW, {"org": org_id})
 
-        @event.listens_for(session.sync_session, "after_begin")
-        def _narrow(_session: Any, _transaction: Any, connection: Any) -> None:
-            connection.execute(sql, {"org": session.info["matura_org"]})
 
-    if session.in_transaction():
-        await session.execute(sql, {"org": org_id})
+def scoped_to(session: AsyncSession) -> str | None:
+    """The organisation `session` is narrowed to, if any."""
+    return session.info.get(TENANT_ORG)
+
+
+@asynccontextmanager
+async def all_tenants(session: AsyncSession, why: str) -> AsyncIterator[None]:
+    """A read that must see more than the request's organisation, named: inside the block `session`, and every
+    session this task opens, see every organisation; afterwards the request's own narrowing is back.
+
+    Use it only for a read that has its own check of who may see what it finds (a person's memberships in other
+    organisations, say), and say why in `why`, as `BACKGROUND_JOBS` does for work that is no request's.
+    """
+    del why  # documentation at the call site; searchable with `all_tenants(`
+    request_org = REQUEST_ORG.set(None)
+    depth = session.info.get(WIDENED, 0)
+    session.info[WIDENED] = depth + 1
+    try:
+        if _postgres(session) and session.in_transaction() and depth == 0:
+            await session.execute(_WIDEN)
+        yield
+    finally:
+        REQUEST_ORG.reset(request_org)
+        if depth:
+            session.info[WIDENED] = depth
+        else:
+            session.info.pop(WIDENED, None)
+    # after a failure the transaction is rolled back, and the next one is narrowed when it begins
+    org = session.info.get(TENANT_ORG)
+    if not depth and org is not None and _postgres(session) and session.in_transaction():
+        await session.execute(_NARROW, {"org": org})
 
 
 async def sees_no_rows(engine: Any) -> bool:
