@@ -10,6 +10,13 @@ import type { IRNode } from "../ir/model";
 import { ENGINE_TYPES, type Fit, portability } from "../ir/portability";
 import { useEditor } from "./store";
 
+/** Who runs the steps between the agents (2026-12-23 review, A5): the framework's own graph or flow, or AgentCanvas's
+ * flow engine around the framework's native agents, which an export ships inside the project. */
+const ORCHESTRATION = [
+  ["framework", "The framework runs the whole flow"],
+  ["agentcanvas", "Native agents, AgentCanvas's flow engine"],
+] as const;
+
 /** The workflow's framework, in the workflow settings (click empty canvas). */
 export function FrameworkPicker() {
   const framework = useEditor((s) => s.wf?.framework ?? "langchain");
@@ -22,7 +29,14 @@ export function FrameworkPicker() {
       <select aria-label="framework" value={framework}
         onChange={(e) => dispatch([{ op: "UpdateMeta", framework: e.target.value }])}>
         {!current && <option value={framework}>{framework} (not installed)</option>}
-        {frameworks.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+        {ORCHESTRATION.map(([kind, label]) => {
+          const these = frameworks.filter((f) => (f.orchestration ?? "framework") === kind);
+          return these.length > 0 && (
+            <optgroup key={kind} label={label}>
+              {these.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </optgroup>
+          );
+        })}
       </select>
       {current?.description && <small className="muted">{current.description}</small>}
       {current && current.ready === false && (

@@ -244,3 +244,17 @@ async def test_echo_keeps_a_pause_when_its_continuation_fails(two):
         r = await two.post("/v1/threads/th_ep/resume", json={"value": {"approved": True}})
         last = events(r.text)[-1]
         assert last["type"] == "RUN_ERROR" and "nothing to resume" not in last["message"], last
+
+
+def test_the_picker_says_which_frameworks_run_on_agentcanvass_flow_engine():
+    """A5: the seven flow frameworks are native agents with AgentCanvas's own flow engine between them (it ships in
+    their exports); the manifests and the framework picker say so."""
+    from agentcanvas.adapters import framework_adapter
+    from agentcanvas.adapters.flowadapter import FlowAdapter
+    from agentcanvas.registry import adapters
+
+    ours = {m.id for m in adapters.installed() if m.orchestration == "agentcanvas"}
+    engine = {m.id for m in adapters.installed() if isinstance(framework_adapter(m.id), FlowAdapter)}
+    assert ours == engine | {"openai_agents"} and len(ours) == 7  # the SDK's flow is AgentCanvas's runtime too
+    for m in adapters.installed():
+        assert m.description.startswith("Native") == (m.id in ours), m.id

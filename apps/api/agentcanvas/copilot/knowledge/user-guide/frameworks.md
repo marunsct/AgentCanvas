@@ -22,6 +22,11 @@ for. A server offers ten:
 - **Mastra**, a TypeScript framework, turns the workflow into a TypeScript flow with Mastra agents that runs on
   Node.js and exports as a TypeScript project. See [Run a workflow on Mastra](#run-a-workflow-on-mastra).
 
+LangGraph, CrewAI and Google ADK run the whole flow themselves. The other seven (the OpenAI Agents SDK, Pydantic
+AI, Agno, the Microsoft Agent Framework, Strands, LlamaIndex and Mastra) use the framework's own native agents for
+the AI blocks, and AgentCanvas's own flow engine runs the steps between them, here and in their exports (it ships
+inside the exported project). The Framework list groups them that way.
+
 The editor shows which of them a workflow could move to.
 
 ## Pick the workflow's framework

@@ -6944,6 +6944,15 @@
             "title": "Notes",
             "type": "object"
           },
+          "orchestration": {
+            "default": "framework",
+            "enum": [
+              "framework",
+              "agentcanvas"
+            ],
+            "title": "Orchestration",
+            "type": "string"
+          },
           "ready": {
             "default": true,
             "description": "its runtime is set up here, so its workflows run (else see `setup`)",

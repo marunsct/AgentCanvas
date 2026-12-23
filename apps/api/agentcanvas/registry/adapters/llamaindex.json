@@ -4,7 +4,8 @@
   "framework": "llama-index-core 0.14.25",
   "version": "0.1.0",
   "tier": "T2",
-  "description": "The workflow becomes a LlamaIndex flow: an async function for each block, LlamaIndex FunctionAgents (OpenAILike LLM, tools, output_cls for typed answers) for the AI blocks, and a FLOW that AgentCanvas's flow engine runs as the canvas draws it. Any catalog model works, and tool calls can wait for a person's approval (the agent workflow's InputRequiredEvent and HumanResponseEvent). Runs need LlamaIndex installed on the server (`make framework FW=llamaindex`); designing and exporting do not. No saved history, state editing or breakpoints; a paused run lives in memory.",
+  "orchestration": "agentcanvas",
+  "description": "Native LlamaIndex agents; AgentCanvas's own flow engine runs the steps between them, here and in exports (it ships inside the exported project). The workflow becomes a LlamaIndex flow: an async function for each block, LlamaIndex FunctionAgents (OpenAILike LLM, tools, output_cls for typed answers) for the AI blocks, and a FLOW that AgentCanvas's flow engine runs as the canvas draws it. Any catalog model works, and tool calls can wait for a person's approval (the agent workflow's InputRequiredEvent and HumanResponseEvent). Runs need LlamaIndex installed on the server (`make framework FW=llamaindex`); designing and exporting do not. No saved history, state editing or breakpoints; a paused run lives in memory.",
   "languages": [
     "python"
   ],

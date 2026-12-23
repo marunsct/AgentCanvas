@@ -48,6 +48,10 @@ class AdapterManifest(BaseModel):
     framework: str  # the framework package(s) it drives
     version: str
     tier: Literal["T1", "T2", "T3", "community"]
+    # who runs the steps between the agents: the framework's own graph or flow ("framework": LangGraph, CrewAI,
+    # Google ADK), or AgentCanvas's flow engine around the framework's native agents ("agentcanvas"), which an export
+    # ships inside the project
+    orchestration: Literal["framework", "agentcanvas"] = "framework"
     description: str = ""
     languages: list[str] = Field(default_factory=lambda: ["python"])
     abilities: list[Ability] = Field(default_factory=list)

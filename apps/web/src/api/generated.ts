@@ -1686,6 +1686,7 @@ export type Framework4 = string;
 export type Id44 = string;
 export type Label14 = string;
 export type Languages = string[];
+export type Orchestration = "framework" | "agentcanvas";
 /**
  * its runtime is set up here, so its workflows run (else see `setup`)
  */
@@ -7582,6 +7583,7 @@ export interface FrameworkOut {
   languages?: Languages;
   nodes?: Nodes2;
   notes?: Notes2;
+  orchestration?: Orchestration;
   ready?: Ready;
   setup?: Setup;
   tier: Tier;
