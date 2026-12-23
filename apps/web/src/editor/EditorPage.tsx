@@ -11,6 +11,7 @@ import { stopCopilotStream, useCopilot } from "../copilot/copilot";
 import { Inspector } from "../inspector/Inspector";
 import { ProblemsPanel } from "../problems/ProblemsPanel";
 import { TestsPanel } from "../release/TestsPanel";
+import { PublishDrawer } from "../release/PublishDrawer";
 import { VersionsPanel } from "../release/VersionsPanel";
 import { ExplainView } from "../run/ExplainView";
 import { RunPanel } from "../run/RunPanel";
@@ -81,6 +82,7 @@ export function EditorPage() {
   const setDock = useUi((s) => s.setDock);
   const blast = useUi((s) => s.blast);
   const simple = useUi((s) => s.simple);
+  const publishOpen = useUi((s) => s.publish !== null);
 /* oxlint-disable react-hooks/exhaustive-deps -- only switching to simple mode moves the open tab and dock */
   useEffect(() => {  // Simple mode hides some panels: leave them for one it shows
     if (!simple) return;
@@ -94,7 +96,7 @@ export function EditorPage() {
   const copilotRequest = useCopilot((s) => s.request);
   useEffect(() => { if (copilotRequest) setTab("copilot"); }, [copilotRequest]);
 
-  useEffect(() => () => { stopStreaming(); stopCopilotStream(); }, []); // leaving the editor: stop reading streams
+  useEffect(() => () => { stopStreaming(); stopCopilotStream(); useUi.getState().setPublish(null); }, []); // leaving the editor: stop reading streams
   usePresenceChannel(id); // G-4: tell the others this workflow is open here, and hear who else has it
 
 /* oxlint-disable react-hooks/exhaustive-deps -- runs when the workflow id changes, not on every search-param change */
@@ -106,6 +108,7 @@ export function EditorPage() {
     stopCopilotStream();
     useEditor.getState().reset();
     useUi.getState().setDiff(null); // the last workflow's version comparison coloured this one's nodes
+    useUi.getState().setPublish(null); // its Publish drawer held the last workflow's key and checklist
     useRun.getState().setThread(null);
     useRun.setState({ runId: null, running: false });
     useCopilot.setState({ workflowId: null, conversation: null, ghost: null, error: null, busy: false, live: null });
@@ -184,10 +187,13 @@ export function EditorPage() {
         <MoreMenu wfId={wf.id} blast={blast} simple={simple} />
         <HistoryButtons canBuild={canBuild} />
         <button type="button" onClick={() => useUi.getState().setHelp(!useUi.getState().help)} data-testid="help-button"
-          title="A short guide for beginners: what the blocks, dots and arrows mean">❓ Help</button>
+          aria-label="Help" title="Help: a short guide for beginners (what the blocks, dots and arrows mean)">❓</button>
         <button type="button" onClick={() => setTab("copilot")} data-testid="copilot-button"
           title="Chat with the AI Copilot: describe a workflow, ask questions, get changes to review">✦ Copilot</button>
         <button type="button" className="primary" onClick={() => setTab("run")}>▶ Test</button>
+        <button type="button" className="primary publish-button" data-testid="publish-button" aria-haspopup="dialog"
+          aria-expanded={publishOpen} onClick={() => useUi.getState().setPublish(publishOpen ? null : "api")}
+          title="Publish behind an API, share as a chat page or widget, add triggers and schedules, export">Publish</button>
         <PersonMenu />
       </header>
       <NewerVersionNotice />
@@ -234,6 +240,7 @@ export function EditorPage() {
       <CommandPalette onRun={() => setTab("run")} onCopilot={() => setTab("copilot")} />
       <Tutor />
       <HelpDrawer />
+      <PublishDrawer />
     </div>
   );
 }

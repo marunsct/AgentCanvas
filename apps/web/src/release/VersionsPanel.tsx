@@ -1,4 +1,5 @@
-/** Versions (M6-T1): save the draft as a version, compare a version with the draft on the canvas, restore it. */
+/** Versions (M6-T1): save the draft as a version, compare a version with the draft on the canvas, restore it.
+ * Publishing, sharing, triggers and exports are the Publish drawer's (PublishDrawer.tsx). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
@@ -7,10 +8,6 @@ import { can } from "../api/session";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
 import { ContractSection } from "./ContractSection";
-import { AgentSpecExport } from "./AgentSpec";
-import { ExportSection } from "./ExportSection";
-import { PublishSection } from "./PublishSection";
-import { TriggersSection } from "./TriggersSection";
 import { QueryStatus } from "../ui/QueryStatus";
 import { confirmDialog } from "../ui/dialog";
 
@@ -60,8 +57,10 @@ export function VersionsPanel() {
         <button type="submit" className="primary" disabled={save.isPending}>Save version</button>
       </form>}
       {save.error && <p className="error-text small">{(save.error as Error).message}</p>}
-      <ExportSection wfId={wf.id} versions={versions.data ?? []} />
-      <AgentSpecExport wfId={wf.id} name={wf.name} />
+      <p className="muted small">
+        Publishing, share links, triggers and exports are under{" "}
+        <button type="button" className="link small" data-testid="versions-open-publish" onClick={() => useUi.getState().setPublish("api")}>Publish</button>.
+      </p>
       {downloadError && <p className="error-text small" role="alert">{downloadError}</p>}
       {diff && uiDiff && ( // cleared on the canvas: the summary goes too
         <div className="diff-box" data-testid="diff-summary">
@@ -100,8 +99,6 @@ export function VersionsPanel() {
       </ul>
       {versions.data?.length === 0 && <p className="muted">No versions yet. A version freezes the workflow and its workspace code.</p>}
       <ContractSection wfId={wf.id} against={uiDiff?.against ?? null} />
-      <PublishSection wfId={wf.id} />
-      <TriggersSection wfId={wf.id} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test } from "./fixtures";
+import { expect, openPublish, test } from "./fixtures";
 
 // Sprint 23: a published deployment is usable by a non-developer from a link (a chat page), and on any website
 // through the chat widget.
@@ -19,9 +19,10 @@ test("publish, share as a chat page, chat as a signed-out visitor, embed the wid
   };
   await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } });
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page);
   await page.getByRole("button", { name: "Publish to prod" }).click();
   await expect(page.getByTestId("deployment-prod")).toContainText("v1.0.0");
+  await openPublish(page, "Share & embed");
 
   // the builder turns sharing on and words the page
   const box = page.getByTestId("share-prod");

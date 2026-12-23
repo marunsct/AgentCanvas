@@ -1,4 +1,4 @@
-import { answerDialog, expect, test } from "./fixtures";
+import { answerDialog, expect, openPublish, test } from "./fixtures";
 
 // Sprint 8 (M6-T1, M6-T9): save a run as a test case, version the workflow, break it, see red + the diff.
 
@@ -52,7 +52,7 @@ test("export the draft for Kubernetes, seeing what it needs first", async ({ pag
   const api = page.request;
   const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name: `Export ${Date.now()}` } })).json();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page, "Export");
   await page.getByTestId("export-open").click();
   await page.getByLabel("Where it will run").selectOption("kubernetes");
   await expect(page.getByTestId("export-needs")).toContainText("kubectl");
@@ -62,7 +62,7 @@ test("export the draft for Kubernetes, seeing what it needs first", async ({ pag
   expect((await download).suggestedFilename()).toMatch(/\.zip$/);
 });
 
-test("publish from the Versions tab, then call the endpoint with the key", async ({ page }) => {
+test("publish from the Publish drawer, then call the endpoint with the key", async ({ page }) => {
   const api = page.request;
   const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name: `Publish ${Date.now()}` } })).json();
   const ir = {
@@ -75,7 +75,7 @@ test("publish from the Versions tab, then call the endpoint with the key", async
   };
   await api.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } });
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page);
   await page.getByRole("button", { name: "Publish to prod" }).click();
   await expect(page.getByTestId("publish-checklist")).toContainText("no test cases");
   await expect(page.getByTestId("deployment-prod")).toContainText("v1.0.0");
@@ -101,7 +101,7 @@ test("add a webhook and a cron trigger", async ({ page }) => {
   const api = page.request;
   const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name: `Triggers ${Date.now()}` } })).json();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page, "Triggers & schedules");
   await page.getByRole("button", { name: "+ Webhook" }).click();
   await expect(page.getByTestId("webhook-secret")).toContainText("whsec_");
   await page.getByLabel("cron schedule").fill("*/5 * * * *");

@@ -19,7 +19,6 @@ vi.mock("../api/client", () => ({
 }));
 vi.mock("../api/session", () => ({ can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, ME: { role: "builder" } }));
 vi.mock("./ConnectSection", () => ({ ConnectSection: () => null }));
-vi.mock("./ShareSection", () => ({ ShareSection: () => null }));
 vi.mock("./DeploymentOAuth", () => ({ DeploymentOAuth: () => null }));
 vi.mock("./SystemRecordSection", () => ({ SystemRecordSection: () => null }));
 const answer = vi.fn(async () => true);

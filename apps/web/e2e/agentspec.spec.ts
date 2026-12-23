@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "./fixtures";
+import { expect, openPublish, test } from "./fixtures";
 
 // S16: Open Agent Spec in and out, and the framework badge on agents from elsewhere.
 
@@ -22,7 +22,7 @@ test("download a workflow as Agent Spec; the file imports back exactly", async (
     data: { name: `Spec ${Date.now()}`, template: "classify_and_route" },
   })).json();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page, "Export");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: /Agent Spec file/ }).click();
   const file = await download;

@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, openPublish, test } from "./fixtures";
 
 // Sprint 22: export a whole workflow to another framework through Agent Spec (preview), seeing the gaps first.
 
@@ -8,7 +8,7 @@ test("pick another framework in the export, read what does not carry over, downl
     data: { name: `Bridge ${Date.now()}`, template: "classify_and_route" },
   })).json();
   await page.goto(`/workflows/${wf.id}`);
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page, "Export");
   await page.getByTestId("export-open").click();
 
   await page.locator("#export-framework").selectOption("wayflow");

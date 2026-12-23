@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "./fixtures";
+import { expect, openPublish, test } from "./fixtures";
 
 // Sprint 31: onboarding and switching. A Langflow export opens and runs on the canvas; n8n imports list what did not
 // carry over; the playground turns a chat into a workflow; Simple mode hides advanced blocks; Push to GitHub explains
@@ -66,7 +66,8 @@ test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a t
   await expect(page.getByTestId("palette-core.subgraph")).toHaveCount(0);
   await expect(page.getByTestId("palette-core.llm")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Tests" })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Versions" })).toBeVisible(); // it hides blocks, not publishing
+  await expect(page.getByRole("tab", { name: "Versions" })).toBeVisible(); // it hides blocks, not versions
+  await expect(page.getByTestId("publish-button")).toBeVisible(); // nor publishing
   await expect(page.getByTestId("evaluation-link")).toBeVisible();
   await page.getByTestId("more-menu").click();
   await expect(page.getByTestId("workspace-link")).toBeVisible();
@@ -78,7 +79,7 @@ test("Simple mode shows the beginner blocks and panels; Push to GitHub needs a t
   await page.getByTestId("full-toggle").click();
   await expect(page.getByTestId("palette-core.subgraph")).toBeVisible();
 
-  await page.getByRole("tab", { name: "Versions" }).click();
+  await openPublish(page, "Export");
   await page.getByTestId("export-open").click();
   await page.getByTestId("github-push").locator("summary").click();
   await page.locator("#gh-repo").fill("acme/agents");
