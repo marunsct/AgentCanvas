@@ -188,12 +188,17 @@ def map_input(mapping: dict[str, str] | None, body: Any) -> dict[str, Any]:
 
 
 def person_connectors(draft_ir: dict[str, Any] | None) -> list[str]:
-    """Names of the app connectors that sign in as the person who started the run (`oauth.identity: starter`)."""
+    """Names of the app connectors that sign in as the person who started the run (`oauth.identity: starter`), and
+    of the business app blocks and steps that act as them (`identity: starter`, their default)."""
     names = []
     for res in (draft_ir or {}).get("resources") or []:
         oauth = (res.get("config") or {}).get("oauth") if res.get("type") == "mcp.server" else None
         if isinstance(oauth, dict) and oauth.get("identity", "starter") == "starter":
             names.append(str(res.get("name") or res.get("id")))
+    for el in [*((draft_ir or {}).get("resources") or []), *((draft_ir or {}).get("nodes") or [])]:
+        if el.get("type") in ("connector.app", "connector.action") and not el.get("disabled"):
+            if (el.get("config") or {}).get("identity", "starter") == "starter":
+                names.append(str(el.get("name") or el.get("id")))
     return names
 
 

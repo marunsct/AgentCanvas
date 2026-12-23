@@ -731,6 +731,8 @@ class Resources:
             calls = ReplayQueue(self._replays[name])  # a fresh queue per graph build
             if type_ == "mcp.server":  # never contacts the server
                 found: Any = replay_stubs(name, calls)
+            elif type_ == "connector.app":  # each action's tool answers from the recordings
+                found = [replay_tool(t, name, calls) for t in self._tool(name, config, type_)]
             else:
                 found = replay_tool(as_tool(self._tool(name, config, type_)), name, calls)
         else:
@@ -742,7 +744,8 @@ class Resources:
         if self.dry_run is None or name in self._replays:  # a replay never runs the real tool: keep its recorded output
             return found
         if isinstance(found, list):  # MCP: also the live `destructive_hint`, in case "Browse tools" is stale or unused
-            return [dry_run_tool(t) if t.name in self.dry_run or mcp_tool_info(t)["destructive"] else t for t in found]
+            return [dry_run_tool(t) if t.name in self.dry_run or mcp_tool_info(t)["destructive"]
+                    or (t.metadata or {}).get("ac_effect") == "write" else t for t in found]  # fmt: skip
         return dry_run_tool(found) if name in self.dry_run or getattr(found, "name", None) in self.dry_run else found
 
     def pinned(self) -> Resources:
@@ -784,6 +787,8 @@ class Resources:
             return self._mcp[key]
         if name in self._overrides:
             return self._overrides[name]
+        if type_ == "connector.app":
+            return connector_tools(name=name, config=config)
         if type_ == "tool.http":
             if self.public_only:
                 config = {**config, "allow_private_network": False}
@@ -1337,6 +1342,75 @@ def http_tool(
         coroutine=call,
         handle_tool_error=True,
     )
+
+
+# ---------------------------------------------------- tools: business connectors ----
+# (the connector framework lives on the server: imported when a block is built, never by an exported project, whose
+# export turns these blocks into web API tools first)
+def connector_tools(*, name: str, config: dict[str, Any]) -> list[BaseTool]:
+    """A `connector.app` block's actions as tools, one per action (`<block>_<action>`). A failure (no connection,
+    the app refused) comes back to the model as a tool error, as for web API tools."""
+    from agentcanvas.connectors import blocks
+
+    manifest = blocks.manifest_of(config.get("connector"))
+    if manifest is None:
+        raise RuntimeError(f"'{name}': this server has no business app '{config.get('connector')}'")
+
+    def make(spec: Any) -> BaseTool:
+        async def call(**args: Any) -> str:
+            try:
+                result = await blocks.run_action(spec.connector, spec.action, args, spec.identity)
+            except ToolException:
+                raise
+            except Exception as exc:
+                raise ToolException(f"{manifest.title} ({spec.action}): {exc}") from exc
+            return blocks.result_text(result)
+
+        return StructuredTool(
+            name=spec.name, description=spec.description, args_schema=spec.schema, coroutine=call,
+            handle_tool_error=True, metadata={"ac_connector": spec.connector, "ac_effect": spec.effect},
+        )  # fmt: skip
+
+    return [make(s) for s in blocks.tool_specs(name, config, manifest)]
+
+
+def connector_action_node(
+    *, node_id: str, name: str, connector: str, action: str, arguments: dict[str, str] | None = None,
+    identity: str = "starter", output: str | None = None, approve: bool = False,
+) -> Callable:  # fmt: skip
+    """One action of a business app as a step: its fields rendered from the state, an optional approval card first,
+    and the app's answer (an object) saved in `output`."""
+    from agentcanvas.connectors import blocks
+
+    manifest = blocks.manifest_of(connector)
+    act = manifest.action(action) if manifest else None
+    templates = {k: v for k, v in (arguments or {}).items() if isinstance(v, str)}
+
+    async def run(state: Any) -> dict:
+        if manifest is None or act is None:
+            raise RuntimeError(f"'{name}': this server has no business app action '{connector}.{action}'")
+        args = blocks.coerce(act.input_schema, {k: render_template(v, state) for k, v in templates.items()})
+        if approve:
+            card = {"app": manifest.title, "action": act.title, "effect": act.effect, "fields": args}
+            decision = interrupt({"kind": "approval", "canvas_node_id": node_id, "value": card})
+            if isinstance(decision, dict):
+                decision = decision.get("approved")
+            if not (decision.strip().lower() in YES_WORDS if isinstance(decision, str) else bool(decision)):
+                return {}  # rejected: the step is skipped
+        try:
+            result = await blocks.run_action(connector, action, args, identity)
+        except Exception as exc:
+            raise RuntimeError(f"'{name}': {manifest.title} ({act.title}) failed: {exc}") from exc
+        if not output:
+            return {}
+        if output == "messages":
+            from langchain_core.messages import AIMessage
+
+            return {"messages": [AIMessage(content=blocks.result_text(result), name=name)]}
+        return {output: result}
+
+    run.__name__ = name
+    return run
 
 
 # ------------------------------------------------------------- middleware ----
