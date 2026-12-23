@@ -12,6 +12,7 @@ export function uiSchemaFromFormats(schema: Schema): Schema {
   if (fmt === "json_schema") return { "ui:field": "json_schema" };
   if (fmt === "subgraph") return { "ui:field": "subgraph" };
   if (fmt === "secret_ref") return { "ui:field": "secret_ref" };
+  if (fmt === "connector_actions" || fmt === "connector_args") return { "ui:field": fmt }; // business app blocks
   const props = schema.properties as Record<string, Schema> | undefined;
   if (props) for (const [k, sub] of Object.entries(props)) {
     const child = uiSchemaFromFormats(sub);
@@ -30,8 +31,8 @@ export function uiSchemaFromFormats(schema: Schema): Schema {
   return ui;
 }
 
-export const WIDGET_FORMATS = new Set(["prompt", "template", "channel", "cel", "model", "import_path", "regex", "url_template", "knowledge_base", "member_email", "wait_duration", "wait_time"]);
-export const CUSTOM_FORMATS = [...WIDGET_FORMATS, "json_schema", "subgraph", "secret_ref"];
+export const WIDGET_FORMATS = new Set(["prompt", "template", "channel", "cel", "model", "import_path", "regex", "url_template", "knowledge_base", "member_email", "wait_duration", "wait_time", "connector", "connector_action"]);
+export const CUSTOM_FORMATS = [...WIDGET_FORMATS, "json_schema", "subgraph", "secret_ref", "connector_actions", "connector_args"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 

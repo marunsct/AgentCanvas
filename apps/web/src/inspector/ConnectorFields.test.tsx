@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { NodeManifest } from "../api/types";
+import nodeTypes from "../../../../packages/ir-schema/node-types.json";
+import { triage } from "../test/fixtures";
+
+const slack = {
+  id: "slack", title: "Slack", auth: "oauth2", org: { enabled: true, params: {}, has_client: true },
+  connection: { you: "active", service: null },
+  actions: [{ name: "list_channels", title: "List channels", effect: "read" }, { name: "post_message", title: "Post a message", effect: "write" }],
+  action_details: [
+    { name: "list_channels", title: "List channels", effect: "read", input_schema: { type: "object", properties: {} } },
+    { name: "post_message", title: "Post a message", effect: "write", description: "Posts it.", input_schema: {
+      type: "object", required: ["channel", "text"],
+      properties: { thread_ts: { type: "string", title: "Thread" }, channel: { type: "string", title: "Channel" }, text: { type: "string", title: "Text" } },
+    } },
+  ],
+};
+vi.mock("../api/session", () => ({ can: () => true, useCanOrg: () => false, ME: { role: "builder" } }));
+vi.mock("../api/client", () => ({
+  ApiError: class extends Error {},
+  apiFetch: vi.fn(async (path: string) => {
+    if (path === "/connectors") return { enabled: true, connectors: [slack, { ...slack, id: "github", title: "GitHub", org: { enabled: false } }] };
+    if (path === "/connectors/slack") return slack;
+    if (path === "/connectors/slack/test") return { ok: true, detail: "signed in as alice" };
+    return new Promise(() => undefined);
+  }),
+}));
+
+const { useEditor } = await import("../editor/store");
+const { ConfigForm } = await import("./ConfigForm");
+const { BusinessAppPanel } = await import("./ConnectorFields");
+const manifest = (type: string) => nodeTypes.find((t) => t.type === type) as unknown as NodeManifest;
+const wrap = (ui: React.ReactNode) => (
+  <MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider></MemoryRouter>
+);
+const lastPatch = (dispatch: ReturnType<typeof vi.fn>) => dispatch.mock.calls.at(-1)![0][0].patch.config;
+
+afterEach(cleanup);
+
+describe("business app blocks in the Inspector (COMP-3)", () => {
+  it("picks the app, the action and fills in its fields from lists", async () => {
+    const dispatch = vi.fn();
+    useEditor.setState({ wf: triage(), dispatch });
+    const step = { id: "s", type: "connector.action", name: "post", config: { connector: "slack", action: "post_message", arguments: { channel: "C1" } } } as never;
+    render(wrap(<ConfigForm element={step} manifest={manifest("connector.action")} isResource={false} />));
+    expect(await screen.findByRole("option", { name: "GitHub (not switched on)" })).toBeTruthy();
+    expect(await screen.findByRole("option", { name: "Post a message (changes something)" })).toBeTruthy();
+    expect(screen.getByText("Posts it.")).toBeTruthy();
+    const labels = [...document.querySelectorAll(".connector-args label")].map((l) => [...l.childNodes].slice(0, 2).map((n) => n.textContent).join(""));
+    expect(labels).toEqual(["Channel *", "Text *", "Thread"]); // required fields first
+    const text = screen.getByLabelText("Text *");
+    await act(async () => { fireEvent.focus(text); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "ticket" })); }); // insert a data field
+    expect(lastPatch(dispatch)).toMatchObject({ arguments: { text: "{{ state.ticket }}" } });
+    await act(async () => { fireEvent.change(screen.getByLabelText("Channel *"), { target: { value: "" } }); });
+    expect(lastPatch(dispatch)).toMatchObject({ arguments: { channel: null } });
+  });
+
+  it("ticks the actions an agent may take; none ticked means all", async () => {
+    const dispatch = vi.fn();
+    useEditor.setState({ wf: triage(), dispatch });
+    const app = { id: "r", type: "connector.app", name: "slack", config: { connector: "slack" } } as never;
+    render(wrap(<ConfigForm element={app} manifest={manifest("connector.app")} isResource />));
+    expect(await screen.findByText("None ticked: the agent may take every action.")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: /Post a message/ })); });
+    expect(dispatch.mock.calls.at(-1)![0][0]).toMatchObject({ op: "UpdateResource", patch: { config: { actions: ["post_message"] } } });
+  });
+
+  it("shows the connection the block uses and tests it", async () => {
+    render(wrap(<BusinessAppPanel element={{ id: "r", type: "connector.app", name: "slack", config: { connector: "slack" } } as never} />));
+    expect((await screen.findByTestId("business-app-connection")).textContent).toContain("connected your account at Slack");
+    fireEvent.click(screen.getByRole("button", { name: "Test the connection" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Works: signed in as alice");
+  });
+
+  it("says a builder cannot connect the service account", async () => {
+    render(wrap(<BusinessAppPanel element={{ id: "r", type: "connector.app", name: "slack", config: { connector: "slack", identity: "service" } } as never} />));
+    expect((await screen.findByTestId("business-app-connection")).textContent).toContain("An admin connects the service account.");
+    expect(screen.queryByRole("button", { name: /Connect/ })).toBeNull();
+  });
+});

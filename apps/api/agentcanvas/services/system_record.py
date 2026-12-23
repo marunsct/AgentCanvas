@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.connectors import blocks
 from agentcanvas.db.models import (
     AppUser,
     AuditLog,
@@ -77,7 +78,8 @@ HISTORY_ACTIONS = ("publish", "promote", "rollback", "unpublish", "update_system
 GUARDRAIL_ADDONS = ("mw.pii", "mw.rubric", "mw.model_call_limit", "mw.tool_call_limit")
 APPROVAL_STEPS = ("core.approval", "core.human_input")
 REMOTE_AGENTS = ("agent.a2a", "agent.mcp")
-TOOLS = ("mcp.server", "tool.http", "tool.python", "tool.memory")
+TOOLS = ("mcp.server", "tool.http", "tool.python", "tool.memory", "connector.app")
+APP_STEPS = ("connector.action",)  # business app steps: a tool the flow calls itself
 LOCAL_PROCESS = "a local process"  # an app connector started on the server (stdio)
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -434,12 +436,26 @@ def tools_of(wf: Workflow, dep: Deployment, registry: Registry) -> list[ToolInfo
             info.drift = drift.get(r.name) if isinstance(drift.get(r.name), dict) else None
         elif r.type == "tool.http":
             info.address = host(r.config.get("url"))
+        elif r.type == "connector.app":  # a business app: its hosts, and the actions it may take (by name)
+            _business_app(info, r.config, [s.action for s in blocks.tool_specs(name, r.config)])
         out.append(info)
     for name, n in nodes:
+        if n.type in APP_STEPS:
+            info = ToolInfo(name=name, type=n.type, label=_label(registry, n.type))
+            _business_app(info, n.config, [str(n.config.get("action") or "")])
+            out.append(info)
         if n.type in REMOTE_AGENTS:
             address = host(n.config.get("url")) if n.type == "agent.a2a" else None
             out.append(ToolInfo(name=name, type=n.type, label=_label(registry, n.type), address=address))
     return out
+
+
+def _business_app(info: ToolInfo, config: dict[str, Any], actions: list[str]) -> None:
+    m = blocks.manifest_of(config.get("connector"))
+    hosts = sorted(h.removeprefix("*.") for h in m.allowed_hosts) if m else []
+    info.address = ", ".join(hosts) or str(config.get("connector") or "")
+    info.pinned = [PinnedTool(name=a, fingerprint=None) for a in actions if a]
+    info.pinning = "names only" if info.pinned else "not pinned"
 
 
 def guardrails_of(wf: Workflow, registry: Registry) -> list[Guardrail]:
@@ -484,10 +500,13 @@ def approvals_of(wf: Workflow, registry: Registry) -> list[Approval]:
         if n.type in APPROVAL_STEPS:
             what = "approves before the flow goes on" if n.type == "core.approval" else "answers a question"
             out.append(Approval(step=name, label=label, what=what, deciders=_deciders(n.config.get("approvers"))))
-        elif tools := [str(t) for t in n.config.get("approve_tools") or []]:
+        elif tools := blocks.approvals(  # the agent's own list, and the business app actions that ask by default
+            [str(t) for t in n.config.get("approve_tools") or []],
+            [(r.type, r.name, r.config) for r in wf.wired_into(n.id, "tools")],
+        ):
             out.append(Approval(step=name, label=label, what=f"approves the tools {', '.join(tools)} before they run",
                                 deciders=_deciders(n.config.get("approvers"))))  # fmt: skip
-        elif n.type in REMOTE_AGENTS and n.config.get("approve"):
+        elif (n.type in REMOTE_AGENTS or n.type in APP_STEPS) and n.config.get("approve"):
             out.append(Approval(step=name, label=label, what="approves what is sent before it runs",
                                 deciders=_deciders(n.config.get("approvers"))))  # fmt: skip
     return out
@@ -758,7 +777,8 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
         info = registry.provider(provider)
         recipients.setdefault(("judge model", j), Recipient(name=info.label if info else provider, kind="judge model",
                                                             detail=j, local=bool(info and info.local)))  # fmt: skip
-    kinds = {"mcp.server": "app connector", "tool.http": "web API", "agent.a2a": "remote agent"}
+    kinds = {"mcp.server": "app connector", "tool.http": "web API", "agent.a2a": "remote agent",
+             "connector.app": "app connector", "connector.action": "app connector"}  # fmt: skip
     for t in tools:
         kind = kinds.get(t.type)
         if kind is not None and t.address and t.address != LOCAL_PROCESS:

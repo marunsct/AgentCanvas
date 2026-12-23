@@ -263,7 +263,10 @@ class LangChainAdapter:
         target: str = "local",
     ) -> tuple[str, bytes]:
         from agentcanvas.adapters.langchain.packager import package
+        from agentcanvas.connectors import lower as lowering
 
+        if lowering.has_blocks(wf):  # business app blocks as web API tools (the API lowers with the org's settings)
+            wf = lowering.lower(wf)
         source = generate(wf, registry=registry)
         return package(wf, source, workspace=workspace, test_cases=test_cases, version=version, target=target)
 

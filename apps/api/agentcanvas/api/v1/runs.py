@@ -298,7 +298,7 @@ def _debug(wf: Workflow, opts: DebugOptions, mode: str) -> dict[str, Any]:
         if n is None or n.type in ("core.router", "core.map"):
             raise InvalidInput(f"'{node_id}' cannot be pinned (unknown node, router or map)")
     models = {r.name for r in wf.resources if r.type == "model.chat"}
-    tools = {r.name for r in wf.resources if r.type in ("tool.python", "tool.http", "mcp.server")}
+    tools = {r.name for r in wf.resources if r.type in ("tool.python", "tool.http", "mcp.server", "connector.app")}
     for name, replies in (opts.mocks or {}).items():
         if name in tools and replies and all(is_tool_recording(r) for r in replies):
             continue  # recorded tool outputs (FR-X-13 replay)

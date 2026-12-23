@@ -11,7 +11,7 @@ from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, 
 
 WRITE_EFFECTS = {"external_write", "message_send"}
 # pause before they act (approval first), or remember what they sent so a resumed step does not send it again
-REPLAY_SAFE = {"core.agent", "agent.framework", "agent.a2a", "agent.mcp"}
+REPLAY_SAFE = {"core.agent", "agent.framework", "agent.a2a", "agent.mcp", "connector.action"}  # ask, then act
 
 
 @rule

@@ -17,7 +17,11 @@ from agentcanvas.registry import Registry, default_registry
 ERROR_CHANNEL = "last_error"  # if declared, error routes write "<node>: <Error>: <message>" into it
 
 
-LIST_RESOURCES = {"mcp.server", "tool.memory"}  # resources standing for several tools (spread where wired)
+LIST_RESOURCES = {
+    "mcp.server",
+    "tool.memory",
+    "connector.app",
+}  # resources standing for several tools (spread where wired)
 
 
 @dataclass

@@ -14,7 +14,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import cloudmodels
-from agentcanvas.db.models import Deployment, Project, WorkflowRow, WorkflowVersion
+from agentcanvas.connectors import lower as lowering
+from agentcanvas.db.models import (
+    Deployment,
+    OAuthConnection,
+    OrgConnector,
+    Project,
+    WorkflowRow,
+    WorkflowVersion,
+)
 from agentcanvas.db.repositories import PolicyRepo, ProjectRepo, WorkflowRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
@@ -22,7 +30,7 @@ from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.commands import Command, CommandError, apply_batch
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import Registry, without_sampling
-from agentcanvas.services import org_settings
+from agentcanvas.services import oauth, org_settings
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.settings import Settings
 from agentcanvas.validation import Diagnostic, validate
@@ -244,6 +252,7 @@ class WorkflowService:
         )  # fmt: skip
         found += await self._cloud_credentials(wf, project_id, hosted=settings.edition == "hosted")
         found += self._provider_keys(wf, project_id)
+        found += await self._connectors(wf, project_id)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
@@ -286,8 +295,59 @@ class WorkflowService:
         return view, changed
 
     async def for_export(self, wf: Workflow, project_id: str) -> Workflow:
-        """`wf` as generated code gets it: the blocks that follow the project's model name it, without the flag."""
-        return with_project_model(wf, await project_default_model(self.repo.s, project_id), export=True)
+        """`wf` as generated code gets it: the blocks that follow the project's model name it, without the flag, and
+        business app blocks are web API tools (with the organisation's settings for each app, e.g. a subdomain)."""
+        wf = with_project_model(wf, await project_default_model(self.repo.s, project_id), export=True)
+        if not lowering.has_blocks(wf):
+            return wf
+        rows = await self._org_connectors(project_id)
+        return lowering.lower(wf, {cid: dict(r.params or {}) for cid, r in rows.items()})
+
+    async def _org_connectors(self, project_id: str | None) -> dict[str, OrgConnector]:
+        org_id = (
+            await self.repo.s.scalar(select(Project.org_id).where(Project.id == project_id)) if project_id else None
+        )
+        if org_id is None:
+            return {}
+        rows = await self.repo.s.scalars(select(OrgConnector).where(OrgConnector.org_id == org_id))
+        return {r.connector_id: r for r in rows.all()}
+
+    async def _connectors(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
+        """W062: a business app block whose app this organisation has not switched on, or whose service connection
+        (for schedules, webhooks and deployments) nobody connected: its runs would fail."""
+        from agentcanvas.connectors import auth, blocks
+
+        used = [el for el in [*wf.resources, *wf.nodes] if el.type in blocks.TYPES and blocks.manifest_of(
+            el.config.get("connector"))]  # fmt: skip
+        if not used or not project_id:
+            return []
+        hint = "an admin switches it on and connects it in Settings > Connectors"
+        if not self.settings.connectors_enabled:
+            return [warning("W062", f"'{el.name}': business apps are switched off on this server", node_id=el.id,
+                            hint="an operator sets AGENTCANVAS_CONNECTORS_ENABLED") for el in used]  # fmt: skip
+        rows = await self._org_connectors(project_id)
+        service: dict[str, str] = {}
+        if any(blocks.identity_of(el.config) == "service" for el in used) and rows:
+            org_id = next(iter(rows.values())).org_id
+            found = await self.repo.s.execute(select(OAuthConnection.resource, OAuthConnection.status).where(
+                OAuthConnection.org_id == org_id, OAuthConnection.owner == oauth.SERVICE,
+                OAuthConnection.resource.startswith(auth.PREFIX)))  # fmt: skip
+            service = {auth.connector_of(res) or "": status for res, status in found.all()}
+        out: list[Diagnostic] = []
+        for el in used:
+            m = blocks.manifest_of(el.config.get("connector"))
+            assert m is not None
+            row = rows.get(m.id)
+            if row is None or not row.enabled:
+                out.append(warning("W062", f"'{el.name}': {m.title} is not switched on in this organisation, so its "
+                                   "runs fail", node_id=el.id, hint=hint))  # fmt: skip
+            elif blocks.identity_of(el.config) == "service" and service.get(m.id) != "active":
+                said = "needs connecting again" if service.get(m.id) else "is not connected yet"
+                out.append(warning(
+                    "W062", f"'{el.name}' acts as the organisation's {m.title} service connection, which {said}",
+                    node_id=el.id, hint=hint,
+                ))  # fmt: skip
+        return out
 
     def _provider_keys(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
         """W033: a hosted model whose provider's key is not set (no project secret, no server variable)."""

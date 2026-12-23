@@ -141,7 +141,7 @@ class ModelChoice:
 @dataclass
 class ToolChoice:
     resource: str  # the canvas tool block's name
-    type: str  # tool.python, tool.http or mcp.server
+    type: str  # tool.python, tool.http, mcp.server or connector.app (exports lower it to tool.http)
     config: dict[str, Any]
 
 
@@ -174,7 +174,7 @@ def contract(design: AgentDesign) -> dict[str, Any]:
 
 
 DESIGN_TYPES = {"core.agent"}  # blocks that can be designed for another framework
-TOOL_TYPES = {"tool.python", "tool.http", "mcp.server"}
+TOOL_TYPES = {"tool.python", "tool.http", "mcp.server", "connector.app"}  # a business app: as web API tools in exports
 
 
 def design_for(wf: Workflow, node: Node) -> AgentDesign:

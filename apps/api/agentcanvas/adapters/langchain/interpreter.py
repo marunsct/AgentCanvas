@@ -62,7 +62,7 @@ def _resource(pr: PlannedResource, plan: Plan, resources: ac.Resources, objs: di
             workflow_id=plan.wf.id,
             user_key=plan.user_key,
         )
-    if r.type.startswith("tool.") or r.type == "mcp.server":
+    if r.type.startswith("tool.") or r.type in ("mcp.server", "connector.app"):
         return resources.tool(r.name, cfg, r.type)
     if r.type.startswith("mw."):
         return resources.middleware(r.name, r.type, cfg, models=wired("models") + wired("model"), tools=wired("tools"))
@@ -75,7 +75,7 @@ def _resource(pr: PlannedResource, plan: Plan, resources: ac.Resources, objs: di
             model=models[0] if models else None,
             tools=wired("tools"),
             middleware=wired("middleware"),
-            approve_tools=cfg.get("approve_tools"),
+            approve_tools=approvals(plan, r.id, cfg),
         )
     if r.type.startswith("backend."):
         return ac.backend(r.type, cfg, workflow_id=plan.wf.id, user_key=plan.user_key)
@@ -155,10 +155,21 @@ def designed_agent(plan: Plan, n: Any, model: Any, tools: list[Any]) -> Any:
         module=module,
         model=model,
         tools=tools,
-        approve_tools=n.config.get("approve_tools"),
+        approve_tools=approvals(plan, n.id, n.config),
         structured=design.output_schema is not None,
         contract=designs.contract(design),
     )
+
+
+def approvals(plan: Plan, element_id: str, cfg: dict[str, Any]) -> list[str] | None:
+    """An agent's tools that need a person's approval: its own list, and the actions of the business apps wired into
+    it that ask first (every write, by default)."""
+    wired = [(r.type, r.name, r.config) for r in plan.wf.wired_into(element_id, "tools")]
+    if not any(t == "connector.app" for t, _, _ in wired):
+        return cfg.get("approve_tools")
+    from agentcanvas.connectors import blocks  # on the server only: an export has no business app blocks
+
+    return blocks.approvals(cfg.get("approve_tools"), wired) or None
 
 
 def _registry(resources: Any) -> Any:
@@ -222,7 +233,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 model=wired("model")[0],
                 tools=wired("tools"),
                 system_prompt=cfg.get("system_prompt", ""),
-                approve_tools=cfg.get("approve_tools"),
+                approve_tools=approvals(plan, n.id, cfg),
                 middleware=[*wired("middleware"), *extra],
                 response_format=cfg.get("response_format"),
                 files=ac.file_fields(plan.channels, cfg.get("files")),
@@ -238,7 +249,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 subagents=wired("subagents"),
                 backends=wired("backend"),
                 planning=cfg.get("planning", True),
-                approve_tools=cfg.get("approve_tools"),
+                approve_tools=approvals(plan, n.id, cfg),
                 permissions=cfg.get("permissions"),
                 response_format=cfg.get("response_format"),
             )
@@ -340,6 +351,12 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 resolve=resources.resolve,
                 transport=resources.http_transport,
             )
+        elif n.type == "connector.action":
+            fn = ac.connector_action_node(
+                node_id=n.id, name=n.name, connector=cfg["connector"], action=cfg["action"],
+                arguments=cfg.get("arguments") or {}, identity=cfg.get("identity", "starter"), output=cfg.get("output"),
+                approve=cfg.get("approve", False),
+            )  # fmt: skip
         elif n.type == "agent.mcp":
             fn = interop.mcp_agent_node(
                 node_id=n.id,

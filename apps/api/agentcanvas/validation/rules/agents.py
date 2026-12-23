@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from agentcanvas import cloudmodels
+from agentcanvas.connectors import blocks
 from agentcanvas.ir.models import BUDGET_LIMITS, Node, Resource, unenforced_limits
 from agentcanvas.registry import SAMPLING, gallery_connector, provider_installed
 from agentcanvas.sampling import refuses
@@ -118,6 +119,18 @@ def agent_tools(ctx: ValidationContext) -> Iterator[Diagnostic]:
                         path="config.approve_tools",
                         hint="add these tools to the tools that need approval, so a person confirms each one",
                     )
+            elif t.type == blocks.APP:  # a business app: a tool per action; writes ask a person by default
+                for spec in blocks.tool_specs(t.name, t.config):
+                    names.add(spec.name)
+                    if spec.effect == "write" and not spec.needs_approval and spec.name not in approve:
+                        yield warning(
+                            "W060",
+                            f"'{el.name}' can take the {spec.connector} action '{spec.action}' ({t.name}), which "
+                            "changes something in the app, without a person's approval",
+                            node_id=el.id,
+                            hint=f"set '{t.name}' to ask a person before actions that change things, or add "
+                            f"{spec.name} to the tools that need approval",
+                        )
             elif (tm := ctx.manifest(t)) is not None and tm.builtin_tools:
                 names |= set(tm.builtin_tools)  # e.g. memory tools: search_memory, save_memory
             else:

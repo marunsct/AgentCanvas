@@ -17,6 +17,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from agentcanvas import designs, guardrails
 from agentcanvas.adapters.langchain.interpreter import wait_settings
 from agentcanvas.adapters.langchain.plan import lower
+from agentcanvas.connectors import lower as lowering
 from agentcanvas.errors import Unavailable, WorkflowHasErrors
 from agentcanvas.filecontent import file_fields
 from agentcanvas.ir.models import Workflow
@@ -57,6 +58,8 @@ CompileError = WorkflowHasErrors  # backwards-compatible name
 
 
 def generate(wf: Workflow, *, format_code: bool = True, registry: Registry | None = None) -> str:
+    if lowering.has_blocks(wf):  # business app blocks: as the export carries them (web API tools)
+        wf = lowering.lower(wf)
     diags = validate(wf, registry)
     if has_errors(diags):
         errors = [d.model_dump() for d in diags if d.severity == "error"]

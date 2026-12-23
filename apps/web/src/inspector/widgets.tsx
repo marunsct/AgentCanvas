@@ -13,6 +13,7 @@ import { ModelPicker } from "../ui/ModelPicker";
 import { ModelStatus } from "../ui/ModelStatus";
 import type { ProviderInfo } from "../api/types";
 import { useEditor } from "../editor/store";
+import { ConnectorActionWidget, ConnectorWidget } from "./ConnectorFields";
 import { estimateTokens } from "./schema";
 import { describeDuration, describeTime } from "./wait";
 
@@ -271,4 +272,5 @@ export const WIDGETS = {
   prompt: PromptWidget, template: PromptWidget, channel: ChannelWidget, cel: CelWidget, model: ModelWidget,
   import_path: MonoWidget, regex: MonoWidget, url_template: MonoWidget, knowledge_base: KnowledgeBaseWidget,
   member_email: MemberEmailWidget, wait_duration: WaitDurationWidget, wait_time: WaitTimeWidget,
+  connector: ConnectorWidget, connector_action: ConnectorActionWidget,
 };

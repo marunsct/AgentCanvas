@@ -1,0 +1,62 @@
+{
+  "type": "connector.app",
+  "kind": "resource",
+  "label": "Business app",
+  "category": "Apps",
+  "icon": "briefcase",
+  "color": "#0F766E",
+  "description": "Lets an agent use a business app such as Slack, GitHub or Airtable: pick the app and the actions the agent may take. An admin switches the app on in Settings › Connectors, and each person connects their own account there. Actions that change something ask a person first, unless you say otherwise.",
+  "outputs": [
+    {
+      "name": "tools",
+      "type": "Tool",
+      "description": "Each action you picked, as a tool. Plug this into an agent's \u201ctools\u201d input."
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "connector"
+    ],
+    "properties": {
+      "connector": {
+        "type": "string",
+        "title": "App",
+        "format": "connector",
+        "pattern": "^[a-z][a-z0-9_]{1,40}$",
+        "description": "The business app (Settings \u203a Connectors lists them)"
+      },
+      "actions": {
+        "type": "array",
+        "title": "Actions the agent may take",
+        "format": "connector_actions",
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "description": "Empty = every action of the app. Each becomes a tool named <block>_<action>"
+      },
+      "identity": {
+        "enum": [
+          "starter",
+          "service"
+        ],
+        "title": "Acts as",
+        "default": "starter",
+        "description": "starter = the person who started the run (their own connection); service = the organisation's service connection, which an admin connects. Schedules, webhooks and deployments need service"
+      },
+      "approval": {
+        "enum": [
+          "writes",
+          "all",
+          "none"
+        ],
+        "title": "Ask a person before",
+        "default": "writes",
+        "description": "writes = actions that change something in the app (recommended); all = every action; none = never ask (W060 warns about actions that change things)"
+      }
+    }
+  }
+}

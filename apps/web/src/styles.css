@@ -1150,6 +1150,12 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .settings-card .callout { border: 1px solid var(--accent, #2563eb); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .settings-card .callout code { word-break: break-all; }
 .connect-panel { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
+/* Settings › Connectors and the business app pickers (COMP-3) */
+.connector-row { border-top: 1px solid var(--border); padding: 8px 0; }
+.connector-row p { margin: 4px 0; }
+.connector-detail, .connector-setup { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px 12px; }
+.connector-actions label, .connector-args label { font-weight: normal; }
+.connector-args label { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .danger-zone { border-color: color-mix(in srgb, var(--err) 35%, var(--border)); }
 .danger-zone > button { margin-top: 6px; }
 .settings-card h3 { margin: 18px 0 6px; font-size: 14px; }

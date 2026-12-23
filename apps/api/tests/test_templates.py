@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import pytest
 
@@ -156,6 +157,13 @@ async def test_template_validates_and_runs(app, api_client, name, monkeypatch):
     if name == "mixed_team" and designs.part_python("crewai") is None and not designs.importable("crewai"):
         pytest.skip("its CrewAI writer needs CrewAI's environment (make crewai)")
     demo = demo_resources(app, **(_agent_network(monkeypatch) if name == "agent_network" else {}))
+    if name == "github_issues_to_slack":  # business apps: answered here, as if switched on and connected
+        from agentcanvas import connectors
+
+        async def execute(connector: str, action: str, *_: Any, **__: Any) -> dict:
+            return {"channel": "C0123456789", "ts": "1.1"} if action == "post_message" else {"items": []}
+
+        monkeypatch.setattr(connectors, "execute", execute)
     app.state.resources_factory = lambda thread_id, wf: demo
     if name == "knowledge_qa":  # S24: searches the sample knowledge base, like a project that loaded it
         assert (await api_client.post(f"{P}/knowledge", json={"sample": "handbook"})).status_code == 201
