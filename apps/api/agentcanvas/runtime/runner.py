@@ -367,6 +367,28 @@ async def workflow_spend(s: Any, workflow_id: str, *, exclude_run: str | None = 
     return float(today) + float(gone_today), float(this_month) + float(gone_month)
 
 
+async def running_spend(s: Any, workflow_id: str) -> dict[str, tuple[float, float]]:
+    """What each of the workflow's running runs has saved so far: run id -> (USD counted today, this month)."""
+    p = periods()
+    day, month = p["day"][1], p["month"][1]
+    q = (
+        select(Run.id, Run.cost_usd, Run.started_at)
+        .join(Thread, Thread.id == Run.thread_id)
+        .where(Thread.workflow_id == workflow_id, Thread.updated_at >= month - timedelta(days=1))
+        .where(Run.started_at >= month, Run.status == "running")
+    )
+    out: dict[str, tuple[float, float]] = {}
+    for run_id, cost, started in (await s.execute(q)).all():
+        at = started.replace(tzinfo=UTC) if started.tzinfo is None else started
+        out[run_id] = (float(cost or 0) if at >= day else 0.0, float(cost or 0))
+    return out
+
+
+# how long one read of a workflow's day and month spending serves all its runs on this server, between their model
+# calls: a day or month budget may be passed by what the workflow's other runs spend in that time
+SPEND_READ_S = 2.0
+
+
 class Runner:
     def __init__(
         self,
@@ -407,6 +429,8 @@ class Runner:
         self.max_file_bytes, self.max_project_file_bytes = DEFAULT_MAX_BYTES, 0
         self.admission: Admission | None = None  # the run queue, with a concurrent-run limit (runtime/admission.py)
         self.caps: SpendCaps | None = None  # the organisations' and projects' spending caps (services/spend_caps.py)
+        # workflow id -> (good until, USD spent today, this month, its running runs' share): `_concurrent_spend`
+        self._spend_reads: dict[str, tuple[float, float, float, dict[str, tuple[float, float]]]] = {}
 
     @property
     def models(self) -> ModelService:
@@ -1206,19 +1230,35 @@ class Runner:
     async def _concurrent_spend(self, h: RunHandle, before: Spent) -> Spent:
         """Save what the run has spent so far on its row, and read what the workflow's other runs have spent, on any
         API instance. Every run does the same after each model call, so runs going at once, here or on other replicas,
-        stop a day or month budget within a model call of each other's spending (G-8). If the database does not
-        answer, the run carries on with what it knew."""
+        stop a day or month budget within a model call of each other's spending (G-8), or within `SPEND_READ_S`: the
+        workflow's spending is read once for all its runs on this server in that time, not after every model call of
+        every run. If the database does not answer, the run carries on with what it knew."""
         try:
             async with self.db.sessionmaker() as s:
                 await s.execute(
                     update(Run).where(Run.id == h.run_id, Run.status == "running").values(cost_usd=h.usage["cost_usd"])
                 )
                 await s.commit()
-                day, month = await workflow_spend(s, h.workflow_id, exclude_run=h.run_id)
+                day, month, running = await self._workflow_spend(s, h.workflow_id)
         except Exception:
             log.warning("run.spend_sync_failed", run_id=h.run_id, exc_info=True)
             return before
-        return replace(before, day_cost=day, month_cost=month)
+        own_day, own_month = running.get(h.run_id, (0.0, 0.0))  # this run's own, as it was read
+        return replace(before, day_cost=day - own_day, month_cost=month - own_month)
+
+    async def _workflow_spend(self, s: Any, workflow_id: str) -> tuple[float, float, dict[str, tuple[float, float]]]:
+        """The workflow's spending today and this month, and its running runs' share of it, read at most every
+        `SPEND_READ_S` on this server."""
+        now = time.monotonic()
+        hit = self._spend_reads.get(workflow_id)
+        if hit is not None and hit[0] > now:
+            return hit[1], hit[2], hit[3]
+        day, month = await workflow_spend(s, workflow_id)
+        running = await running_spend(s, workflow_id)
+        if len(self._spend_reads) > 1000:  # a long-running server with many workflows
+            self._spend_reads = {k: v for k, v in self._spend_reads.items() if v[0] > now}
+        self._spend_reads[workflow_id] = (now + SPEND_READ_S, day, month, running)
+        return day, month, running
 
     async def _cost_alerts(self, h: RunHandle, budget: Budget | None, before: Spent) -> None:
         """Raise the cost alerts (S26) this run's spending crosses: once per workflow, period and share, however many
