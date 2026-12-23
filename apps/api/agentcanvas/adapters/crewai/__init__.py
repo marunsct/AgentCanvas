@@ -140,7 +140,7 @@ class CrewAIAdapter:
     def embedder(self, spec: dict[str, Any], secrets: dict[str, str]) -> Any:
         from agentcanvas.settings import get_settings
 
-        return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted")
+        return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted", guard_metadata=True)
 
     def script(self, resources: Any, import_path: str) -> Any:
         return ac.script_node(import_path=import_path, resources=resources)

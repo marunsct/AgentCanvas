@@ -466,11 +466,47 @@ def public_only_args(model_id: str, args: dict[str, Any], what: str) -> dict[str
     return args
 
 
+# names of cloud metadata services: an address a client that cannot be pinned is given is refused by them too
+METADATA_NAMES = ("metadata", "metadata.google.internal", "instance-data", "instance-data.ec2.internal")
+
+
+def no_metadata_args(model_id: str, args: dict[str, Any], what: str) -> dict[str, Any]:
+    """The server outside the hosted edition (M2): a model or embedder may be at a private address (a local model
+    server, http://host.docker.internal:2001), never at a link-local or cloud metadata one, which hands out the
+    node's cloud credentials. OpenAI SDK and Ollama clients get an HTTP client that checks each connection (redirects
+    and DNS answers included, `pinned.py`); any other provider's own address is checked once, without a lookup."""
+    from agentcanvas.adapters.langchain import pinned
+
+    provider = model_id.partition(":")[0]
+    if provider in PINNABLE:
+        args["http_async_client"] = pinned.no_metadata_async_client()
+        return args
+    if provider == "ollama":
+        args["async_client_kwargs"] = {**(args.get("async_client_kwargs") or {}),
+                                       "transport": pinned.no_metadata_transport()}  # fmt: skip
+    from agentcanvas.security.addresses import is_metadata
+
+    for key, value in args.items():
+        if not isinstance(value, str) or not any(h in key.lower() for h in ADDRESS_HINTS):
+            continue
+        host = (urlsplit(value).hostname if "://" in value else value.split(":")[0]) or ""
+        host = host.rstrip(".").lower()
+        try:
+            bad = is_metadata(host)
+        except ValueError:  # a name
+            bad = host in METADATA_NAMES
+        if bad:
+            raise ValueError(f"{what} '{model_id}': {key} is a link-local or cloud metadata address; refused")
+    return args
+
+
 def knowledge_embedder(
-    spec: dict[str, Any], secrets: dict[str, str], *, public_only: bool = False
+    spec: dict[str, Any], secrets: dict[str, str], *, public_only: bool = False, guard_metadata: bool = False
 ) -> Callable[[Sequence[str]], Awaitable[list[list[float]]]]:
     """The embedding function of a knowledge base (S24): the built-in offline embedder, or a provider model
-    ("openai:text-embedding-3-small", "ollama:nomic-embed-text", …) through LangChain's `init_embeddings`."""
+    ("openai:text-embedding-3-small", "ollama:nomic-embed-text", …) through LangChain's `init_embeddings`.
+    `public_only`: the hosted edition's public addresses; `guard_metadata`: the server's other editions, any address
+    but a metadata one."""
     model = spec.get("model") or ks.BUILTIN
     if model == ks.BUILTIN:
 
@@ -495,6 +531,8 @@ def knowledge_embedder(
         params.setdefault("check_embedding_ctx_length", False)
     if public_only:
         params = public_only_args(model_id, params, "embedding model")
+    elif guard_metadata:
+        params = no_metadata_args(model_id, params, "embedding model")
     embeddings = init_embeddings(model_id, **params)
 
     async def provider(texts: Sequence[str]) -> list[list[float]]:
@@ -531,6 +569,8 @@ class Resources:
         self.client_context: list[dict[str, str]] = []
         # hosted edition: tools and agents reach public addresses only, whatever allow_private_network says
         self.public_only = False
+        # set by the server in its other editions: models and MCP servers at any address but a metadata one (M2)
+        self.guard_metadata = False
         # a `SandboxRunner` when local (stdio) app connectors start in the sandbox (`sandbox_mcp`), not on this server
         self.mcp_sandbox: Any = None
         self._cache: OrderedDict[str, Any] = OrderedDict()  # model clients, least recently used first
@@ -570,6 +610,8 @@ class Resources:
         model_id, args = chat_model_args(config["model"], params, self._secrets)
         if self.public_only:  # hosted: a model's own address must be public (S-5)
             args = public_only_args(model_id, args, "model")
+        elif self.guard_metadata:  # the server's other editions: never a metadata address (M2)
+            args = no_metadata_args(model_id, args, "model")
         shared = {k: v for k, v in params.items() if k in BACKUP_KEYS}  # backups use their provider's own key
 
         def backup(model: str) -> BaseChatModel:
@@ -580,6 +622,8 @@ class Resources:
             backup_id, backup_args = chat_model_args(model, own, self._secrets)
             if self.public_only:  # e.g. a local server's default address
                 backup_args = public_only_args(backup_id, backup_args, "backup model")
+            elif self.guard_metadata:
+                backup_args = no_metadata_args(backup_id, backup_args, "backup model")
             return init_chat_model(backup_id, **backup_args)
 
         model = tag_model(init_chat_model(model_id, **args), config["model"])
@@ -697,7 +741,8 @@ class Resources:
         cached = self._kb_files.get(name)
         if cached is None or cached[0] != mtime:
             header, chunks = ks.load_jsonl(path.read_text(encoding="utf-8"))
-            embed = knowledge_embedder(header.get("embedding") or {}, self._secrets, public_only=self.public_only)
+            embed = knowledge_embedder(header.get("embedding") or {}, self._secrets, public_only=self.public_only,
+                                       guard_metadata=self.guard_metadata)  # fmt: skip
             cached = self._kb_files[name] = (mtime, ks.Index(chunks), embed)
         return cached[1], cached[2]
 
@@ -753,7 +798,8 @@ class Resources:
                 tools = await sandboxed_mcp_tools(name, config, self)
             else:
                 if target is None:
-                    target = mcp_target(config, self._resolve, public_only=self.public_only)
+                    target = mcp_target(config, self._resolve, public_only=self.public_only,
+                                        guard_metadata=self.guard_metadata)  # fmt: skip
                     if not local and MCP_CLIENT_FACTORY is None:  # tests set one
                         parts = urlsplit(config["url"])  # never the cloud metadata address; hosted: public ones only
                         port = parts.port or (443 if parts.scheme == "https" else 80)
@@ -911,10 +957,14 @@ RUN_HEADERS: Callable[[], dict[str, str]] | None = None
 MCP_CLIENT_FACTORY: Callable[..., Any] | None = None
 
 
-def mcp_target(config: dict[str, Any], resolve: Callable[[Any], Any] = lambda v: v, public_only: bool = False) -> Any:
+def mcp_target(
+    config: dict[str, Any], resolve: Callable[[Any], Any] = lambda v: v, public_only: bool = False,
+    guard_metadata: bool = False,
+) -> Any:  # fmt: skip
     """FastMCP transport for an `mcp.server` resource. Strings are never passed through: a string naming a file
     would launch it (langchain.mcp rejects that too); stdio is explicit and admin-gated (E042). `public_only`
-    (the hosted edition): connections go to public addresses only, checked as they are made (S-5)."""
+    (the hosted edition): connections go to public addresses only, checked as they are made (S-5);
+    `guard_metadata` (the server's other editions): to any address but a link-local or metadata one (M2)."""
     from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 
     if config.get("transport", "http") == "stdio":
@@ -931,6 +981,10 @@ def mcp_target(config: dict[str, Any], resolve: Callable[[Any], Any] = lambda v:
         from agentcanvas.adapters.langchain.pinned import public_mcp_client_factory
 
         factory = public_mcp_client_factory
+    elif guard_metadata and factory is None:
+        from agentcanvas.adapters.langchain.pinned import no_metadata_mcp_client_factory
+
+        factory = no_metadata_mcp_client_factory
     if RUN_HEADERS is not None:
         factory = _naming_the_run(factory)
     return StreamableHttpTransport(config["url"], headers=headers or None, auth=auth, httpx_client_factory=factory)

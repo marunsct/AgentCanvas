@@ -260,11 +260,11 @@ async def internal_address(url: str) -> str | None:
 
 
 def _session(public_only: bool) -> Any:
-    if not public_only:
-        return None
+    """Hosted: public addresses only; elsewhere any address but a link-local or metadata one (M3). Both checked as
+    each connection is made."""
     from agentcanvas.adapters.langchain.pinned import public_requests_session
 
-    return public_requests_session()
+    return public_requests_session(private=not public_only)
 
 
 class Exporter:
