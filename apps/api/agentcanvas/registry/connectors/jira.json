@@ -1,0 +1,447 @@
+{
+  "id": "jira",
+  "title": "Jira Cloud",
+  "description": "Create, update, search and comment on issues, move them through their workflow, and react to new issues in a project.",
+  "category": "Project management",
+  "icon": "kanban",
+  "docs": "https://developer.atlassian.com/cloud/jira/platform/rest/v2/intro/",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://auth.atlassian.com",
+    "authorize_url": "https://auth.atlassian.com/authorize",
+    "token_url": "https://auth.atlassian.com/oauth/token",
+    "scopes": [
+      "offline_access"
+    ],
+    "pkce": false,
+    "authorize_params": {
+      "audience": "api.atlassian.com",
+      "prompt": "consent"
+    },
+    "help": "Create an OAuth 2.0 (3LO) integration at developer.atlassian.com/console/myapps, add the Jira API with the scopes listed here, and register the redirect address shown as its callback URL."
+  },
+  "params": [
+    {
+      "name": "site",
+      "title": "Site",
+      "required": false,
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "example": "acme",
+      "description": "Only when people reach several Jira sites: the one to use, as in <site>.atlassian.net."
+    }
+  ],
+  "base_url": "https://api.atlassian.com/ex/jira",
+  "allowed_hosts": [
+    "api.atlassian.com"
+  ],
+  "hooks": [
+    "after_connect"
+  ],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Jira user the connection signs in as.",
+      "effect": "read",
+      "scopes": [
+        "read:jira-user"
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/myself"
+      },
+      "output": {
+        "fields": [
+          "accountId",
+          "displayName",
+          "emailAddress",
+          "timeZone"
+        ]
+      }
+    },
+    {
+      "name": "search_issues",
+      "title": "Search issues",
+      "description": "Issues matching a JQL query, e.g. project = PROJ AND status != Done ORDER BY created DESC.",
+      "effect": "read",
+      "scopes": [
+        "read:jira-work"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "jql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "jql"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/search/jql",
+        "query": {
+          "jql": "{{ args.jql }}",
+          "fields": "summary,status,assignee,priority,issuetype,labels,created,updated",
+          "maxResults": 50
+        }
+      },
+      "items_path": "issues",
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "nextPageToken",
+        "max_pages": 5
+      },
+      "output": {
+        "fields": [
+          "id",
+          "key",
+          "fields"
+        ]
+      }
+    },
+    {
+      "name": "get_issue",
+      "title": "Read an issue",
+      "description": "One issue with its description and comments.",
+      "effect": "read",
+      "scopes": [
+        "read:jira-work"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Z0-9_]{0,49}-[0-9]{1,10}|[0-9]{1,18})$",
+            "description": "issue key (PROJ-123) or id"
+          }
+        },
+        "required": [
+          "issue"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/issue/{{ args.issue }}",
+        "query": {
+          "fields": "summary,description,status,assignee,reporter,priority,issuetype,labels,created,updated,comment"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "key",
+          "fields"
+        ]
+      }
+    },
+    {
+      "name": "create_issue",
+      "title": "Create an issue",
+      "description": "Create an issue in a project. The description is plain text (Jira wiki markup works).",
+      "effect": "write",
+      "scopes": [
+        "write:jira-work"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,49}$",
+            "description": "project key, e.g. PROJ"
+          },
+          "issue_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "e.g. Task, Bug or Story"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 32000
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s]{1,255}$"
+            }
+          }
+        },
+        "required": [
+          "project",
+          "issue_type",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/issue",
+        "body": {
+          "fields": {
+            "project": {
+              "key": "{{ args.project }}"
+            },
+            "issuetype": {
+              "name": "{{ args.issue_type }}"
+            },
+            "summary": "{{ args.summary }}",
+            "description": "{{ args.description }}",
+            "labels": "{{ args.labels }}"
+          }
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "key"
+        ]
+      }
+    },
+    {
+      "name": "update_issue",
+      "title": "Update an issue",
+      "description": "Change an issue's summary, description or labels (what is left out stays).",
+      "effect": "write",
+      "scopes": [
+        "write:jira-work"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Z0-9_]{0,49}-[0-9]{1,10}|[0-9]{1,18})$",
+            "description": "issue key (PROJ-123) or id"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 32000
+          },
+          "labels": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s]{1,255}$"
+            }
+          }
+        },
+        "required": [
+          "issue"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/issue/{{ args.issue }}",
+        "body": {
+          "fields": {
+            "summary": "{{ args.summary }}",
+            "description": "{{ args.description }}",
+            "labels": "{{ args.labels }}"
+          }
+        }
+      }
+    },
+    {
+      "name": "add_comment",
+      "title": "Comment on an issue",
+      "description": "Add a comment (plain text or Jira wiki markup).",
+      "effect": "write",
+      "scopes": [
+        "write:jira-work"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Z0-9_]{0,49}-[0-9]{1,10}|[0-9]{1,18})$",
+            "description": "issue key (PROJ-123) or id"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000
+          }
+        },
+        "required": [
+          "issue",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/issue/{{ args.issue }}/comment",
+        "body": {
+          "body": "{{ args.body }}"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "created"
+        ]
+      }
+    },
+    {
+      "name": "list_transitions",
+      "title": "List an issue's next steps",
+      "description": "The workflow transitions an issue can take now (e.g. Start progress, Done), with their ids.",
+      "effect": "read",
+      "scopes": [
+        "read:jira-work"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Z0-9_]{0,49}-[0-9]{1,10}|[0-9]{1,18})$",
+            "description": "issue key (PROJ-123) or id"
+          }
+        },
+        "required": [
+          "issue"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/issue/{{ args.issue }}/transitions"
+      },
+      "output": {
+        "path": "transitions",
+        "fields": [
+          "id",
+          "name",
+          "to"
+        ]
+      }
+    },
+    {
+      "name": "transition_issue",
+      "title": "Move an issue on",
+      "description": "Take one of the transitions List an issue's next steps gives (by its id), e.g. to Done.",
+      "effect": "write",
+      "scopes": [
+        "write:jira-work"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "pattern": "^([A-Z][A-Z0-9_]{0,49}-[0-9]{1,10}|[0-9]{1,18})$",
+            "description": "issue key (PROJ-123) or id"
+          },
+          "transition_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,10}$"
+          }
+        },
+        "required": [
+          "issue",
+          "transition_id"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/issue/{{ args.issue }}/transitions",
+        "body": {
+          "transition": {
+            "id": "{{ args.transition_id }}"
+          }
+        }
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_issue",
+      "title": "New issue in a project",
+      "description": "An issue is created in a project.",
+      "scopes": [
+        "read:jira-work"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,49}$",
+            "description": "project key, e.g. PROJ"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/{{ connection.cloud_id }}/rest/api/2/search/jql",
+        "query": {
+          "jql": "project = \"{{ args.project }}\"{% if cursor %} AND id > {{ cursor|int }} ORDER BY key ASC{% else %} ORDER BY key DESC{% endif %}",
+          "fields": "summary,status,issuetype,priority,reporter,assignee,labels,created",
+          "maxResults": 100
+        }
+      },
+      "items_path": "issues",
+      "id_path": "id",
+      "cursor": {
+        "field": "id",
+        "param": "jql"
+      },
+      "sample": {
+        "id": "10042",
+        "key": "PROJ-42",
+        "fields": {
+          "summary": "Checkout fails on Safari",
+          "status": {
+            "name": "To Do"
+          },
+          "issuetype": {
+            "name": "Bug"
+          },
+          "priority": {
+            "name": "High"
+          },
+          "reporter": {
+            "displayName": "Ana Silva"
+          },
+          "labels": [
+            "web"
+          ],
+          "created": "2026-12-24T09:00:00.000+0000"
+        }
+      }
+    }
+  ]
+}

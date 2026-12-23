@@ -14,6 +14,7 @@ from typing import Any
 
 from agentcanvas.errors import InvalidInput
 
+BUILT = {"send_email"}  # the actions whose body this module builds (an export leaves them out)
 SHAPED = {"read_email"}
 MAX_TEXT = 100_000  # characters of a message's text given back; the rest is cut (an agent reads, it does not archive)
 _ADDRESS = re.compile(r"^[^\s@<>,;:\"()\[\]\\]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)+$")
