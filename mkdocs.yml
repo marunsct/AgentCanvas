@@ -43,6 +43,16 @@ nav:
       - Ship:
           - Publish and integrate: user-guide/publish.md
           - Connect to other agents and tools: user-guide/agents-and-connectors.md
+          - Business connectors:
+              - Overview: user-guide/connectors/index.md
+              - Airtable: user-guide/connectors/airtable.md
+              - GitHub: user-guide/connectors/github.md
+              - Gmail: user-guide/connectors/gmail.md
+              - Google Drive: user-guide/connectors/google_drive.md
+              - Google Sheets: user-guide/connectors/google_sheets.md
+              - HubSpot: user-guide/connectors/hubspot.md
+              - Jira Cloud: user-guide/connectors/jira.md
+              - Slack: user-guide/connectors/slack.md
           - Export and deploy: user-guide/export.md
           - API reference: user-guide/api.md
       - Settings and administration:
