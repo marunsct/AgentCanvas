@@ -403,8 +403,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 paused_runs.install(MemoryPaused())  # this database is gone
                 interop.install_replies(interop.MemoryReplies())
 
-    # interactive docs and the schema stay off in production: they map the attack surface (S15)
-    docs: dict = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.env == "prod" else {}
+    # interactive docs and the schema are for development only: elsewhere (staging and the hosted edition too) they map
+    # the attack surface for anonymous callers (S15); signed-in callers read the document at /v1/openapi.json
+    public_docs = settings.env in ("dev", "test") and settings.edition != "hosted"
+    docs: dict = {} if public_docs else {"docs_url": None, "redoc_url": None, "openapi_url": None}
     app = FastAPI(title="AgentCanvas API", version=version.VERSION, lifespan=lifespan, **docs)
     app.state.settings = settings
     app.openapi = lambda: plain_openapi(app)  # type: ignore[method-assign]

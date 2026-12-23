@@ -288,12 +288,16 @@ async def test_every_other_route_needs_sign_in(app, client):
     assert (await client.get("/openapi.json")).status_code == 200  # docs stay on outside production
 
 
-async def test_api_docs_are_off_in_production(settings):
+HOSTED = {"env": "dev", "edition": "hosted", "auth_mode": "oidc", "oidc_issuer": ISSUER, "oidc_audience": AUDIENCE,
+          "script_execution": "docker"}  # fmt: skip
+
+
+@pytest.mark.parametrize("where", [{"env": "prod"}, {"env": "staging"}, HOSTED])
+async def test_api_docs_are_off_in_production(settings, where):
+    """And in staging and the hosted edition, which served them to anonymous callers too."""
     from agentcanvas.api.main import create_app
 
-    prod = create_app(
-        settings.model_copy(update={"env": "prod", "secret_key": "k" * 64, "allow_unisolated_scripts": True})
-    )
+    prod = create_app(settings.model_copy(update={**where, "secret_key": "k" * 64, "allow_unisolated_scripts": True}))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=prod), base_url="http://test") as c:
         for path in ("/docs", "/redoc", "/openapi.json"):
             assert (await c.get(path)).status_code == 404, path
