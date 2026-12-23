@@ -246,6 +246,9 @@ class Deployment(Base):
     # its AI-system record (services/system_record.py): purpose, owner_id, risk_class, risk_rationale,
     # data_categories, end_user_facing, review_date, updated_by, updated_at; NULL until someone fills it in
     system_record: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    # limits per end user (services/enduser_limits.py): {"requests_per_minute", "runs_per_day", "usd_per_day"}, each
+    # for one end user of the API or one visitor of its share link; NULL: none
+    limits: Mapped[dict[str, Any] | None] = mapped_column(Json)
 
 
 class DeploymentKey(Base):
@@ -1421,6 +1424,7 @@ class OrgPolicy(Base):
         UniqueConstraint("org_id", "name"),
         CheckConstraint("scope IN ('node','resource','workflow')", name="org_policy_scope"),
         CheckConstraint("severity IN ('error','warning')", name="org_policy_severity"),
+        CheckConstraint("runtime IN ('off','warn','block')", name="org_policy_runtime"),
     )
     id: Mapped[str] = mapped_column(String, primary_key=True)
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
@@ -1432,8 +1436,33 @@ class OrgPolicy(Base):
     severity: Mapped[str] = mapped_column(Text, server_default=text("'error'"), default="error")
     environments: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    # what it does when a run starts (services/policy_gate.py): off (the editor and publishing only), warn (the run
+    # goes on and notes the breach) or block (the run is refused). Policies from before the gate warn
+    runtime: Mapped[str] = mapped_column(Text, server_default=text("'block'"), default="block")
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = _now()
+
+
+class RunHold(Base):
+    """New runs held (services/run_hold.py): while a hold is on, runs of the organisation, or of one workflow or
+    deployment, are refused when they start; schedules and webhooks skip. It ends when released or at `until`."""
+
+    __tablename__ = "run_hold"
+    __table_args__ = (
+        CheckConstraint("scope IN ('org','workflow','deployment')", name="run_hold_scope"),
+        CheckConstraint("(scope = 'org') = (target_id IS NULL)", name="run_hold_target"),
+        Index("run_hold_org_idx", "org_id", "released_at"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # rhd_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    scope: Mapped[str] = mapped_column(Text)
+    target_id: Mapped[str | None] = mapped_column(Text)  # the workflow or deployment; NULL for the organisation
+    reason: Mapped[str] = mapped_column(Text)
+    until: Mapped[datetime | None] = mapped_column(UtcDateTime())  # NULL: until released
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    released_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    released_by: Mapped[str | None] = mapped_column(Text)
 
 
 class EventLog(Base):

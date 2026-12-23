@@ -60,6 +60,7 @@ PREFIXES = {
     "dlv",  # one event to send to one event webhook (DEV-4)
     "rnr",  # where a workflow's results and failure alerts go (HELP-2)
     "rnt",  # one result message or failure alert to send (HELP-2)
+    "rhd",  # a hold on new runs (SEC-10)
 }
 
 
