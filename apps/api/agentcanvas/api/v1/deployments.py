@@ -192,7 +192,10 @@ async def publish(
         )
 
     deps = DeploymentService(session)
-    checks = await deps.checklist(wf, errors, set(projects.secrets.get(project_id, {})), run_tests, policies=broken)
+    checks = await deps.checklist(
+        wf, errors, set(projects.secrets.get(project_id, {})), run_tests, policies=broken,
+        demo=projects.resources_class is not None,
+    )  # fmt: skip
     checks.append(await _contract_check(session, wf_id, body.environment, wf))
     if (record := await _record_check(session, wf_id, body.environment, wf, user.org_id)) is not None:
         checks.append(record)

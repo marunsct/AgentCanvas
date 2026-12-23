@@ -367,10 +367,35 @@ def _local(url: str) -> str:
     return url.replace("localhost", host, 1) if host else url
 
 
+# Other places a provider's SDK finds its key or identity: the variable it also reads, or a config setting that
+# stands in for the key (Azure's Entra ID token, Gemini through Vertex AI's cloud identity).
+OTHER_KEYS: dict[str, tuple[str, ...]] = {"google_genai": ("GEMINI_API_KEY",)}
+KEY_STAND_INS = ("azure_ad_token", "azure_ad_token_provider", "vertexai", "credentials")
+
+
+def has_provider_key(provider: str, params: dict[str, Any], secrets: dict[str, str]) -> bool:
+    """Whether a keyed provider's model has a key: in its config, a project secret or a server variable (its own
+    name or one its SDK also reads), or a setting that replaces the key. True for providers that take no key."""
+    key = PROVIDER_KEYS.get(provider)
+    if key is None or params.get("api_key") or any(params.get(k) for k in KEY_STAND_INS):
+        return True
+    return any(secrets.get(n) or os.environ.get(n) for n in (key, *OTHER_KEYS.get(provider, ())))
+
+
+class MissingKey(ValueError):
+    """A keyed provider's model with no key anywhere (W033 says so before a run)."""
+
+
+def missing_key_message(model: str, key: str) -> str:
+    """The error for a model whose provider's key is nowhere (run errors' help matches its wording)."""
+    return f"model '{model}' needs {key}: add it in Settings > Secrets (or choose a model that is set up here)"
+
+
 def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str]) -> tuple[str, dict[str, Any]]:
     """The `init_chat_model` id and keyword arguments for a model id and its resolved config."""
     provider, _, name = model.partition(":")
     params, _ = without_sampling(model, dict(params))  # W020: the provider would refuse them with a 400
+    params.pop("use_project_model", None)  # the block follows the project's model: a setting of AgentCanvas's own
     if provider in cloudmodels.CLOUD:  # AWS Bedrock, Google Vertex AI: a region and a cloud identity, not a key
         return cloudmodels.client_args(model, params, secrets)
     for k in cloudmodels.BLOCK_ONLY:  # left from a cloud model the block had before (W029)
@@ -402,9 +427,55 @@ def chat_model_args(model: str, params: dict[str, Any], secrets: dict[str, str])
         )
     if key and "api_key" not in params and key in secrets:
         params["api_key"] = secrets[key]
+    if key and "api_key" not in params and not has_provider_key(provider, params, secrets):
+        # the SDK would start without a key and fail at the first call with a misleading error (Anthropic's is
+        # "Connection error.", not "no key"), after the run had already begun
+        raise MissingKey(missing_key_message(model, key))
     if provider in ("openai", "azure_openai"):  # the same, for OpenAI at an address of its own (and Azure)
         params.setdefault("stream_usage", True)
     return model, params
+
+
+# Model-call time limits for models on your own machine or network (Ollama, LM Studio, vLLM, llama.cpp, any model
+# at a private address). Their connection gets a short limit, so a server that is not there (a dead tunnel, a host
+# that does not answer) fails the run in seconds instead of holding it: Ollama's client had no limit at all. The
+# answer itself gets none: such a server queues requests beyond the few it serves at once, so the first token can
+# legitimately come minutes later. A block's Timeout sets the answer's limit (for Ollama too, whose client used to
+# ignore it). Hosted providers keep their SDK's own limits (a connect limit of seconds, ten minutes for the answer).
+CONNECT_TIMEOUT_S = 10.0
+LOCAL_PROVIDERS = ("ollama", *OPENAI_COMPATIBLE)
+
+
+def private_address(url: str | None) -> bool:
+    """A URL on this machine or a private network (by its literal host: names are not looked up)."""
+    import ipaddress
+
+    host = (urlsplit(url or "").hostname or "").lower()
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local
+
+
+def call_timeouts(model: str, model_id: str, args: dict[str, Any]) -> dict[str, Any]:
+    """`init_chat_model` arguments (for `model`, built as `model_id`) with the time limits of a local model."""
+    import httpx
+
+    provider = model.partition(":")[0]
+    if provider not in LOCAL_PROVIDERS and not private_address(args.get("base_url")):
+        return args
+    seconds = args.get("timeout")
+    if isinstance(seconds, httpx.Timeout):
+        return args
+    answer = float(seconds) if isinstance(seconds, int | float) and seconds > 0 else None
+    limit = httpx.Timeout(answer, connect=min(CONNECT_TIMEOUT_S, answer or CONNECT_TIMEOUT_S))
+    if model_id.partition(":")[0] == "ollama":  # ChatOllama ignores `timeout`: its HTTP client takes it
+        rest = {k: v for k, v in args.items() if k != "timeout"}
+        return {**rest, "client_kwargs": {"timeout": limit, **(args.get("client_kwargs") or {})}}
+    return {**args, "timeout": limit}
 
 
 # Providers built on the OpenAI SDK, which takes the hosted edition's public-address client (`pinned.py`).
@@ -624,9 +695,9 @@ class Resources:
                 backup_args = public_only_args(backup_id, backup_args, "backup model")
             elif self.guard_metadata:
                 backup_args = no_metadata_args(backup_id, backup_args, "backup model")
-            return init_chat_model(backup_id, **backup_args)
+            return init_chat_model(backup_id, **call_timeouts(model, backup_id, backup_args))
 
-        model = tag_model(init_chat_model(model_id, **args), config["model"])
+        model = tag_model(init_chat_model(model_id, **call_timeouts(config["model"], model_id, args)), config["model"])
         model = self._cache[key] = tag_model(self.gateway(config, model, backup), config["model"], name)
         while len(self._cache) > MODEL_CACHE_SIZE:
             self._cache.popitem(last=False)  # edited configs would otherwise keep old clients (and keys) forever
@@ -636,12 +707,17 @@ class Resources:
         self, config: dict[str, Any], model: BaseChatModel, backup: Callable[[str], BaseChatModel]
     ) -> BaseChatModel:
         """The model with its block's backup models and answer cache (S26), or the model itself if it has neither."""
-        backups = [str(b) for b in config.get("fallbacks") or [] if b]
+        backups, built = [str(b) for b in config.get("fallbacks") or [] if b], []
+        for b in list(backups):
+            try:
+                built.append(tag_model(backup(b), b))
+            except MissingKey:  # a backup with no key would only fail later, in an outage: left out (W033 says so)
+                backups.remove(b)
         ttl = config.get("cache_ttl")
         if not backups and not ttl:
             return model
         return GatewayModel(
-            models=[model, *(tag_model(backup(b), b) for b in backups)],
+            models=[model, *built],
             names=[str(config["model"]), *backups],
             settings=_config_key(config),
             cache_ttl=ttl,

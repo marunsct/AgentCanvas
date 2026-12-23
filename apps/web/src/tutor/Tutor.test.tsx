@@ -32,7 +32,7 @@ describe("Tutor", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
     const cmds = dispatch.mock.calls[0][0] as { op: string; resource?: { config: unknown } }[];
     expect(cmds.map((c) => c.op)).toEqual(["SetChannels", "AddNode", "Connect", "Connect", "AddResource", "Connect"]);
-    expect(cmds.find((c) => c.op === "AddResource")?.resource?.config).toEqual({ model: "ollama:qwen3" }); // no null base_url
+    expect(cmds.find((c) => c.op === "AddResource")?.resource?.config).toEqual({ model: "ollama:qwen3", use_project_model: true }); // no null base_url
     expect(screen.getByTestId("tutor-step").textContent).toBe("Run your first workflow");
   });
 

@@ -146,7 +146,7 @@
     },
     "E050": {
       "what": "A password or API key is typed straight into a setting, where others could see it.",
-      "fix": "Store it as a project secret (Workspace \u2192 Secrets) and pick it from the list instead."
+      "fix": "Store it as a project secret (Settings \u203a Secrets) and pick it from the list instead."
     },
     "E051": {
       "what": "A secret is referenced by a name that is not a plain variable name, so exports could not pass it as a setting.",
@@ -294,7 +294,7 @@
     },
     "W021": {
       "what": "A header or environment value that looks like a key is typed in as plain text. Runs work, but an export would write it into the code, so exports refuse it.",
-      "fix": "Store it as a project secret (Workspace \u2192 Secrets) and pick it from the list instead."
+      "fix": "Store it as a project secret (Settings \u203a Secrets) and pick it from the list instead."
     },
     "W023": {
       "what": "The provider stops serving this model on the day shown; after it, every call to it fails.",
@@ -302,7 +302,12 @@
     },
     "W028": {
       "what": "This AI model runs in your own cloud account, but no credentials for it were found: neither project secrets nor an identity of the server's.",
-      "fix": "Add the project secrets the message names (Workspace \u2192 Secrets), or ask whoever runs the server to give it a cloud identity (an IAM role on AWS, Workload Identity on Google Cloud)."
+      "fix": "Add the project secrets the message names (Settings \u203a Secrets), or ask whoever runs the server to give it a cloud identity (an IAM role on AWS, Workload Identity on Google Cloud)."
+    },
+    "W033": {
+      "what": "This AI model's provider needs an API key, and none is set up for this project (no project secret, no server variable), so its calls would fail.",
+      "fix": "Add the key the message names in Settings \u203a Secrets (Settings \u203a Models saves it for you), or pick a model that is set up here.",
+      "link": {"to": "/settings/secrets", "label": "Open Secrets"}
     },
     "W029": {
       "what": "A region or Google Cloud project is set on a model that is not in your own cloud account, so it is not used.",
@@ -328,9 +333,16 @@
       "fix": "The message says which block and why. If the text is fine, adjust the block's settings (e.g. the sensitivity threshold); to carry on instead, set \u201cWhen it fails\u201d to flag and branch on the saved verdict with \u201cChoose a path\u201d."
     },
     {
+      "pattern": "needs [A-Z0-9_]+: add it in Settings",
+      "what": "This AI model's provider needs an API key, and none is set up for this project.",
+      "fix": "Add the key named in the message in Settings \u203a Secrets (Settings \u203a Models saves it for you), or switch the AI model block to a model that is set up here.",
+      "link": {"to": "/settings/secrets", "label": "Open Secrets"}
+    },
+    {
       "pattern": "api[_ ]?key|authentication|unauthori[sz]ed|\\b401\\b|invalid x-api-key|credentials",
       "what": "The AI provider refused the API key (missing or wrong).",
-      "fix": "Open Model (home page) or the AI model block and check the key. Keys are stored as project secrets named after the provider, e.g. ANTHROPIC_API_KEY."
+      "fix": "Check the key in Settings \u203a Secrets: keys are project secrets named after the provider, e.g. ANTHROPIC_API_KEY (a block can also name its own key). Replace it if it was revoked or mistyped.",
+      "link": {"to": "/settings/secrets", "label": "Open Secrets"}
     },
     {
       "pattern": "rate.?limit|\\b429\\b|quota|insufficient_quota|too many requests",
@@ -338,9 +350,16 @@
       "fix": "Wait a minute and run again, or check your plan and billing with the provider."
     },
     {
+      "pattern": "(anthropic|groq|mistral|gemini|google\\w*|xai|deepseek)\\w*connection\\w*error|connect[^\\n]*(api\\.(anthropic|openai|groq|mistral|deepseek)\\.(com|ai)|api\\.x\\.ai|googleapis\\.com)",
+      "what": "Could not reach the AI provider's API over the internet (the provider is named in the message).",
+      "fix": "Check that this server can reach the internet (a proxy or firewall, or a container without network access), and the provider's status page. To use a model on your own machine instead, change the project's model in Settings \u203a Models.",
+      "link": {"to": "/settings/models", "label": "Open Models"}
+    },
+    {
       "pattern": "connection refused|ECONNREFUSED|failed to establish|connect(ion)? error|name or service not known|getaddrinfo",
       "what": "Could not reach the AI model's server.",
-      "fix": "If you use a local model (Ollama, LM Studio\u2026), make sure it is running and the Base URL is right. Otherwise check your internet connection."
+      "fix": "A local model (Ollama, LM Studio\u2026): make sure its server is running and the block's Base URL is right; inside Docker, localhost is the container itself, so use host.docker.internal. A hosted provider (Anthropic, OpenAI\u2026): check this server's internet connection. Settings \u203a Models shows whether the project's model answers.",
+      "link": {"to": "/settings/models", "label": "Open Models"}
     },
     {
       "pattern": "model.*not.?found|not_found_error|does not exist|unknown model|\\b404\\b",

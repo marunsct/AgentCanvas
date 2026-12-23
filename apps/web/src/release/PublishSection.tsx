@@ -112,7 +112,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
       {checks && (
         <ul className="checklist small" data-testid="publish-checklist">
           {checks.map((c) => (
-            <li key={c.name}>{!c.ok ? "❌" : c.name === "system record" && (c.items ?? []).length > 0 ? "ℹ️" : "✅"} <b>{c.name}</b> — {c.detail}
+            <li key={c.name}>{!c.ok ? "❌" : c.name === "model keys" && (c.items ?? []).length > 0 ? "⚠️" : c.name === "system record" && (c.items ?? []).length > 0 ? "ℹ️" : "✅"} <b>{c.name}</b> — {c.detail}
               {(c.items ?? []).length > 0 && <ul>{(c.items ?? []).map((i) => <li key={i}>{i}</li>)}</ul>}</li>
           ))}
         </ul>

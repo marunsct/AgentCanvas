@@ -14,9 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import cloudmodels
-from agentcanvas.db.models import Deployment, WorkflowRow, WorkflowVersion
+from agentcanvas.db.models import Deployment, Project, WorkflowRow, WorkflowVersion
 from agentcanvas.db.repositories import PolicyRepo, ProjectRepo, WorkflowRepo
-from agentcanvas.errors import InvalidInput, NotFound
+from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.commands import Command, CommandError, apply_batch
@@ -40,18 +40,109 @@ class WorkflowView:
     diagnostics: list[Diagnostic]
 
 
-def with_default_model(doc: Any, default: dict[str, Any]) -> Any:
-    """A template whose chat models (subgraphs included) are the project's default model from first-run setup;
-    their other settings (temperature, max tokens…) stay."""
+# A model block that follows the project's model (Settings > Models) instead of naming its own: its config has
+# `use_project_model: true` and keeps a copy of the project's model in `model` (so anything that reads the IR without
+# knowing the flag, an older server or an import elsewhere, still finds a model). Runs, checks and exports put the
+# project's current model there first (`with_project_model`); exports also drop the flag.
+PROJECT_MODEL = "use_project_model"
+PROJECT_MODEL_KEYS = ("model", "base_url", "api_key")  # what the project's model sets; the block keeps the rest
+
+
+def _as_project_model(config: dict[str, Any], default: dict[str, Any], flag: bool = True) -> dict[str, Any]:
+    kept = {k: v for k, v in config.items() if k not in (*PROJECT_MODEL_KEYS, PROJECT_MODEL)}
+    out, _ = without_sampling(str(default.get("model", "")), {**kept, **default})  # W020
+    return {**out, PROJECT_MODEL: True} if flag else out
+
+
+def with_default_model(doc: Any, default: dict[str, Any], *, only_following: bool = False, flag: bool = True) -> Any:
+    """A template whose chat models (subgraphs included) follow the project's default model from first-run setup;
+    their other settings (temperature, max tokens…) stay. `only_following`: only the blocks that already follow it
+    (a run, a check or an export of a saved workflow); `flag=False`: the concrete model, without the flag."""
     if isinstance(doc, list):
-        return [with_default_model(x, default) for x in doc]
+        return [with_default_model(x, default, only_following=only_following, flag=flag) for x in doc]
     if not isinstance(doc, dict):
         return doc
-    out = {k: with_default_model(v, default) for k, v in doc.items()}
-    if out.get("type") == "model.chat" and isinstance(out.get("config"), dict):
-        kept = {k: v for k, v in out["config"].items() if k not in ("model", "base_url", "api_key")}
-        out["config"], _ = without_sampling(str(default.get("model", "")), {**kept, **default})  # W020
+    out = {k: with_default_model(v, default, only_following=only_following, flag=flag) for k, v in doc.items()}
+    config = out.get("config")
+    if out.get("type") == "model.chat" and isinstance(config, dict):
+        if not only_following or config.get(PROJECT_MODEL):
+            out["config"] = _as_project_model(config, default, flag)
+        elif not flag:
+            out["config"] = {k: v for k, v in config.items() if k != PROJECT_MODEL}
     return out
+
+
+def follows_project_model(doc: Any) -> bool:
+    return any(b["config"].get(PROJECT_MODEL) for b in model_blocks(doc))
+
+
+def with_project_model(wf: Workflow, default: dict[str, Any] | None, *, export: bool = False) -> Workflow:
+    """`wf` with the blocks that follow the project's model set to `default` (the project's `default_model`); for an
+    export, the flag is dropped from every block, so generated code sees plain model settings. Unchanged when no
+    block follows it (and not an export), or the project has no model (they keep their copy)."""
+    doc = wf.model_dump(mode="json")
+    if not follows_project_model(doc):
+        return wf
+    if default and default.get("model"):
+        doc = with_default_model(doc, default, only_following=True, flag=not export)
+    elif export:  # no project model: the copy it keeps is the model
+        doc = _without_flag(doc)
+    else:
+        return wf
+    return Workflow.model_validate(doc)
+
+
+def _without_flag(doc: Any) -> Any:
+    if isinstance(doc, list):
+        return [_without_flag(x) for x in doc]
+    if not isinstance(doc, dict):
+        return doc
+    out = {k: _without_flag(v) for k, v in doc.items()}
+    if out.get("type") == "model.chat" and isinstance(out.get("config"), dict):
+        out["config"] = {k: v for k, v in out["config"].items() if k != PROJECT_MODEL}
+    return out
+
+
+async def project_default_model(session: AsyncSession, project_id: str | None) -> dict[str, Any] | None:
+    """The project's model from Settings > Models ({model, base_url?, api_key?}), or None."""
+    if not project_id:
+        return None
+    project = await session.get(Project, project_id)
+    default = ((project.settings or {}) if project else {}).get("default_model")
+    return default if isinstance(default, dict) and default.get("model") else None
+
+
+def model_blocks(doc: Any) -> list[dict[str, Any]]:
+    """Every model block (`model.chat`) of a workflow document, those in groups of steps (subgraphs) included."""
+    if isinstance(doc, list):
+        return [b for x in doc for b in model_blocks(x)]
+    if not isinstance(doc, dict):
+        return []
+    found = [doc] if doc.get("type") == "model.chat" and isinstance(doc.get("config"), dict) else []
+    return found + [b for v in doc.values() for b in model_blocks(v)]
+
+
+def missing_keys(doc: Any, secrets: dict[str, str]) -> list[tuple[dict[str, Any], str, str, bool]]:
+    """Model blocks whose provider needs a key that is nowhere (W033): (block, model, key, is a backup model). A
+    model in your own cloud account is W028's; a `$secret` the block names is the publish checklist's."""
+    from agentcanvas.adapters.langchain.nodes import PROVIDER_KEYS, has_provider_key
+
+    out = []
+    for block in model_blocks(doc):
+        config = block["config"]
+        own = str(config.get("model") or "")
+        models = [(own, config, False)] + [(str(b), {}, True) for b in config.get("fallbacks") or [] if b]
+        for model, params, backup in models:
+            provider = model.partition(":")[0]
+            if (key := PROVIDER_KEYS.get(provider)) and not has_provider_key(provider, params, secrets):
+                out.append((block, model, key, backup))
+    return out
+
+
+def missing_key_text(name: str, model: str, key: str, backup: bool) -> str:
+    if backup:
+        return f"'{name}': backup model '{model}' needs {key}, which is not set here, so runs leave it out"
+    return f"'{name}': model '{model}' needs {key}, which is not set here, so its calls will fail"
 
 
 GALLERY = "gallery"  # a template's `metadata.gallery`: category, tags, difficulty, sample_input (S23)
@@ -140,6 +231,8 @@ class WorkflowService:
         them)."""
         # the registry reads the project's workspace (a walk of its folders, its node code): off the event loop
         registry = await asyncio.to_thread(self.registry, project_id) if project_id else None
+        if follows_project_model(wf.model_dump(mode="json")):  # checked as it runs: with the project's model
+            wf = with_project_model(wf, await project_default_model(self.repo.s, project_id))
         if project_id and project_id not in self._org:
             self._org[project_id] = await org_settings.of_project(self.repo.s, self.settings, project_id)
         settings = self._org.get(project_id or "", self.settings)
@@ -150,6 +243,7 @@ class WorkflowService:
             publishing=environment is not None,
         )  # fmt: skip
         found += await self._cloud_credentials(wf, project_id, hosted=settings.edition == "hosted")
+        found += self._provider_keys(wf, project_id)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
@@ -172,6 +266,47 @@ class WorkflowService:
             if problem:
                 out.append(warning("W028", f"'{r.name}': {problem}", node_id=r.id, path="config.model"))
         return out
+
+    async def use_project_model(self, wf_id: str, expected_version: int | None = None) -> tuple[WorkflowView, int]:
+        """Make every model block of the workflow (subgraphs included) follow the project's model, saved as an edit
+        (a new draft version, validated); returns the view and how many blocks changed. `expected_version` None: the
+        current one (a change of every workflow of the project at once)."""
+        row = await self.repo.require(wf_id)
+        if expected_version is not None and expected_version != row.version:  # as any edit: not over a newer one
+            raise Conflict("workflow was modified by someone else; reload and retry", expected_version=expected_version)
+        default = await project_default_model(self.repo.s, row.project_id)
+        if default is None:
+            raise InvalidInput("the project has no model yet: choose one in Settings > Models first")
+        before = row.draft_ir
+        after = with_default_model(before, default)
+        changed = sum(a != b for a, b in zip(model_blocks(before), model_blocks(after), strict=True))
+        if not changed:
+            return await self._view(row), 0
+        view = await self.replace(wf_id, after, row.version if expected_version is None else expected_version)
+        return view, changed
+
+    async def for_export(self, wf: Workflow, project_id: str) -> Workflow:
+        """`wf` as generated code gets it: the blocks that follow the project's model name it, without the flag."""
+        return with_project_model(wf, await project_default_model(self.repo.s, project_id), export=True)
+
+    def _provider_keys(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
+        """W033: a hosted model whose provider's key is not set (no project secret, no server variable)."""
+        from agentcanvas.services import projects
+
+        if not project_id or projects.CURRENT is None or projects.CURRENT.resources_class is not None:
+            return []  # outside a server, or the key-less demo server, where every model answers
+        top = {r.id for r in wf.resources}
+        return [
+            warning(
+                "W033", missing_key_text(str(block.get("name")), model, key, backup),
+                node_id=block.get("id") if block.get("id") in top else None,
+                path="config.fallbacks" if backup else "config.model",
+                hint="Add the key in Settings > Secrets, or pick a model that is set up here",
+            )
+            for block, model, key, backup in missing_keys(
+                wf.model_dump(mode="json"), projects.CURRENT.secrets.get(project_id, {})
+            )
+        ]  # fmt: skip
 
     async def _tool_drift(self, wf: Workflow) -> list[Diagnostic]:
         """W045: app connectors whose server changed tools a live deployment pinned (its runs leave them out)."""

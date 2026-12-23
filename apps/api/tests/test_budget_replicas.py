@@ -52,6 +52,7 @@ async def test_concurrent_runs_on_two_instances_stop_at_the_day_budget(settings,
     monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
     call = (10 * 1000.0 + 5 * 1000.0) / 1_000_000  # USD per model call
     monkeypatch.setattr(nodes, "init_chat_model", lambda *a, **kw: Slow())
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")  # its key is set: the model is faked
     limit = 5.5 * call  # two runs of four calls want 8 calls; the day allows five and a half
     async with instance(settings) as (app, one), instance(settings) as (_, two):
         wf = await _workflow(one, _chain(limit))
@@ -77,6 +78,7 @@ async def test_a_run_going_on_another_instance_counts_when_a_run_starts(settings
     monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
     monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
     monkeypatch.setattr(nodes, "init_chat_model", lambda *a, **kw: Slow())
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")  # its key is set: the model is faked
     call = (10 * 1000.0 + 5 * 1000.0) / 1_000_000
     ir = _chain(1.0)
     ir["settings"] = {"budget": {period: 2.5 * call}}

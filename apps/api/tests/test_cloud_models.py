@@ -10,7 +10,13 @@ import httpx
 import pytest
 
 from agentcanvas import cloudmodels
-from agentcanvas.adapters.langchain.nodes import Resources, chat_model_args, knowledge_embedder, public_only_args
+from agentcanvas.adapters.langchain.nodes import (
+    PROVIDER_KEYS,
+    Resources,
+    chat_model_args,
+    knowledge_embedder,
+    public_only_args,
+)
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import default_registry
 from agentcanvas.runtime.runner import price
@@ -266,7 +272,8 @@ def test_the_hosted_edition_still_takes_every_listed_provider():
         if provider.id in ("ollama", *cloudmodels.CLOUD):  # refused or checked above, for their own reasons
             continue
         args = {"api_key": "k", "base_url": "https://models.example/v1"} if provider.id == "openai_compatible" else {}
-        init_id, args = chat_model_args(f"{provider.id}:m", args, {})
+        keys = {key: "k" for key in PROVIDER_KEYS.values()}  # a run without its provider's key stops before this
+        init_id, args = chat_model_args(f"{provider.id}:m", args, keys)
         public_only_args(init_id, args, "model")
 
 

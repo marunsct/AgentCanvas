@@ -63,7 +63,8 @@ async def test_create_empty_workflow(api_client):
     assert r.headers["ETag"] == '"1"' and r.json()["ir_hash"] == wf["ir_hash"]
 
 
-async def test_create_from_template(api_client):
+async def test_create_from_template(api_client, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")  # else its model is reported as unable to answer (W033)
     wf = await create(api_client, name="Router", template="classify_and_route")
     assert wf["name"] == "Router" and len(wf["ir"]["nodes"]) == 5 and wf["diagnostics"] == []
     templates = {t["id"] for t in (await api_client.get("/v1/templates")).json()}

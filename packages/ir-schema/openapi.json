@@ -9813,6 +9813,73 @@
         "title": "ModelDefaultsOut",
         "type": "object"
       },
+      "ModelHealth": {
+        "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the server asked (local and OpenAI-compatible models)",
+            "title": "Base Url"
+          },
+          "detail": {
+            "description": "why, in a sentence: the key looked for, the server asked, what it said",
+            "title": "Detail",
+            "type": "string"
+          },
+          "local": {
+            "default": false,
+            "title": "Local",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "provider:model; None when the project has no model yet",
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the provider's name, e.g. LM Studio (local)",
+            "title": "Provider"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "no_key",
+              "unreachable",
+              "unknown",
+              "not_set"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "detail"
+        ],
+        "title": "ModelHealth",
+        "type": "object"
+      },
       "ModelInfo": {
         "additionalProperties": false,
         "properties": {
@@ -10030,6 +10097,48 @@
           "provider"
         ],
         "title": "ModelOption",
+        "type": "object"
+      },
+      "ModelTestIn": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "{\"$secret\": NAME}: the key the block names",
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "model": {
+            "maxLength": 300,
+            "pattern": "^[a-z0-9_\\-]+:.+$",
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "ModelTestIn",
         "type": "object"
       },
       "ModelUse": {
@@ -15853,6 +15962,18 @@
             "description": "that secret exists, or the server has the variable",
             "title": "Key Set",
             "type": "boolean"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the default model cannot answer yet (a hosted one's key)",
+            "title": "Warning"
           }
         },
         "required": [
@@ -19585,6 +19706,38 @@
           "value"
         ],
         "title": "UrlSource",
+        "type": "object"
+      },
+      "UsedProjectModel": {
+        "properties": {
+          "blocks": {
+            "description": "model blocks that now follow the project's model",
+            "title": "Blocks",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the workflow's new draft version (one workflow)",
+            "title": "Version"
+          },
+          "workflows": {
+            "description": "workflows changed (each saved as an edit: a new draft version)",
+            "title": "Workflows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workflows",
+          "blocks"
+        ],
+        "title": "UsedProjectModel",
         "type": "object"
       },
       "UserMessage": {
@@ -35288,6 +35441,187 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/model-health": {
+      "get": {
+        "description": "Whether the project's model (or `model`, at its provider's own address or the project model's) can answer\nhere now: ready, no_key, unreachable, unknown or not_set. A block's own address is tried with Test connection.",
+        "operationId": "project_model_health_v1_projects__project_id__model_health_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "another model than the project's",
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "another model than the project's",
+              "title": "Model"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Project Model Health",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/model-health/test": {
+      "post": {
+        "description": "Test connection on a model block: one short message with the block's model, address and key (a project\nsecret it names), as a run would send it. Nothing is saved. A slow answer from a busy local server is reported\nas such, not as a failure.",
+        "operationId": "test_model_block_v1_projects__project_id__model_health_test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelTestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/agentcanvas__api__v1__setup__TestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test Model Block",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/playground/chat": {
       "post": {
         "description": "One answer from the model to the conversation so far (nothing is saved).",
@@ -37558,6 +37892,82 @@
         "summary": "Download File",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/use-project-model": {
+      "post": {
+        "description": "Every model block of every workflow of the project follows the project's model from now on (offered when the\nproject's model changes). Each workflow is saved as an edit; one edited meanwhile is retried at its new version.",
+        "operationId": "project_uses_project_model_v1_projects__project_id__use_project_model_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsedProjectModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Project Uses Project Model",
+        "tags": [
+          "catalog"
         ]
       }
     },
@@ -46295,6 +46705,98 @@
         "summary": "Create Trigger",
         "tags": [
           "triggers"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/use-project-model": {
+      "post": {
+        "description": "Every model block of this workflow follows the project's model (Settings > Models) from now on.",
+        "operationId": "workflow_uses_project_model_v1_workflows__wf_id__use_project_model_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsedProjectModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Workflow Uses Project Model",
+        "tags": [
+          "catalog"
         ]
       }
     },

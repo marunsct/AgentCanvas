@@ -21,15 +21,17 @@ def catalog() -> dict[str, Any]:
 
 
 @cache
-def _run_errors() -> list[tuple[re.Pattern[str], dict[str, str]]]:
-    return [(re.compile(r["pattern"], re.I), {"what": r["what"], "fix": r["fix"]}) for r in catalog()["run_errors"]]
+def _run_errors() -> list[tuple[re.Pattern[str], dict[str, Any]]]:
+    """Each entry: `what` went wrong, how to `fix` it, and optionally a `link` ({to: app path, label}) to the page."""
+    return [(re.compile(r["pattern"], re.I), {k: v for k, v in r.items() if k != "pattern"})
+            for r in catalog()["run_errors"]]  # fmt: skip
 
 
-def diagnostic_help(code: str) -> dict[str, str] | None:
+def diagnostic_help(code: str) -> dict[str, Any] | None:
     return catalog()["diagnostics"].get(code)
 
 
-def run_error_help(message: str | None) -> dict[str, str] | None:
+def run_error_help(message: str | None) -> dict[str, Any] | None:
     if not message:
         return None
     return next((h for pattern, h in _run_errors() if pattern.search(message)), None)

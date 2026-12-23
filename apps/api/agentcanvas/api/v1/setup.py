@@ -42,6 +42,7 @@ class SetupOut(BaseModel):
     default_model: DefaultModel | None = None
     key_secret: str | None = Field(None, description="the project secret the default model's key is read from")
     key_set: bool = Field(False, description="that secret exists, or the server has the variable")
+    warning: str | None = Field(None, description="why the default model cannot answer yet (a hosted one's key)")
 
 
 class SetupIn(BaseModel):
@@ -123,9 +124,12 @@ async def get_setup(project_id: str, request: Request, session: AsyncSession = D
     dm = DefaultModel.model_validate(settings["default_model"]) if settings.get("default_model") else None
     p = default_registry().provider(dm.model.partition(":")[0]) if dm else None
     name = _key_secret(p) if p else None
+    key_set = _key_set(request, project_id, name)
+    needed = dm and p and p.key_env and not (dm.api_key or key_set)  # a hosted provider's key, nowhere
     return SetupOut(
-        done=bool(settings.get("setup_done")), default_model=dm, key_secret=name,
-        key_set=_key_set(request, project_id, name),
+        done=bool(settings.get("setup_done")), default_model=dm, key_secret=name, key_set=key_set,
+        warning=f"{p.key_env} is not set, so runs with {dm.model} fail until it is added in Settings > Secrets"
+        if needed and p and dm else None,
     )  # fmt: skip
 
 

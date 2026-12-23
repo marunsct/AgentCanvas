@@ -9,12 +9,12 @@ const ran = { finished: true, interrupted: false };
 const flow = (id: string, a: string, b: string) => ({ id, kind: "flow", source: { node: a }, target: { node: b } });
 
 describe("the guided build's starter", () => {
-  it("is Start → Ask AI → Finish with question and answer, and the project's model plugged in", () => {
+  it("is Start → Ask AI → Finish with question and answer, and following the project's model", () => {
     const wf = applyAll(base, starterCommands({ model: "ollama:qwen3" }));
     expect(wf.state.channels.map((c) => [c.name, c.io])).toEqual([["question", "in"], ["answer", "out"]]);
     expect(wf.nodes).toHaveLength(1);
     expect(wf.nodes[0]).toMatchObject({ type: "core.llm", config: { prompt: STARTER_PROMPT, output: "answer" } });
-    expect(wf.resources[0]).toMatchObject({ type: "model.chat", config: { model: "ollama:qwen3" } });
+    expect(wf.resources[0]).toMatchObject({ type: "model.chat", config: { model: "ollama:qwen3", use_project_model: true } });
     expect(wf.edges.map((e) => `${e.kind}:${e.source.node}>${e.target.node}`))
       .toEqual(["flow:START>n_ask", "flow:n_ask>END", "wiring:r_model>n_ask"]);
   });

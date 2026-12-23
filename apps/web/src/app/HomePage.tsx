@@ -19,6 +19,8 @@ import { TemplatePreview } from "./TemplatePreview";
 import { WorkflowList } from "./WorkflowList";
 import type { InvitationOut as Invitation, KitOut } from "../api/generated";
 import { toast } from "../ui/dialog";
+import { useModelHealth } from "../api/queries"; // the setup banner's model status
+import { ModelStatus } from "../ui/ModelStatus";
 
 /** A workflow's name from what someone asked the Copilot to build: the first line, cut at a word, at most 60 characters. */
 export function nameFrom(description: string): string {
@@ -181,13 +183,19 @@ function BuildPrompt({ ready, lead = false }: { ready: boolean | undefined; lead
   );
 }
 
-/** Until the project has a default model: a prompt to choose one (any provider, or a local model). */
+/** Until the project has a default model: a prompt to choose one (any provider, or a local model); then the model,
+ * and whether it answers. */
 function SetupBanner() {
   const setup = useSetup();
+  const dm = setup.data?.default_model;
+  const health = useModelHealth(null, Boolean(dm)); // a dead local server or a missing key shows here, not at a run
   if (!setup.data) return null;
-  const dm = setup.data.default_model;
   if (setup.data.done) {
-    return dm ? <p className="muted small" data-testid="default-model">New workflows use <code>{dm.model}</code>. <Link to="/settings/models">Change</Link></p> : null;
+    return dm ? (
+      <p className="muted small" data-testid="default-model">
+        New workflows use <code>{dm.model}</code> <ModelStatus health={health.data} />. <Link to="/settings/models">Change</Link>
+      </p>
+    ) : null;
   }
   return (
     <section className="guided" data-testid="setup-banner">

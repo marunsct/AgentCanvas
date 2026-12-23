@@ -40,7 +40,8 @@ export const STARTER_PROMPT = "Answer briefly: {{ state.question }}";
 export const FALLBACK_MODEL = { model: "anthropic:claude-haiku-5-5" };
 
 /** The workflow a guided build starts from, as editor commands (one undo step): ▶ Start → Ask AI → ■ Finish with
- * `question` in and `answer` out, and an AI model plugged in — the project's model from setup, when it has one. */
+ * `question` in and `answer` out, and an AI model plugged in — following the project's model from setup, when it has
+ * one (as a block added on the canvas does). */
 export function starterCommands(model: Record<string, unknown> | null): Command[] {
   return [
     { op: "SetChannels", channels: [
@@ -49,7 +50,7 @@ export function starterCommands(model: Record<string, unknown> | null): Command[
     { op: "AddNode", node: { id: "n_ask", type: "core.llm", name: "ask_ai", label: "Ask AI", config: { prompt: STARTER_PROMPT, output: "answer" } } },
     { op: "Connect", edge: { id: "e_start", kind: "flow", source: { node: "START" }, target: { node: "n_ask" } } },
     { op: "Connect", edge: { id: "e_end", kind: "flow", source: { node: "n_ask" }, target: { node: "END" } } },
-    { op: "AddResource", resource: { id: "r_model", type: "model.chat", name: "model", config: model ?? FALLBACK_MODEL } },
+    { op: "AddResource", resource: { id: "r_model", type: "model.chat", name: "model", config: model ? { ...model, use_project_model: true } : FALLBACK_MODEL } },
     { op: "Connect", edge: { id: "w_model", kind: "wiring", source: { node: "r_model" }, target: { node: "n_ask", port: "model" } } },
   ];
 }
