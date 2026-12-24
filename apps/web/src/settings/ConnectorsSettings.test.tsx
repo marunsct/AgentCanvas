@@ -24,7 +24,9 @@ vi.mock("../ui/dialog", () => ({ toast: vi.fn(), confirmDialog: vi.fn(async () =
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: Record<string, unknown> }) => {
     calls.push({ path, init });
-    if (path === "/connectors") return { enabled: true, connectors: [summary("slack", "Slack", "oauth2"), summary("airtable", "Airtable", "api_key", { connection: { you: "active", service: null } })] };
+    if (path === "/connectors") return { enabled: true, connectors: [summary("slack", "Slack", "oauth2"), summary("airtable", "Airtable", "api_key", { connection: { you: "active", service: null } }), summary("pets", "Petstore", "api_key", { custom: true })] };
+    if (path === "/connectors/pets") return detail("pets", "Petstore", "api_key", { custom: true });
+    if (path === "/org/connectors/from-openapi") return { connector: detail("pets", "Petstore", "api_key", { custom: true }), warnings: ["the key goes in the address"], skipped: ["PUT /photo: its body is image/png"] };
     if (path === "/connectors/slack") return detail("slack", "Slack", "oauth2");
     if (path === "/connectors/airtable") return detail("airtable", "Airtable", "api_key", { connection: { you: "active", service: null } });
     if (path === "/connectors/slack/authorize") return { authorization_url: "https://slack.test/oauth?state=s", host: "slack.com", issuer_host: "slack.com" };
@@ -75,6 +77,34 @@ describe("Settings › Connectors", () => {
     expect(calls.find((c) => c.path === "/connectors/slack/authorize")?.init?.json).toEqual({ service: false, return_to: "/settings/connectors" });
     expect(screen.queryByRole("button", { name: /service account/ })).toBeNull(); // the service account is an admin's
     vi.unstubAllGlobals();
+  });
+
+  it("lets an admin make the organisation's own connector from an OpenAPI address or document, and remove it", async () => {
+    show();
+    expect((await screen.findByTestId("connector-pets")).textContent).toContain("your own");
+    expect(screen.getByTestId("connector-slack").textContent).not.toContain("your own");
+    fireEvent.change(screen.getByLabelText("connector id"), { target: { value: "pets" } });
+    fireEvent.change(screen.getByLabelText("OpenAPI document or address"), { target: { value: " https://pets.test/openapi.json " } });
+    fireEvent.change(screen.getByLabelText("operations"), { target: { value: "listPets, createPet," } });
+    fireEvent.click(screen.getByRole("button", { name: "Make the connector" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/org/connectors/from-openapi")?.init?.json).toEqual({
+      id: "pets", url: "https://pets.test/openapi.json", operations: ["listPets", "createPet"] }));
+    expect((await screen.findByLabelText("what to review")).textContent).toContain("Left out: PUT /photo");
+    fireEvent.change(screen.getByLabelText("OpenAPI document or address"), { target: { value: "openapi: 3.1.0" } });
+    fireEvent.change(screen.getByLabelText("operations"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make the connector" }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/org/connectors/from-openapi").at(-1)?.init?.json).toEqual({ id: "pets", document: "openapi: 3.1.0" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Petstore" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/org/connectors/pets" && c.init?.method === "DELETE")).toBeTruthy());
+  });
+
+  it("does not offer members the import or removal", async () => {
+    admin = false;
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "open Petstore" }));
+    await screen.findByText(/has not switched Petstore on|What it can do/);
+    expect(screen.queryByLabelText("connector id")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove Petstore" })).toBeNull();
   });
 
   it("takes an API key, and a test says what went wrong", async () => {

@@ -1,10 +1,10 @@
 """A fake business provider for the connector tests: the OAuth endpoints a manifest names, and its API answering a
 script of expected exchanges (tests/connectors/<id>.json), checked strictly.
 
-A scripted request names its `method`, `url`, `query` and either its whole `json` body, or `json_subset` (these keys
-at least: for bodies holding a time or a built MIME message) or `content_has` (strings a raw body contains: a
-multipart upload), and optionally `headers` it must carry. A scripted response gives `status`, `headers` and `json`,
-or `text` (an exported document) with its content type in `headers`.
+A scripted request names its `method`, `url`, `query` and either its whole `json` body, its whole `form` (a
+form-encoded body), or `json_subset` (these keys at least: for bodies holding a time or a built MIME message) or
+`content_has` (strings a raw body contains: a multipart upload), and optionally `headers` it must carry. A scripted
+response gives `status`, `headers` and `json`, or `text` (an exported document) with its content type in `headers`.
 
 The token endpoint verifies the code, PKCE (when the manifest uses it), client id and secret (in the form or as HTTP
 Basic, as the manifest says), the redirect address, and that no RFC 8707 `resource` parameter is sent; refresh tokens
@@ -34,7 +34,9 @@ class FakeProvider:
         self.codes: dict[str, dict[str, Any]] = {}
         self.access: set[str] = set()
         self.refresh: set[str] = set()
-        self.keys: set[str] = {"key-" + secrets.token_hex(6)}
+        # a key, or for HTTP Basic `user:password` (a Twilio API key's SID and secret)
+        user = "SK" + secrets.token_hex(4) + ":" if manifest.auth.type == "basic" else ""
+        self.keys: set[str] = {user + "key-" + secrets.token_hex(6)}
         self.script: list[dict[str, Any]] = []
         self.token_forms: list[dict[str, str]] = []
         self.revoked: list[str] = []
@@ -143,6 +145,9 @@ class FakeProvider:
             assert query == {k: str(v) for k, v in want["query"].items()}, (query, want["query"])
         if "json" in want:
             assert json.loads(request.content or b"null") == want["json"], (request.content, want["json"])
+        if "form" in want:  # a form-encoded body (Stripe's, Twilio's)
+            got = dict(parse_qsl(request.content.decode(), keep_blank_values=True))
+            assert got == {k: str(v) for k, v in want["form"].items()}, (got, want["form"])
         if "json_subset" in want:
             got = json.loads(request.content or b"null")
             assert _subset(want["json_subset"], got), (got, want["json_subset"])

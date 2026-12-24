@@ -62,7 +62,8 @@ and internal addresses applies to every fetch, redirects and sitemaps included.
 ### Keep a Google Drive folder, a SharePoint library or an S3 bucket in step
 
 Under **Sources**, a knowledge base can follow a **Google Drive folder** (and the folders inside it), a
-**SharePoint or OneDrive document library** (or a folder in it), or an **S3 bucket** (AWS S3, or an S3-compatible service such as MinIO, Cloudflare R2 or Ceph) and a key prefix. Each **sync**
+**SharePoint or OneDrive document library** (or a folder in it), a **Confluence space** (its pages, see
+[Confluence](connectors/confluence.md)), or an **S3 bucket** (AWS S3, or an S3-compatible service such as MinIO, Cloudflare R2 or Ceph) and a key prefix. Each **sync**
 compares what the source holds now with what it added before:
 
 - a new file is fetched, read like an upload and added;

@@ -234,6 +234,12 @@ class Action(_Strict):
 class Cursor(_Strict):
     field: str = Field(pattern=PATH, description="the item field that only grows (a timestamp or an increasing id)")
     param: str = Field(description="sent as `cursor` to the request's templates")
+    start_now: bool = Field(
+        False,
+        description="the first poll keeps the time it was made (`now`) as the cursor when the app answers nothing "
+        "newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what "
+        "changed from now on (Asana's modified_since)",
+    )
 
 
 class Trigger(_Strict):
@@ -251,7 +257,20 @@ class Trigger(_Strict):
     cursor: Cursor
     next_cursor_path: str | None = Field(None, pattern=PATH, description="the answer's own cursor for the next poll")
     sample: dict[str, Any] = Field(description="one item as the provider sends it, for mapping fields")
+    exclude: dict[str, Any] = Field(
+        default_factory=dict,
+        description="items whose field (a dotted path) has this value are not events (Google Calendar's cancelled "
+        "events, which a 'changed since' list includes)",
+    )
     scopes: list[str] = Field(default_factory=list)
+
+    @field_validator("exclude")
+    @classmethod
+    def _paths(cls, v: dict[str, Any]) -> dict[str, Any]:
+        for path in v:
+            if not re.fullmatch(PATH, path):
+                raise ValueError(f"exclude: {path!r} is not a dotted path")
+        return v
 
 
 class KnowledgeList(_Strict):
@@ -279,6 +298,17 @@ class KnowledgeFetch(_Strict):
     request: Request
     kind: Literal["bytes", "text", "html"] = "bytes"
     follow_redirect: bool = False
+    content_path: str | None = Field(
+        None,
+        pattern=PATH,
+        description="the answer is JSON and the content is the text at this path (Confluence's body.storage.value)",
+    )
+
+    @model_validator(mode="after")
+    def _path_is_text(self) -> KnowledgeFetch:
+        if self.content_path is not None and self.kind == "bytes":
+            raise ValueError("a fetch's content_path gives text or html, not bytes")
+        return self
 
 
 class KnowledgeFolders(_Strict):
@@ -351,6 +381,11 @@ class Manifest(_Strict):
     allowed_hosts: list[str] = Field(min_length=1)
     error_ok_path: str | None = Field(None, pattern=PATH, description="false here means the call failed (Slack's ok)")
     error_message_path: str | None = Field(None, pattern=PATH)
+    error_path: str | None = Field(
+        None,
+        pattern=PATH,
+        description="a non-empty value here means the call failed, whatever the status (GraphQL's errors)",
+    )
     actions: list[Action] = Field(min_length=1)
     triggers: list[Trigger] = Field(default_factory=list)
     knowledge: Knowledge | None = None

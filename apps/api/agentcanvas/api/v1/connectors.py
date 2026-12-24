@@ -9,6 +9,7 @@ through `POST /connections/callback`, as for MCP servers) or `PUT /connectors/{i
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -20,10 +21,10 @@ from agentcanvas import connectors
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.connections import AuthorizeOut
-from agentcanvas.connectors import auth
-from agentcanvas.connectors.manifest import Manifest, OAuth2
-from agentcanvas.db.models import OrgConnector
-from agentcanvas.errors import Forbidden, InvalidInput, NotFound, Unavailable
+from agentcanvas.connectors import auth, openapi
+from agentcanvas.connectors.manifest import ID, Manifest, OAuth2, builtin
+from agentcanvas.db.models import OAuthClient, OAuthConnection, OrgConnector
+from agentcanvas.errors import Conflict, DomainError, Forbidden, InvalidInput, NotFound, Unavailable
 from agentcanvas.services import oauth
 
 router = APIRouter(tags=["connectors"])
@@ -51,6 +52,7 @@ class ConnectorSummary(BaseModel):
     actions: list[dict[str, Any]] = Field(description="name, title, effect (read or write)")
     triggers: list[dict[str, Any]]
     knowledge: bool
+    custom: bool = Field(False, description="the organisation's own connector (made from an OpenAPI document)")
     org: ConnectorOrgState
     connection: ConnectorConnectionState
 
@@ -151,7 +153,7 @@ async def _summary(
     states: dict[str, dict[str, str | None]],
 ) -> dict[str, Any]:  # fmt: skip
     return {
-        **m.summary(), "org": await _org_state(request, session, user.org_id, m, row),
+        **m.summary(), "custom": m.id not in builtin(), "org": await _org_state(request, session, user.org_id, m, row),
         "connection": ConnectorConnectionState(**states.get(m.id, {})),
     }  # fmt: skip
 
@@ -166,6 +168,14 @@ async def list_connectors(
     rows = await _rows(session, user.org_id)
     states = await auth.states(session, user.org_id, user.id)
     out = [await _summary(request, session, user, m, rows.get(m.id), states) for m in connectors.catalogue()]
+    for cid, row in sorted(rows.items()):  # the organisation's own, after the built-in ones
+        if row.manifest is None or cid in builtin():
+            continue
+        try:
+            m = connectors.manifest_for(cid, row)
+        except DomainError:  # a stored manifest this version no longer accepts: left out, not an error page
+            continue
+        out.append(await _summary(request, session, user, m, row, states))
     return ConnectorCatalogueOut(enabled=True, connectors=[ConnectorSummary(**c) for c in out])
 
 
@@ -394,3 +404,128 @@ async def connector_trigger_sample(
         connector=m.id, trigger=t.name, title=t.title, description=t.description, input_schema=t.input_schema,
         sample=t.sample,
     )  # fmt: skip
+
+
+class FromOpenAPIIn(BaseModel):
+    id: str = Field(pattern=ID, description="the new connector's id: lower-case letters, digits and _")
+    title: str | None = Field(None, max_length=100, description="its name; the document's title when left out")
+    document: dict[str, Any] | str | None = Field(
+        None, description="the OpenAPI 3.0 or 3.1 document, as a JSON object or as JSON or YAML text"
+    )
+    url: str | None = Field(None, max_length=2000, description="or: the https address to read the document from")
+    operations: list[str] | None = Field(
+        None, max_length=500, description="keep only these operations (operationId); all of them when left out"
+    )
+    server: str | None = Field(None, max_length=500, description="the API's address, when the document's is not it")
+    test: str | None = Field(None, max_length=200, description="the GET operation that checks a connection")
+    replace: bool = Field(False, description="replace the organisation's own connector of this id")
+
+
+class FromOpenAPIOut(BaseModel):
+    connector: ConnectorDetail = Field(description="the new connector, switched off until an admin switches it on")
+    warnings: list[str] = Field(description="what was carried over differently from the document")
+    skipped: list[str] = Field(description="operations left out, each with why")
+
+
+async def _fetch_document(request: Request, url: str) -> str:
+    """The document at `url`, through the connectors' pinned client (public addresses only on the hosted edition;
+    never a cloud metadata address), without following redirects, up to the size limit."""
+    from urllib.parse import urlsplit
+
+    from agentcanvas.connectors import executor
+
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        raise InvalidInput("the document's address must be an https address")
+    settings = request.app.state.settings
+    hosted = settings.edition == "hosted"
+    body = bytearray()
+    try:
+        async with executor.client_factory(hosted, settings.connector_http_timeout_s) as client:
+            async with client.stream("GET", url, headers={"Accept": "application/json, application/yaml, */*"}) as r:
+                if r.status_code != 200:
+                    raise InvalidInput(f"{parts.hostname} answered {r.status_code} for the document")
+                async for chunk in r.aiter_bytes():
+                    body += chunk
+                    if len(body) > openapi.MAX_DOCUMENT_BYTES:
+                        raise InvalidInput(f"the document is larger than {openapi.MAX_DOCUMENT_BYTES // 1_000_000} MB")
+    except InvalidInput:
+        raise
+    except Exception as exc:  # noqa: BLE001 - unreachable, refused by the pinned client, timed out: said, not raised
+        raise InvalidInput(f"cannot read the document at {parts.hostname}: {type(exc).__name__}") from None
+    return body.decode("utf-8", errors="replace")
+
+
+@router.post("/org/connectors/from-openapi", response_model=FromOpenAPIOut, status_code=201)
+async def connector_from_openapi(
+    body: FromOpenAPIIn,
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> FromOpenAPIOut:
+    """Make the organisation's own connector from an OpenAPI document (admins): each operation becomes an action, its
+    security scheme the sign-in, its server the one host it may call. It starts switched off: review its actions,
+    then switch it on as any connector (`PUT /org/connectors/{id}`)."""
+    _settings_on(request)
+    if user.org_role != "admin":
+        raise Forbidden("only an admin adds connectors to the organisation")
+    if body.id in builtin():
+        raise InvalidInput(f"'{body.id}' is the id of a connector AgentCanvas ships: choose another")
+    if (body.document is None) == (body.url is None):
+        raise InvalidInput("give the OpenAPI document, or the address to read it from, not both")
+    if body.url is not None:
+        doc = openapi.load(await _fetch_document(request, body.url))
+    elif isinstance(body.document, str):
+        doc = openapi.load(body.document)
+    else:  # as text, so a document sent as JSON has the same size limit
+        doc = openapi.load(json.dumps(body.document))
+    made = openapi.generate(
+        doc, connector_id=body.id, title=body.title, operations=body.operations, server=body.server, test=body.test,
+        source_url=body.url,
+    )  # fmt: skip
+    row = await session.get(OrgConnector, (user.org_id, body.id))
+    if row is not None and not body.replace:
+        raise Conflict(f"the organisation already has a connector '{body.id}': replace it (replace: true)")
+    if row is None:
+        row = OrgConnector(org_id=user.org_id, connector_id=body.id, params={}, created_by=user.id)
+        session.add(row)
+    row.manifest, row.enabled, row.params = made.manifest, False, {}  # a new manifest is reviewed again
+    await session.commit()
+    note(request, target=f"connector={body.id}", source="url" if body.url else "document",
+         actions=len(made.manifest["actions"]), hosts=made.manifest["allowed_hosts"])  # fmt: skip
+    return FromOpenAPIOut(
+        connector=await _detail(request, session, user, body.id), warnings=made.warnings, skipped=made.skipped
+    )
+
+
+@router.delete("/org/connectors/{connector_id}", status_code=204)
+async def delete_org_connector(
+    connector_id: str,
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Remove the organisation's own connector (admins), with every connection to it and its OAuth client's claim
+    on it. A connector AgentCanvas ships is switched off instead (`PUT /org/connectors/{id}`)."""
+    _settings_on(request)
+    if user.org_role != "admin":
+        raise Forbidden("only an admin removes the organisation's connectors")
+    row = await session.get(OrgConnector, (user.org_id, connector_id))
+    if connector_id in builtin():
+        raise InvalidInput("a connector AgentCanvas ships cannot be removed: switch it off instead")
+    if row is None:
+        raise NotFound(f"no connector '{connector_id[:100]}'")
+    resource = auth.resource_for(connector_id)
+    for conn in (await session.scalars(select(OAuthConnection).where(
+            OAuthConnection.org_id == user.org_id, OAuthConnection.resource == resource))).all():  # fmt: skip
+        await session.delete(conn)
+    for client in (await session.scalars(select(OAuthClient).where(OAuthClient.org_id == user.org_id))).all():
+        if client.resources and resource in client.resources:
+            left = [r for r in client.resources if r != resource]
+            if left:
+                client.resources = left
+            else:
+                await session.delete(client)
+    await session.delete(row)
+    await session.commit()
+    note(request, target=f"connector={connector_id}")

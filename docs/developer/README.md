@@ -31,6 +31,7 @@ run it for a team, read the [user guide](../user-guide/index.md) instead.
 |---|---|
 | Set up, run the API and the web app, run the checks | [handover.md §3](handover.md#3-setup-and-commands) and [§4 CI](handover.md#4-ci); `make check`, `make ci` |
 | Add a node type | [build-guide/07-compiler-and-node-types.md](build-guide/07-compiler-and-node-types.md) |
+| Add a business connector (Slack, Stripe…), or start one from an OpenAPI document | [connector-authoring.md](connector-authoring.md); `make connector-check` |
 | Write tests the right way (fake models, Postgres, e2e) | [build-guide/08-testing-and-quality.md](build-guide/08-testing-and-quality.md) |
 | Move a framework to a new version | [build-guide/16-framework-upgrades.md](build-guide/16-framework-upgrades.md) |
 | Measure the Copilot with a real model | [build-guide/14-copilot-evaluation.md](build-guide/14-copilot-evaluation.md) |

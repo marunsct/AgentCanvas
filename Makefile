@@ -2,7 +2,7 @@
 .PHONY: help setup crewai framework mastra infra dev-api dev-fake dev-web docker-up docker-matura docker-matura-down \
   docker-matura-logs docker-matura-backup docker-matura-restore docker-down docker-logs docker-doctor backup restore \
   docker-dumps test test-api test-web e2e copilot-evals framework-versions framework-bump screenshots demo lint fmt \
-  schema clients migrate check ci ci-full hooks docs
+  schema clients migrate check ci ci-full hooks docs connector-check
 
 help:       ## show targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -110,6 +110,10 @@ ENGINE ?= loop
 OUT ?= $(CURDIR)/copilot-evals.json
 copilot-evals: ## the Copilot evaluation, every suite, on this computer: the project's default model, or MODEL=provider:model [BASE_URL=http://host:port/v1] (MODEL=demo: the offline demo Copilot) ENGINE=loop|deepagents OUT=report.json
 	cd apps/api && uv run python -m agentcanvas.copilot.evals $(if $(MODEL),--model "$(MODEL)") $(if $(BASE_URL),--base-url "$(BASE_URL)") --engine "$(ENGINE)" --suite all --out "$(OUT)"
+
+connector-check: ## check business connector manifests as a reviewer would, then the conformance suite; FILE=my_app.json checks your own file(s), ID=jira one connector's cases
+	cd apps/api && uv run python -m agentcanvas.connectors.check $(abspath $(FILE))
+	$(if $(FILE),,cd apps/api && uv run pytest -q -p no:cacheprovider tests/test_connector_manifest.py tests/test_connector_conformance.py $(if $(ID),-k "$(ID)"))
 
 framework-versions: ## which agent framework pins are behind their latest release, with each one's changelog
 	cd apps/api && uv run python scripts/framework_versions.py

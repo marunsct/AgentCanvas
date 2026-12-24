@@ -1,0 +1,269 @@
+{
+ "connector": "twilio",
+ "params": {
+  "account_sid": "AC0123456789abcdef0123456789abcdef"
+ },
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.twilio.com/2010-04-01/Accounts/AC0123456789abcdef0123456789abcdef.json",
+      "query": {}
+     },
+     "response": {
+      "json": {
+       "sid": "AC0123456789abcdef0123456789abcdef",
+       "friendly_name": "Acme",
+       "status": "active",
+       "type": "Full",
+       "auth_token": "never-shown"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "sid": "AC0123456789abcdef0123456789abcdef",
+    "status": "active"
+   }
+  },
+  {
+   "name": "send an SMS from a number",
+   "action": "send_sms",
+   "args": {
+    "to": "+4915112345678",
+    "from": "+15005550006",
+    "body": "Hi"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.twilio.com/2010-04-01/Accounts/AC0123456789abcdef0123456789abcdef/Messages.json",
+      "form": {
+       "To": "+4915112345678",
+       "From": "+15005550006",
+       "Body": "Hi"
+      }
+     },
+     "response": {
+      "json": {
+       "sid": "SM00000000000000000000000000000001",
+       "status": "queued",
+       "to": "+4915112345678",
+       "from": "+15005550006",
+       "date_created": "Thu, 24 Dec 2026 09:00:00 +0000",
+       "num_segments": "1",
+       "error_code": null,
+       "error_message": null,
+       "body": "Hi"
+      },
+      "status": 201
+     }
+    }
+   ],
+   "expect": {
+    "sid": "SM00000000000000000000000000000001",
+    "status": "queued"
+   }
+  },
+  {
+   "name": "send an SMS through a messaging service",
+   "action": "send_sms",
+   "args": {
+    "to": "+4915112345678",
+    "messaging_service_sid": "MGaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "body": "Hi"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.twilio.com/2010-04-01/Accounts/AC0123456789abcdef0123456789abcdef/Messages.json",
+      "form": {
+       "To": "+4915112345678",
+       "MessagingServiceSid": "MGaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "Body": "Hi"
+      }
+     },
+     "response": {
+      "json": {
+       "sid": "SM00000000000000000000000000000001",
+       "status": "queued",
+       "to": "+4915112345678",
+       "from": "+15005550006",
+       "date_created": "Thu, 24 Dec 2026 09:00:00 +0000",
+       "num_segments": "1",
+       "error_code": null,
+       "error_message": null,
+       "body": "Hi"
+      },
+      "status": 201
+     }
+    }
+   ],
+   "expect": {
+    "sid": "SM00000000000000000000000000000001"
+   }
+  },
+  {
+   "name": "a refused number gives Twilio's message",
+   "action": "send_sms",
+   "args": {
+    "to": "+4900000000",
+    "from": "+15005550006",
+    "body": "Hi"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.twilio.com/2010-04-01/Accounts/AC0123456789abcdef0123456789abcdef/Messages.json",
+      "form": {
+       "To": "+4900000000",
+       "From": "+15005550006",
+       "Body": "Hi"
+      }
+     },
+     "response": {
+      "json": {
+       "code": 21211,
+       "message": "Invalid 'To' Phone Number: +49000000XXXX",
+       "more_info": "https://www.twilio.com/docs/errors/21211",
+       "status": 400
+      },
+      "status": 400
+     }
+    }
+   ],
+   "error": "400: Invalid 'To' Phone Number"
+  },
+  {
+   "name": "send a WhatsApp template",
+   "action": "send_whatsapp",
+   "args": {
+    "to": "+4915112345678",
+    "from": "+15005550006",
+    "content_sid": "HXbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "content_variables": "{\"1\": \"Ana\"}"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.twilio.com/2010-04-01/Accounts/AC0123456789abcdef0123456789abcdef/Messages.json",
+      "form": {
+       "To": "whatsapp:+4915112345678",
+       "From": "whatsapp:+15005550006",
+       "ContentSid": "HXbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "ContentVariables": "{\"1\": \"Ana\"}"
+      }
+     },
+     "response": {
+      "json": {
+       "sid": "SM00000000000000000000000000000001",
+       "status": "queued",
+       "to": "whatsapp:+4915112345678",
+       "from": "+15005550006",
+       "date_created": "Thu, 24 Dec 2026 09:00:00 +0000",
+       "num_segments": "1",
+       "error_code": null,
+       "error_message": null,
+       "body": "Hi"
+      },
+      "status": 201
+     }
+    }
+   ],
+   "expect": {
+    "to": "whatsapp:+4915112345678"
+   }
+  },
+  {
+   "name": "list messages to a number",
+   "action": "list_messages",
+   "args": {
+    "to": "+4915112345678",
+    "limit": 20
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.twilio.com/2010-04-01/Accounts/AC0123456789abcdef0123456789abcdef/Messages.json",
+      "query": {
+       "To": "+4915112345678",
+       "PageSize": 20
+      }
+     },
+     "response": {
+      "json": {
+       "messages": [
+        {
+         "sid": "SM00000000000000000000000000000001",
+         "status": "queued",
+         "to": "+4915112345678",
+         "from": "+15005550006",
+         "date_created": "Thu, 24 Dec 2026 09:00:00 +0000",
+         "num_segments": "1",
+         "error_code": null,
+         "error_message": null,
+         "body": "Hi",
+         "direction": "outbound-api",
+         "date_sent": "Thu, 24 Dec 2026 09:00:01 +0000"
+        }
+       ],
+       "next_page_uri": null
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "sid": "SM00000000000000000000000000000001",
+      "direction": "outbound-api"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read a message",
+   "action": "get_message",
+   "args": {
+    "sid": "SM00000000000000000000000000000001"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.twilio.com/2010-04-01/Accounts/AC0123456789abcdef0123456789abcdef/Messages/SM00000000000000000000000000000001.json"
+     },
+     "response": {
+      "json": {
+       "sid": "SM00000000000000000000000000000001",
+       "status": "delivered",
+       "to": "+4915112345678",
+       "from": "+15005550006",
+       "date_created": "Thu, 24 Dec 2026 09:00:00 +0000",
+       "num_segments": "1",
+       "error_code": null,
+       "error_message": null,
+       "body": "Hi",
+       "price": "-0.0750",
+       "price_unit": "USD"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "status": "delivered",
+    "price_unit": "USD"
+   }
+  }
+ ]
+}

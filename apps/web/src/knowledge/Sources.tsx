@@ -1,5 +1,5 @@
-/** Knowledge sources (COMP-6, COMP-7): the Google Drive folders, SharePoint libraries and S3 bucket prefixes a knowledge
- * base keeps in step with.
+/** Knowledge sources (COMP-6, COMP-7, COMP-9): the Google Drive folders, SharePoint libraries, Confluence spaces and S3
+ * bucket prefixes a knowledge base keeps in step with.
  * A sync adds new files, replaces changed ones and removes deleted ones; it runs on a schedule or by hand.
  * An app's source may mirror its permissions (COMP-8): runs then find only what their person may open there. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +18,7 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
   const qc = useQueryClient();
   const base = `/knowledge/${kbId}/sources`;
   const sources = useQuery({ queryKey: ["knowledge", "sources", kbId], queryFn: () => apiFetch<SourceOut[]>(base) });
-  const [adding, setAdding] = useState<"google_drive" | "sharepoint" | "s3" | null>(null);
+  const [adding, setAdding] = useState<"google_drive" | "sharepoint" | "confluence" | "s3" | null>(null);
   const done = () => { void qc.invalidateQueries({ queryKey: ["knowledge", "sources", kbId] }); onChange(); };
   const create = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch<SourceOut>(base, { method: "POST", json: body }),
@@ -116,11 +116,13 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
         <div className="row gap">
           <button type="button" onClick={() => setAdding("google_drive")}>Add a Google Drive folder…</button>
           <button type="button" onClick={() => setAdding("sharepoint")}>Add a SharePoint library…</button>
+          <button type="button" onClick={() => setAdding("confluence")}>Add a Confluence space…</button>
           <button type="button" onClick={() => setAdding("s3")}>Add an S3 bucket…</button>
         </div>
       )}
       {adding === "google_drive" && <DriveForm saving={create.isPending} onAdd={(body) => create.mutate(body)} onCancel={() => setAdding(null)} />}
       {adding === "sharepoint" && <SharePointForm saving={create.isPending} onAdd={(body) => create.mutate(body)} onCancel={() => setAdding(null)} />}
+      {adding === "confluence" && <ConfluenceForm saving={create.isPending} onAdd={(body) => create.mutate(body)} onCancel={() => setAdding(null)} />}
       {adding === "s3" && <S3Form saving={create.isPending} onAdd={(body) => create.mutate(body)} onCancel={() => setAdding(null)} />}
     </section>
   );
@@ -190,6 +192,49 @@ function DriveForm({ saving, onAdd, onCancel }: { saving: boolean; onAdd: (body:
         <button type="button" className="primary" disabled={!id || saving}
           onClick={() => onAdd({ connector: "google_drive", name, config: { folder_id: id } })}>
           {here || pasted.trim() ? `Follow ${name}` : "Follow My Drive"}
+        </button>
+        <button type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/** Pick a space of the organisation's Confluence service connection: its pages are read as HTML. */
+function ConfluenceForm({ saving, onAdd, onCancel }: { saving: boolean; onAdd: (body: Record<string, unknown>) => void; onCancel: () => void }) {
+  const admin = canOrg("admin");
+  const [space, setSpace] = useState<FolderOut | null>(null);
+  const spaces = useQuery({
+    queryKey: ["connector-browse", "confluence", ""],
+    queryFn: () => apiFetch<FolderOut[]>("/connectors/confluence/browse"),
+    enabled: admin,
+  });
+  if (!admin) {
+    return (
+      <p className="callout" role="status">
+        A Confluence space is read with the organisation's service connection, so an admin adds it.{" "}
+        <button type="button" onClick={onCancel}>Close</button>
+      </p>
+    );
+  }
+  return (
+    <div className="column gap kb-source-form" aria-label="Confluence space">
+      <span className="small muted">
+        Pages are read with the organisation's Confluence service connection
+        (<Link to="/settings/connectors">Settings › Connectors</Link>); attachments are not read.
+      </span>
+      {spaces.isError && <p className="error-box" role="alert">{errorText(spaces.error)}</p>}
+      <ul className="kb-folders" data-testid="kb-confluence">
+        {spaces.data?.map((f) => (
+          <li key={f.id}>
+            <button type="button" className="link" aria-pressed={space?.id === f.id} onClick={() => setSpace(f)}>{f.name}</button>
+          </li>
+        ))}
+        {spaces.data?.length === 0 && <li className="muted small">The service connection sees no spaces.</li>}
+      </ul>
+      <div className="row gap">
+        <button type="button" className="primary" disabled={!space || saving}
+          onClick={() => space && onAdd({ connector: "confluence", name: space.name, config: { space_id: space.id } })}>
+          {space ? `Follow ${space.name}` : "Pick a space"}
         </button>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>

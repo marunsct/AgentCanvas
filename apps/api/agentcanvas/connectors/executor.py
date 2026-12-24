@@ -385,6 +385,9 @@ class Calls:
         if ans.status >= 400:
             text = ans.content[:300].decode("utf-8", errors="replace") if ans.json is None else ""
             raise ConnectorError(f"{title} answered {ans.status}{_detail(ans.json, text)}", ans.status)
+        if self.manifest.error_path and pick(ans.json, self.manifest.error_path):  # GraphQL: 200 with `errors`
+            found = pick(ans.json, self.manifest.error_path)
+            raise ConnectorError(f"{title} refused the call{_detail({'errors': found}, '')}", ans.status)
         if self.manifest.error_ok_path and pick(ans.json, self.manifest.error_ok_path) is False:
             why = pick(ans.json, self.manifest.error_message_path) if self.manifest.error_message_path else None
             raise ConnectorError(f"{title} refused the call{': ' + str(why)[:300] if why else ''}", ans.status)
@@ -451,7 +454,8 @@ class Calls:
         """New items since `cursor`, oldest first, at most `max_items` (the rest come next time), and the cursor to
         keep. The first poll (no cursor) returns what is there now, and the cursor past all of it (not only past the
         first `max_items`): the caller notes the cursor and fires nothing, so what was there is never an event."""
-        spec = self.build(trigger.request, self.names(args=inputs, cursor=cursor))
+        names = self.names(args=inputs, cursor=cursor)
+        spec = self.build(trigger.request, names)
         body = self.shaped("trigger", trigger.name, self.parse(await self.send(spec, retry_503=True)))
         found = pick(body, trigger.items_path)
         if not isinstance(found, list):
@@ -462,6 +466,8 @@ class Calls:
             ident = pick(item, trigger.id_path)
             if ident is None or key is None:
                 continue
+            if any(pick(item, path) == value for path, value in trigger.exclude.items()):
+                continue
             if cursor is not None and _order(key) <= _order(cursor):
                 continue  # seen already (providers' "since" is often inclusive)
             rows.append({"id": str(ident), "cursor": key, "data": item})
@@ -470,6 +476,8 @@ class Calls:
         given = pick(body, trigger.next_cursor_path) if trigger.next_cursor_path else None
         if cursor is None:  # the first poll: start after everything there is now
             ends = [r["cursor"] for r in rows] + ([given] if given not in (None, "") else [])
+            if not ends and trigger.cursor.start_now:  # nothing yet: from the time of this first poll
+                ends = [names["now"]]
             return rows[:max_items], (max(ends, key=_order) if ends else None)
         rows = rows[:max_items]
         if complete and given not in (None, "") and _order(given) >= _order(rows[-1]["cursor"] if rows else cursor):

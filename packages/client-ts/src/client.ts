@@ -696,6 +696,17 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Connector From Openapi (`POST /v1/org/connectors/from-openapi`).
+   *
+   * Make the organisation's own connector from an OpenAPI document (admins): each operation becomes an action, its
+   * security scheme the sign-in, its server the one host it may call. It starts switched off: review its actions,
+   * then switch it on as any connector (`PUT /org/connectors/{id}`).
+   */
+  connectorFromOpenapi(body: S.FromOpenAPIIn, options: CallOptions = {}): Promise<S.FromOpenAPIOut> {
+    return this.request("POST", "/v1/org/connectors/from-openapi", { ...options, body, bodyKind: "json" });
+  }
+
+  /**
    * Connector Trigger Sample (`GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample`).
    *
    * A connector trigger's settings and one item as its app sends it (from the connector's manifest, no call to the
@@ -1184,6 +1195,16 @@ export class AgentCanvasClient extends BaseClient {
   /** Delete Online (`DELETE /v1/online-evaluators/{oev_id}`). */
   deleteOnline(oevId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/online-evaluators/{oev_id}", { ...options, path: { oev_id: oevId } });
+  }
+
+  /**
+   * Delete Org Connector (`DELETE /v1/org/connectors/{connector_id}`).
+   *
+   * Remove the organisation's own connector (admins), with every connection to it and its OAuth client's claim
+   * on it. A connector AgentCanvas ships is switched off instead (`PUT /org/connectors/{id}`).
+   */
+  deleteOrgConnector(connectorId: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/org/connectors/{connector_id}", { ...options, path: { connector_id: connectorId } });
   }
 
   /**

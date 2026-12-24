@@ -170,6 +170,12 @@
           "description": "sent as `cursor` to the request's templates",
           "title": "Param",
           "type": "string"
+        },
+        "start_now": {
+          "default": false,
+          "description": "the first poll keeps the time it was made (`now`) as the cursor when the app answers nothing newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what changed from now on (Asana's modified_since)",
+          "title": "Start Now",
+          "type": "boolean"
         }
       },
       "required": [
@@ -316,6 +322,20 @@
           "default": false,
           "title": "Follow Redirect",
           "type": "boolean"
+        },
+        "content_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the answer is JSON and the content is the text at this path (Confluence's body.storage.value)",
+          "title": "Content Path"
         }
       },
       "required": [
@@ -890,6 +910,12 @@
           "title": "Sample",
           "type": "object"
         },
+        "exclude": {
+          "additionalProperties": true,
+          "description": "items whose field (a dotted path) has this value are not events (Google Calendar's cancelled events, which a 'changed since' list includes)",
+          "title": "Exclude",
+          "type": "object"
+        },
         "scopes": {
           "items": {
             "type": "string"
@@ -1019,6 +1045,20 @@
       ],
       "default": null,
       "title": "Error Message Path"
+    },
+    "error_path": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "a non-empty value here means the call failed, whatever the status (GraphQL's errors)",
+      "title": "Error Path"
     },
     "actions": {
       "items": {

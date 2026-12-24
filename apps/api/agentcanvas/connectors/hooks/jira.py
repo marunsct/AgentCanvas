@@ -15,26 +15,30 @@ RESOURCES = "https://api.atlassian.com/oauth/token/accessible-resources"
 _CLOUD_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 
 
-def pick_site(resources: Any, site: str | None) -> dict[str, str]:
-    """The Jira site to use among those the token reaches."""
+def pick_site(resources: Any, site: str | None, product: str = "Jira", title: str = "Jira Cloud") -> dict[str, str]:
+    """The `product` (Jira, Confluence) site to use among those the token reaches: Atlassian lists each product of a
+    site apart, with that product's scopes."""
+    word = product.lower()
     sites = [
         r for r in (resources if isinstance(resources, list) else [])
-        if isinstance(r, dict) and any("jira" in str(s) for s in r.get("scopes") or [])
+        if isinstance(r, dict) and any(word in str(s) for s in r.get("scopes") or [])
         and isinstance(r.get("id"), str) and _CLOUD_ID.match(r["id"])
     ]  # fmt: skip
     if site:
         want = f"https://{site}.atlassian.net"
         found = [r for r in sites if str(r.get("url", "")).rstrip("/").lower() == want]
         if not found:
-            raise InvalidInput(f"the account you connected cannot reach the Jira site {want}: connect an account of it")
+            raise InvalidInput(
+                f"the account you connected cannot reach the {product} site {want}: connect an account of it"
+            )
         sites = found
     if not sites:
-        raise InvalidInput("the account you connected reaches no Jira site (did you allow access to one?)")
+        raise InvalidInput(f"the account you connected reaches no {product} site (did you allow access to one?)")
     if len(sites) > 1:
         names = ", ".join(str(r.get("url", r["id"])) for r in sites[:5])
         raise InvalidInput(
-            f"the account you connected reaches several Jira sites ({names}): an admin sets which one in "
-            "Settings > Connectors > Jira Cloud > Site, then connect again"
+            f"the account you connected reaches several {product} sites ({names}): an admin sets which one in "
+            f"Settings > Connectors > {title} > Site, then connect again"
         )
     chosen = sites[0]
     url, name = str(chosen.get("url") or ""), str(chosen.get("name") or "")

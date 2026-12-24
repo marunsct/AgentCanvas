@@ -1055,6 +1055,8 @@ export interface ConnectorDetail {
   auth_help: string;
   category: string;
   connection: ConnectorConnectionState;
+  /** the organisation's own connector (made from an OpenAPI document) */
+  custom?: boolean;
   description: string;
   docs: string | null;
   icon: string;
@@ -1101,6 +1103,8 @@ export interface ConnectorSummary {
   auth: "oauth2" | "api_key" | "basic";
   category: string;
   connection: ConnectorConnectionState;
+  /** the organisation's own connector (made from an OpenAPI document) */
+  custom?: boolean;
   description: string;
   docs: string | null;
   icon: string;
@@ -2175,6 +2179,34 @@ export interface FrameworkOut {
   setup?: string | null;
   tier: "T1" | "T2" | "T3" | "community";
   version: string;
+}
+
+export interface FromOpenAPIIn {
+  /** the OpenAPI 3.0 or 3.1 document, as a JSON object or as JSON or YAML text */
+  document?: { [key: string]: unknown } | string | null;
+  /** the new connector's id: lower-case letters, digits and _ */
+  id: string;
+  /** keep only these operations (operationId); all of them when left out */
+  operations?: string[] | null;
+  /** replace the organisation's own connector of this id */
+  replace?: boolean;
+  /** the API's address, when the document's is not it */
+  server?: string | null;
+  /** the GET operation that checks a connection */
+  test?: string | null;
+  /** its name; the document's title when left out */
+  title?: string | null;
+  /** or: the https address to read the document from */
+  url?: string | null;
+}
+
+export interface FromOpenAPIOut {
+  /** the new connector, switched off until an admin switches it on */
+  connector: ConnectorDetail;
+  /** operations left out, each with why */
+  skipped: string[];
+  /** what was carried over differently from the document */
+  warnings: string[];
 }
 
 export interface FromRunIn {

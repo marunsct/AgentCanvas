@@ -571,6 +571,15 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("PUT", "/v1/workflows/{wf_id}/git", path={"wf_id": wf_id}, json=body)
 
+    async def connector_from_openapi(self, body: m.FromOpenAPIIn) -> m.FromOpenAPIOut:
+        r"""Connector From Openapi (`POST /v1/org/connectors/from-openapi`).
+
+        Make the organisation's own connector from an OpenAPI document (admins): each operation becomes an action, its
+        security scheme the sign-in, its server the one host it may call. It starts switched off: review its actions,
+        then switch it on as any connector (`PUT /org/connectors/{id}`).
+        """
+        return await self._request("POST", "/v1/org/connectors/from-openapi", json=body)
+
     async def connector_trigger_sample(self, connector_id: str, trigger_name: str) -> m.TriggerSampleOut:
         r"""Connector Trigger Sample (`GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample`).
 
@@ -960,6 +969,14 @@ class AsyncOperations(AsyncBase):
     async def delete_online(self, oev_id: str) -> None:
         r"""Delete Online (`DELETE /v1/online-evaluators/{oev_id}`)."""
         return await self._request("DELETE", "/v1/online-evaluators/{oev_id}", path={"oev_id": oev_id})
+
+    async def delete_org_connector(self, connector_id: str) -> None:
+        r"""Delete Org Connector (`DELETE /v1/org/connectors/{connector_id}`).
+
+        Remove the organisation's own connector (admins), with every connection to it and its OAuth client's claim
+        on it. A connector AgentCanvas ships is switched off instead (`PUT /org/connectors/{id}`).
+        """
+        return await self._request("DELETE", "/v1/org/connectors/{connector_id}", path={"connector_id": connector_id})
 
     async def delete_org_guard(self, guard_id: str) -> None:
         r"""Delete Org Guard (`DELETE /v1/org/guards/{guard_id}`).

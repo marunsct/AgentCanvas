@@ -327,6 +327,12 @@ async def fetch_item(
     rt = _runtime()
     async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
         ans = await calls.fetch(k.fetch, config, item, max_bytes)
+    if k.fetch.content_path is not None:  # JSON holding the text (Confluence's page body)
+        text = pick(ans.json, k.fetch.content_path)
+        if not isinstance(text, str):
+            raise ConnectorError(f"{manifest.title}'s answer has no content where expected")
+        kind = "text/html" if k.fetch.kind == "html" else "text/plain"
+        return text.encode(), f"{kind}; charset=utf-8", k.fetch.kind
     return ans.content, ans.headers.get("content-type", "application/octet-stream"), k.fetch.kind
 
 

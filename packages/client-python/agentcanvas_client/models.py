@@ -1058,6 +1058,8 @@ class ConnectorDetail(TypedDict):
     auth_help: str
     category: str
     connection: 'ConnectorConnectionState'
+    #: the organisation's own connector (made from an OpenAPI document)
+    custom: NotRequired[bool]
     description: str
     docs: str | None
     icon: str
@@ -1104,6 +1106,8 @@ class ConnectorSummary(TypedDict):
     auth: Literal["oauth2", "api_key", "basic"]
     category: str
     connection: 'ConnectorConnectionState'
+    #: the organisation's own connector (made from an OpenAPI document)
+    custom: NotRequired[bool]
     description: str
     docs: str | None
     icon: str
@@ -2182,6 +2186,34 @@ class FrameworkOut(TypedDict):
     setup: NotRequired[str | None]
     tier: Literal["T1", "T2", "T3", "community"]
     version: str
+
+
+class FromOpenAPIIn(TypedDict):
+    #: the OpenAPI 3.0 or 3.1 document, as a JSON object or as JSON or YAML text
+    document: NotRequired[dict[str, Any] | str | None]
+    #: the new connector's id: lower-case letters, digits and _
+    id: str
+    #: keep only these operations (operationId); all of them when left out
+    operations: NotRequired[list[str] | None]
+    #: replace the organisation's own connector of this id
+    replace: NotRequired[bool]
+    #: the API's address, when the document's is not it
+    server: NotRequired[str | None]
+    #: the GET operation that checks a connection
+    test: NotRequired[str | None]
+    #: its name; the document's title when left out
+    title: NotRequired[str | None]
+    #: or: the https address to read the document from
+    url: NotRequired[str | None]
+
+
+class FromOpenAPIOut(TypedDict):
+    #: the new connector, switched off until an admin switches it on
+    connector: 'ConnectorDetail'
+    #: operations left out, each with why
+    skipped: list[str]
+    #: what was carried over differently from the document
+    warnings: list[str]
 
 
 class FromRunIn(TypedDict):
@@ -7800,6 +7832,8 @@ __all__ = [
     "FormSubmit",
     "FoundRun",
     "FrameworkOut",
+    "FromOpenAPIIn",
+    "FromOpenAPIOut",
     "FromRunIn",
     "FromRunsIn",
     "FromTestCasesIn",
