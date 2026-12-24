@@ -299,7 +299,7 @@ sys.stdout = sys.stderr  # anything the code prints goes to stderr
 
 from agentcanvas import knowledge_search as ks  # noqa: E402
 
-KNOWLEDGE_DIR = HERE.parent / "knowledge"
+KNOWLEDGE_DIR = HERE.parent / "src" / "knowledge"  # where the export puts them, as for every framework
 JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array", dict: "object"}
 _kbs: dict[str, Any] = {}
 
@@ -408,7 +408,8 @@ def _readme(wf: Workflow, pkg: str, models: dict[str, dict[str, Any]], python: b
 ## Workspace code
 
 The workflow's tools, code steps and knowledge bases are Python, as on the canvas: `python/sidecar.py` runs them
-with `python3` (or `$PYTHON`) next to the flow. Install what the code needs first:
+with `python3` (or `$PYTHON`) next to the flow. The knowledge bases it searches are in `src/knowledge/`
+(`$AGENTCANVAS_KNOWLEDGE_DIR` points elsewhere). Install what the code needs first:
 
 ```bash
 python3 -m pip install -r python/requirements.txt
