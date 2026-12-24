@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
-import itertools
 import json
 import time
 from datetime import UTC, datetime, timedelta
@@ -25,8 +24,7 @@ from agentcanvas.db.models import RunNotice, RunNotifyRule
 SLACK = "https://hooks.slack.com/services/T000/B000/XXXX"
 TEAMS = "https://prod-01.westeurope.logic.azure.com/workflows/abc/triggers/manual/paths/invoke?sig=s3cr3t"
 HOOK = "https://hooks.example.com/results"
-_SENT = itertools.count()
-_SINCE = int(time.time())
+_STAMPS: set[int] = set()
 PICKY = linear(script("n_p", "examples.scripts:picky"), channels=("who", "out"))
 
 
@@ -63,9 +61,20 @@ async def _hook(api, wf: str) -> dict:
     return res.json()
 
 
+def _stamp() -> int:
+    """A distinct signed delivery each time (the same body twice is not a replay), and a fresh one: taken when it is
+    sent, not when the module was imported, since a delivery more than TOLERANCE_S (5 min) old is refused and the
+    full suite runs for half an hour."""
+    stamp = int(time.time())
+    while stamp in _STAMPS:
+        stamp -= 1
+    _STAMPS.add(stamp)
+    return stamp
+
+
 async def _call(app, api, trig: dict, body: dict) -> str:
     raw = json.dumps(body).encode()
-    stamp = _SINCE - next(_SENT)  # a distinct signed delivery each time: the same body twice is not a replay
+    stamp = _stamp()
     res = await api.post(f"/v1/hooks/{trig['id']}", content=raw, headers=signed(trig["secret"], raw, stamp))
     assert res.status_code == 202, res.text
     run_id = res.json()["run_id"]
