@@ -295,6 +295,9 @@ class Deployment(Base):
     # limits per end user (services/enduser_limits.py): {"requests_per_minute", "runs_per_day", "usd_per_day"}, each
     # for one end user of the API or one visitor of its share link; NULL: none
     limits: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    # the most of its runs that go at once, for everyone together (runtime/admission.py, OPS-4); more wait in the run
+    # queue. NULL: no limit of its own (the project's and the organisation's still hold)
+    max_concurrent_runs: Mapped[int | None] = mapped_column(Integer)
 
 
 class DeploymentKey(Base):
