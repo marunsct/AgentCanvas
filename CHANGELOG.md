@@ -175,6 +175,17 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   `config.extraEnv` still wins).
 - The editor and its help say "data field", not "state channel"; the beginner's guide no longer walks through the guided
   build or the Copilot build.
+- Organisation input and output guards now check **every text a caller sends** (any field or key, answers to a pause,
+  context, an application's own tools), long texts to their end, and tool results in every framework. Expect more
+  guard hits and more calls to a guard's provider. A value over 2 million characters or 100 levels deep is refused.
+- An organisation's allowed networks now also cover draft forms, agent cards, OAuth metadata and token exchange: outside
+  clients that read those must be on the list.
+- Helm: the worker's autoscaler also follows runs in progress. Add the `agentcanvas_runs_active` rule to
+  prometheus-adapter (operations guide), or it will not scale down.
+- Lists that used to stop silently at a cap (Inbox, knowledge chunks, memory namespaces, app runs, exports) now say
+  there is more, with `Link` and `X-Next-Cursor`; without `limit` they answer as before.
+- The client libraries take path arguments in the order of the address: `api_run_get`, `api_run_cancel`, `api_feedback`
+  and `delete_file` changed. Use a CLI and a server of the same version for projects as code.
 
 #### Security
 - Row-level security narrows every request to its organisation in every sign-in mode (development, OIDC, Matura) and for
@@ -240,6 +251,16 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - `python -m agentcanvas.doctor --security` checks a server against the hardening checklist and names the setting that
   closes each gap.
 - CI runs CodeQL, Semgrep, gitleaks and ruff's bandit rules on every pull request.
+- Organisation guards can no longer be got round by putting text in another field, deep in a value, late in a long text,
+  or in an earlier turn of a conversation.
+- Every page and address that opens without a sign-in has a rate limit, follows the organisation's allowed networks and
+  sees one organisation's rows; a test lists them all and fails on a new one without them.
+- An organisation can switch run summary links for anyone off; existing links stop opening
+  (`AGENTCANVAS_PUBLIC_RUN_SUMMARIES` for the whole server).
+- `AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE=false` keeps business connectors to public addresses; `doctor --security` checks
+  it.
+- Changing a mail connection's server, or adding a host to a web API key, needs the password or key entered again: a
+  stored one never follows its connection to another server.
 
 #### Operations
 - A separate worker tier: with `AGENTCANVAS_ROLE=api` servers check and save the runs they start and workers
@@ -289,6 +310,14 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   (`infra/observability/slo-rules.yaml`; Helm `observability.prometheusRule.slo`, on by default when the chart makes
   alert rules), a Grafana row and a guide; new metric `agentcanvas_run_first_event_seconds`. A sizing guide with figures
   measured on one machine, and load, queue, soak and chaos tooling in `infra/load`.
+- A Helm restore works after a failed migration, over a newer schema and with a workspaces volume, and nothing writes
+  while it runs. CI restores a Helm backup on a real cluster (`scripts/restore-drill.sh`).
+- Backups are kept per kind: dumps made before upgrades no longer push out the nightly ones (`backup.keepPreUpgrade`).
+- `app_role` can run again on managed Postgres.
+- Lists read the main database while the read replica is down (Helm: `readReplica`; metrics and two alerts).
+- `python -m agentcanvas.support_bundle` (or `make docker-support-bundle`) collects what support needs, by an allow-list
+  that leaves out secrets and content; metric `agentcanvas_log_events_total`.
+- The sizing guide's arithmetic is corrected and checked by a test.
 
 #### Evaluation and AI quality
 - Organisation guards (Settings › Safety): safety checks on input, output, tool results and knowledge that every run
@@ -423,6 +452,12 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   generated from the OpenAPI document; Client libraries; a cookbook of 13 tasks; CI recipes; Editions and support,
   Evaluate AgentCanvas and How AgentCanvas compares. Settings › About shows the edition, the licence and Get a licence
   (`AGENTCANVAS_LICENCE_CONTACT_URL`).
+- CLI: `run`, `import`, `secrets set|list`, `deployments list|approve|reject|rollback`, and `--timeout`.
+- Projects as code covers connections (without their secrets), knowledge bases with their sources, and workspace code.
+- Every list that can grow is read a page at a time (`limit`, `cursor`).
+- Clients wait for the calls a server holds, take `timeout=` on every call, and a retry of a slow publish or run returns
+  the first one's result. A token can be a function; workload identity tokens renew themselves.
+- The TypeScript client builds to JavaScript with type declarations. The install guides work from a commit today.
 
 #### Helpfulness and the web app
 - Action steps: Send email, HTTP request, Post message (Slack, Microsoft Teams or any webhook) and Add row (a project

@@ -26,6 +26,8 @@ current.
   generated package metadata leaves the licence fields out). [Client libraries](../user-guide/clients.md)
 - [ ] Publish the GitHub Action to the Marketplace, if wanted. [Action README](https://github.com/marunsct/AgentCanvas/blob/main/.github/actions/agentcanvas/README.md)
 
+- [ ] Check that the package names on PyPI and npm are free before publishing (not checked here).
+
 ## Editions, licence and sales
 
 - [ ] Fill Editions and support: who runs a hosted edition, prices, support channels, hours and first-answer times,
@@ -197,8 +199,9 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   clean up install sets.
 
 ### Evaluation and AI quality
-- Guards: no guard before the model call; frameworks other than LangGraph get start and finish checks only; the
-  guard snapshot is cached for a few seconds.
+- Guards: no guard before the model call; the guard snapshot is cached for a few seconds. Not checked by organisation
+  guards: connector and MCP steps that write to a field, remote A2A agents, workspace-code agents, exported apps,
+  pictures and audio.
 - Rollouts: the shadow queue is not durable (at most 8 per server, in memory); shadow runs on share-link files may be
   refused.
 - Knowledge quality: metadata, rerankers and unanswered questions have no page in the web app (API only); filters and
@@ -239,10 +242,10 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   compiles its own graph and sandbox runner.
 - Release notifications are one attempt (no outbox), the requester is not told the decision, and release history is
   not backfilled.
-- API conventions: knowledge documents are not paged; the web app's audit and experiment pages still use
-  `before`/`offset`; a lost idempotency claim blocks its key for 10 minutes.
-- Projects as code: no web page for plan and apply; manifests carry no workspace code, knowledge, connections or
-  versions; id references inside the IR are carried as-is; the CLI could show IR diagnostics in its plan, and pins the
+- API conventions: the web app's audit and experiment pages still use `before`/`offset`; a lost idempotency claim
+  blocks its key for 10 minutes.
+- Projects as code: no web page for plan and apply; manifests carry no versions, uploaded documents, or hidden, binary
+  or over 1 MB workspace files; id references inside the IR are carried as-is; the CLI could show IR diagnostics in its plan, and pins the
   client version (`make clients` after each release cut).
 - Clients: the 13 event-stream routes are listed by hand; the sync client is not run in-process in tests.
 - The Git round trip with the GitHub App lets any builder in an allowed organisation connect any repository the App

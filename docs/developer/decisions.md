@@ -17,6 +17,29 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### FIX-6: guards fail closed on what they cannot read; public pages share one limit
+A value too large or too deep to check is refused rather than let through; a hit in an earlier turn withholds that text,
+not the whole conversation. Pages without a sign-in use the per-client limit, ten times it for page reads. With links for
+anyone switched off, an existing one is closed to members too. Business connectors may still reach private addresses by
+default (a self-hosted server's own services); `doctor --security` warns. Reverse: `api/public.py`,
+`AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE`.
+
+### FIX-7: the support bundle is an allow-list; a replica that hides rows stops the start, one that is down does not
+A new setting, label or log field stays out of the bundle until someone names it. Replica lag is measured by log
+position, so an idle database does not look behind. The chart has no connection pooler: only transaction mode saves
+connections, and the run store must bypass it. A restore clears the whole `public` schema: keep that database for
+AgentCanvas only.
+
+### FIX-9: applying a project never deletes connections or knowledge bases
+Not even with prune: their secrets and documents could not be put back. A connection's host change through files is
+refused while it has a stored secret. Lists that existed before keep their bare array and page through headers. The
+server refuses releases approved with an API token, so the CLI sends people to the Inbox. Keys pasted into workspace
+code travel with a pulled project (documented).
+
+### Connections: a kept secret never follows its connection to a new host
+Entering it again is asked for every kind whose settings name the host (web API key, SMTP, IMAP). Reverse: `_hosts` in
+`api/v1/action_connections.py`.
+
 ### Live check: a conversation that began as a test stays one until someone starts it anew
 `thread.preview` keeps how a conversation began (a saved test, an experiment, a dry run, a shadow run). An answer in the
 Inbox, a Wait step's time and a hand-over take it over, so they only show what would be sent; a new message does what its
