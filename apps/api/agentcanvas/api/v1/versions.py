@@ -461,7 +461,9 @@ async def get_contract(
     for t in (await session.scalars(select(Trigger).where(Trigger.workflow_id == wf_id, Trigger.enabled))).all():
         auth = t.config.get("auth", "agentcanvas")
         detail = (
-            f"cron {t.config.get('schedule')}" if t.kind != "webhook"
+            f"cron {t.config.get('schedule')}" if t.kind == "cron"
+            else "a form's page, /f/<token>" if t.kind == "form"
+            else f"e-mail from {t.config.get('source')}" if t.kind == "email" and not t.config.get("auth")
             else f"POST /v1/hooks/{t.id}/<token> (secret address)" if auth == "token"
             else f"POST /v1/hooks/{t.id} ({t.config.get('preset')} signature)" if auth == "preset"
             else f"POST /v1/hooks/{t.id} (HMAC signed)"

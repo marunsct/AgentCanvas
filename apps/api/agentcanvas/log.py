@@ -16,14 +16,16 @@ class _JsonLines(logging.StreamHandler):
 
 
 # paths that carry a capability (the hashed-token convention, security/token_hash.py): a webhook's secret address
-# (`/v1/hooks/{id}/{token}`), a share link (`/s/{token}`, `/v1/share/{token}/…`) and an export's download link
-# (`/v1/exports/{token}`)
-_CAPABILITY_PATH = re.compile(r"(/v1/hooks/[^/?#\s\"]+/|/s/(?=sh_)|/v1/share/|/v1/exports/)[^/?#\s\"]+")
+# (`/v1/hooks/{id}/{token}`), a share link (`/s/{token}`, `/v1/share/{token}/…`), an export's download link
+# (`/v1/exports/{token}`) and a form's page (`/f/{token}`, `/v1/forms/{token}`)
+_CAPABILITY_PATH = re.compile(
+    r"(/v1/hooks/[^/?#\s\"]+/|/s/(?=sh_)|/f/(?=fm_)|/v1/share/|/v1/exports/|/v1/forms/)[^/?#\s\"]+"
+)
 
 
 def redact_path(text: str) -> str:
-    """A path (or a log line holding one) without the secret a webhook's secret address, a share link or an export's
-    download link carries."""
+    """A path (or a log line holding one) without the secret a webhook's secret address, a share link, an export's
+    download link or a form's link carries."""
     return _CAPABILITY_PATH.sub(r"\1***", text)
 
 
