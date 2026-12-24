@@ -102,6 +102,10 @@ scopes per action; these are all of them.
 
 ## Live checks (built against fakes)
 
+- [ ] Apply each Terraform reference architecture once in a test account (AWS, Google Cloud, Azure) and run
+  `helm test`; it has only been checked offline. On Google Cloud, `kms_location` must match the bucket's location.
+  [Reference architectures](../user-guide/reference-architectures.md)
+- [ ] If the run archive is turned on, include the bucket's `runs/` objects in backups (turn on bucket versioning).
 - [ ] A smoke test of each of the 22 connectors on a real account: connect, Check the connection, one read, one write
   in a test space, and each trigger. `make connector-check` runs the offline part.
   [Connectors](../user-guide/connectors/index.md), [Writing a business connector](connector-authoring.md)
@@ -138,7 +142,7 @@ scopes per action; these are all of them.
   has it only with `WITH_MASTRA=true`), the runtime and seccomp settings.
   [Workspace](../user-guide/workspace.md), [Server settings](../user-guide/server-settings.md)
 - [ ] The deploy kit of each export framework on Cloud Run, ECS and Container Apps (only the OpenAI Agents service ran
-  under its real SDK here; CI builds the others). There is no Terraform in the repository.
+  under its real SDK here; CI builds the others).
   [Export](../user-guide/export.md)
 - [ ] The browser specs written but not run here: `operator.spec.ts`, `apps.spec.ts`, the Publish-in-viewport check
   in `fit.spec.ts`, the HELP-9/10 spec changes and `settings.spec.ts` (it mocks the old stop answer).

@@ -100,6 +100,14 @@ is no row-bound AAD. Exempt, with reasons in `security/run_content.py`: datasets
 files, exports, the memory store and the Copilot. `run_event.payload` (OPS-2b) is sealed too. Reverse:
 `AGENTCANVAS_ENCRYPT_RUN_CONTENT=false`.
 
+### OPS-11, OPS-12: one release module for every cloud; archives are per run and never read as empty
+The three clouds' Terraform shares one Helm release module. Secrets are generated into Terraform state unless
+`create_secrets = false`; Azure keeps workspaces on Azure Files (NFS) and files in the database, and Google Cloud Storage
+is reached through an HMAC key for its S3 API. Terraform and tflint run from pinned images, and an offline layout check
+stands in when the binary is missing. A run's archive is one gzipped JSON-lines object under
+`runs/<org>/<yyyy>/<mm>/`; an object that cannot be read answers 503, never an empty run. Checkpoint pruning uses
+LangGraph's `aprune`, so it is Postgres-only. Reverse: set the three settings back to 0 or empty.
+
 ### HELP-12: our own small message format, and English stays byte-identical
 No i18n library: each side owns a small ICU-subset formatter (values, plurals, selects) and uses `Intl` for dates,
 numbers and currency. In English no locale is passed to `Intl`, so what people see is unchanged. With the organisation

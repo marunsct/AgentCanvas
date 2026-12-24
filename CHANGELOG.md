@@ -275,6 +275,16 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - Alerts AgentCanvasRunStuck and AgentCanvasOnlineScoringBehind; gauges `agentcanvas_online_scoring_backlog` and
   `agentcanvas_online_scoring_oldest_seconds`; counters `agentcanvas_guard_checks_total` and
   `agentcanvas_outbound_deliveries_total`.
+- Terraform reference architectures for AWS (EKS, RDS, S3, KMS), Google Cloud (GKE, Cloud SQL, GCS, Cloud KMS) and
+  Azure (AKS, PostgreSQL Flexible Server, Key Vault, Azure Files) in `infra/terraform`, sharing one Helm release
+  module; CI checks them offline with mocked providers. A Reference architectures guide covers Compose on one server,
+  high availability in one region, a warm standby in a second region and air-gapped installs. Helm adds
+  `api.serviceAccount.podLabels` (AKS Workload Identity).
+- Data growth, each off by default: old runs' events and recordings move to the blob store
+  (`AGENTCANVAS_RUN_ARCHIVE_DAYS`) and are read back wherever a run is opened; quiet conversations keep only their
+  latest checkpoint (`AGENTCANVAS_CHECKPOINT_PRUNE_DAYS`, Postgres); lists and reports can read a replica
+  (`AGENTCANVAS_DATABASE_READ_URL`). Counters `agentcanvas_runs_archived_total` and
+  `agentcanvas_checkpoints_pruned_total`.
 
 #### Evaluation and AI quality
 - Organisation guards (Settings › Safety): safety checks on input, output, tool results and knowledge that every run
@@ -476,7 +486,7 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   warning is now W030.
 
 #### Upgrading
-- The new migrations run at start-up, in one chain ending at `d9f4b2a6c8e1` (the organisation library); take a backup
+- The new migrations run at start-up, in one chain ending at `e4b8d2f6a1c9` (the run archive); take a backup
   first (`python -m agentcanvas.ops.backup`, or `migrations.preDump` in Helm).
 - New Python dependency `signxml` 5.4.0 (SAML); the API image gains the `uv` binary (sandbox packages).
 - `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation
