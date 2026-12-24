@@ -700,7 +700,7 @@ def parser() -> Parser:
     p = command("export", cmd_export, "download a workflow as a project of its (or another) framework")
     workflow(p)
     p.add_argument("--framework", "-f", help="another installed framework (e.g. crewai)")
-    p.add_argument("--target", help="a LangGraph service's deploy kit: local, server, kubernetes, cloudrun, aws, azure")
+    p.add_argument("--target", help="where the deploy kit deploys: local, server, kubernetes, cloudrun, aws, azure")
     p.add_argument("--version", help="a version, by id or semver (default: the draft)")
     p.add_argument("path", nargs="?", help="the zip file to write (default: <workflow>-<framework>.zip)")
     return top
