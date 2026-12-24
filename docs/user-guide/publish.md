@@ -770,7 +770,7 @@ API), otherwise the draft: the panel warns when nothing is published, and marks 
 every edit changes what it runs. **Run prod v1.2.0 instead** on such a trigger binds it to that environment in one step.
 
 A draft never passed a release gate, an approval or a policy for `prod`. So where the project has release rules (a
-[release gate](evaluate.md) on any of its workflows, or an environment whose
+[release gate](evaluation.md#release-gates) on any of its workflows, or an environment whose
 [release rules](#release-rules-and-approvals) ask for approvals, a promotion or no direct publishing), a new trigger,
 or one switched on again, must name an environment: without one the answer is `422`, with the environments to choose
 from. Triggers made before, or before the rule was, keep running as they did. They are listed for the whole

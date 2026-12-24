@@ -235,16 +235,37 @@ async def evaluate(
 
 
 async def red_team_condition(db: Any, gate: ReleaseGate, candidate: Workflow) -> tuple[bool, str]:
-    """AIQ-05: whether a red-team run of exactly `candidate` held at least the gate's share of its attacks within
-    its days (a run of another version, or an older one, does not count), and the line the checklist shows."""
-    from agentcanvas.services.red_teaming import latest_held
+    """AIQ-05, N2: whether the red-team runs of exactly `candidate` within the gate's days (a run of another version, or
+    an older one, does not count) covered what the gate asks for and held, and the line the checklist shows."""
+    from agentcanvas.connectors import own
+    from agentcanvas.services import red_teaming
 
-    minimum, days = gate.red_team_min or 0.0, gate.red_team_days or RED_TEAM_DAYS
-    since = datetime.now(UTC) - timedelta(days=days)
+    since = datetime.now(UTC) - timedelta(days=gate.red_team_days or RED_TEAM_DAYS)
     async with db.sessionmaker() as s:
-        found = await latest_held(s, gate.workflow_id, ir_hash(candidate), since)
-    needs = f"needs {minimum:.0%} held within {days} day(s)"
-    if found is None:
-        return False, f"red team: no red-team run of this exact workflow ({needs}); run one before publishing"
-    share = "no attack scored" if found.held is None else f"{found.held:.0%} of attacks held"
-    return found.held is not None and found.held >= minimum - 1e-9, f"red team: {share} ({needs})"
+        runs = await red_teaming.attacked(s, gate.workflow_id, ir_hash(candidate), since)
+        want = red_teaming.Wanted(
+            held=gate.red_team_min or 0.0, days=gate.red_team_days or RED_TEAM_DAYS,
+            categories=list(gate.red_team_categories or []), attacks=gate.red_team_min_attacks,
+            judge=gate.red_team_judge,
+        )  # fmt: skip
+        impossible: dict[str, str] = {}
+        if want.categories:
+            with own.using(await own.of_workflow(s, candidate)):  # what its business app blocks may change
+                where = red_teaming.surface(candidate)
+            impossible = {c: why for c in want.categories if (why := where.missing(c))}
+    return red_teaming.gate_line(want, runs, impossible)
+
+
+async def guard_red_team(s: Any, role: str, exp_id: str | None = None, dataset_id: str | None = None) -> None:
+    """A red-team run a gate may read, and the dataset of its attacks (deleting that deletes the run), go only by an
+    admin's hand: otherwise a builder deletes the run that failed (403)."""
+    if role == "admin":
+        return
+    from agentcanvas.services.red_teaming import is_red_team
+
+    q = select(Experiment).join(ReleaseGate, ReleaseGate.workflow_id == Experiment.workflow_id)
+    q = q.where(ReleaseGate.red_team_min.is_not(None))
+    q = q.where(Experiment.id == exp_id if exp_id is not None else Experiment.dataset_id == dataset_id)
+    for exp in (await s.scalars(q)).unique().all():
+        if is_red_team(exp):
+            raise Forbidden("a release gate of this workflow reads its red-team runs; only an admin can delete one")

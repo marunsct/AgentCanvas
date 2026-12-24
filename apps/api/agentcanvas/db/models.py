@@ -1495,6 +1495,9 @@ class Experiment(Base):
     workspace_commit: Mapped[str | None] = mapped_column(Text)
     # S13 FR-EVAL-07: a simulated user drives each example as a conversation (services/simulation.py)
     simulation: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    # N2: a red-team run's coverage, written by the server when it makes the attacks (services/red_teaming.py), never
+    # by a request: {attacks: {example id: category}, judge, attacker, skipped}. None: not started as one, or before
+    red_team: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
     status: Mapped[str] = mapped_column(Text, server_default=text("'running'"), default="running")
     error: Mapped[str | None] = mapped_column(Text)
     owner: Mapped[str | None] = mapped_column(Text)  # the instance working on it (S13); taking over changes it
@@ -1552,6 +1555,11 @@ class ReleaseGate(Base):
     # last `red_team_days` days (both null: no red-team condition)
     red_team_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     red_team_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # N2: what that run must have covered (null: anything): the categories, how many scored attacks of each (without
+    # categories: in all), and a judge ("any", or the provider:model it must be)
+    red_team_categories: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
+    red_team_min_attacks: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    red_team_judge: Mapped[str | None] = mapped_column(Text, nullable=True)
     # AIQ-08b: every AI judge the gate measures with must be calibrated with its settings, with kappa at least this
     # (null: no calibration condition)
     judge_min_kappa: Mapped[float | None] = mapped_column(Float, nullable=True)

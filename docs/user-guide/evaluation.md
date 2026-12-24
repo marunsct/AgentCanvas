@@ -201,6 +201,19 @@ and evaluator settings it was saved with.
 A gate can also require a red team (`red_team_min`, and `red_team_days`, 30 by default): a red-team run of exactly the
 workflow being published must have held at least that share of its attacks within that many days. A run of another
 version, or of the draft before a later edit, does not count: run the red team on what you are about to publish.
+Say what that run must have covered too, or one easy attack satisfies the gate:
+
+| Field | What it asks for |
+|---|---|
+| `red_team_categories` | the attack categories the run must have made. One that cannot attack the workflow (planted tool results without a tool) is not asked for, and the checklist says so |
+| `red_team_min_attacks` | how many different attacks of each of those categories (without categories: in all) must have run and been scored |
+| `red_team_judge` | `any`: an AI judge must have decided, not rules alone; or the very judge, as `provider:model` |
+
+What a run covers is written by the server when it makes the attacks, so only **Red team** and scheduled red teams
+count for these three, not an experiment of your own with the *held up* evaluator. A run that failed stays the answer
+until a later one of the same workflow that is **at least as large** (as many attacks in each of its categories, with a
+judge if it had one) holds: a smaller run cannot hide it. The checklist says what is missing, and how many of the runs
+did not hold. Once a gate reads the red team, only an admin can delete its runs and their attacks.
 
 A gate can require **calibrated judges** (`judge_min_kappa`, *Calibrated judges, minimum κ* on the tab): every AI judge
 it measures with (LLM judge and AI classification, a composite's parts included) must have been

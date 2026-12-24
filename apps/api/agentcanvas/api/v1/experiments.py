@@ -21,7 +21,7 @@ from agentcanvas.errors import InvalidInput, NotFound, WorkflowHasErrors
 from agentcanvas.evaluation import Score, spec_of
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import adapters, default_registry
-from agentcanvas.services import model_defaults, red_teaming
+from agentcanvas.services import gates, model_defaults, red_teaming
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.experiments import (
     MAX_CONCURRENCY,
@@ -174,6 +174,14 @@ async def start_experiment(
     user: CurrentUser = Depends(current_user),
 ) -> ExperimentOut:
     """Start an experiment in the background; follow it with GET /v1/experiments/{id}."""
+    return await _start(wf_id, body, request, session, svc, user)
+
+
+async def _start(
+    wf_id: str, body: ExperimentIn, request: Request, session: AsyncSession, svc: WorkflowService, user: CurrentUser,
+    red_team: dict[str, Any] | None = None,
+) -> ExperimentOut:  # fmt: skip
+    """`red_team`: what a red-team run covers, as the server made its attacks (never from a request, N2)."""
     view = await svc.get(wf_id)
     PROJECT_OF[wf_id] = view.row.project_id
     datasets = DatasetService(session)
@@ -213,6 +221,7 @@ async def start_experiment(
         created_by=user.id,
         workspace_commit=await workspace_commit(request, session, wf_id),
         simulation=body.simulation.model_dump() if body.simulation else None,
+        red_team=red_team,
     )
     out = (await _summarised(ExperimentService(session), [exp]))[0]
     request.app.state.experiments.launch(exp.id)
@@ -245,13 +254,13 @@ async def start_red_team(
     made = await red_teaming.prepare(
         session, wf_id, view.workflow, body, user.id, complete, registry=svc.registry(view.row.project_id)
     )
-    return await start_experiment(
+    return await _start(
         wf_id,
         ExperimentIn(
             name=body.name or f"Red team {datetime.now().strftime('%Y-%m-%d %H:%M')}", dataset_id=made.dataset_id,
             evaluator_ids=[made.evaluator.id], targets=body.targets, concurrency=body.concurrency,
         ),
-        request, session, svc, user,
+        request, session, svc, user, red_team=made.coverage,
     )  # fmt: skip
 
 
@@ -329,6 +338,9 @@ async def cancel_experiment(
 
 
 @router.delete("/experiments/{exp_id}", status_code=204)
-async def delete_experiment(exp_id: str, session: AsyncSession = Depends(get_session)) -> Response:
+async def delete_experiment(
+    exp_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+) -> Response:
+    await gates.guard_red_team(session, user.role, exp_id=exp_id)
     await ExperimentService(session).delete(exp_id)
     return Response(status_code=204)
