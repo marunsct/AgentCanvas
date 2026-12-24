@@ -64,7 +64,8 @@ async def test_a_backup_to_a_bucket_names_its_keys_by_id_and_never_holds_one(set
         await seed(c, "A = 1\n")
     out = await backup.run(s3_settings(settings, fake), transport=fake.transport())
     name = out["backup"]
-    assert out["database"] == "sqlite" and out["workspaces"] == "volume" and out["projects"] >= 1
+    kind = "sqlite" if settings.database_url.startswith("sqlite") else "postgresql"
+    assert out["database"] == kind and out["workspaces"] == "volume" and out["projects"] >= 1
     assert {k.removeprefix("dr/") for k in fake.objects} == {f"{name}.dump", f"{name}.workspaces.tar.gz",
                                                              f"{name}.manifest.json"}  # fmt: skip
     text = fake.objects[f"dr/{name}.manifest.json"][0].decode()

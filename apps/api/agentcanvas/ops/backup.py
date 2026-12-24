@@ -105,8 +105,8 @@ async def facts(db: Any, *, heads: bool) -> dict[str, Any]:
     found = await rows("SELECT id, workspace_head FROM project WHERE workspace_head IS NOT NULL") if heads else []
     return {
         "revision": revision,
-        "wrapped_by": sorted({r[0] for r in keys if not r[1]}),
-        "own_keys": sorted({r[1] for r in keys if r[1]}),
+        "wrapped_by": sorted({str(r[0]) for r in keys if not r[1]}),
+        "own_keys": sorted({str(r[1]) for r in keys if r[1]}),
         "heads": {r[0]: r[1] for r in found},
     }
 
