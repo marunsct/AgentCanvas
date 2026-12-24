@@ -28,7 +28,9 @@ Open the file in any OpenAPI viewer (Swagger Editor, Redocly, Postman, Insomnia)
 - **Base address.** Through the web server (every production setup) the API is under `/api/`:
   `https://<your AgentCanvas>/api/v1/...`. A server reached directly (development) answers at `/v1/...`.
 - **Sign-in.** Send `Authorization: Bearer <token>`: a personal API token (`act_…`, made under Settings › You ›
-  API tokens, with a role no higher than yours) or, from a browser, the identity provider's access token. A published
+  API tokens, with a role no higher than yours), a service account's token (`acs_…`, made by an admin or traded for
+  a CI job's own identity token at `POST /v1/auth/token-exchange`, see
+  [Service accounts](accounts.md#service-accounts)) or, from a browser, the identity provider's access token. A published
   workflow's endpoints take its deployment key instead ([Publish and integrate](publish.md#call-a-deployment)).
 - **Request ids.** Every answer has an `x-request-id` header. Send your own `x-request-id` to tie a call to your logs;
   quote it when you report a problem.

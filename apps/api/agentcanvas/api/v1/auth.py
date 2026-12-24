@@ -76,6 +76,11 @@ class MeOut(BaseModel):
     # Matura mode: this organisation's page in Matura's customer portal (members, roles, SSO, security settings)
     portal_url: str | None = None
     preferences: Preferences = Field(default_factory=Preferences)
+    # an API token's own limits (SEC-5): null when it has none, or for a sign-in
+    service_account_id: str | None = Field(None, description="a service account's token: the account")
+    scopes: list[str] | None = Field(None, description="the permissions the token may use, at most")
+    project_ids: list[str] | None = Field(None, description="the projects the token sees, at most")
+    environments: list[str] | None = Field(None, description="where the token may release, at most")
 
 
 @public_router.get("/auth/config", response_model=AuthConfig)
@@ -113,7 +118,13 @@ async def me(
         custom_role=user.custom_role, permissions=sorted(user.permissions or ()),
         org_names={i: n for i, n in rows.all()}, portal_url=portal,
         preferences=Preferences.model_validate((row.preferences if row else None) or {}),
+        service_account_id=user.service_account_id, scopes=_listed(user.scopes),
+        project_ids=_listed(user.token_projects), environments=_listed(user.token_environments),
     )  # fmt: skip
+
+
+def _listed(values: frozenset[str] | None) -> list[str] | None:
+    return None if values is None else sorted(values)
 
 
 @router.put("/me/preferences", response_model=Preferences)

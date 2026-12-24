@@ -8,9 +8,15 @@ inside one for support. This page is the operator API (`/v1/operator`); every ca
 
 The people whose email is in `AGENTCANVAS_OPERATOR_EMAILS` (a JSON list, e.g. `["ops@example.com"]`), signed in
 with that email verified by the identity provider. Their role in their own organisation does not matter: an operator
-can be a plain `user` there. Nobody else reaches these routes (403, `operator_only`), and an API token never does,
-the operator's own included: a token that leaked must not open every organisation. Empty (the default): there are
-no operators.
+can be a plain `user` there. Nobody else reaches these routes (403, `operator_only`). Empty (the default): there
+are no operators.
+
+For scripts (a nightly chargeback export, quota changes), an operator can make an API token for this API alone:
+under **Settings › You › API tokens**, open **Limit what it can do**, tick **Only these permissions** and then only
+**Operator API only**, or `POST /v1/me/tokens` signed in with `{"name": "chargeback", "scopes": ["operator"]}`. Such a
+token reaches `/v1/operator/...` and nothing in any organisation, and it stops when your email leaves
+`AGENTCANVAS_OPERATOR_EMAILS`. Every other API token, and every service account's, is refused here: a token that
+leaked must not open every organisation. Support access is always taken with a sign-in.
 
 With development sign-in (`AGENTCANVAS_AUTH_MODE=dev`) the built-in developer is an operator when
 `dev@localhost` is listed, so the API can be tried on a laptop.

@@ -74,13 +74,19 @@ class Access:
     member_perms: frozenset[str] | None = None
     # project id -> what the bindings there give (all of them together); a project missing: its built-in role's
     bound_perms: dict[str, frozenset[str]] = field(default_factory=dict)
+    # a token confined to some projects (SEC-5): it sees no other; None: no such limit
+    only: frozenset[str] | None = None
+    # a scoped token (SEC-5): it does no more than these permissions anywhere; None: not scoped
+    scopes: frozenset[str] | None = None
 
     @property
     def sees_all(self) -> bool:
-        return not self.private or self.member_role == "admin"
+        return self.only is None and (not self.private or self.member_role == "admin")
 
     def role_in(self, project_id: str) -> str | None:
         """Their role in the project, None when they may not see it."""
+        if self.only is not None and project_id not in self.only:
+            return None
         role = self._role_in(project_id)
         if role is None:
             return None
@@ -101,7 +107,9 @@ class Access:
         more than that role (`capped`)."""
         own = self.member_perms if self.member_perms is not None else permissions.builtin(self.member_role)
         if project_id is None:
-            return capped(own, self.member_role, self.token_role)
+            return permissions.narrowed(capped(own, self.member_role, self.token_role), self.scopes)
+        if self.only is not None and project_id not in self.only:
+            return None
         role = self._role_in(project_id)
         if role is None:
             return None
@@ -112,13 +120,16 @@ class Access:
             if here is None and project_id in self.bound:
                 here = permissions.builtin(self.bound[project_id])
             perms = (here or frozenset()) if self.private else own | (here or frozenset())
-        return capped(perms, role, self.token_role)
+        return permissions.narrowed(capped(perms, role, self.token_role), self.scopes)
 
     def project_filter(self) -> ColumnElement[bool]:
         """A WHERE clause on `Project.id` keeping the projects they see."""
         if self.sees_all:
             return true()
-        return Project.id.in_(list(self.bound))
+        seen = None if not self.private or self.member_role == "admin" else set(self.bound)
+        if self.only is not None:
+            seen = set(self.only) if seen is None else seen & self.only
+        return Project.id.in_(sorted(seen or ()))
 
 
 async def bindings(session: AsyncSession, org_id: str, user_id: str) -> dict[str, str]:
@@ -165,17 +176,20 @@ async def load(
     private: bool | None = None,
     custom_role: str | None = None,
     defs: dict[str, RoleDef] | None = None,
+    only: frozenset[str] | None = None,
+    scopes: frozenset[str] | None = None,
 ) -> Access:
     """A person's access; an organisation admin's needs no lookup of their bindings. `private`: the organisation's
     setting, when the caller has read it already; `custom_role`: their organisation role's custom (or ready-made)
-    role, and `defs` the organisation's custom roles (SEC-4)."""
+    role, and `defs` the organisation's custom roles (SEC-4). `only` and `scopes`: an API token's projects and
+    permissions, when it is confined to some (SEC-5)."""
     if private is None:
         private = await is_private(session, org_id)
     own = permissions.of(member_role, custom_role, defs) if custom_role else None
     if member_role == "admin":
-        return Access(member_role, private, token_role=token_role, member_perms=own)
+        return Access(member_role, private, token_role=token_role, member_perms=own, only=only, scopes=scopes)
     bound, bound_perms = await _bindings(session, org_id, user_id, defs)
-    return Access(member_role, private, bound, token_role, own, bound_perms)
+    return Access(member_role, private, bound, token_role, own, bound_perms, only, scopes)
 
 
 async def member_roles(session: AsyncSession, org_id: str, project_id: str) -> dict[str, str]:

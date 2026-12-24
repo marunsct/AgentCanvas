@@ -13,10 +13,10 @@ API token's own expiry, and whether each resource a request names is the organis
 sign-ins are not remembered (`services/matura.py` checks each token against Matura's latest changes).
 
 **When a change takes effect.** Any write in this process to the tables these answers come from (memberships,
-people, organisations, projects and their members, SCIM groups, API tokens, custom roles) forgets everything at
-once, and again once the write is committed, so a role change, a removal, a revoked token or an organisation's
-deletion applies to the next request served here. Another replica keeps its answers until they expire: there such
-a change takes up to `TTL_S` seconds. `TTL_S = 0` turns the cache off.
+people, organisations, projects and their members, SCIM groups, API tokens, service accounts, custom roles) forgets
+everything at once, and again once the write is committed, so a role change, a removal, a revoked token or an
+organisation's deletion applies to the next request served here. Another replica keeps its answers until they
+expire: there such a change takes up to `TTL_S` seconds. `TTL_S = 0` turns the cache off.
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ WATCHED = frozenset(
         "scim_group",
         "scim_group_member",
         "personal_token",
+        "service_account",
         "org_role",
     }
 )

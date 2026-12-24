@@ -15,7 +15,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, project_access, refuse_token
+from agentcanvas.api.deps import (
+    CurrentUser,
+    current_user,
+    get_session,
+    may_release_to,
+    project_access,
+    refuse_token,
+)
 from agentcanvas.api.v1.deployments import (
     PENDING,
     DeploymentOut,
@@ -122,6 +129,7 @@ async def promote(
     the target's rule asks for approvals it waits for them (202)."""
     view = await svc.get(wf_id)
     project_id = view.row.project_id
+    may_release_to(user, body.to_environment)  # a token confined to some environments (SEC-5)
     await check_environment(session, user.org_id, body.to_environment)
     rel = ReleaseService(session)
     version, source = await rel.promote(
@@ -210,6 +218,7 @@ async def rollback(
     body = body or RollbackIn()
     rel = ReleaseService(session)
     dep = await DeploymentService(session).require(dep_id)
+    may_release_to(user, dep.environment)  # a token confined to some environments (SEC-5)
     if not dep.active:
         raise Conflict("this deployment is unpublished: publish it again instead")
     view = await svc.get(dep.workflow_id)

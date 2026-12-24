@@ -85,6 +85,9 @@ SECURITY_ACTIONS = frozenset({
     "put_trace_export", "delete_trace_export",  # where traces (and the data in them) are sent
     "set_project_workspace",  # a project moved between Matura workspaces
     "create_token", "revoke_my_token", "revoke_org_token",  # personal API tokens
+    # service accounts, their tokens, and tokens traded for a workload's identity (SEC-5)
+    "create_service_account", "update_service_account", "delete_service_account", "create_service_account_token",
+    "revoke_service_account_token", "token_exchange",
     "sign_in", "auth_logout", "backchannel_logout",  # web sign-ins and sign-outs (cookie sessions)
     "sign_out_everywhere", "end_my_session", "sign_out_member",  # sessions ended by the person or an admin
     "create_scim_token", "delete_scim_token",  # who may provision members over SCIM

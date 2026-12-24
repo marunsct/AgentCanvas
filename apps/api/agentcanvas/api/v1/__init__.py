@@ -55,6 +55,7 @@ from agentcanvas.api.v1 import (
     runs,
     secrets,
     server,
+    service_accounts,
     setup,
     share,
     system_record,
@@ -83,6 +84,7 @@ signed_in.include_router(org.org_router)
 signed_in.include_router(connections.router)
 signed_in.include_router(connectors.router)
 signed_in.include_router(tokens.router)
+signed_in.include_router(service_accounts.router)  # identities that are not people (SEC-5)
 signed_in.include_router(projects.router)
 signed_in.include_router(live.router)
 signed_in.include_router(model_choices.router)
@@ -128,6 +130,7 @@ signed_in.include_router(operator.router)  # the service's operators only (OPS-7
 router = APIRouter(prefix="/v1")
 router.include_router(signed_in)
 router.include_router(auth.public_router)
+router.include_router(service_accounts.public_router)  # POST /v1/auth/token-exchange: a workload's identity token
 router.include_router(operator.public_router)  # GET /v1/status
 router.include_router(connections.public_router)  # our OAuth client metadata document: fetched by servers
 router.include_router(deployments.public_router)

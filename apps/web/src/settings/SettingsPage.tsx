@@ -34,6 +34,7 @@ import { SecretsSettings } from "./SecretsSettings";
 import { VariablesSettings } from "./VariablesSettings";
 import { ActionConnections } from "./ActionConnections";
 import { ServerSettings } from "./ServerSettings";
+import { ServiceAccounts } from "./ServiceAccounts";
 import { Sessions } from "./Sessions";
 import { SpendingCaps } from "./SpendingCaps";
 import { SpendingSettings } from "./SpendingSettings";
@@ -70,6 +71,7 @@ export const SECTIONS: Section[] = [
   { id: "notifications", group: "Organisation", label: "Notifications", read: "admin", perm: "org.settings", render: () => <NotificationSettings /> },
   { id: "event-webhooks", group: "Organisation", label: "Event webhooks", read: "admin", perm: "org.settings", render: () => <OrgWebhooks /> },
   { id: "spending", group: "Organisation", label: "Spending", read: "admin", perm: "spending.read", render: () => <><SpendingCaps /><SpendingSettings /></> },
+  { id: "service-accounts", group: "Organisation", label: "Service accounts", read: "admin", perm: "tokens.manage", render: () => <ServiceAccounts /> },
   { id: "audit", group: "Organisation", label: "Audit log", read: "admin", perm: "audit.read", render: () => <AuditPage /> },
   { id: "server", group: "Organisation", label: "Server", read: "admin", render: () => <ServerSettings /> },
   { id: "appearance", group: "You", label: "Appearance", render: () => <Appearance /> },

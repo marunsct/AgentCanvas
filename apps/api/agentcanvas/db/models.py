@@ -1759,9 +1759,11 @@ class PersonalToken(Base):
     __table_args__ = (
         CheckConstraint("role IN ('admin','builder','reviewer','viewer','user')", name="personal_token_role"),
         Index("personal_token_owner_idx", "org_id", "user_id"),
+        Index("personal_token_service_account_idx", "service_account_id"),
     )
     id: Mapped[str] = mapped_column(String, primary_key=True)
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    # the person; for a service account's token (`acs_…`, SEC-5), the account's own identity (`ServiceAccount.user_id`)
     user_id: Mapped[str] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(Text)
     token_hash: Mapped[str] = mapped_column(Text, unique=True)
@@ -1771,6 +1773,50 @@ class PersonalToken(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     created_at: Mapped[datetime] = _now()
+    # SEC-5: a service account's token; what the token may do, at most (permission keys, `security/permissions.py`,
+    # or `operator`); the projects and the environments it is confined to. NULL: no narrowing
+    service_account_id: Mapped[str | None] = mapped_column(ForeignKey("service_account.id", ondelete="CASCADE"))
+    scopes: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
+    project_ids: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
+    environments: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
+    # issued by `POST /v1/auth/token-exchange` for a workload's own identity token (short-lived, cleaned up)
+    exchanged: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+
+
+class ServiceAccount(Base):
+    """An organisation's identity that is not a person (SEC-5): CI pipelines, the command line on a build server, a
+    workload in Kubernetes. It holds a built-in role and, optionally, the permissions (`scopes`), projects and
+    environments it is confined to; its tokens (`acs_…`, rows of `personal_token`) may narrow those further, never
+    widen them. A workload may also trade its platform's own identity token (GitHub Actions, a Kubernetes service
+    account) for a one-hour token, when one of `federations` trusts it (`services/workload_identity.py`).
+
+    Everything it does is attributed to `user_id`, an `app_user` of its own (subject `service-account:<id>`, which
+    no identity provider's subject can be: those are stored as `oidc:<sub>`) with no membership: it never counts as
+    a member or a seat, and nobody can sign in as it."""
+
+    __tablename__ = "service_account"
+    __table_args__ = (
+        CheckConstraint("role IN ('admin','builder','reviewer','viewer','user')", name="service_account_role"),
+        UniqueConstraint("org_id", "name", name="service_account_name"),
+        UniqueConstraint("user_id", name="service_account_user_id_key"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    role: Mapped[str] = mapped_column(Text)
+    scopes: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
+    project_ids: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
+    environments: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
+    # trusted outside identity tokens: [{issuer, audience, subject (a pattern, * any run of characters), claims}]
+    federations: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    disabled_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
 
 
 class AuthSession(Base):

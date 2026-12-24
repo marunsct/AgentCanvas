@@ -61,17 +61,28 @@ def email_of(settings: Settings, user: Any) -> str:
     return user.email or ""
 
 
+def operator_token(user: Any) -> bool:
+    """A person's own API token made for the operator API alone (scope `operator`, SEC-5): never a service
+    account's, never one that may also act in an organisation."""
+    scopes = getattr(user, "scopes", None)
+    return bool(user.token_id) and not getattr(user, "service_account_id", None) and scopes == {"operator"}
+
+
 def is_operator(settings: Settings, user: Any) -> bool:
-    """A signed-in person (not an API token) whose email is among the operators'."""
-    if user.token_id or not settings.operator_emails:
+    """A signed-in person, or their operator token, whose email is among the operators' (checked at every request:
+    taken off the list, their tokens stop too)."""
+    if (user.token_id and not operator_token(user)) or not settings.operator_emails:
         return False
     email = email_of(settings, user).strip().lower()
     return bool(email) and email in {e.strip().lower() for e in settings.operator_emails}
 
 
 def require(settings: Settings, user: Any) -> None:
-    if user.token_id:
-        raise Forbidden("the operator API takes a sign-in, not an API token", code="operator_only")
+    if user.token_id and not operator_token(user):
+        raise Forbidden(
+            "the operator API takes a sign-in, or an API token made for it alone (scope 'operator')",
+            code="operator_only",
+        )
     if not is_operator(settings, user):
         raise Forbidden("only the operators of this service (AGENTCANVAS_OPERATOR_EMAILS) may", code="operator_only")
 

@@ -22,6 +22,10 @@ The service operator's routes (`/v1/operator/...`, OPS-7a) need no permission of
 is one of the server's operators (`AGENTCANVAS_OPERATOR_EMAILS`, signed in) is not something an organisation's role
 can give or take away, so `api/v1/operator.py` checks it on every one of them.
 
+An API token may be **scoped** (SEC-5): it carries a list of these permissions and does only those, on top of its
+role (`narrowed`). One more scope, `operator`, is no organisation's permission: on a token an operator of the
+service made for themselves, alone, it reaches the operator API (`/v1/operator/...`) and nothing else.
+
 Some permissions are never granted to a role below admin (`ADMIN_ONLY`): they reach every member's access at once
 (everyone's API tokens and the SCIM token, the organisation's security settings and which groups give which roles,
 deleting the organisation).
@@ -133,6 +137,14 @@ PERMISSIONS: dict[str, Permission] = dict(
 )
 # never granted below admin: they change everyone's access at once
 ADMIN_ONLY = frozenset({"tokens.manage", "org.settings", "org.delete"})
+# the scope of an operator's own token for the operator API (SEC-5): not an organisation's permission
+OPERATOR = "operator"
+SCOPES = frozenset({*PERMISSIONS, OPERATOR})
+
+
+def narrowed(perms: frozenset[str], scopes: Iterable[str] | None) -> frozenset[str]:
+    """What a token scoped to `scopes` (None: not scoped) may do of `perms`."""
+    return perms if scopes is None else perms & frozenset(scopes)
 
 
 def builtin(role: str) -> frozenset[str]:
@@ -219,6 +231,7 @@ _AREAS: tuple[tuple[str, str], ...] = (
     ("/org/guards/events", "audit.read"),  # which runs a guard blocked or changed (no text): audit material
     ("/org/spending", "spending.read"),
     ("/org/tokens", "tokens.manage"),
+    ("/org/service-accounts", "tokens.manage"),  # identities that are not people, and their tokens (SEC-5)
     ("/org/scim", "tokens.manage"),
     ("/org/notifications", "org.settings"),
     ("/org/webhooks", "org.settings"),
@@ -290,6 +303,8 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("DELETE", "/projects/{project_id}/members/{member_id}"): "members.manage",
     ("DELETE", "/org"): "org.delete",
     ("GET", "/status"): None,  # public: the service's status in one word (api/v1/operator.py), no sign-in at all
+    # public: a workload's own identity token for a service account's (SEC-5); the token it presents is the check
+    ("POST", "/auth/token-exchange"): None,
     ("GET", "/org/members/{user_id}/export"): "data.export",
 }
 # changes outside the organisation's pages that need something narrower than `workflow.edit`, by path pattern

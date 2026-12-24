@@ -116,7 +116,10 @@ security.
   starts it: a breach can refuse the run or be noted on it ([Policies](accounts.md#policies)).
 - **Stop all runs** stops every run in flight and can **hold new runs** of the organisation, a workflow or a
   deployment until an admin releases the hold; schedules and webhooks skip meanwhile ([Settings](settings.md#settings)).
-- **Programmatic access**: personal API tokens act as their owner with the lower of the two roles; each published
+- **Programmatic access**: personal API tokens act as their owner with the lower of the two roles, and can be
+  limited to some permissions, projects and environments; service accounts give CI and workloads an identity that
+  is not a person's, and GitHub Actions or Kubernetes jobs can trade their own signed identity token for a one-hour
+  token instead of storing a secret ([Service accounts](accounts.md#service-accounts)); each published
   deployment has its own API key, which can be rotated; public calls are rate-limited per deployment, webhook,
   project and share-link visitor ([API tokens](accounts.md#api-tokens)).
 - **Allowed networks**: an admin can accept the organisation's requests only from listed networks, for every kind of

@@ -55,6 +55,7 @@ PREFIXES = {
     "dgn",  # a weekly run digest to send on one channel (F-11)
     "pmb",  # a person or group bound to a project (E-10)
     "orl",  # an organisation's own role (SEC-4)
+    "sa",  # a service account: an organisation's non-person identity for CI and workloads (SEC-5)
     "rel",  # a deployment's release: a publish, promotion or rollback (DEV-1)
     "rrq",  # a release waiting for approval (DEV-1, AIQ-04)
     "pvr",  # a project variable's value, every environment's or one environment's own (DEV-2)

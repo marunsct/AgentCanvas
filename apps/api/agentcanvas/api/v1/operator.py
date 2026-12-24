@@ -1,6 +1,7 @@
 """The service operator's API (OPS-7a, `services/operator.py`): every organisation on this server, its usage and
 quotas, suspending and resuming it, and time-boxed support access. Only for the people in
-`AGENTCANVAS_OPERATOR_EMAILS`, signed in (403 for everyone else, and for every API token). Their organisation role
+`AGENTCANVAS_OPERATOR_EMAILS`, signed in or with an API token they made for this API alone (scope `operator`,
+SEC-5; 403 for everyone else, and for every other API token). Their organisation role
 does not matter: these routes need no permission of an organisation (`security/permissions.py`), the operator check
 is theirs. Cross-organisation reads widen this router's own session (`rls.all_tenants`) and nothing else; every call
 is recorded in the audit log of the organisation it concerns.
@@ -22,7 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note
-from agentcanvas.api.deps import CurrentUser, current_user, get_session
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, refuse_token
 from agentcanvas.db import rls
 from agentcanvas.errors import Conflict, InvalidInput
 from agentcanvas.services import operator, org_settings
@@ -281,7 +282,9 @@ async def operator_grant_support(
     user: CurrentUser = Depends(operator_only),
 ) -> SupportOut:
     """A viewer seat for you in the organisation, for `hours` (at most 72): its admins see it among the members, with
-    the reason, and may remove it. Then act in it with `X-Org-Id`; API tokens do not work with it."""
+    the reason, and may remove it. Then act in it with `X-Org-Id`; API tokens do not work with it, so one cannot
+    ask for it either."""
+    refuse_token(user, "take support access")
     async with _widened(session):
         until = await operator.grant_support(session, org_id, user.id, body.hours, body.reason, datetime.now(UTC))
     note(request, org_id=org_id, target=f"user_id={user.id}", caller="operator", reason=body.reason,
