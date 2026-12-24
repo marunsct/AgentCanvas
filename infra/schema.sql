@@ -4693,6 +4693,7 @@ ALTER TABLE ONLY public.matura_membership
 
 ALTER TABLE ONLY public.matura_membership
     ADD CONSTRAINT matura_membership_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.matura_user(id);
+
 --
 -- Name: matura_role_grant matura_role_grant_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
