@@ -2882,7 +2882,6 @@ ALTER TABLE ONLY public.project_member
 
 ALTER TABLE ONLY public.project_member
     ADD CONSTRAINT project_member_pkey PRIMARY KEY (id);
-
 --
 -- Name: project_member project_member_user; Type: CONSTRAINT; Schema: public; Owner: -
 --
@@ -5789,7 +5788,6 @@ ALTER TABLE public.copilot_conversation ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.cost_alert ENABLE ROW LEVEL SECURITY;
-
 --
 -- Name: data_row; Type: ROW SECURITY; Schema: public; Owner: -
 --
