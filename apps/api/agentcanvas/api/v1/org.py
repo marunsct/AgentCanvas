@@ -1103,6 +1103,9 @@ def _rules_changed(request: Request, org_id: str) -> None:
     guards = getattr(request.app.state, "org_guards", None)  # the organisation's guards: the same run-start check
     if guards is not None:
         guards.forget(org_id)
+    models = getattr(request.app.state, "org_models", None)  # its model registry keeps the approved lists too
+    if models is not None:
+        models.forget(org_id)
 
 
 class RunPolicyIn(BaseModel):
@@ -1121,6 +1124,12 @@ class RunPolicyIn(BaseModel):
         description="app and business connectors by id (github, slack) or an app connector's host "
         "(mcp.example.com, *.example.com); []: every connector",
     )  # fmt: skip
+    blocked: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]] | None = (
+        Field(
+            None, max_length=allow_lists.MAX_ENTRIES,
+            description="models refused whatever the approved list says (provider:model, or a prefix ending in *)",
+        )
+    )  # fmt: skip
     mode: Literal["warn", "block"] | None = Field(
         None, description="block: a run using something not on a list is refused; warn: it goes on and notes it"
     )
@@ -1129,6 +1138,7 @@ class RunPolicyIn(BaseModel):
 class RunPolicyOut(BaseModel):
     models: list[str] = Field(description="[]: every model is approved")
     connectors: list[str] = Field(description="[]: every connector is approved")
+    blocked: list[str] = Field(default_factory=list, description="models refused whatever the approved list says")
     mode: Literal["warn", "block"]
     gallery: list[str] = Field(description="the connector gallery's and the business connectors' ids, to pick from")
 
@@ -1137,7 +1147,7 @@ def _run_policy_out(lists: allow_lists.AllowLists) -> RunPolicyOut:
     from agentcanvas.registry import load_connector_manifests, load_gallery
 
     ids = [str(c["id"]) for c in load_gallery()["connectors"]] + list(load_connector_manifests())
-    return RunPolicyOut(models=lists.models, connectors=lists.connectors, mode=lists.mode,
+    return RunPolicyOut(models=lists.models, connectors=lists.connectors, blocked=lists.blocked, mode=lists.mode,
                         gallery=sorted(set(ids)))  # fmt: skip
 
 
@@ -1171,13 +1181,16 @@ async def put_run_policy(
         changes["models"] = list(dict.fromkeys(m.lower() for m in changes["models"]))
     if "connectors" in changes:
         changes["connectors"] = list(dict.fromkeys(c.lower() for c in changes["connectors"]))
+    if "blocked" in changes:
+        changes["blocked"] = list(dict.fromkeys(m.lower() for m in changes["blocked"]))
     lists = lists.model_copy(update=changes)
     rest = {k: v for k, v in (org.settings or {}).items() if k != allow_lists.KEY}
     org.settings = {**rest, allow_lists.KEY: lists.model_dump()} if not lists.empty or lists.mode != "block" else (
         rest or None)  # fmt: skip
     await session.commit()
     _rules_changed(request, user.org_id)
-    note(request, target=f"org_id={user.org_id}", models=lists.models, connectors=lists.connectors, mode=lists.mode)
+    note(request, target=f"org_id={user.org_id}", models=lists.models, connectors=lists.connectors,
+         blocked=lists.blocked, mode=lists.mode)  # fmt: skip
     return _run_policy_out(lists)
 
 

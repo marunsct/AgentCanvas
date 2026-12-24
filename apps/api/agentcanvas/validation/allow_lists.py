@@ -7,6 +7,12 @@
   (`github`, `slack`), or by the host an app connector's address names (`mcp.example.com`, `*.example.com`). A local
   (stdio) app connector is approved only by the id of the gallery entry it starts.
 
+- **Blocked models**: refused even when the models list approves them (a prefix such as `openai:*` with one
+  exception), or when no models list is kept. Same patterns.
+
+Settings > Models (the organisation's model registry, services/org_models.py) approves and blocks one model at a
+time: it edits these same lists, so there is one list of approved models, whichever page changed it.
+
 An empty list approves everything of its kind (today's behaviour). The editor shows what is not on a list (E098 for
 models, E099 for connectors), publishing refuses it, and every run start checks it (services/policy_gate.py), as
 `mode` says: `block` refuses the run, `warn` lets it go on and notes it (W098, W099 in the editor).
@@ -37,11 +43,25 @@ class AllowLists(BaseModel):
 
     models: list[str] = Field(default_factory=list, max_length=MAX_ENTRIES)
     connectors: list[str] = Field(default_factory=list, max_length=MAX_ENTRIES)
+    blocked: list[str] = Field(default_factory=list, max_length=MAX_ENTRIES)  # models refused whatever else says
     mode: Literal["warn", "block"] = "block"
 
     @property
     def empty(self) -> bool:
-        return not self.models and not self.connectors
+        return not self.models and not self.connectors and not self.blocked
+
+    def model_refusal(self, model: str) -> str | None:
+        """Why the organisation does not allow `model` (blocked, or not on its approved list); None when it does."""
+        if self.blocked and _matches(model, self.blocked):
+            return f"the organisation blocks the model '{model}'"
+        if not model_allowed(model, self.models):
+            return f"the model '{model}' is not one of the organisation's approved models"
+        return None
+
+    def refuses(self, model: str) -> str | None:
+        """`model_refusal` when the lists refuse (mode `block`), else None: what Copilot, judges and Test connection
+        check before they call a model."""
+        return self.model_refusal(model) if self.mode == "block" else None
 
 
 def of(org_settings: dict[str, Any] | None) -> AllowLists:
@@ -58,14 +78,21 @@ def of(org_settings: dict[str, Any] | None) -> AllowLists:
 
 def model_allowed(model: str, patterns: list[str]) -> bool:
     """Whether `model` is on the list (exact, or a prefix ending in `*`); an empty list allows every model."""
-    if not patterns:
-        return True
+    return not patterns or _matches(model, patterns)
+
+
+def matching(model: str, patterns: list[str]) -> str | None:
+    """The first entry of `patterns` naming `model` (exact, or a prefix ending in `*`); None: none."""
     model = model.strip().lower()
     for pattern in patterns:
         p = pattern.strip().lower()
         if (p.endswith("*") and model.startswith(p[:-1])) or model == p:
-            return True
-    return False
+            return pattern
+    return None
+
+
+def _matches(model: str, patterns: list[str]) -> bool:
+    return matching(model, patterns) is not None
 
 
 def _host(url: Any) -> str:
@@ -126,15 +153,22 @@ def check_lists(wf: Workflow, lists: AllowLists, *, anchor: str | None = None, p
     out: list[Diagnostic] = []
     for r in wf.resources:
         name = path + r.name
-        if r.type.startswith("model.") and lists.models:
+        if r.type.startswith("model.") and (lists.models or lists.blocked):
             for setting, model in _models(r.config):
-                if not model_allowed(model, lists.models):
+                if lists.blocked and _matches(model, lists.blocked):
+                    out.append(Diagnostic(
+                        code=prefix + MODEL_NOT_ALLOWED[1:], severity=severity, node_id=anchor or r.id,
+                        path=setting if anchor is None else None,
+                        message=f"'{name}' uses the model '{model}', which the organisation blocks",
+                        hint="pick another model; Settings > Models says which the organisation approves",
+                    ))  # fmt: skip
+                elif not model_allowed(model, lists.models):
                     out.append(Diagnostic(
                         code=prefix + MODEL_NOT_ALLOWED[1:], severity=severity, node_id=anchor or r.id,
                         path=setting if anchor is None else None,
                         message=f"'{name}' uses the model '{model}', which is not one of the organisation's "
                         "approved models",
-                        hint="pick an approved model, or ask an admin to add it in Settings > Policies",
+                        hint="pick an approved model, or ask an admin to approve it in Settings > Models",
                     ))  # fmt: skip
         elif r.type == "mcp.server" and lists.connectors:
             if not connector_approved(connector_names(r.config), lists.connectors):
