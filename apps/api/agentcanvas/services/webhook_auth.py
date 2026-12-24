@@ -23,6 +23,8 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from pydantic import BaseModel, Field, field_validator
 
+from agentcanvas.security import token_hash
+
 PRESETS_FILE = Path(__file__).resolve().parents[1] / "registry" / "webhook_presets.json"
 ALGORITHMS = {"sha1": hashlib.sha1, "sha256": hashlib.sha256, "sha512": hashlib.sha512}
 MAX_FIELDS = 1000  # form fields read from one delivery
@@ -331,9 +333,9 @@ def check(p: Preset, secret: str, d: Delivery, now: float, own_hmac: dict[str, A
     return None
 
 
-def hash_token(token: str) -> str:
-    """How a secret URL's token (or a Basic password) is kept: its SHA-256, so the database never holds it."""
-    return hashlib.sha256(token.encode()).hexdigest()
+# how a secret URL's token (or a Basic password) is kept: its SHA-256, so the database never holds it (the
+# hashed-token convention, security/token_hash.py)
+hash_token = token_hash.hash_token
 
 
 # ------------------------------------------------------------------------------------------------ bodies ----
