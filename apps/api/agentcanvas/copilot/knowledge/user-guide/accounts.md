@@ -44,7 +44,7 @@ accepting switches to the new organisation, and AgentCanvas opens the one used l
 
 | Role | Can |
 |---|---|
-| **user** | run the apps shared with them, and nothing else: they see no workflows, runs or settings |
+| **user** | run the [apps](apps.md) shared with them, and nothing else: they see Apps only, no workflows, runs or settings |
 | **viewer** | see workflows and runs |
 | **reviewer** | also answer approvals and human-input requests in the Inbox, and approve releases |
 | **builder** | also build, run, test and publish workflows |

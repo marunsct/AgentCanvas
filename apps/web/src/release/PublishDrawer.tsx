@@ -1,5 +1,5 @@
 /** The Publish surface: everything that takes the workflow out of the editor — publishing it behind an API, sharing it
- * as a chat page or widget, starting it from webhooks and schedules, and exporting it — opened from the top bar's
+ * as a chat page or widget and as an app for colleagues, starting it from webhooks and schedules, and exporting it — opened from the top bar's
  * Publish button. Versions (save, compare, restore) stay in the side panel's Versions tab. */
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
@@ -9,6 +9,7 @@ import { useEditor } from "../editor/store";
 import { TabList, TabPanel, tabId } from "../editor/Tabs";
 import { type PublishTab, useUi } from "../editor/ui";
 import { AgentSpecExport } from "./AgentSpec";
+import { AppSection } from "./AppSection";
 import { ExportSection } from "./ExportSection";
 import { NotifySection } from "./NotifySection";
 import { PublishSection } from "./PublishSection";
@@ -80,7 +81,8 @@ export function PublishDrawer() {
   );
 }
 
-/** Each live deployment's share link and website widget; a workflow that is not published has nothing to share yet. */
+/** Each live deployment's app for colleagues (HELP-6), share link and website widget; a workflow that is not published
+ * has nothing to share yet. */
 function ShareTab({ wfId }: { wfId: string }) {
   const deps = useQuery({ queryKey: ["deployments", wfId], queryFn: () => apiFetch<DeploymentOut[]>(`/workflows/${wfId}/deployments`) });
   const live = (deps.data ?? []).filter((d) => d.active);
@@ -99,6 +101,7 @@ function ShareTab({ wfId }: { wfId: string }) {
       {live.map((d) => (
         <li key={d.id}>
           <div className="row gap"><b>{d.environment}</b> v{d.semver}</div>
+          <AppSection deployment={d} />
           <ShareSection deployment={d} />
         </li>
       ))}

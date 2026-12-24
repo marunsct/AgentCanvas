@@ -72,6 +72,22 @@ export function hasPermission(me: Me, permission: string): boolean {
   return me.permissions ? me.permissions.includes(permission) : me.role === "admin";
 }
 
+/** Someone who only runs the apps shared with them (the `user` role, or a custom role without reading): the app
+ * shows them Apps and nothing else (HELP-6). */
+export function isRunOnly(me: Me): boolean {
+  return !hasPermission(me, "workspace.read") && (me.permissions ? me.permissions.includes("apps.use") : me.role === "user");
+}
+
+/** `isRunOnly` for the signed-in person, outside React. */
+export function runOnly(): boolean {
+  return isRunOnly(ME);
+}
+
+/** `isRunOnly`, for components. */
+export function useRunOnly(): boolean {
+  return isRunOnly(useMe((s) => s.me));
+}
+
 /** `hasPermission`, for components. */
 export function usePermission(permission: string): boolean {
   return hasPermission(useMe((s) => s.me), permission);

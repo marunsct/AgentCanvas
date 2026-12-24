@@ -14,6 +14,7 @@ from agentcanvas.api.v1 import (
     agui,
     annotation,
     approval_links,
+    apps,
     auth,
     bridges,
     catalog,
@@ -122,6 +123,7 @@ signed_in.include_router(annotation.router)
 signed_in.include_router(deployments.router)
 signed_in.include_router(releases.router)
 signed_in.include_router(share.router)
+signed_in.include_router(apps.router)  # apps for the organisation's own people (HELP-6)
 signed_in.include_router(system_record.router)
 signed_in.include_router(triggers.router)
 signed_in.include_router(run_notify.router)

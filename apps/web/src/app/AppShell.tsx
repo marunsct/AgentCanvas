@@ -1,13 +1,13 @@
 /** The frame around every page except the editor (which has its own bar and borrows `PersonMenu`): one top bar with
  * the project, the product's pages, Settings and the person's menu, so moving between pages never goes through Home. */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, BookOpen, Brain, ChevronDown, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, Plus, Radio, Settings, Sparkles, Table2, User } from "lucide-react";
+import { Activity, AppWindow, BookOpen, Brain, ChevronDown, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, Plus, Radio, Settings, Sparkles, Table2, User } from "lucide-react";
 import { Suspense } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { maturaMode, signInEnabled, signOut, switchOrganisation } from "../api/auth";
 import { apiFetch } from "../api/client";
 import { PROJECT_ID, PROJECT_NAME, switchProject, useInbox, WORKSPACE_ID, WORKSPACES, chooseWorkspace } from "../api/queries";
-import { useCan, useCanOrg, useMe } from "../api/session";
+import { useCan, useCanOrg, useMe, useRunOnly } from "../api/session";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { promptDialog } from "../ui/dialog";
 import { Menu } from "../ui/Menu";
@@ -33,20 +33,42 @@ export function RouteBoundary({ label, children }: { label: string; children: Re
   return <ErrorBoundary resetKey={pathname} label={label}>{children}</ErrorBoundary>;
 }
 
+const navLink = (to: string, label: string, icon: React.ReactNode, testId?: string, end = false) => (
+  <NavLink to={to} end={end} data-testid={testId} title={label} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
+    {icon}<span className="nav-label">{label}</span>
+  </NavLink>
+);
+
 function TopBar() {
+  return useRunOnly() ? <AppsBar /> : <FullBar />;
+}
+
+/** The bar of someone who only runs apps (the `user` role, HELP-6): Apps and their own menu, no project, nothing
+ * they could not open. */
+function AppsBar() {
+  return (
+    <header className="topbar app-bar">
+      <NavLink to="/apps" className="brand" aria-label="AgentCanvas apps">AgentCanvas</NavLink>
+      <nav className="nav-links" aria-label="Pages">
+        {navLink("/apps", "Apps", <AppWindow {...ICON} />, "apps-link")}
+      </nav>
+      <span className="spacer" />
+      <PersonMenu />
+    </header>
+  );
+}
+
+function FullBar() {
   const canBuild = useCan("builder");
   const pending = useInbox().data?.length ?? 0;
-  const link = (to: string, label: string, icon: React.ReactNode, testId?: string, end = false) => (
-    <NavLink to={to} end={end} data-testid={testId} title={label} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
-      {icon}<span className="nav-label">{label}</span>
-    </NavLink>
-  );
+  const link = navLink;
   return (
     <header className="topbar app-bar">
       <NavLink to="/" className="brand" aria-label="AgentCanvas home">AgentCanvas</NavLink>
       <ProjectSwitcher />
       <nav className="nav-links" aria-label="Pages">
         {link("/", "Workflows", <LayoutGrid {...ICON} />, "workflows-link", true)}
+        {link("/apps", "Apps", <AppWindow {...ICON} />, "apps-link")}
         {canBuild && link("/playground", "Playground", <Sparkles {...ICON} />, "playground-link")}
         {link("/live", "Live", <Globe {...ICON} />, "live-link")}
         {link("/runs", "Runs", <Activity {...ICON} />, "runs-link")}

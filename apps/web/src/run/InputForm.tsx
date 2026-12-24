@@ -44,11 +44,16 @@ export type InputFormState = {
 };
 
 /** The form (or, `json`, the JSON) for `wf`'s input. `id` keeps two forms on one page apart (the Run tab and a
- * schedule in the Publish drawer). */
-export function useInputForm(wf: WF, { json, id = "run", label = "run input", empty }: {
-  json: boolean; id?: string; label?: string; empty?: React.ReactNode;
+ * schedule in the Publish drawer). `primary`: the fields shown at once, when the caller knows better than `wf` can
+ * tell (an app's form has no steps to read: the server says which, HELP-6). */
+export function useInputForm(wf: WF, { json, id = "run", label = "run input", empty, primary }: {
+  json: boolean; id?: string; label?: string; empty?: React.ReactNode; primary?: readonly string[];
 }): InputFormState {
-  const fields = useMemo(() => inputFields(wf), [wf]);
+  const chosen = primary?.join("\n"); // a string: a new array of the same names keeps the fields
+  const fields = useMemo(() => {
+    const all = inputFields(wf);
+    return chosen === undefined ? all : all.map((f) => ({ ...f, primary: chosen.split("\n").includes(f.name) }));
+  }, [wf, chosen]);
   const initial = useMemo(() => initialDrafts(wf, fields), [wf, fields]);
   const edited = useInputDrafts((s) => s.byWf[wf.id] ?? NO_DRAFTS);
   const built = buildInput(fields, initial, edited);

@@ -7,6 +7,7 @@ import { shouldRetry } from "../api/retry";
 import { AppShell, RouteBoundary } from "./AppShell";
 import { AuthGate } from "./AuthGate";
 import { HomePage } from "./HomePage";
+import { runOnly } from "../api/session";
 import { ShortcutKey } from "./ShortcutKey";
 
 // each page is its own chunk: the home page does not download the editor, CodeMirror or ELK
@@ -26,6 +27,8 @@ const SharePage = lazy(() => import("../share/SharePage").then((m) => ({ default
 const ApprovalLinkPage = lazy(() => import("../inbox/ApprovalLinkPage").then((m) => ({ default: m.ApprovalLinkPage })));
 const PlaygroundPage = lazy(() => import("../playground/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
 const LivePage = lazy(() => import("../live/LivePage").then((m) => ({ default: m.LivePage })));
+const AppsPage = lazy(() => import("../apps/AppsPage").then((m) => ({ default: m.AppsPage })));
+const AppPage = lazy(() => import("../apps/AppPage").then((m) => ({ default: m.AppPage })));
 const WorkspacePage = lazy(() => import("../workspace/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
 
 // one retry: an unreachable API shows its error (with a Retry button) in seconds, not after three back-offs
@@ -33,6 +36,11 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWind
 
 function NotFound() {
   return <div className="page"><h2>Page not found</h2><Link to="/">Go home</Link></div>;
+}
+
+/** Home: the workflows, or for someone who only runs apps (the `user` role, HELP-6) the Apps gallery. */
+function Home() {
+  return runOnly() ? <Navigate to="/apps" replace /> : <HomePage />;
 }
 
 /** What every signed-in page sits in: the "?" key, the page's error boundary and the loading fallback. */
@@ -54,7 +62,9 @@ const routes = createRoutesFromElements(
   <Route element={<Root />}>
     <Route path="/workflows/:id" element={<EditorPage />} />
     <Route element={<AppShell />}>
-      <Route path="/" element={<HomePage />} />
+      <Route path="/" element={<Home />} />
+      <Route path="/apps" element={<AppsPage />} />
+      <Route path="/apps/:id" element={<AppPage />} />
       <Route path="/workflows/:id/evaluation" element={<EvaluationPage />} />
       <Route path="/evaluation" element={<EvaluationIndex />} />
       <Route path="/workflows/:id/workspace" element={<WorkspacePage />} />
