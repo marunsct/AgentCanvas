@@ -213,6 +213,8 @@ Every setting, with its default, is listed in [Server settings](server-settings.
 | `AGENTCANVAS_AUDIT_SINK_URL`, `AGENTCANVAS_AUDIT_SINK_SECRET` | Optional: where security events are also POSTed as signed CloudEvents, and the secret that signs them ([Security events](#security-events-and-audit-forwarding)) |
 | `AGENTCANVAS_AUDIT_SPLUNK_HEC_URL`, `AGENTCANVAS_AUDIT_SPLUNK_HEC_TOKEN` | Optional: Splunk's HTTP Event Collector, which also receives security events, and its token ([Security events](#security-events-and-audit-forwarding)) |
 | `AGENTCANVAS_AUDIT_FORWARD_ALL` | `true` forwards every audit entry, not only security events (default `false`) |
+| `AGENTCANVAS_AUDIT_SYSLOG_ADDRESS`, `AGENTCANVAS_AUDIT_SENTINEL_ENDPOINT`, `AGENTCANVAS_AUDIT_DATADOG_API_KEY`, `AGENTCANVAS_AUDIT_S3_BUCKET` | Optional: a syslog receiver (CEF or JSON over TLS), Microsoft Sentinel, Datadog Logs or an S3 bucket, which also receive security events; each has more settings ([Security events](#security-events-and-audit-forwarding)) |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET`, `AGENTCANVAS_AUDIT_CHECKPOINT_HMAC_KEY` | Optional: an Object Lock bucket for signed hourly checkpoints of each organisation's audit chain, and the key that signs them ([Tamper-evident checkpoints](#tamper-evident-checkpoints)) |
 | `AGENTCANVAS_PUBLIC_URL` | Where people reach the web app, e.g. `https://canvas.example.com`. Signing in to app connectors ([App connectors](agents-and-connectors.md#sign-in-per-person)) returns the browser to `<this>/oauth/callback`, and servers that support Client ID Metadata Documents fetch ours from `<this>/api/v1/oauth/client-metadata.json` (it must be https and public for that). Unset: the first CORS origin, which is right for the development server only |
 | `AGENTCANVAS_RETENTION_DAYS` | Delete conversations idle this long (default 90; 0 keeps them). Files people attached to runs go when no conversation has used them for as long |
 | `AGENTCANVAS_MAX_UPLOAD_MB`, `AGENTCANVAS_MAX_PROJECT_FILES_MB` | The largest file a person may attach to a run (default 10, at most 20: the web server accepts 20 MB bodies) and the most attached files a project keeps (default 1024; 0 = no limit) |
@@ -573,6 +575,44 @@ memories, git connections and pushes, app connector servers that changed tools a
   send the token in clear.
 - **In Matura mode with `AGENTCANVAS_MATURA_AUDIT_URL`**, the same CloudEvents go to Matura, signed like its webhooks
   (`Matura-Signature`, with the webhook secret). Matura has no audit ingest API yet: this is for later.
+- **With `AGENTCANVAS_AUDIT_SYSLOG_ADDRESS`** (`tls://siem.example.com:6514`, or `tcp://host:514`), each entry goes
+  to a syslog receiver as an RFC 5424 message, framed with its length (octet counting, RFC 6587) on one long-lived
+  connection: facility `log audit` (13, `AGENTCANVAS_AUDIT_SYSLOG_FACILITY`), app name `agentcanvas`, message id
+  `audit`, severity warning for the gravest entries (deletions, erasures, the kill switch, keys, roles, refused
+  sign-ins), notice for other security events, informational for reads. The message is CEF
+  (`AGENTCANVAS_AUDIT_SYSLOG_FORMAT=cef`, the default):
+  `CEF:0|AgentCanvas|AgentCanvas|<version>|<action>|audit <action>|<severity 1-8>|rt=… externalId=<entry id>
+  act=<action> suser=<person> src=<address> dvchost=<server> cs1=<organisation> cs2=<target> cs3=<detail as JSON>
+  cs4=<row_hash> cs5=<prev_hash>` (each `csN` with its `csNLabel`), or the entry as JSON (`json`). TLS checks the
+  receiver's certificate against its name; give a private CA's certificate in `AGENTCANVAS_AUDIT_SYSLOG_CA_FILE`.
+  Staging and production refuse `tcp://` except to the server itself (a local relay such as rsyslog). Syslog has
+  no acknowledgement: an entry counts as delivered once the connection took it, so one sent as the receiver goes
+  down can be lost. Keep another destination beside it when that matters.
+- **With `AGENTCANVAS_AUDIT_SENTINEL_ENDPOINT` and `AGENTCANVAS_AUDIT_SENTINEL_DCR_ID`**, entries go to Microsoft
+  Sentinel through Azure Monitor's Logs Ingestion API, a batch at a time, to the data collection rule's stream
+  (`AGENTCANVAS_AUDIT_SENTINEL_STREAM`, default `Custom-AgentCanvasAudit_CL`). Create a custom table in the
+  Sentinel workspace (for example `AgentCanvasAudit_CL`), a data collection endpoint, and a rule whose stream
+  declares these columns: `TimeGenerated` (datetime), `AuditId` (long), `OrgId`, `ActorId`, `Action`, `Target`
+  (string), `Detail` (dynamic), `SourceIp` (string), `Severity` (int), `PrevHash`, `RowHash` (string). The
+  endpoint is the collection endpoint's logs ingestion address (`https://<name>.<region>.ingest.monitor.azure.com`;
+  the server sends its token to Azure Monitor's ingestion hosts only); the rule id is its immutable id
+  (`dcr-…`). The server signs in as Azure Key Vault keys do: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and
+  `AZURE_CLIENT_SECRET`, or workload identity (`AZURE_FEDERATED_TOKEN_FILE`), or a managed identity. Give that
+  identity the **Monitoring Metrics Publisher** role on the rule.
+- **With `AGENTCANVAS_AUDIT_DATADOG_API_KEY`**, entries go to Datadog Logs, a batch at a time, at the intake of
+  `AGENTCANVAS_AUDIT_DATADOG_SITE` (`datadoghq.com` by default; `datadoghq.eu`, `us3.datadoghq.com`,
+  `us5.datadoghq.com`, `ap1.datadoghq.com`, `ddog-gov.com`): source `agentcanvas`, service `agentcanvas`, tags
+  `org_id`, `action` and `env`, status `warn` for the gravest entries, the entry under the `audit` attribute.
+- **With `AGENTCANVAS_AUDIT_S3_BUCKET`**, entries are written to a bucket (AWS S3 or one that speaks its protocol,
+  reached with the `AGENTCANVAS_BLOB_S3_*` address and credentials, as the [blob store](operations.md#configuration-details) is), a
+  JSON-lines file per organisation and batch: `<AGENTCANVAS_AUDIT_S3_PREFIX>/<organisation>/<yyyy>/<mm>/<dd>/<first
+  id>-<last id>.jsonl`. With `AGENTCANVAS_AUDIT_S3_RETENTION_DAYS` above 0, each file is locked with S3 Object Lock
+  in compliance mode for that many days (the bucket must have Object Lock on); a SIEM such as Splunk, Elastic or
+  Athena can read the bucket.
+
+Every destination is reached through the server's checked outbound client: it connects only to the address it
+checked, and refuses a link-local or cloud metadata one (`169.254.169.254`), in every edition. Private addresses (a
+SIEM on your network) stay reachable. The HTTP destinations follow no redirects.
 
 Set `AGENTCANVAS_AUDIT_FORWARD_ALL=true` to forward every audit entry (every change anyone makes), not only the
 security-relevant ones.
@@ -585,6 +625,38 @@ as undelivered (dead) for an operator to send again. A server restart or a recei
 may rarely see an entry twice (a server stopped between sending it and recording that it was sent): drop copies by
 the event's `id`. The metrics, alerts and commands for this are in the
 [Operations reference](operations.md#runbooks).
+
+### Tamper-evident checkpoints
+
+The audit log's hash chain shows an entry changed or removed from the middle, but not someone who rewrote the whole
+chain after a change, or cut its newest entries off. Checkpoints fix where each organisation's chain stood, outside
+the database, where nobody can change them:
+
+- Set `AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET` (a bucket created **with S3 Object Lock on**, reached with the
+  `AGENTCANVAS_BLOB_S3_*` address and credentials) and `AGENTCANVAS_AUDIT_CHECKPOINT_HMAC_KEY` (32 characters or
+  more; the server refuses to start with the bucket and without the key). Optionally set
+  `AGENTCANVAS_AUDIT_CHECKPOINT_ED25519_KEY` (a PEM private key, or its 32-byte seed in base64) so that checkpoints
+  are also signed with Ed25519, and give auditors its public key: they can check checkpoints without any secret.
+- Every hour (`AGENTCANVAS_AUDIT_CHECKPOINT_INTERVAL_S`), for each organisation whose chain moved, a server writes
+  `<AGENTCANVAS_AUDIT_CHECKPOINT_S3_PREFIX>/<organisation>/<last entry id>.json`: the last entry's id and hash, its
+  time, the number of entries up to it, where retention left the chain, and the signatures (HMAC-SHA256 and
+  Ed25519 over the checkpoint's JSON with sorted keys and no spaces). Each one is locked in compliance mode for
+  `AGENTCANVAS_AUDIT_CHECKPOINT_S3_RETENTION_DAYS` (400): until then nobody can change or delete it, the bucket's
+  owner included. `AGENTCANVAS_AUDIT_CHECKPOINT_S3_LOCK_MODE=governance` uses governance mode instead (accounts
+  allowed to bypass it can), `bucket` sends no lock and relies on the bucket's default retention. The server logs
+  `audit_checkpoint.no_object_lock` (an error) when the bucket has no Object Lock.
+- `python -m agentcanvas.audit verify --checkpoints` (add `--since-days 30` for the last month's only) checks each
+  organisation's chain and compares it with every checkpoint: the entry a checkpoint ends at must still be there
+  with the same hash (`checkpoint_changed`: the chain was rewritten; `checkpoint_missing`: entries up to it were
+  deleted), the number of entries up to it must be the same while retention has deleted none since
+  (`checkpoint_count`), and its signatures must be the server's (`checkpoint_forged`). It exits with 1 on any
+  problem. Run it from a scheduled job, from a host with only the public key if you like
+  (`AGENTCANVAS_AUDIT_CHECKPOINT_ED25519_PUBLIC_KEY`, no HMAC key). Entries retention deleted on purpose are no
+  problem; a deleted organisation is not compared. `python -m agentcanvas.audit checkpoint` writes the due ones at
+  once (`--all`: every organisation whose chain moved).
+
+Entries written after the last checkpoint are covered by the next one: what someone removes within the hour before
+it is written does not show. Forwarding the entries to a SIEM as well covers that hour.
 
 Refused requests are logged too: a 401 (an unknown, revoked or expired API token, SCIM token or deployment key, a
 missing or invalid sign-in) as a warning `auth.refused`, a 403 (a role or organisation refusal) as `auth.forbidden`,
