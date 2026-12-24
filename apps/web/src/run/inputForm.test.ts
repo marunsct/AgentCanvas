@@ -99,3 +99,16 @@ describe("labels (HELP-4)", () => {
     expect(inputFields(wf).map((f) => f.label)).toEqual(["Your name", undefined]);
   });
 });
+
+describe("fields the workflow writes itself", () => {
+  it("does not ask for a flag a check writes, nor for what a script or a helper returns", () => {
+    const wf = normalize({ id: "a", name: "a", state: { channels: [
+      { name: "request", type: { type: "string" }, io: "in" }, { name: "suspicious", type: { type: "boolean" } }, { name: "total", type: { type: "number" } },
+    ] }, nodes: [
+      { id: "n_g", type: "guard.injection", name: "g", config: { input: "request", on_fail: "flag", flag_output: "suspicious" } },
+      { id: "n_s", type: "core.script", name: "s", config: { import_path: "x:y", writes: ["total"] } },
+      { id: "n_t", type: "core.set", name: "t", config: { values: { out: "{{ state.suspicious }} {{ state.total }}" } } },
+    ], edges: [] });
+    expect(inputFields(wf).filter((f) => f.primary).map((f) => f.name)).toEqual(["request"]);
+  });
+});

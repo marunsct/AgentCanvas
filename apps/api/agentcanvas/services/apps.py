@@ -136,8 +136,11 @@ def read_from_input(wf: Workflow) -> set[str]:
 
     for n in wf.nodes:
         walk(n.config)
-        if isinstance(n.config.get("output"), str):
-            written.add(n.config["output"])
+        for key, v in n.config.items():  # as the block types declare them (test_apps checks that none is missed)
+            if key.endswith("output") and isinstance(v, str):  # output, flag_output, report_output, …
+                written.add(v)
+            elif key in ("writes", "outputs") and isinstance(v, list):
+                written.update(x for x in v if isinstance(x, str))
         if n.type == "core.set" and isinstance(n.config.get("values"), dict):
             written.update(n.config["values"])
     return read - written

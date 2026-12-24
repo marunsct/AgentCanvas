@@ -560,6 +560,8 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - A data field's default is used: a new conversation on LangGraph starts from the defaults of the fields its input
   leaves out, as the other frameworks' already did. Before, a block that read such a field failed. An exported LangGraph
   graph still needs them in its input.
+- Apps and run forms no longer ask people for fields the workflow writes itself (the approvals app showed its own
+  "suspicious" flag as a tick box).
 - The Go-live list says "published" as soon as it is, and its titles no longer run into their explanations.
 
 ### Licence
