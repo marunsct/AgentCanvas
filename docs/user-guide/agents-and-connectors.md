@@ -430,8 +430,9 @@ and set how long one request may take with `AGENTCANVAS_CONNECTOR_HTTP_TIMEOUT_S
 ### Your own connector from an OpenAPI document
 
 An admin can turn any web API with an OpenAPI document (3.0 or 3.1, JSON or YAML) into the organisation's own
-connector: `POST /v1/org/connectors/from-openapi` with an `id` and either the `document` or the `url` it is published
-at. Each operation becomes an action (a GET reads, anything else changes something), the document's security scheme
+connector: in **Settings › Connectors › Add your own from an OpenAPI document**, give it an id and the document's
+https address (or paste the document). Through the API: `POST /v1/org/connectors/from-openapi` with an `id` and
+either the `document` or the `url` it is published at. Each operation becomes an action (a GET reads, anything else changes something), the document's security scheme
 the sign-in (a bearer token or API key, HTTP Basic, or OAuth's authorization code flow), and its https server the one
 host the connector may call.
 
@@ -449,7 +450,8 @@ curl -X POST https://canvas.example.com/api/v1/org/connectors/from-openapi \
   default the first that needs no input). Importing again with `"replace": true` replaces it, switched off again.
 - Nothing in the document runs: references to other documents are not followed, and its text is never read as a
   template. Its requests go through the same pinned client as AgentCanvas's own connectors, to its one host.
-- `DELETE /v1/org/connectors/{id}` removes it with every connection to it.
+- **Remove** on its page (`DELETE /v1/org/connectors/{id}`) removes it with every connection to it. Its page is
+  marked *your own*.
 
 For now, an organisation's own connector is connected, tested and tried in **Settings › Connectors** and through the
 API (`POST /v1/connectors/{id}/actions/{action}/try`); Business app blocks on the canvas list AgentCanvas's own

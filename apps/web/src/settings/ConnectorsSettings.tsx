@@ -1,13 +1,13 @@
-/** Settings › Organisation › Connectors (COMP-3): the business apps this server ships. An admin switches an app on and
- * gives its settings and, for an app that signs in with OAuth, the client id and secret of the app made at the
- * provider. Everyone connects their own account (sign in, or an API key), tests it, and sees when it needs
+/** Settings › Organisation › Connectors (COMP-3): the business apps this server ships, and the organisation's own
+ * made from an OpenAPI document (COMP-9). An admin switches an app on and gives its settings and, for an app that
+ * signs in with OAuth, the client id and secret of the app made at the provider. Everyone connects their own account (sign in, or an API key), tests it, and sees when it needs
  * reconnecting; an admin also connects the organisation's service account, which schedules and webhooks use. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
-import type { ConnectorConnectionState, ConnectorSummary, ConnectorTestOut } from "../api/generated";
+import type { ConnectorConnectionState, ConnectorSummary, ConnectorTestOut, FromOpenAPIOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
-import { toast } from "../ui/dialog";
+import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import {
   actionsOf, BUSINESS_KEY, businessKey, connectApp, statusText, useBusinessConnector, useBusinessConnectors, type Status,
@@ -33,6 +33,7 @@ export function ConnectorsSettings() {
       {list.data?.connectors.map((c) => (
         <ConnectorRow key={c.id} c={c} admin={admin} open={open === c.id} onToggle={() => setOpen(open === c.id ? null : c.id)} />
       ))}
+      {admin && list.data?.enabled && <FromOpenAPI onMade={setOpen} />}
     </section>
   );
 }
@@ -47,6 +48,7 @@ function ConnectorRow({ c, admin, open, onToggle }: { c: ConnectorSummary; admin
     <div className="connector-row" data-testid={`connector-${c.id}`}>
       <div className="row gap wrap">
         <b>{c.title}</b>
+        {c.custom && <span className="badge" title="Made by your organisation from an OpenAPI document">your own</span>}
         <span className={`badge ${c.org.enabled ? "ok" : ""}`}>{c.org.enabled ? "on" : "off"}</span>
         {c.org.enabled && <span className="small">You: <Badge status={c.connection.you as Status} /></span>}
         {c.org.enabled && <span className="small">Service: <Badge status={c.connection.service as Status} /></span>}
@@ -69,6 +71,7 @@ function ConnectorDetailPanel({ id, admin }: { id: string; admin: boolean }) {
     <div className="connector-detail">
       <QueryStatus q={detail} what="the app" />
       {c && admin && <OrgSetup id={id} c={c} />}
+      {c && admin && c.custom && <RemoveOwn id={id} title={c.title} />}
       {c && !c.org.enabled && !admin && <p className="small">An admin has not switched {c.title} on for this organisation yet.</p>}
       {c && c.org.enabled && (
         <>
@@ -195,5 +198,71 @@ function Connection({ id, title, auth, state, service }: {
         <p className="error-text small" role="alert">{error ?? ((credentials.error || test.error) as Error).message}</p>
       )}
     </div>
+  );
+}
+
+/** Admins: remove the organisation's own connector, with everyone's connections to it. */
+function RemoveOwn({ id, title }: { id: string; title: string }) {
+  const qc = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => apiFetch(`/org/connectors/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onSuccess: () => { toast(`Removed ${title}`); void qc.invalidateQueries({ queryKey: BUSINESS_KEY }); },
+  });
+  return (
+    <p className="small">
+      <button type="button" className="link danger" disabled={remove.isPending} onClick={async () => {
+        if (await confirmDialog({ title: `Remove ${title}?`, body: "Everyone's connection to it is removed too; workflows using it stop working.", confirm: "Remove", danger: true })) remove.mutate();
+      }}>Remove {title}</button>
+      {remove.error && <span className="error-text" role="alert"> {(remove.error as Error).message}</span>}
+    </p>
+  );
+}
+
+/** Admins: the organisation's own connector from an OpenAPI document (its address, or the document pasted). It is
+ * made switched off: the admin reviews its actions and hosts, then switches it on like any other. */
+function FromOpenAPI({ onMade }: { onMade: (id: string) => void }) {
+  const qc = useQueryClient();
+  const [id, setId] = useState("");
+  const [source, setSource] = useState("");
+  const [operations, setOperations] = useState("");
+  const make = useMutation({
+    mutationFn: () => {
+      const text = source.trim();
+      const ops = operations.split(",").map((o) => o.trim()).filter(Boolean);
+      const body: Record<string, unknown> = { id: id.trim(), ...(/^https:\/\/\S+$/.test(text) ? { url: text } : { document: text }) };
+      if (ops.length) body.operations = ops;
+      return apiFetch<FromOpenAPIOut>("/org/connectors/from-openapi", { method: "POST", json: body });
+    },
+    onSuccess: (out) => {
+      toast(`Made ${out.connector.title}: review it, then switch it on`);
+      void qc.invalidateQueries({ queryKey: BUSINESS_KEY });
+      onMade(out.connector.id);
+    },
+  });
+  return (
+    <details className="connector-row">
+      <summary>Add your own from an OpenAPI document</summary>
+      <form className="connector-setup" aria-label="Connector from an OpenAPI document" onSubmit={(e) => { e.preventDefault(); make.mutate(); }}>
+        <p className="muted small">
+          Each operation becomes an action, the document's sign-in the connector's, and its https server the one host it may
+          reach. It is made switched off, for you to review.
+        </p>
+        <label>Id<input className="mono" aria-label="connector id" placeholder="my_api" value={id} required pattern="[a-z][a-z0-9_]{1,40}"
+          onChange={(e) => setId(e.target.value)} /></label>
+        <label>The document's https address, or the document (JSON or YAML)
+          <textarea className="mono" aria-label="OpenAPI document or address" rows={4} value={source} required
+            placeholder="https://api.example.com/openapi.json" onChange={(e) => setSource(e.target.value)} /></label>
+        <label>Only these operations (operationIds, comma-separated; all when empty)
+          <input className="mono" aria-label="operations" value={operations} onChange={(e) => setOperations(e.target.value)} /></label>
+        <button type="submit" disabled={make.isPending}>{make.isPending ? "Reading the document…" : "Make the connector"}</button>
+        {make.error && <p className="error-text small" role="alert">{(make.error as Error).message}</p>}
+        {make.data && (make.data.warnings.length > 0 || make.data.skipped.length > 0) && (
+          <ul className="small" aria-label="what to review">
+            {make.data.warnings.map((w) => <li key={`w${w}`}>{w}</li>)}
+            {make.data.skipped.map((w) => <li key={`s${w}`}>Left out: {w}</li>)}
+          </ul>
+        )}
+      </form>
+    </details>
   );
 }
