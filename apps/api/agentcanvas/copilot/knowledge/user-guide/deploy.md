@@ -731,11 +731,13 @@ workflow version only when it is resume-compatible. Take a backup first.
   --set image.api.tag=<new> --set image.web.tag=<new>`. The migration Job runs first; the API rolls one pod at a time and
   never drops below its replica count, so there is no downtime.
 - **Compose:** build the new images under a new tag (the commands under Option 1), set `API_IMAGE` / `WEB_IMAGE` in
-  `infra/.env.prod` to it (keep the old tag's images: they are what a rollback uses), then
-  `docker compose -f infra/compose.prod.yml --env-file infra/.env.prod up -d --wait`. The `migrate` service runs again
-  before the API starts. Compose recreates **every API replica at once**: open streams end and requests fail for the
-  half minute or so until the new replicas are ready, and runs that were going resume on them (each replica takes over
-  handed-over runs at startup). Upgrade in a quiet hour, or use Kubernetes for rolling upgrades.
+  `infra/.env.prod` to it (keep the old tag's images: they are what a rollback uses), then run
+  `infra/scripts/upgrade.sh`: a backup, the migration while the old servers serve, then one container at a time, each
+  old one stopped only when a new one is ready
+  ([Upgrading Compose without downtime](disaster-recovery.md#upgrading-compose-without-downtime)). Or
+  `docker compose -f infra/compose.prod.yml --env-file infra/.env.prod up -d --wait`, which recreates
+  **every API replica at once**: open streams end and requests fail for the half minute or so until the new replicas
+  are ready, and runs that were going resume on them.
 
 Afterwards, Settings › You › About (or `GET /v1/version`) shows the new release, and `agentcanvas_build_info` which
 release each pod runs.
@@ -751,7 +753,7 @@ the schema stays where it is: the migration step of the older image sees a datab
   `helm rollback agentcanvas <revision>` picks one), or `helm upgrade` with the previous `image.api.tag` and
   `image.web.tag`.
 - **Compose:** set `API_IMAGE` and `WEB_IMAGE` to the previous tags (`docker images agentcanvas-api` lists them; or
-  build the previous commit under its own tag), then
+  build the previous commit under its own tag), then `SKIP_BACKUP=1 infra/scripts/upgrade.sh` (no downtime), or
   `docker compose -f infra/compose.prod.yml --env-file infra/.env.prod up -d --wait`. Images older than the release
   that added this section run a bare `alembic upgrade head` as their migration step, which fails on the newer
   database; start those with `up -d --wait --no-deps api web`, which skips it. (`helm rollback` runs no migration Job.)
