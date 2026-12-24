@@ -64,6 +64,8 @@ SECURITY_ACTIONS = frozenset({
     "create_knowledge_source", "update_knowledge_source", "delete_knowledge_source",
     "decide", "resume_thread", "api_resume", "share_resume",  # approvals of paused runs (inbox, canvas, API, share)
     "decide_by_link",  # an approval decided with the link an approval e-mail carried
+    "slack_interaction",  # an approval decided with a Slack button (HELP-5a)
+    "put_slack_channel", "delete_slack_channel",  # a deployment's Slack app: a way in, its bot token (HELP-5a)
     "approval_escalated",  # nobody decided an approval in time: its step handed it to another role
     "edit_state",  # a conversation's state changed by hand, past what was approved
     "stop_all_runs", "hold_runs", "release_run_hold",  # the organisation's kill switch, and holds on new runs

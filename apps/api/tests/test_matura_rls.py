@@ -64,6 +64,7 @@ LATER = [
     MIGRATIONS / "20261226_b7c4e9f2a5d8_knowledge_sources.py",
     MIGRATIONS / "20261228_f3b7d1a9c5e2_deployment_apps.py",
     MIGRATIONS / "20261228_f1b6d3a8c2e7_idempotency_keys.py",
+    MIGRATIONS / "20261229_c8d2f4a6e1b9_channel_bindings.py",
 ]  # tables added after it, each with its own policy
 
 

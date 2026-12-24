@@ -10,6 +10,7 @@ import { TabList, TabPanel, tabId } from "../editor/Tabs";
 import { type PublishTab, useUi } from "../editor/ui";
 import { AgentSpecExport } from "./AgentSpec";
 import { AppSection } from "./AppSection";
+import { ChannelsSection } from "./ChannelsSection";
 import { ExportSection } from "./ExportSection";
 import { NotifySection } from "./NotifySection";
 import { PublishSection } from "./PublishSection";
@@ -81,7 +82,7 @@ export function PublishDrawer() {
   );
 }
 
-/** Each live deployment's app for colleagues (HELP-6), share link and website widget; a workflow that is not published
+/** Each live deployment's app for colleagues (HELP-6), share link and website widget, and Slack (HELP-5a); a workflow that is not published
  * has nothing to share yet. */
 function ShareTab({ wfId }: { wfId: string }) {
   const deps = useQuery({ queryKey: ["deployments", wfId], queryFn: () => apiFetch<DeploymentOut[]>(`/workflows/${wfId}/deployments`) });
@@ -103,6 +104,7 @@ function ShareTab({ wfId }: { wfId: string }) {
           <div className="row gap"><b>{d.environment}</b> v{d.semver}</div>
           <AppSection deployment={d} />
           <ShareSection deployment={d} />
+          <ChannelsSection deployment={d} />
         </li>
       ))}
     </ul>

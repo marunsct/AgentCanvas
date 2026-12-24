@@ -128,6 +128,9 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "run_notice": ("org_id", None),
     "event_subscription": ("org_id", None),
     "event_delivery": ("org_id", None),
+    "channel_binding": ("deployment_id", "deployment"),
+    "channel_thread": ("binding_id", "channel_binding"),
+    "channel_reply": ("org_id", None),
 }
 # tables without a policy, and why
 EXEMPT: dict[str, str] = {
@@ -152,6 +155,7 @@ BACKGROUND_JOBS: dict[str, str] = {
     "crawl": "services/knowledge.py crawl job: knowledge sources due for a refresh",
     "knowledge_sync": "services/knowledge_sync.py SyncJob: Google Drive folders and S3 buckets due for a sync",
     "callbacks": "services/callbacks.py: run callbacks still to deliver",
+    "channel_replies": "services/channels.py SlackReplies: answers and approvals still to post to Slack",
     "online": "services/online.py: online evaluation metrics of every deployment",
     "secrets": "services/secrets.py: each project's secrets, kept in step across servers",
     "audit_forward": "services/audit_sink.py AuditForwarder: the audit outbox, to its destinations",

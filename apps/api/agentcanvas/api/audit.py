@@ -27,6 +27,7 @@ READS = {"GET", "HEAD", "OPTIONS"}
 SKIPPED = {
     "api_run_wait", "api_run_stream", "api_run_start", "webhook", "webhook_token", "submit_form", "check_expression",
     "validate_workflow", "inspect_mcp", "dry_run", "set_layout", "share_run_stream", "inspect_approval_link",
+    "slack_events",
 }  # fmt: skip
 # public run calls that are recorded only when they carry a decision (an AG-UI resume): the route notes it
 NOTED_ONLY = {"api_ag_ui"}
