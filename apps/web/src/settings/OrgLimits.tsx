@@ -14,6 +14,7 @@ type Own = Record<string, Value>;
 export const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "on" | "lower" | "longer" | "any" | "within" | "level" | "atleast" | "choice" }[] = [
   { key: "allow_local_mcp", label: "Local MCP servers", env: "AGENTCANVAS_ALLOW_LOCAL_MCP", kind: "switch" },
   { key: "approve_own_runs", label: "Approving your own runs", env: "AGENTCANVAS_APPROVE_OWN_RUNS", kind: "switch" },
+  { key: "public_run_summaries", label: "Run summary links for anyone", env: "AGENTCANVAS_PUBLIC_RUN_SUMMARIES", kind: "switch" },
   { key: "rate_limit_per_deployment", label: "Calls per deployment", env: "AGENTCANVAS_RATE_LIMIT_PER_DEPLOYMENT", unit: "a minute", kind: "lower" },
   { key: "rate_limit_per_webhook", label: "Calls per webhook", env: "AGENTCANVAS_RATE_LIMIT_PER_WEBHOOK", unit: "a minute", kind: "lower" },
   { key: "rate_limit_per_project", label: "Runs per project", env: "AGENTCANVAS_RATE_LIMIT_PER_PROJECT", unit: "a minute", kind: "lower" },

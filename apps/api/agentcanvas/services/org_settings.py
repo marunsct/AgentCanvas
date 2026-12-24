@@ -6,6 +6,7 @@ server later tightens every organisation too):
 - `allow_local_mcp`: an organisation may switch local (stdio) MCP servers off, never on when the server forbids them;
 - `approve_own_runs`: likewise, an organisation may forbid approving a run you started, never allow it when the
   server forbids it;
+- `public_run_summaries`: likewise, an organisation may forbid run summary links that open without a sign-in;
 - the four rate limits, the concurrent-run limit, the longest a run may take, the longest API token lifetime, the
   two spending caps and the two web session timeouts: an organisation may lower them, never raise them above the
   server's (when the server's is 0, unlimited, any limit is lower);
@@ -60,7 +61,11 @@ CEILINGS = (
     *SESSION_TIMEOUTS,
 )  # fmt: skip
 RETENTIONS = ("audit_retention_days", "memory_retention_days")
-SWITCHES = ("allow_local_mcp", "approve_own_runs")  # the organisation may switch them off, never on
+SWITCHES = (
+    "allow_local_mcp",
+    "approve_own_runs",
+    "public_run_summaries",
+)  # the organisation may switch them off, never on
 CHOICES = ("cost_warn_percent", "rotation_reminder_days", "default_locale")  # any value: the server's is the default
 NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of the server's, never add
 # choices in order, from the narrowest: the organisation may pick one up to the server's, never past it
@@ -82,6 +87,10 @@ class OrgLimits(BaseModel):
     allow_local_mcp: bool | None = Field(None, description="false: no local MCP servers, even if the server allows")
     approve_own_runs: bool | None = Field(
         None, description="false: nobody approves or answers an Inbox item of a run they started"
+    )
+    public_run_summaries: bool | None = Field(
+        None,
+        description="false: no run summary links that open without a sign-in; those made before stop opening",
     )
     rate_limit_per_deployment: int | None = Field(
         None, ge=1, le=1_000_000, description="calls a minute, each deployment"
@@ -242,6 +251,11 @@ def check(server: Settings, changes: dict[str, Any], org_settings: dict[str, Any
         raise InvalidInput(
             "approving your own runs is off on this server (AGENTCANVAS_APPROVE_OWN_RUNS): an organisation cannot "
             "switch it on, only the operator can"
+        )
+    if changes.get("public_run_summaries") is True and not server.public_run_summaries:
+        raise InvalidInput(
+            "run summary links for anyone are off on this server (AGENTCANVAS_PUBLIC_RUN_SUMMARIES): an organisation "
+            "cannot switch them on, only the operator can"
         )
     operator = operator_ceilings(org_settings)
     for key in CEILINGS:

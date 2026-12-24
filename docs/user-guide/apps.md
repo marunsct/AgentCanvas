@@ -85,7 +85,10 @@ left out; secret values are masked; who decided an approval is shown only to the
 shown once (only its hash is kept), and revoking it (`DELETE …/summary-links/{link_id}`) or its end date makes it
 stop working. Making and revoking a link are security events in the audit log.
 
-The page of a link for anyone follows the organisation's [allowed networks](accounts.md#allowed-networks), and each visitor's
+An admin can switch links for anyone off (**Settings › Organisation › General**, **Limits and policies**, *Run summary links for
+anyone*; the operator for every organisation with `AGENTCANVAS_PUBLIC_RUN_SUMMARIES=false`). None can be made then, and
+those made before stop opening until it is switched on again. Links for the organisation keep working. The page of a
+link for anyone also follows the organisation's [allowed networks](accounts.md#allowed-networks), and each visitor's
 address may open it 30 times a minute (`AGENTCANVAS_RATE_LIMIT_PER_SHARE_CLIENT`).
 
 ## What applies to app runs

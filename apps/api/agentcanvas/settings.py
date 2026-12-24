@@ -391,6 +391,10 @@ class Settings(BaseSettings):
     # false: nobody may approve or answer an Inbox item raised by a run they started (four-eyes approvals). An
     # organisation may switch it off for itself, never on when the server has it off.
     approve_own_runs: bool = True
+    # false: nobody makes a link to a run's summary page that opens without a sign-in, and those made before stop
+    # opening (links for the organisation's own members stay). An organisation may switch it off for itself, never on
+    # when the server has it off.
+    public_run_summaries: bool = True
     # the mail server approval notifications are sent through: its host (none: e-mail is not offered), port, how the
     # connection is secured ("starttls", port 587; "tls", port 465; "none", only for a relay on a private network) and
     # its sign-in. An organisation's admin switches e-mail on under Settings > Organisation > Notifications
