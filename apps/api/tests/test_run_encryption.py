@@ -360,6 +360,7 @@ EXEMPT: dict[str, str] = {
     "project.settings": CONFIG,
     "connection.config": CONFIG + " (secrets are in secret_enc)",
     "data_table.columns": CONFIG,
+    "prompt.labels": CONFIG + " (which version each label of a saved prompt points at, AIQ-10)",
     "event_subscription.types": CONFIG,
     "knowledge_base.embedding": CONFIG,
     "knowledge_base.chunking": CONFIG,

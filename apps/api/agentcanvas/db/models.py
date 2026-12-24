@@ -1229,6 +1229,41 @@ class Variable(Base):
     )
 
 
+class Prompt(Base):
+    """A project's saved prompt (AIQ-10): text that blocks' prompt settings take by name (`Node.prompts`), kept as
+    numbered versions that never change. `labels` points names (production, staging ...) at version numbers; every
+    prompt also has "latest", its newest version, which is not stored. A test run of a draft reads the version its
+    block's label points at; publishing copies that text into the block, so published versions never change."""
+
+    __tablename__ = "prompt"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="prompt_name"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    labels: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    latest: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)  # its newest version's number
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class PromptVersion(Base):
+    """One version of a saved prompt: its text as it was saved, with a note on what changed. Never edited."""
+
+    __tablename__ = "prompt_version"
+    __table_args__ = (UniqueConstraint("prompt_id", "number", name="prompt_version_number"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    prompt_id: Mapped[str] = mapped_column(ForeignKey("prompt.id", ondelete="CASCADE"))
+    number: Mapped[int] = mapped_column(Integer)
+    message: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    text: Mapped[str] = mapped_column(Text)  # after every use of sqlalchemy's text() in this class: it shadows it
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+
+
 class DataTable(Base):
     """A project's table (HELP-1b): rows that Add row steps write, like a simple spreadsheet. People see it on the
     Tables page and download it as CSV; builders make, rename, empty and delete tables. A step that names a table the
