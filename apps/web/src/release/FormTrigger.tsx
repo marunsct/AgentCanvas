@@ -14,6 +14,7 @@ export type FormDraft = {
   title: string; description: string; fields: string[]; labels: Record<string, string>;
   help: Record<string, string>; // a line under a field, for the person who fills it in
   inputs: Record<string, string>; // a text field -> line, email or text
+  required: string[]; // the fields that must be filled in
   submit_label: string; success_message: string;
 };
 
@@ -22,7 +23,7 @@ export function draftFor(wf: WF | null, title = ""): FormDraft {
   const fields = wf ? inputFields(wf) : [];
   const main = fields.filter((f) => f.primary);
   return {
-    title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {}, help: {}, inputs: {},
+    title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {}, help: {}, inputs: {}, required: [],
     submit_label: "Send", success_message: "Thank you. We have received your answers.",
   };
 }
@@ -36,6 +37,7 @@ export function configOf(d: FormDraft, all: InputField[]): Record<string, unknow
   return {
     title: d.title.trim() || "Form", description: d.description.trim(), fields: fields.length ? fields : null,
     labels: texts(d.labels), help: texts(d.help), inputs: texts(d.inputs),
+    required: fields.filter((n) => d.required.includes(n)),
     submit_label: d.submit_label.trim() || "Send", success_message: d.success_message.trim() || "Thank you.",
   };
 }
@@ -49,6 +51,7 @@ export function draftOf(config: Record<string, unknown>, wf: WF | null): FormDra
   return {
     help: config.help && typeof config.help === "object" ? { ...(config.help as Record<string, string>) } : shown,
     inputs: config.inputs && typeof config.inputs === "object" ? { ...(config.inputs as Record<string, string>) } : {},
+    required: Array.isArray(config.required) ? (config.required as string[]) : [],
     title: s("title", base.title), description: s("description", ""),
     fields: Array.isArray(config.fields) ? (config.fields as string[]) : base.fields,
     labels: config.labels && typeof config.labels === "object" ? { ...(config.labels as Record<string, string>) } : {},
@@ -67,7 +70,7 @@ function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange:
       </label>
       {fields.length > 0 ? (
         <table aria-label="the form's fields">
-          <thead><tr><th>Ask for</th><th>Field</th><th>Shown as</th><th>{t("formBuilder.input")}</th><th>{t("formBuilder.help")}</th></tr></thead>
+          <thead><tr><th>Ask for</th><th>Field</th><th>Shown as</th><th>{t("formBuilder.required")}</th><th>{t("formBuilder.input")}</th><th>{t("formBuilder.help")}</th></tr></thead>
           <tbody>
             {fields.map((f) => {
               const on = draft.fields.includes(f.name);
@@ -78,6 +81,8 @@ function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange:
                   <td><code>{f.name}</code></td>
                   <td><input aria-label={`label for ${f.name}`} disabled={!on} placeholder={f.name} maxLength={120}
                     value={draft.labels[f.name] ?? ""} onChange={(e) => set({ labels: { ...draft.labels, [f.name]: e.target.value } })} /></td>
+                  <td><input type="checkbox" aria-label={t("formBuilder.requiredFor", { field: f.name })} disabled={!on} checked={draft.required.includes(f.name)}
+                    onChange={() => set({ required: draft.required.includes(f.name) ? draft.required.filter((n) => n !== f.name) : [...draft.required, f.name] })} /></td>
                   <td>{f.kind === "string" && (
                     <select aria-label={t("formBuilder.inputFor", { field: f.name })} disabled={!on} value={draft.inputs[f.name] ?? "text"}
                       onChange={(e) => set({ inputs: { ...draft.inputs, [f.name]: e.target.value } })}>

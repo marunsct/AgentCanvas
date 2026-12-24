@@ -16,8 +16,10 @@ from test_ratelimit import limits  # noqa: F401 - fixture
 from test_roles import as_role  # noqa: F401 - fixture
 
 from agentcanvas.db.models import StoredFile, Trigger
+from agentcanvas.errors import InvalidInput
 from agentcanvas.log import redact_path
 from agentcanvas.security.token_hash import hash_token
+from agentcanvas.services import forms
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(32))
 
@@ -105,12 +107,44 @@ async def test_an_address_field_takes_one_address(app, api_client):
     assert (await api_client.post(f"/v1/workflows/{wf}/triggers", json=odd)).status_code == 422
 
 
+async def test_a_needed_field_cannot_be_left_empty(app, api_client):
+    """The approvals form was accepted, and thanked for, with no name, no address and no request."""
+    wf = await make_greeter(api_client)
+    token = (await _form(api_client, wf, fields=["who"], labels={"who": "Your name"}, required=["who", "gone"]))[
+        "secret"
+    ]
+    assert (await api_client.get(f"/v1/forms/{token}")).json()["fields"][0]["required"] is True
+    for values in ({}, {"who": ""}, {"who": "  \n"}, {"who": None}):
+        r = await api_client.post(f"/v1/forms/{token}", json={"values": values})
+        assert r.status_code == 422 and r.json()["detail"] == "'Your name' is needed", values
+    assert (await api_client.post(f"/v1/forms/{token}", json={"values": {"who": "Ada"}})).status_code == 202
+    before = (await _form(api_client, wf, fields=["who"]))["secret"]  # nothing is needed unless the form says so
+    assert (await api_client.get(f"/v1/forms/{before}")).json()["fields"][0]["required"] is False
+
+
+def test_what_counts_as_left_empty():
+    def ask(kind: str, value, **field) -> dict:
+        f = {"name": "x", "label": None, "type": {"type": kind}, "reducer": "replace", "file": False, "required": True}
+        return forms.submission([f | field], {"x": value})
+
+    assert ask("integer", 0) == {"x": 0} and ask("boolean", True) == {"x": True}
+    messages: dict = {"reducer": "add_messages"}
+    assert ask("array", "Hi", **messages)["x"][0]["content"] == "Hi"
+    for kind, value, field in (("boolean", False, {}), ("array", [], {}), ("object", {}, {}),
+                               ("array", [{"role": "user", "content": " "}], messages),
+                               ("object", None, {"file": True, "multiple": False})):  # fmt: skip
+        with pytest.raises(InvalidInput, match="'x' is needed"):
+            ask(kind, value, **field)
+
+
 @pytest.mark.parametrize("key", ["approve_requests", "form_submissions"])
 def test_a_wizards_form_says_nothing_meant_for_the_builder(key):
     from agentcanvas.services import recipes
 
     (form,) = [t for t in recipes.recipe(key).triggers if t.kind == "form"]
     assert isinstance(form.config.get("help"), dict), "without its own lines the page shows the data fields' notes"
+    needed = {"approve_requests": ["name", "email", "request"], "form_submissions": ["lead"]}
+    assert form.config["required"] == needed[key]  # what the workflow answers to, and what it is about
 
 
 async def test_a_form_reads_what_is_sent_strictly(app, api_client):

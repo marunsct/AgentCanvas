@@ -53,6 +53,7 @@ def fields(wf: Workflow, config: dict[str, Any]) -> list[dict[str, Any]]:
     labels: dict[str, Any] = given if isinstance(given, dict) else {}
     own = config.get("help")
     typed: dict[str, Any] = config.get("inputs") or {}
+    needed = set(config.get("required") or [])
     out = []
     for name in dict.fromkeys(names):
         c = by[name]
@@ -66,7 +67,7 @@ def fields(wf: Workflow, config: dict[str, Any]) -> list[dict[str, Any]]:
         is_text = schema.get("type", "string") == "string" and c.reducer != "add_messages"
         out.append({
             "name": name, "label": label, "description": about or None, "type": schema, "reducer": c.reducer,
-            "input": typed.get(name) if is_text else None,
+            "input": typed.get(name) if is_text else None, "required": name in needed,
             "file": is_file_schema(c.type), "accept": accepts(c.type),
             "multiple": is_file_schema(c.type) and (c.type or {}).get("type") == "array",
         })  # fmt: skip
@@ -75,6 +76,13 @@ def fields(wf: Workflow, config: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _plain(text: str) -> str:
     return re.sub(r"\W+", " ", text).strip().casefold()
+
+
+def _blank(value: Any) -> bool:
+    """Nothing given: left out, only spaces, an empty list or message, a box not ticked (0 is an answer)."""
+    if isinstance(value, list) and len(value) == 1 and isinstance(value[0], dict) and "content" in value[0]:
+        value = value[0]["content"]
+    return value is None or value is False or value in ([], {}) or (isinstance(value, str) and not value.strip())
 
 
 def _json_size(value: Any) -> int:
@@ -101,6 +109,9 @@ def submission(form_fields: list[dict[str, Any]], values: Any) -> dict[str, Any]
         raise InvalidInput("send the form's fields as an object")
     by = {f["name"]: f for f in form_fields}
     out: dict[str, Any] = {}
+    for name, f in by.items():
+        if f.get("required") and _blank(values.get(name)):
+            raise InvalidInput(f"'{f['label'] or name}' is needed")
     for name, value in values.items():
         f = by.get(name)
         if f is None:

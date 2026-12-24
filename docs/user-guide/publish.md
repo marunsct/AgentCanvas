@@ -731,7 +731,7 @@ Under **Publish › Triggers & schedules**:
   them, with a title, a text above the fields, the button's text and what people see once it is sent. Under a field
   you can put a line for the person who fills it in (a data field's own description is your note, and stays out of
   the page), and say what a text field takes: a short answer (one line), an e-mail address (checked) or a longer
-  text. Each time it is sent a run starts. The link (`/f/…`) is shown to builders, with **Copy** and **Open**; **New link** stops the
+  text. Tick **Needed** for what must be filled in: a form sent without it is refused, saying which field. Each time it is sent a run starts. The link (`/f/…`) is shown to builders, with **Copy** and **Open**; **New link** stops the
   old one; **Edit the form** changes the page without changing the link. What is sent is read strictly: only the
   form's fields, each of its type; files are sent with the form. Each visitor may send it a few times a minute
   (the operator's `AGENTCANVAS_RATE_LIMIT_PER_FORM_CLIENT`); a form whose workflow's new runs are on hold says it

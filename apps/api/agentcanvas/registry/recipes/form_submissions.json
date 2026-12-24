@@ -24,7 +24,7 @@
       "description": "Tell us who you are and what you need. We will get back to you soon.",
       "fields": ["lead"],
       "labels": {"lead": "Your name, company and what you need"},
-      "help": {}, "submit_label": "Send",
+      "help": {}, "required": ["lead"], "submit_label": "Send",
       "success_message": "Thank you. We will be in touch soon."
     }},
     {"kind": "webhook", "when": {"source": "webhook"}, "config": {

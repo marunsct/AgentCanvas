@@ -63,6 +63,24 @@ describe("a form's public page (HELP-4)", () => {
     expect(screen.getByLabelText("request").tagName).toBe("TEXTAREA");
   });
 
+  it("does not send while a needed field is empty, and shows what the server says is missing", async () => {
+    const asks = { ...info, fields: [{ name: "email", label: "Your address", type: { type: "string", title: "Your address" }, input: "email", required: true },
+      { name: "note", label: "A note", type: { type: "string", title: "A note" } }] };
+    const posts = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return new Response(JSON.stringify(asks), { status: 200 });
+      posts();
+      return new Response(JSON.stringify({ detail: "'Your address' is needed" }), { status: 422 });
+    }));
+    render(<FormPage />);
+    const address = (await screen.findByLabelText(/Your address/)) as HTMLInputElement;
+    expect([address.required, (screen.getByLabelText("A note") as HTMLTextAreaElement).required]).toEqual([true, false]);
+    fireEvent.click(screen.getByRole("button", { name: "Send it" }));
+    expect(posts).not.toHaveBeenCalled(); // the browser asks for it
+    fireEvent.submit(address.form!);
+    expect((await screen.findByRole("alert")).textContent).toBe("'Your address' is needed");
+  });
+
   it("says when the form is closed", async () => {
     history.replaceState(null, "", "/f/fm_gone");
     render(<FormPage />);

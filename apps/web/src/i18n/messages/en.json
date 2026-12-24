@@ -132,6 +132,8 @@
  "formBuilder.input.line": "One line",
  "formBuilder.input.text": "A longer text",
  "formBuilder.inputFor": "answer to {field}",
+ "formBuilder.required": "Needed",
+ "formBuilder.requiredFor": "{field} must be filled in",
  "home.buildIt": "Build it with the Copilot",
  "home.buildNote": "It proposes the blocks; you review each change before it is applied.",
  "home.buildPlaceholder": "e.g. Read support emails, sort them by topic, draft a reply and ask me before sending it",

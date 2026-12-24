@@ -50,10 +50,11 @@ export async function sendForm(token: string, values: Record<string, unknown>, w
 }
 
 /** The form's fields as a workflow the shared input form reads (run/InputForm.tsx): every field asked for at once
- * (`io: in`), its label as its schema's title, how a text is typed as its `x-input`. Files are asked for apart (`fileFields`). */
+ * (`io: in`), its label as its schema's title, how a text is typed as its `x-input`,
+ * that it must be filled in as its `x-required`. Files are asked for apart (`fileFields`). */
 export function asWorkflow(token: string, info: FormInfo): WF {
   const channels = info.fields.filter((f) => !f.file).map((f): Channel => ({
-    name: f.name, type: { ...f.type, ...(f.input ? { "x-input": f.input } : {}) } as Channel["type"], io: "in",
+    name: f.name, type: { ...f.type, ...(f.input ? { "x-input": f.input } : {}), ...(f.required ? { "x-required": true } : {}) } as Channel["type"], io: "in",
     ...(f.reducer && f.reducer !== "replace" ? { reducer: f.reducer as Channel["reducer"] } : {}),
     ...(f.description ? { description: f.description } : {}),
   }));

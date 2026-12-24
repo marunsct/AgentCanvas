@@ -287,6 +287,9 @@ class FormConfig(BaseModel):
         default_factory=dict, description="text fields -> what is typed: one line, an e-mail address, or a longer text "
         "(the default)",
     )  # fmt: skip
+    required: list[str] = Field(
+        default_factory=list, max_length=100, description="the fields that must be filled in (a box to tick: ticked)"
+    )
     submit_label: str = Field(default="Send", min_length=1, max_length=60)
     success_message: str = Field(
         default="Thank you. We have received your answers.", min_length=1, max_length=1000,

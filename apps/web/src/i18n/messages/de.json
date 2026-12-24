@@ -132,6 +132,8 @@
  "formBuilder.input.line": "Eine Zeile",
  "formBuilder.input.text": "Ein längerer Text",
  "formBuilder.inputFor": "Antwort auf {field}",
+ "formBuilder.required": "Pflicht",
+ "formBuilder.requiredFor": "{field} muss ausgefüllt werden",
  "home.buildIt": "Mit dem Copilot bauen",
  "home.buildNote": "Er schlägt die Bausteine vor; Sie prüfen jede Änderung, bevor sie übernommen wird.",
  "home.buildPlaceholder": "z. B. Support-E-Mails lesen, nach Thema sortieren, eine Antwort entwerfen und mich vor dem Senden fragen",

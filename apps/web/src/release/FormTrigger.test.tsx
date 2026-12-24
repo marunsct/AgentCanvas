@@ -60,8 +60,10 @@ describe("form triggers (HELP-4)", () => {
     fireEvent.click(screen.getByRole("button", { name: /\+ Form/ }));
     fireEvent.change(screen.getByLabelText("line under who"), { target: { value: "Your full name" } });
     fireEvent.change(screen.getByLabelText("answer to who"), { target: { value: "line" } });
+    fireEvent.click(screen.getByLabelText("who must be filled in"));
     fireEvent.click(screen.getByRole("button", { name: "Make the form" }));
-    await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ help: { who: "Your full name" }, inputs: { who: "line" } })));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ help: { who: "Your full name" }, inputs: { who: "line" }, required: ["who"] })));
+    expect(configOf(draftOf({ title: "Old" }, noted), inputFields(noted)).required).toEqual([]); // an older form asks as before
   });
 
   it("shows the link to copy and open, and makes a new one", async () => {
