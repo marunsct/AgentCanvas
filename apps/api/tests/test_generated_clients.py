@@ -102,4 +102,6 @@ def test_the_requests_that_start_or_release_send_an_idempotency_key(doc):
 def test_the_streaming_routes_answer_event_streams(doc):
     streams = {(o.method, o.path) for o in gen.operations(doc) if o.stream}
     assert streams == set(gen.STREAMS)
-    assert ("post", "/v1/deployments/{dep_id}/runs/stream") in streams
+    # FastAPI does not say which routes stream: a new `.../stream` route goes in gen_clients.STREAMS
+    named = {(m, p) for p, item in doc["paths"].items() for m in item if p.endswith("/stream")}
+    assert named <= streams, f"add to STREAMS in scripts/gen_clients.py: {sorted(named - streams)}"
