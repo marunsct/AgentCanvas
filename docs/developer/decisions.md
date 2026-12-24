@@ -108,6 +108,13 @@ stands in when the binary is missing. A run's archive is one gzipped JSON-lines 
 `runs/<org>/<yyyy>/<mm>/`; an object that cannot be read answers 503, never an empty run. Checkpoint pruning uses
 LangGraph's `aprune`, so it is Postgres-only. Reverse: set the three settings back to 0 or empty.
 
+### FIX-4: an organisation's own connectors are looked up per request, never kept for the whole server
+Own connectors resolve only inside a scope opened for one organisation (`connectors/own.py`), read from the database at
+each request or run start, so no server-wide cache can hand one organisation's connector to another and a change counts on
+every replica at once. One that is off or removed is an error and refuses the run; a built-in connector wins over an own
+one with the same id. Published versions do not pin the connector's definition: replacing it changes them from their next
+run, which is why an import switches it off for an admin to review. Reverse: pin the definition in the version.
+
 ### HELP-12: our own small message format, and English stays byte-identical
 No i18n library: each side owns a small ICU-subset formatter (values, plurals, selects) and uses `Intl` for dates,
 numbers and currency. In English no locale is passed to `Intl`, so what people see is unchanged. With the organisation

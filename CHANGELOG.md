@@ -373,6 +373,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   and schedules. Importing shows the code first, runs nothing, keeps your own files and leaves schedules off; secret
   values never go in a pack. A Gallery tab beside Templates lists the organisation's packs and, with
   `AGENTCANVAS_GALLERY_INDEX_URL`, a public gallery whose packs must match their SHA-256.
+- An organisation's own connectors (made from an OpenAPI document) are canvas blocks: Business app and "Do something in
+  an app", in runs, triggers, policies, exports and packs. The approved-connectors list offers them too. A run whose
+  workflow uses one that is switched off or removed is refused at the start, with the reason (E060).
 
 #### Developer platform
 - Environments: secrets and project connections can have their own value per environment; Settings › Variables holds
