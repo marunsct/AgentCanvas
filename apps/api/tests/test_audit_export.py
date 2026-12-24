@@ -106,4 +106,4 @@ def test_a_refusal_logs_the_route_not_the_capability_in_the_path():
                        "route": Route("/share/{token}/runs/stream", lambda r: None)})  # fmt: skip
     assert logged_path(matched) == "/v1/share/{token}/runs/stream"
     unmatched = Request({"type": "http", "path": "/v1/exports/acx_0123456789abcdefghijklmnop", "headers": []})
-    assert logged_path(unmatched) == "/v1/exports/acx_01…"
+    assert logged_path(unmatched) == "/v1/exports/***"  # the whole token is masked (log.redact_path, HELP-4)
