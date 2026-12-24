@@ -19,6 +19,7 @@ import { ModelDefaults } from "./ModelDefaults";
 import { NotificationSettings } from "./NotificationSettings";
 import { OrgWebhooks } from "./OrgWebhooks";
 import { OrgLimits } from "./OrgLimits";
+import { OrgModels } from "./OrgModels";
 import { OrgRoles } from "./OrgRoles";
 import { OrgSecurity } from "./OrgSecurity";
 import { OrgSafety } from "./OrgSafety";
@@ -63,6 +64,7 @@ export const SECTIONS: Section[] = [
   { id: "safety", group: "Organisation", label: "Safety", render: () => <OrgSafety /> },
   { id: "members", group: "Organisation", label: "Members", render: () => <MembersPage /> },
   { id: "roles", group: "Organisation", label: "Roles", render: () => <OrgRoles /> },
+  { id: "org-models", group: "Organisation", label: "Models", render: () => <OrgModels /> },
   { id: "policies", group: "Organisation", label: "Policies", render: () => <PoliciesPage /> },
   { id: "connectors", group: "Organisation", label: "Connectors", render: () => <ConnectorsSettings /> },
   { id: "notifications", group: "Organisation", label: "Notifications", read: "admin", perm: "org.settings", render: () => <NotificationSettings /> },
