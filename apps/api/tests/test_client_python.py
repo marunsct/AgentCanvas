@@ -15,8 +15,10 @@ from test_publish import greeter
 from test_sandbox_mcp import serving
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages" / "client-python"))
-from agentcanvas_client import ApiError, AsyncClient, Client, Retry
+from agentcanvas_client import ApiError, AsyncClient, Client, Retry, WebhookError, verify_webhook
 from agentcanvas_client._runtime import _SseParser
+
+from agentcanvas.services.triggers import sign
 
 P = "prj_default"
 
@@ -410,3 +412,52 @@ async def test_an_async_workloads_token_is_renewed_too(monkeypatch):
         server.now += 3600
         await asyncio.gather(*(api.get_workflow("wf") for _ in range(3)))
     assert server.sent == ["acs_1"] * 3 + ["acs_2"] * 3 and server.subjects == ["jwt-1", "jwt-2"]
+
+
+# ----------------------------------------------------------------------------------- webhooks and callbacks ----
+AT = 1_800_000_000
+EVENT = '{"id": "evt_1", "type": "run.failed", "data": {"name": "Zoë"}}'.encode()
+
+
+def _signed(secret: str = "whsec_a", at: int | str = AT, body: bytes = EVENT) -> dict[str, str]:
+    """As every delivery, callback and release notice is signed (services/triggers.py)."""
+    return {"X-AgentCanvas-Timestamp": str(at), "X-AgentCanvas-Signature": sign(secret, body, at)}
+
+
+def test_verify_webhook_answers_what_agentcanvas_signed():
+    event = json.loads(EVENT)
+    assert verify_webhook("whsec_a", EVENT, _signed(), now=AT) == event
+    assert verify_webhook("whsec_a", EVENT.decode(), httpx.Headers(_signed()), now=AT) == event
+    assert verify_webhook(["whsec_new", "whsec_a"], EVENT, _signed(), now=AT) == event  # while the secret changes
+    for off in (-300, 300):
+        assert verify_webhook("whsec_a", EVENT, _signed(at=AT + off), now=AT) == event
+    assert verify_webhook("whsec_a", EVENT, _signed(at=AT - 500), now=AT, tolerance=600) == event
+    # packages/client-ts/test/client.test.ts checks the same value: both clients agree with the server
+    assert sign("whsec_test", b"{}", AT) == "sha256=482e6337ac5272392d375c6fdc4d52a7e615dc2facedab0ffe155ddfd6a56e66"
+
+
+@pytest.mark.parametrize(
+    ("secret", "body", "headers"),
+    [
+        ("whsec_a", EVENT + b" ", _signed()),
+        ("whsec_b", EVENT, _signed()),
+        ("whsec_a", EVENT, {**_signed(), "X-AgentCanvas-Timestamp": str(AT + 1)}),
+        ("whsec_a", EVENT, _signed(at=AT - 301)),
+        ("whsec_a", EVENT, _signed(at=AT + 301)),
+        ("whsec_a", EVENT, {}),
+        ("whsec_a", EVENT, {**_signed(), "x-agentcanvas-signature": "sha256=00"}),  # sent twice
+        ("whsec_a", EVENT, {**_signed(), "X-AgentCanvas-Signature": "sha256=é"}),
+        *(("whsec_a", EVENT, _signed(at=at)) for at in ("", "-1", "1e9", "٣", "nan", "9" * 5000)),
+    ],
+)
+def test_verify_webhook_refuses_everything_else(secret, body, headers):
+    with pytest.raises(WebhookError):
+        verify_webhook(secret, body, headers, now=AT)
+
+
+def test_a_receivers_own_mistake_is_not_a_refusal():
+    for secret in ("", [], ["whsec_a", ""]):
+        with pytest.raises(TypeError):
+            verify_webhook(secret, EVENT, _signed(""), now=AT)
+    with pytest.raises(TypeError):
+        verify_webhook("whsec_a", json.loads(EVENT), _signed(), now=AT)

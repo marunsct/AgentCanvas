@@ -1,7 +1,8 @@
 // The generated TypeScript client against scripted answers (a fetch that records each request): the API's
 // conventions as the Python client's tests check them against the real API (apps/api/tests/test_client_python.py).
-import { describe, expect, test, vi } from "vitest";
-import { AgentCanvasClient, ApiError, SseParser, workloadToken, type ServerEvent } from "../src/index.ts";
+import { createHmac } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { AgentCanvasClient, ApiError, SseParser, verifyWebhook, WebhookError, workloadToken, type ServerEvent } from "../src/index.ts";
 
 type Answer = Response | Error;
 
@@ -272,4 +273,53 @@ test("the address and the token come from the environment when not given", () =>
       else env[k] = v;
     }
   }
+});
+
+describe("verifyWebhook", () => {
+  const body = '{"id": "evt_1", "type": "run.failed", "data": {"name": "Zoë"}}';
+  const at = 1_800_000_000;
+  const sign = (secret: string, stamp: number | string = at, raw = body) =>
+    `sha256=${createHmac("sha256", secret).update(`${stamp}.${raw}`).digest("hex")}`;
+  const headers = (secret = "whsec_a", stamp: number | string = at) => ({
+    "x-agentcanvas-timestamp": String(stamp),
+    "x-agentcanvas-signature": sign(secret, stamp),
+  });
+  const refused = (given: Promise<unknown>) => expect(given).rejects.toBeInstanceOf(WebhookError);
+
+  beforeEach(() => void vi.useFakeTimers({ now: at * 1000, toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  test("answers what AgentCanvas signed: text or bytes, Headers or Node.js's", async () => {
+    const event = { id: "evt_1", type: "run.failed", data: { name: "Zoë" } };
+    expect(await verifyWebhook("whsec_a", body, headers())).toEqual(event);
+    expect(await verifyWebhook("whsec_a", Buffer.from(body), new Headers(headers()))).toEqual(event);
+    expect(await verifyWebhook(["whsec_new", "whsec_a"], body, headers())).toEqual(event); // while the secret changes
+    // the value the server's own `sign` gives (apps/api/tests/test_client_python.py has the same)
+    expect(sign("whsec_test", at, "{}")).toBe("sha256=482e6337ac5272392d375c6fdc4d52a7e615dc2facedab0ffe155ddfd6a56e66");
+  });
+
+  test("refuses another body, secret or time, and a request without a signature", async () => {
+    await refused(verifyWebhook("whsec_a", `${body} `, headers()));
+    await refused(verifyWebhook("whsec_b", body, headers()));
+    await refused(verifyWebhook("whsec_a", body, { ...headers(), "x-agentcanvas-timestamp": String(at + 1) }));
+    await refused(verifyWebhook("whsec_a", body, {}));
+    await refused(verifyWebhook("whsec_a", body, { ...headers(), "X-AgentCanvas-Signature": "sha256=00" }));
+    for (const stamp of ["", "-1", "1e9", "٣", "NaN", "9".repeat(5000)]) {
+      await refused(verifyWebhook("whsec_a", body, headers("whsec_a", stamp)));
+    }
+  });
+
+  test("has a time limit, both ways", async () => {
+    for (const off of [-300, 300]) await verifyWebhook("whsec_a", body, headers("whsec_a", at + off));
+    for (const off of [-301, 301]) await refused(verifyWebhook("whsec_a", body, headers("whsec_a", at + off)));
+    await verifyWebhook("whsec_a", body, headers("whsec_a", at - 500), { tolerance: 600 });
+  });
+
+  test("a mistake of the receiver's own is not a refusal", async () => {
+    for (const secret of [undefined, "", [], ["whsec_a", ""]]) {
+      await expect(verifyWebhook(secret, body, headers(""))).rejects.toBeInstanceOf(TypeError);
+    }
+    const parsed = JSON.parse(body) as string;
+    await expect(verifyWebhook("whsec_a", parsed, headers())).rejects.toBeInstanceOf(TypeError);
+  });
 });

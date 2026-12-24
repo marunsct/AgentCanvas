@@ -137,6 +137,7 @@ In a browser, never put a deployment key or an API token in the page's code: cal
 | **Errors.** An error answer raises with its [problem document](api.md#errors) | `ApiError`: `status`, `code`, `title`, `detail`, `errors`, `retry_after`, `problem` | `ApiError`: `status`, `code`, `type`, `title`, `detail`, `errors`, `retryAfter`, `problem` |
 | **Pages.** Each list that pages has a method that reads every page ([Pages](api.md#pages)) | `iter_list_…` | `iterList…`, an async generator |
 | **Events.** Streaming endpoints answer an event stream; each event has `event`, `data`, `id` and `json()` | `with api.api_run_stream(…) as stream: for event in stream` | `for await (const event of await api.apiRunStream(…))` |
+| **Webhooks.** An [event webhook](events.md) or a [run's callback](publish.md#be-called-back-when-a-run-ends): its JSON, once the signature and the time are checked | `verify_webhook(secret, body, headers)`; `WebhookError` | `await verifyWebhook(secret, body, headers)`; `WebhookError` |
 | **Anything else.** Any route, with the same credentials, retries and errors | `api.request("GET", "/v1/…", query={…})`, `api.stream(…)` | `api.request("GET", "/v1/…", { query })`, `api.stream(…)` |
 
 ### Long calls

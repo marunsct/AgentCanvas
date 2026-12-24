@@ -6,6 +6,7 @@ from . import models
 from ._runtime import ApiError, AsyncEventStream, Event, EventStream, RateLimit, Retry
 from ._version import OPERATIONS, SCHEMAS, __version__
 from .client import AsyncClient, Client
+from .webhooks import WebhookError, verify_webhook
 
 __all__ = [
     "OPERATIONS",
@@ -18,6 +19,8 @@ __all__ = [
     "EventStream",
     "RateLimit",
     "Retry",
+    "WebhookError",
     "__version__",
     "models",
+    "verify_webhook",
 ]

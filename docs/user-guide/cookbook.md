@@ -121,7 +121,7 @@ api.api_run_start("dep_…", {"input": {"report": "Q4"}, "callback_url": "https:
 ```
 
 AgentCanvas then `POST`s the run's result to that address when the run ends, signed like
-[event webhooks](#react-to-what-happens-event-webhooks): check it with the same `verify` function, keyed with the
+[event webhooks](#react-to-what-happens-event-webhooks): check it with the same `verify_webhook`, with the
 callback secret. `X-AgentCanvas-Delivery` is the run's id, the same on every retry
 ([Be called back when a run ends](publish.md#be-called-back-when-a-run-ends)).
 
@@ -177,25 +177,15 @@ with Client("https://agentcanvas.example.com/api", token=os.environ["ADMIN_TOKEN
     print(api.test_webhook(hook["id"]))      # sends webhook.test now
 ```
 
-The receiver checks the signature and the time before it trusts anything, answers within 10 seconds (do the work
-later), and ignores an event `id` it has seen: every event is sent at least once.
+The receiver checks the signature and the time before it trusts anything (`verify_webhook` in the
+[client libraries](clients.md)), answers within 10 seconds (do the work later), and ignores an event `id` it has seen:
+every event is sent at least once.
 
 ```python
-import hashlib
-import hmac
-import json
 import os
-import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-
-def verify(secret: str, timestamp: str, signature: str, body: bytes, now: float | None = None) -> bool:
-    """True when AgentCanvas signed this body with the secret less than five minutes ago."""
-    if not timestamp.isdigit() or abs((time.time() if now is None else now) - int(timestamp)) > 300:
-        return False
-    expected = "sha256=" + hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature)
-
+from agentcanvas_client import WebhookError, verify_webhook
 
 SECRET = os.environ["AGENTCANVAS_WEBHOOK_SECRET"]
 seen: set[str] = set()  # keep these in your database
@@ -204,12 +194,12 @@ seen: set[str] = set()  # keep these in your database
 class Receiver(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        stamp = self.headers.get("X-AgentCanvas-Timestamp", "")
-        if not verify(SECRET, stamp, self.headers.get("X-AgentCanvas-Signature", ""), body):
+        try:
+            event = verify_webhook(SECRET, body, self.headers)
+        except WebhookError:
             self.send_response(401)
             self.end_headers()
             return
-        event = json.loads(body)
         if event["id"] not in seen:
             seen.add(event["id"])
             print(event["type"], event["data"])  # queue the real work here
@@ -222,29 +212,39 @@ HTTPServer(("", 8080), Receiver).serve_forever()
 
 ```js
 // Node.js
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { verifyWebhook } from "@agentcanvas/client";
 import { createServer } from "node:http";
 
-function verify(secret, timestamp, signature, body) {
-  if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
-  const expected = Buffer.from("sha256=" + createHmac("sha256", secret).update(`${timestamp}.`).update(body).digest("hex"));
-  const given = Buffer.from(signature);
-  return expected.length === given.length && timingSafeEqual(expected, given);
-}
-
-createServer((req, res) => {
+createServer(async (req, res) => {
   const chunks = [];
-  req.on("data", (chunk) => chunks.push(chunk));
-  req.on("end", () => {
-    const body = Buffer.concat(chunks);
-    const ok = verify(process.env.AGENTCANVAS_WEBHOOK_SECRET, req.headers["x-agentcanvas-timestamp"] ?? "",
-      req.headers["x-agentcanvas-signature"] ?? "", body);
-    if (!ok) return res.writeHead(401).end();
-    const event = JSON.parse(body);
+  for await (const chunk of req) chunks.push(chunk);
+  try {
+    const event = await verifyWebhook(process.env.AGENTCANVAS_WEBHOOK_SECRET, Buffer.concat(chunks), req.headers);
     console.log(event.type, event.data); // check event.id against the ones you have seen, then queue the work
     res.writeHead(204).end();
-  });
+  } catch {
+    res.writeHead(401).end();
+  }
 }).listen(8080);
+```
+
+Give the body as it arrived: JSON that a framework parsed and wrote again has another signature (in Express use
+`express.raw({ type: "application/json" })`). While you replace a secret, give both: `verify_webhook([new, old], …)`.
+
+In another language, or without the client, the check is:
+
+```python
+import hashlib
+import hmac
+import time
+
+
+def verify(secret: str, timestamp: str, signature: str, body: bytes, now: float | None = None) -> bool:
+    """True when AgentCanvas signed this body with the secret less than five minutes ago."""
+    if not timestamp.isdigit() or abs((time.time() if now is None else now) - int(timestamp)) > 300:
+        return False
+    expected = "sha256=" + hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.encode(), signature.encode())
 ```
 
 An event carries ids and statuses only, never what a run was asked or answered: read the rest through the API with

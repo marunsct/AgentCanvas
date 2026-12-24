@@ -62,6 +62,16 @@ with Client("https://agentcanvas.example.com/api", token="act_…") as api:
   ```
 
   A run asked not to stream (`"stream": False`) answers JSON instead, in `stream.result`.
+- **Webhooks and callbacks.** `verify_webhook(secret, body, headers)` answers a delivery's JSON once its signature and
+  its time are checked, and raises `WebhookError` otherwise:
+
+  ```python
+  from agentcanvas_client import WebhookError, verify_webhook
+
+  event = verify_webhook(os.environ["AGENTCANVAS_WEBHOOK_SECRET"], request.body, request.headers)
+  ```
+
+  `body` is the request's body as it arrived. A delivery can come twice: keep the `id`s you have seen.
 - **Anything else.** `api.request("GET", "/v1/…", query={...})` and `api.stream(...)` call any route with the same
   credentials, retries and errors.
 

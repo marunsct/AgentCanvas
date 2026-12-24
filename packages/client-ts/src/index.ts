@@ -14,4 +14,5 @@ export {
   type RetryOptions,
   type ServerEvent,
 } from "./runtime.ts";
+export { verifyWebhook, WebhookError, type WebhookHeaders, type WebhookOptions } from "./webhooks.ts";
 export type * from "./schema.ts";
