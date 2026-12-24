@@ -14,12 +14,12 @@ test("a beginner builds a runnable workflow by clicking ports", async ({ page })
   await page.getByRole("button", { name: "Got it" }).click();
   await expect(page.getByTestId("help-drawer")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  await page.getByLabel("channel name").nth(0).fill("question");
-  await page.getByLabel("channel name").nth(0).blur();
-  await page.getByLabel("channel name").nth(1).fill("answer");
-  await page.getByLabel("channel name").nth(1).blur();
+  await page.getByRole("button", { name: "+ Data field" }).click();
+  await page.getByRole("button", { name: "+ Data field" }).click();
+  await page.getByLabel("data field name").nth(0).fill("question");
+  await page.getByLabel("data field name").nth(0).blur();
+  await page.getByLabel("data field name").nth(1).fill("answer");
+  await page.getByLabel("data field name").nth(1).blur();
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
   // Start → "what can come next?" → Ask AI, added and connected

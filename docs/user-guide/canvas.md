@@ -48,18 +48,21 @@
 Everything saves automatically. If someone else saved the same workflow in the meantime, you are told about the
 conflict instead of overwriting it.
 
-## State channels
+## Data fields
 
 Click an empty spot on the canvas to open the **Workflow** panel. There you set the name, description,
 recursion limit (the maximum number of steps per run), **durability** (how eagerly checkpoints are written:
 *exit* fastest, *async* default, *sync* for workflows with side effects), **Defaults for every block** (retries,
 timeout and cache that a block uses unless it sets its own under Runtime policies; only LangChain flows apply
 them), **Hide these fields from traces** (comma-separated field names whose values never reach a trace), a
-**budget**, and the **state channels** (see [Core concepts](concepts.md#state-and-channels)). **+ Channel** adds one.
+**budget**, and the **data fields** (see [Core concepts](concepts.md#state-and-channels)). **+ Data field** adds
+one. In a prompt or any text setting, **Insert data** lists the data fields with what each holds and puts one where
+the cursor is; under the text, each inserted field reads as a named pill (a field the workflow does not have is
+marked). **Set values** takes rows of a data field and its value, with no JSON to write.
 
 ### File and image fields
 
-Pick **file** or **image** as a channel's type for something a person attaches: a screenshot, a photo, a PDF, a
+Pick **file** or **image** as a data field's type for something a person attaches: a screenshot, a photo, a PDF, a
 Word document or a text file. *image* takes pictures only (PNG, JPEG, GIF, WebP); *file* takes any of them. In the
 Workflow JSON it is an ordinary JSON Schema, `{"type": "object", "format": "file"}` (an image field adds
 `"contentMediaType": "image/*"`), so workflows from before file fields open unchanged.

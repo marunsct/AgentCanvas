@@ -36,9 +36,9 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
   await createEmpty(page, `E2E build ${Date.now()}`);
 
   // state channels: question -> answer
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  const names = page.getByLabel("channel name");
+  await page.getByRole("button", { name: "+ Data field" }).click();
+  await page.getByRole("button", { name: "+ Data field" }).click();
+  const names = page.getByLabel("data field name");
   await names.nth(0).fill("question");
   await names.nth(0).blur();
   await expect(names.nth(0)).toHaveValue("question");
@@ -121,8 +121,8 @@ test("concurrent edits in two tabs produce a conflict notice instead of a silent
   const url = a.url();
   const b = await ctx.newPage();
   await b.goto(url);
-  await expect(b.getByRole("button", { name: "+ Channel" })).toBeVisible();
-  await a.getByRole("button", { name: "+ Channel" }).click();
+  await expect(b.getByRole("button", { name: "+ Data field" })).toBeVisible();
+  await a.getByRole("button", { name: "+ Data field" }).click();
   await expect(a.locator(".save-state")).toHaveText("Saved");
   await b.getByRole("button", { name: "+ Chat preset" }).click();
   await expect(b.getByRole("status")).toContainText("Updated elsewhere");

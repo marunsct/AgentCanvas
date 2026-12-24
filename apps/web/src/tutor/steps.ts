@@ -68,8 +68,8 @@ export const STEPS: TutorStep[] = [
   {
     id: "state",
     title: "Give it another data field",
-    concept: "question and answer are data fields: named boxes every step can read and write. (Technically: state channels.) The Ask AI step's instructions insert them with {{ state.<field> }}.",
-    todo: "Click empty canvas, press “+ Channel” in the right panel and name the field tone. Then click Ask AI and add {{ state.tone }} to its instructions, e.g. Answer in a {{ state.tone }} tone: {{ state.question }}.",
+    concept: "question and answer are data fields: named boxes every step can read and write. The Ask AI step's instructions use them through Insert data, which writes {{ state.<field> }} and shows it as a pill.",
+    todo: "Click empty canvas, press “+ Data field” in the right panel and name the field tone. Then click Ask AI and add {{ state.tone }} to its instructions, e.g. Answer in a {{ state.tone }} tone: {{ state.question }}.",
     done: (wf) => wf.state.channels.some((c) => c.name === "tone")
       && nodesOf(wf, "core.llm").some((n) => String(n.config?.prompt ?? "").includes("state.tone")),
   },

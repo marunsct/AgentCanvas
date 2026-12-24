@@ -102,7 +102,7 @@ async def test_publish_refused_by_the_checklist(api_client):
     body = r.json()
     assert body["detail"] == "publish refused: tests: 0/1 test case(s) pass"
     tests = next(c for c in body["checklist"] if c["name"] == "tests")
-    assert tests["items"][0].startswith("polite: channel 'out'")
+    assert tests["items"][0].startswith("polite: data field 'out'")
     assert (await api_client.get(f"/v1/workflows/{wf}/deployments")).json() == []
     assert (await api_client.get(f"/v1/workflows/{wf}/versions")).json() == []  # nothing was snapshotted
 

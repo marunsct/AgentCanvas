@@ -62,9 +62,9 @@ export function StateDesigner() {
 
   return (
     <section className="state-designer">
-      <h4>State channels</h4>
+      <h4>Data fields</h4>
       <table>
-        <thead><tr><th>name</th><th>type</th><th>reducer</th><th>storage</th><th>io</th><th /></tr></thead>
+        <thead><tr><th>name</th><th>type</th><th title="what happens when a step writes a field that already has a value (the reducer): replace it, add to a list, …">when written again</th><th>storage</th><th title="in: run input; out: shown as the result; inout: both; private: neither">in / out</th><th /></tr></thead>
         <tbody>
           {channels.map((c, i) => (
             <tr key={`${i}-${c.name}`}>
@@ -82,7 +82,7 @@ export function StateDesigner() {
                 </select>
               </td>
               <td>
-                <select aria-label={`${c.name} storage`} value={c.storage ?? "full"} title="delta = LangGraph DeltaChannel (append-heavy channels)"
+                <select aria-label={`${c.name} storage`} value={c.storage ?? "full"} title="delta = LangGraph DeltaChannel (for fields that grow by adding, like a chat)"
                   disabled={!["append", "add_messages"].includes(c.reducer ?? "replace")}
                   onChange={(e) => edit(i, { storage: e.target.value as Channel["storage"] })}>
                   <option>full</option><option>delta</option>
@@ -107,7 +107,7 @@ export function StateDesigner() {
         </p>
       )}
       <div className="row gap">
-        <button type="button" onClick={() => add({ name: fresh() })}>+ Channel</button>
+        <button type="button" onClick={() => add({ name: fresh() })}>+ Data field</button>
         <button type="button" title="messages with add_messages (chat workflows)"
           onClick={() => add({ name: "messages", type: { type: "array" }, reducer: "add_messages", storage: "delta" })}>
           + Chat preset
@@ -117,16 +117,16 @@ export function StateDesigner() {
   );
 }
 
-/** A channel name that cannot be used says why and stays for fixing (it used to be dropped on blur). */
+/** A data field name that cannot be used says why and stays for fixing (it used to be dropped on blur). */
 function ChannelName({ value, taken, onCommit }: { value: string; taken: string[]; onCommit: (v: string) => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <>
-      <input className="mono" defaultValue={value} aria-label="channel name" aria-invalid={Boolean(problem)}
+      <input className="mono" defaultValue={value} aria-label="data field name" aria-invalid={Boolean(problem)}
         onChange={() => setProblem(null)}
         onBlur={(e) => {
           const v = e.target.value;
-          const p = v === value ? null : nameProblem(v, taken, "channel");
+          const p = v === value ? null : nameProblem(v, taken, "data field");
           setProblem(p);
           if (!p && v !== value) onCommit(v);
         }}

@@ -125,7 +125,7 @@ async def test_saved_test_cases_turn_red_when_the_router_changes(app, api_client
     red = next(r for r in run["results"] if r["id"] == case["id"])
     assert "status: expected interrupted, got success" in red["failures"]
     assert "route: did not run n_esc, n_ok; also ran n_msg, n_ag" in red["failures"]
-    assert any(f.startswith("channel 'summary'") for f in red["failures"])
+    assert any(f.startswith("data field 'summary'") for f in red["failures"])
 
     old = (await api_client.post(f"{base}/run", json={"version": "1.0.0"})).json()  # the version is still green
     assert old["failed"] == 0
