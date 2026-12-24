@@ -505,6 +505,9 @@ class Runner:
         self.draining = False  # shutting down: no new runs (FR-X-10)
         # picks the models of blocks that list `cheapest_of` (db session, workflow, project id -> workflow, notes)
         self.router: Callable[[Any, Workflow, str], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None = None
+        # a draft's run: blocks that take a saved prompt get the text its label points at now (AIQ-10; db session,
+        # workflow, project id -> workflow, notes). Published versions hold their text: never for a deployment's run
+        self.prompts: Callable[[Any, Workflow, str], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None = None
         # (workflow, version, connector) -> the tool drift last audited for runs the deployment's record does not
         # cover: a draft schedule that runs every minute is audited once per change, not once per run (per server)
         self._drift_seen: OrderedDict[tuple[str, str, str], dict[str, Any]] = OrderedDict()
@@ -750,9 +753,15 @@ class Runner:
                 if deployment_id is not None:  # its environment's values, also for its triggers and hand-overs
                     environment = await s.scalar(select(Deployment.environment).where(Deployment.id == deployment_id))
                 await offboarding.refuse_if_closed(s, org_id)  # E-7: whatever starts it (schedules, events, hand-over)
+                prompted: list[dict[str, Any]] = []  # which saved prompt versions a draft's blocks use (`ac.prompts`)
+                if self.prompts is not None and project_id is not None and deployment_id is None and version_id is None:
+                    try:
+                        routed, prompted = await self.prompts(s, routed, project_id)
+                    except Exception:  # the blocks keep their own text, as when a prompt is missing
+                        log.exception("run.prompts_failed", run_id=run_id)
                 if self.router is not None and project_id is not None:
                     try:
-                        routed, routing = await self.router(s, wf, project_id)
+                        routed, routing = await self.router(s, routed, project_id)
                     except Exception:
                         log.exception("run.routing_failed", run_id=run_id)
                 check = StartCheck(
@@ -761,6 +770,7 @@ class Runner:
                     trigger_id=trigger_id, readmitted=handed_over and readmit and trigger_id is not None,
                 )  # fmt: skip
                 notes = [ev for start_check in self.start_checks for ev in await start_check(check)]
+                notes = [*prompted, *notes]
                 input = check.changes.get("input", input)  # the organisation's input guards hid what they found
                 if input and project_id is not None:  # G-5: files as the project keeps them, bytes stored first
                     schemas = {c.name: c.type for c in wf.state.channels}

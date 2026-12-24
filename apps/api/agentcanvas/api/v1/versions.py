@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters import framework_adapter
 from agentcanvas.api import paging
+from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session, if_match
 from agentcanvas.api.v1.runs import _context
 from agentcanvas.api.v1.workflows import WorkflowOut, _out, service
@@ -88,9 +89,16 @@ async def create_version(
     body: VersionIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
+    svc: WorkflowService = Depends(service),
     user: CurrentUser = Depends(current_user),
 ) -> VersionOut:
-    """Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed)."""
+    """Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
+    take a saved prompt get the text its label points at now first (AIQ-10), so the version holds it."""
+    from agentcanvas.api.v1.prompts import sync_draft
+
+    _, synced = await sync_draft(svc, session, wf_id)
+    if synced:
+        note(request, prompts_synced=synced)
     commit = await workspace_commit(request, session, wf_id)
     v, _ = await VersionService(session).create(
         wf_id, message=body.message, bump=body.bump, workspace_commit=commit, created_by=user.id
