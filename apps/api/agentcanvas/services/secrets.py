@@ -383,10 +383,14 @@ class SecretCache:
 async def migrate_legacy(session: AsyncSession, keyring: Keyring) -> int:
     """Re-encrypt secrets written before envelope encryption with their organisation's data key."""
     moved = 0
-    q = select(Secret, Project.org_id).join(Project, Project.id == Secret.project_id).where(Secret.org_key.is_(False))
+    q = (
+        select(Secret, Project.org_id)
+        .join(Project, Project.id == Secret.project_id)
+        .where(Secret.org_key.is_(False), Secret.ciphertext.is_not(None))
+    )
     for row, org_id in (await session.execute(q)).all():
         try:
-            value = keyring.legacy.decrypt(row.ciphertext)
+            value = keyring.legacy.decrypt(row.ciphertext or b"")
         except InvalidToken:
             log.warning("secret.undecryptable", project_id=row.project_id, name=row.name)
             continue
