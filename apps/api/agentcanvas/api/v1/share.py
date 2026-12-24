@@ -595,8 +595,10 @@ async def share_resume(
         version_id=version_id, decided_by=None, labels={"channel": "share"},
     )  # fmt: skip
     await ShareService(session).record(thread_id, {"role": "user", "text": (body.text or "").strip()})
+    app = await AppService(session).settings(dep.id)
+    layout = list(app.output_layout or []) if app is not None and app.mode == "form" else None
     await session.close()
-    return _stream(request, h, input_shape(wf, share.input_field), wf)
+    return _stream(request, h, input_shape(wf, share.input_field), wf, layout)
 
 
 @public_router.post("/share/{token}/runs/{run_id}/feedback", status_code=204)

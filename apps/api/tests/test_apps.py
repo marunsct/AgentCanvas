@@ -188,7 +188,8 @@ async def test_app_runs_keep_the_deployment_limits_and_holds(app, api_client):
     assert held.status_code == 409 and held.json()["type"].endswith("/runs-held")
 
 
-async def test_a_person_answers_their_runs_question(app, api_client, as_user):
+async def asking_greeter(api_client) -> str:
+    """A greeter that first asks what to call the person (an 'Ask a person' step)."""
     wf = await make_greeter(api_client)
     cur = (await api_client.get(f"/v1/workflows/{wf}")).json()
     ir = cur["ir"]
@@ -202,7 +203,11 @@ async def test_a_person_answers_their_runs_question(app, api_client, as_user):
     ir["edges"].append({"id": "e_ask", "kind": "flow", "source": {"node": "n_ask"}, "target": {"node": first}})
     r = await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir}, headers={"If-Match": str(cur["version"])})
     assert r.status_code == 200, r.text
-    dep = await publish(api_client, wf)
+    return wf
+
+
+async def test_a_person_answers_their_runs_question(app, api_client, as_user):
+    dep = await publish(api_client, await asking_greeter(api_client))
     await app_on(api_client, dep, output_layout=[{"field": "nick"}, {"field": "out", "kind": "markdown"}])
     await _member(app, "usr_u", "u@example.com", "user")
     as_user("usr_u", "user")
@@ -360,3 +365,17 @@ async def test_files_go_in_and_the_result_files_come_out(app, api_client, as_use
     assert missing.status_code == 404
     as_user("usr_v", "user")
     assert (await api_client.get(f"/v1/apps/{dep}/runs/{done['runId']}/files/{fid}")).status_code == 404
+
+
+async def test_a_form_share_link_answers_a_question_and_shows_the_result(app, api_client):
+    dep = await publish(api_client, await asking_greeter(api_client))
+    await app_on(api_client, dep, output_layout=[{"field": "nick", "label": "Nickname"}])
+    token = (await api_client.put(f"/v1/deployments/{dep}/share", json={"enabled": True})).json()["token"]
+    visitor = "visitor-ada-0123456789"
+    r = await api_client.post(f"/v1/share/{token}/runs/stream", json={"visitor": visitor, "input": {"who": "Ada"}})
+    paused = events(r.text)
+    assert paused[-1]["status"] == "interrupted" and paused[-1]["result"] == []
+    resume = f"/v1/share/{token}/threads/{paused[0]['threadId']}/resume"
+    after = events((await api_client.post(resume, json={"visitor": visitor, "text": "Ace"})).text)[-1]
+    assert after["status"] == "success"
+    assert after["result"] == [{"field": "nick", "label": "Nickname", "kind": "text", "value": "Ace"}]
