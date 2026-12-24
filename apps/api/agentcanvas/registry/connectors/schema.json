@@ -271,13 +271,14 @@
         "permissions": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Request"
+              "$ref": "#/$defs/KnowledgePermissions"
             },
             {
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "who may read an item (permission mirroring)"
         },
         "scopes": {
           "items": {
@@ -473,6 +474,26 @@
         "rev_path"
       ],
       "title": "KnowledgeList",
+      "type": "object"
+    },
+    "KnowledgePermissions": {
+      "additionalProperties": false,
+      "description": "Who may read an item there (permission mirroring, COMP-8): asked once per item at each sync of a source that\nmirrors permissions (`item` is the listed item, `args` the source's settings). The answer, as the connector's\n`shape` hook reshapes it (kind `knowledge`, name `permissions`), lists principals at `principals_path`: `anyone`,\n`user:<address>`, `group:<id or address>` or `domain:<domain>` (`services/knowledge_acl.py`); anything else names\nno one.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "principals_path": {
+          "default": "principals",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Principals Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request"
+      ],
+      "title": "KnowledgePermissions",
       "type": "object"
     },
     "OAuth2": {

@@ -380,6 +380,18 @@
       },
       "kind": "bytes"
     },
+    "permissions": {
+      "request": {
+        "method": "GET",
+        "path": "/files/{{ item.id }}/permissions",
+        "query": {
+          "pageSize": 100,
+          "supportsAllDrives": "true",
+          "fields": "permissions(type,emailAddress,domain,allowFileDiscovery,deleted)"
+        }
+      },
+      "principals_path": "principals"
+    },
     "folders": {
       "path": "mimeType",
       "equals": "application/vnd.google-apps.folder",
