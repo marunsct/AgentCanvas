@@ -31,6 +31,8 @@ SMALL = {
     ("run_notify_rule", "created_by"),
     ("guard_connection", "created_by"),
     ("org_guard", "created_by"),
+    ("org_model", "created_by"),
+    ("org_model", "updated_by"),
 }
 
 

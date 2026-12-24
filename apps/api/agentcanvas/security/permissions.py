@@ -238,6 +238,7 @@ _ORG_WRITES: tuple[tuple[str, str], ...] = (
     ("/org/runs/stop", "runs.stop"),
     ("/org/environments/", "policies.manage"),
     ("/org/guards", "policies.manage"),  # the organisation's guards: rules every run gets, like its policies
+    ("/org/models", "policies.manage"),  # the model registry: approved and blocked models, prices budgets count
 )
 # requests that need something other than their area's permission
 ROUTES: dict[tuple[str, str], str | None] = {
