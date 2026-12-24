@@ -19,6 +19,7 @@ P = "/v1/projects/prj_default"
 SHORT: dict[str, str] = {
     "/v1/agent-frameworks": "the catalogue of export frameworks",
     "/v1/frameworks": "the catalogue of export frameworks",
+    "/v1/org/draft-triggers": "a to-do list, shown whole: triggers left to bind to an environment",
     "/v1/node-types": "the catalogue of node types",
     "/v1/models": "the model catalogue",
     "/v1/recipes": "the outcome wizards shipped with the server (HELP-8)",
