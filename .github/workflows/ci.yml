@@ -310,6 +310,16 @@ jobs:
           psql_ "SELECT note FROM ci_roundtrip" | grep -qx 'before the backup'
           for _ in $(seq 1 30); do curl -fsS http://localhost:8080/api/readyz | grep -q ready && break; sleep 2; done
           curl -fsS http://localhost:8080/api/readyz | grep -q ready
+      - name: Load smoke (k6, 5 users for 20 s, demo models)
+        # OPS-10: the load scripts keep working against compose prod with demo models (infra/load/compose.load.yml),
+        # and a small load finishes every run within the SLOs' thresholds. The full runs: .github/workflows/load.yml
+        env:
+          K6_IMAGE: grafana/k6:1.4.2@sha256:3656673de3f30424e8ebcfa46acd9558d83b6a43612d0f668ffeac953950c6c7
+        run: |
+          set -eux
+          docker compose -f infra/compose.prod.yml -f infra/load/compose.load.yml up -d --wait --wait-timeout 180
+          docker run --rm --network host -v "$PWD/infra/load:/load:ro" "$K6_IMAGE" run --quiet \
+            -e VUS=5 -e HOLD=20s -e RAMP=5s /load/mixed.js
       - name: Logs
         if: failure()
         run: docker compose -f infra/compose.prod.yml logs --no-color
@@ -327,6 +337,10 @@ jobs:
       - name: Local stack logs
         if: failure()
         run: docker compose -f infra/compose.local.yml logs --no-color
+      - name: The alert and SLO rules parse, and the SLO rules pass their unit tests (promtool)
+        env:
+          PROMETHEUS_IMAGE: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+        run: scripts/slo-check.sh
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
       - name: Lint and render the Helm chart, the default install and every ci/<feature>-values.yaml
         # helm lint --strict, values.schema.json, and the rendered manifests against the Kubernetes API schemas

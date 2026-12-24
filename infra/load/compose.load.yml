@@ -1,16 +1,21 @@
 # Load-test overlay (M8-T5): compose prod with demo models and dev sign-in, so k6 needs no provider keys or tokens.
 # Never use it for real users: every request is an admin of the default organisation.
 #   docker compose -f infra/compose.prod.yml -f infra/load/compose.load.yml --env-file infra/.env.prod up -d
-#   k6 run infra/load/runs.js
+#   k6 run infra/load/runs.js          (or mixed.js, queue.js, soak.js; infra/load/chaos.sh breaks things meanwhile)
 # deployment.js calls the public deployment API, which nginx limits to 20 requests/s per client address: run it
 # against the API on the compose network instead (see its header). The API's own per-key limits are off here.
+# The demo models wait LOAD_MODEL_MS (default 300) per call (infra/load/demo_server.py), so runs hold their slots about
+# as long as short real model calls; LOAD_MODEL_MS=0 answers at once. mixed.js, queue.js, soak.js and chaos.sh use it.
 services:
   api:
-    command: ["uvicorn", "agentcanvas.dev.fake_server:app", "--host", "0.0.0.0", "--port", "8000",
+    command: ["uvicorn", "--app-dir", "/load", "demo_server:app", "--host", "0.0.0.0", "--port", "8000",
               "--proxy-headers", "--timeout-graceful-shutdown", "30"]
+    volumes:
+      - ./load/demo_server.py:/load/demo_server.py:ro   # relative to infra/, the first compose file's folder
     environment:
       AGENTCANVAS_ENV: dev
       AGENTCANVAS_AUTH_MODE: dev
+      LOAD_MODEL_MS: ${LOAD_MODEL_MS:-300}
       AGENTCANVAS_RATE_LIMIT_PER_DEPLOYMENT: "0"
       AGENTCANVAS_RATE_LIMIT_PER_PROJECT: "0"
   migrate:

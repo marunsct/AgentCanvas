@@ -42,7 +42,7 @@ export const options = {
 export function setup() {
   const res = http.post(
     `${BASE}/v1/projects/prj_default/workflows`,
-    JSON.stringify({ name: `Load test ${Date.now()}`, template: "support_triage" }),
+    JSON.stringify({ name: `Load test ${Date.now()}`, template: "classify_and_route" }),
     { headers: JSON_HEADERS },
   );
   if (res.status !== 201 && res.status !== 200) fail(`could not create the workflow: ${res.status} ${res.body}`);
@@ -52,7 +52,7 @@ export function setup() {
 export default function (data) {
   const res = http.post(
     `${BASE}/v1/workflows/${data.wf}/runs/stream`,
-    JSON.stringify({ input: { ticket: `Invoice question ${__VU}-${__ITER}` } }),
+    JSON.stringify({ input: { request: `Invoice question ${__VU}-${__ITER}` } }),
     { headers: JSON_HEADERS, timeout: "120s", tags: { name: "runs/stream" } },
   );
   firstEvent.add(res.timings.waiting);
