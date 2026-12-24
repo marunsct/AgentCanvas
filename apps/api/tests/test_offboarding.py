@@ -158,6 +158,7 @@ async def test_the_job_deletes_everything_after_the_grace_period(app, api_client
         app.dependency_overrides.pop(current_user)
     hb = await app.state.runner.start(Workflow.model_validate(greeter(wf_b, "Hi")), input={"who": "Bo"})
     await asyncio.wait_for(hb.done.wait(), 10)
+    await app.state.run_search.drain()  # indexed in the background after the run: part of what is counted next
     b_before = await rows_of(app, ORG_B)
     workspace = Path(settings.workspaces_dir) / "prj_default"
     assert workspace.exists()
