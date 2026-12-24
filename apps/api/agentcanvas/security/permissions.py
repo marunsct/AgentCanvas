@@ -259,6 +259,8 @@ _AREAS: tuple[tuple[str, str], ...] = (
     ("/org/export", "data.export"),
     ("/org/legal-holds", "legal.hold"),  # what is kept for a legal matter, and why (SEC-6a)
     ("/org/end-users/", "data.export"),
+    # which workflows of every project use a retiring model, and replacing it in them (AIQ-06b)
+    ("/org/models/retiring", "policies.manage"),
     ("/server/", "org.settings"),
 )
 # changes inside the organisation's own pages (/org/...), by prefix; others need `org.settings`

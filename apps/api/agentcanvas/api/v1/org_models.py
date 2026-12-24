@@ -17,11 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
-from agentcanvas.db.models import AppUser, Organization, OrgModel
+from agentcanvas.db.models import AppUser, Organization, OrgModel, WorkflowRow
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.registry import ModelInfo, Unpriced, default_registry
-from agentcanvas.services import org_models
+from agentcanvas.services import model_stats, org_models, retiring_models
 from agentcanvas.validation import allow_lists
 
 router = APIRouter(prefix="/org", tags=["organisation models"])
@@ -336,3 +336,181 @@ async def put_model_registry_settings(
     _changed(request, user.org_id)
     note(request, unpriced=own.unpriced, unpriced_price=list(own.unpriced_price) if own.unpriced_price else None)
     return await _page(session, user.org_id)
+
+
+# ------------------------------------------------------------------------------------- measured (AIQ-06b) ----
+class ModelMeasureOut(BaseModel):
+    model: str
+    calls: int = Field(description=f"model calls runs made in the last {model_stats.LATENCY_DAYS} days")
+    latency_ms: float | None = Field(description="the average timed call, in milliseconds")
+    timed: int = Field(description="of those calls, the ones whose duration is known (LangGraph runs time them)")
+    scores: int = Field(description=f"scores of deployment runs it answered, last {model_stats.QUALITY_DAYS} days")
+    pass_rate: float | None = Field(description="the share of those scores that passed")
+    compared: list[str] = Field(description="what a block that picks by it compares: fastest, best_quality")
+
+
+class ModelMeasuresOut(BaseModel):
+    latency_days: int
+    quality_days: int
+    min_calls: int = Field(description="timed calls before a model's speed is compared")
+    min_scores: int = Field(description="scores before a model's rating is compared")
+    models: list[ModelMeasureOut]
+
+
+@router.get("/models/stats", response_model=ModelMeasuresOut)
+async def org_model_stats(
+    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+) -> ModelMeasuresOut:
+    """What the organisation measured of each model lately: how many calls its runs made and how long they took,
+    and how its deployment runs were rated. A model block whose 'Pick by' is fastest or best_quality compares
+    these."""
+    found = await model_stats.load(session, user.org_id)
+    return ModelMeasuresOut(
+        latency_days=model_stats.LATENCY_DAYS, quality_days=model_stats.QUALITY_DAYS,
+        min_calls=model_stats.MIN_CALLS, min_scores=model_stats.MIN_SCORES,
+        models=[
+            ModelMeasureOut(
+                model=m.model, calls=m.calls, latency_ms=round(m.latency_ms, 1) if m.latency_ms is not None else None,
+                timed=m.timed, scores=m.scores, pass_rate=m.pass_rate,
+                compared=[k for k, v in (("fastest", m.speed), ("best_quality", m.quality)) if v is not None],
+            )
+            for m in sorted(found.values(), key=lambda m: m.model)
+        ],
+    )  # fmt: skip
+
+
+# ------------------------------------------------------------------------------- retiring models (AIQ-06b) ----
+class RetiringUseOut(BaseModel):
+    workflow_id: str
+    workflow_name: str
+    project_id: str
+    project_name: str
+    blocks: list[str] = Field(description="the model blocks of the draft that use it (and how: backup, to pick from)")
+    follows_project_model: bool = Field(
+        description="a block uses it as the project's model: change the project's model, not the workflow"
+    )
+    environments: list[str] = Field(description="deployments whose published version uses it: publish again")
+
+
+class RetiringProjectOut(BaseModel):
+    project_id: str
+    name: str
+
+
+class RetiringModelOut(BaseModel):
+    model: str
+    label: str
+    retires: date
+    retired: bool = Field(description="its retirement day has come: calls to it fail")
+    replacement: str | None = Field(description="the model to move to (the organisation's, else the catalogue's)")
+    workflows: list[RetiringUseOut]
+    projects: list[RetiringProjectOut] = Field(description="projects whose model it is")
+
+
+class RetiringReportOut(BaseModel):
+    workflows: int = Field(description="workflows that use a retiring model (draft or published)")
+    models: list[RetiringModelOut]
+
+
+@router.get("/models/retiring", response_model=RetiringReportOut)
+async def retiring_models_report(
+    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+) -> RetiringReportOut:
+    """Which workflows of every project use a model that retires (admins): their drafts, their published versions,
+    and the projects whose model it is; soonest first."""
+    overlay, _ = await org_models.load(session, user.org_id)
+    found = await retiring_models.report(session, user.org_id, overlay)
+    models = [
+        RetiringModelOut(
+            model=r.info.id, label=r.info.label, retires=r.info.retires, retired=r.retired,  # type: ignore[arg-type]
+            replacement=r.info.replacement,
+            workflows=[RetiringUseOut(**vars(u)) for u in sorted(r.workflows.values(), key=lambda u: (
+                u.project_name, u.workflow_name))],
+            projects=[RetiringProjectOut(project_id=i, name=n) for i, n in r.projects],
+        )
+        for r in found
+    ]  # fmt: skip
+    return RetiringReportOut(workflows=len({w.workflow_id for m in models for w in m.workflows}), models=models)
+
+
+class ReplaceModelIn(BaseModel):
+    model: ModelId = Field(description="the retiring model")
+    replacement: ModelId | None = Field(
+        None, description="the model to use instead; default: the one the registry names"
+    )
+    workflow_ids: list[str] | None = Field(
+        None, max_length=1000, description="only these workflows; default: every workflow whose draft uses it"
+    )
+
+
+class ReplaceSkippedOut(BaseModel):
+    workflow_id: str
+    reason: str
+
+
+class ReplaceModelOut(BaseModel):
+    model: str
+    replacement: str
+    workflows: int = Field(description="drafts changed, each saved as an edit (a new draft version)")
+    blocks: int = Field(description="model blocks changed")
+    following: int = Field(description="blocks left as they are: they follow their project's model")
+    skipped: list[ReplaceSkippedOut]
+
+
+@router.post("/models/retiring/replace", response_model=ReplaceModelOut)
+async def replace_retiring_model(
+    body: ReplaceModelIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> ReplaceModelOut:
+    """Replace a retiring model in the drafts of the organisation's workflows (admins): as their model, a backup
+    model or one to pick from. Each draft is saved as an edit; what is published changes when it is published
+    again. Blocks that follow their project's model are left alone."""
+    from agentcanvas.services.workflows import WorkflowService
+
+    overlay, lists = await org_models.load(session, user.org_id)
+    registry = overlay.registry(default_registry()) if overlay.models else default_registry()
+    info = registry.model(body.model)
+    replacement = body.replacement or (info.replacement if info else None)
+    if not replacement:
+        raise InvalidInput(f"name the model to use instead of '{body.model}': the registry names none")
+    if replacement == body.model:
+        raise InvalidInput("a model cannot replace itself")
+    if registry.provider(org_models.provider_of(replacement)) is None:
+        raise InvalidInput(f"'{org_models.provider_of(replacement)}' is not a known provider")
+    new = registry.model(replacement)
+    if new is not None and new.retires is not None and new.retires <= datetime.now(UTC).date():
+        raise InvalidInput(f"'{replacement}' has retired too: pick another model")
+    if why := lists.model_refusal(replacement):
+        raise InvalidInput(f"'{replacement}' cannot replace it: {why}")
+    only = set(body.workflow_ids) if body.workflow_ids is not None else None
+    ids = await retiring_models.using(session, user.org_id, body.model, only)
+    svc = WorkflowService(session, request.app.state.settings, request.app.state.projects.registry)
+    workflows = blocks = following = 0
+    skipped = [ReplaceSkippedOut(workflow_id=w, reason="not found, or its draft does not use the model")
+               for w in sorted((only or set()) - set(ids))]  # fmt: skip
+    for wf_id in ids:
+        for attempt in (1, 2):  # edited at that moment: once more, at the version it has now
+            row = await session.get(WorkflowRow, wf_id, populate_existing=True)
+            if row is None:
+                break
+            doc, changed, left = retiring_models.replaced(row.draft_ir, body.model, replacement)
+            try:
+                if changed:
+                    await svc.replace(wf_id, doc, row.version)
+            except Conflict:
+                await session.rollback()
+                if attempt == 2:
+                    skipped.append(ReplaceSkippedOut(workflow_id=wf_id, reason="edited meanwhile: try again"))
+                continue
+            except InvalidInput as exc:
+                await session.rollback()
+                skipped.append(ReplaceSkippedOut(workflow_id=wf_id, reason=str(exc)[:300]))
+            else:
+                workflows, blocks, following = workflows + int(changed > 0), blocks + changed, following + left
+            break
+    note(request, model=body.model, replacement=replacement, workflows=workflows, blocks=blocks,
+         skipped=[s.workflow_id for s in skipped])  # fmt: skip
+    return ReplaceModelOut(model=body.model, replacement=replacement, workflows=workflows, blocks=blocks,
+                           following=following, skipped=skipped)  # fmt: skip
