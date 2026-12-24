@@ -30268,11 +30268,27 @@
             "description": "sync this often; null: by hand only",
             "title": "Every Hours"
           },
+          "mirror_permissions": {
+            "default": false,
+            "description": "runs a person started find only the files that person may open in the app (not for s3)",
+            "title": "Mirror Permissions",
+            "type": "boolean"
+          },
           "name": {
             "default": "",
             "description": "what the source is called here (the folder's name)",
             "maxLength": 200,
             "title": "Name",
+            "type": "string"
+          },
+          "service_access": {
+            "default": "everyone",
+            "description": "with mirror_permissions, what runs no person started find: files everyone may read, or all",
+            "enum": [
+              "everyone",
+              "all"
+            ],
+            "title": "Service Access",
             "type": "string"
           }
         },
@@ -30332,6 +30348,11 @@
               }
             ]
           },
+          "mirror_permissions": {
+            "description": "searches find only what the person a run acts for may open there",
+            "title": "Mirror Permissions",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -30340,6 +30361,11 @@
             "description": "a sync started and has not ended",
             "title": "Running",
             "type": "boolean"
+          },
+          "service_access": {
+            "description": "what runs no person started find: everyone (files) or all",
+            "title": "Service Access",
+            "type": "string"
           },
           "synced_at": {
             "anyOf": [
@@ -30361,6 +30387,8 @@
           "name",
           "config",
           "every_hours",
+          "mirror_permissions",
+          "service_access",
           "documents",
           "running",
           "last",
@@ -30399,6 +30427,18 @@
             "description": "null: by hand only",
             "title": "Every Hours"
           },
+          "mirror_permissions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on: its documents are hidden until the next sync reads who may open them",
+            "title": "Mirror Permissions"
+          },
           "name": {
             "anyOf": [
               {
@@ -30410,6 +30450,21 @@
               }
             ],
             "title": "Name"
+          },
+          "service_access": {
+            "anyOf": [
+              {
+                "enum": [
+                  "everyone",
+                  "all"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Access"
           }
         },
         "title": "SourcePatch",
@@ -52283,7 +52338,7 @@
     },
     "/v1/knowledge/{kb_id}/search": {
       "post": {
-        "description": "What a Search knowledge block with these settings would find.",
+        "description": "What a Search knowledge block with these settings would find in a run you start: of the documents synced with\ntheir permissions, only those you may open in the app (COMP-8).",
         "operationId": "search_knowledge_v1_knowledge__kb_id__search_post",
         "parameters": [
           {
@@ -52609,7 +52664,7 @@
         ]
       },
       "patch": {
-        "description": "Rename the source, change how often it syncs, or (admins, for an app) follow another folder.",
+        "description": "Rename the source, change how often it syncs, or (admins, for an app) follow another folder or change whether\nit mirrors permissions (switched on, its documents are hidden until the next sync reads who may open them).",
         "operationId": "update_knowledge_source_v1_knowledge__kb_id__sources__source_id__patch",
         "parameters": [
           {

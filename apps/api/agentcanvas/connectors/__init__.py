@@ -13,6 +13,7 @@ A connector is usable in an organisation once an admin switched it on (Settings 
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import re
 from collections.abc import Iterator
@@ -44,7 +45,7 @@ from agentcanvas.validation import allow_lists
 
 __all__ = [
     "ConnectorError", "ConnectorOff", "RateLimited", "Runtime", "acting_as", "browse", "check_config", "execute",
-    "fetch_item", "install", "knowledge_list", "manifest_for", "poll", "preview", "test_connection",
+    "fetch_item", "install", "item_permissions", "knowledge_list", "manifest_for", "poll", "preview", "test_connection",
 ]  # fmt: skip
 
 
@@ -327,6 +328,53 @@ async def fetch_item(
     async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
         ans = await calls.fetch(k.fetch, config, item, max_bytes)
     return ans.content, ans.headers.get("content-type", "application/octet-stream"), k.fetch.kind
+
+
+PERMISSION_READS = 4  # items whose permissions are asked for at once
+
+
+async def item_permissions(
+    connector_id: str, config: dict[str, Any], items: list[dict[str, Any]], *, identity: str = "service"
+) -> dict[str, list[str] | None]:
+    """Who may read each knowledge item there (permission mirroring, COMP-8): item id -> its principals in normal
+    form (`services/knowledge_acl.normalise`), or None when the provider would not say (the caller hides the item).
+    A connection the provider refuses (401) is raised: no item's permissions could be read."""
+    from agentcanvas.services.knowledge_acl import normalise  # services import connectors, not the other way
+
+    org_id, _ = oauth.whom()
+    manifest, params = await setup(org_id, connector_id)
+    k = _knowledge(manifest)
+    if k.permissions is None:
+        raise InvalidInput(f"{manifest.title} cannot say who may read its files: its permissions cannot be mirrored")
+    perms = k.permissions
+    config = check_config(manifest, config)
+    cred = await credential(manifest, identity)
+    rt = _runtime()
+    out: dict[str, list[str] | None] = {}
+    refused: list[ConnectorError] = []
+    gate = asyncio.Semaphore(PERMISSION_READS)
+    async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
+
+        async def one(item: dict[str, Any]) -> None:
+            async with gate:
+                if refused:
+                    return
+                try:
+                    spec = calls.build(perms.request, calls.names(args=config, item=item))
+                    body = calls.parse(await calls.send(spec, retry_503=True))
+                    body = calls.shaped("knowledge", "permissions", body)
+                    out[str(item["id"])] = normalise(pick(body, perms.principals_path))
+                except ConnectorError as exc:
+                    if exc.provider_status == 401:
+                        refused.append(exc)
+                    out[str(item["id"])] = None
+                except (RateLimited, InvalidInput):
+                    out[str(item["id"])] = None
+
+        await asyncio.gather(*(one(i) for i in items))
+    if refused:
+        raise refused[0]
+    return out
 
 
 async def after_connect(row: OAuthConnection) -> None:

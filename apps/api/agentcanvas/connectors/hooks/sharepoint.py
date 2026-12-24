@@ -16,6 +16,12 @@ manifest sends it back as `token` (delta) or `$skiptoken` (children), so the add
 Browsing for a library or folder to follow goes from the sites (no `path`) to a site's libraries (`path` is the
 site's id, which has commas), a library's folders (`path` is the library's id) and a folder's folders
 (`<library id>~<folder id>`): the folders' ids are given in that form here, so a click goes one level down.
+
+Who may read a file (permission mirroring, COMP-8) is its permissions (`/items/<id>/permissions`, inherited ones
+included): a person by address (a SharePoint user's sign-in name carries it), an Entra ID group by its object id (as
+SCIM provisioning names it) or address. A sharing link grants only the people it names: an organisation-wide or
+anonymous link grants no one here, as who holds it cannot be known. SharePoint's own site groups (Owners, Members,
+Visitors) cannot be expanded through Graph: they grant no one either.
 """
 
 from __future__ import annotations
@@ -79,9 +85,45 @@ def _browse(body: dict[str, Any]) -> dict[str, Any]:
     return body
 
 
+def _identity(found: Any) -> list[str]:
+    """Principals of one Graph identity set (`grantedToV2` or an item of `grantedToIdentitiesV2`)."""
+    if not isinstance(found, dict):
+        return []
+    out = []
+    for kind in ("user", "siteUser"):
+        who = found.get(kind)
+        if not isinstance(who, dict):
+            continue
+        email = who.get("email")
+        login = who.get("loginName")
+        if not isinstance(email, str) and isinstance(login, str) and "|" in login:
+            email = login.rsplit("|", 1)[1]  # i:0#.f|membership|ana@contoso.com
+        if isinstance(email, str) and "@" in email:
+            out.append(f"user:{email}")
+    group = found.get("group")
+    if isinstance(group, dict):
+        out += [f"group:{group[k]}" for k in ("id", "email") if isinstance(group.get(k), str)]
+    return out
+
+
+def permissions(body: dict[str, Any]) -> list[str]:
+    """An item's permissions as principals (`services/knowledge_acl.py`)."""
+    out: list[str] = []
+    for p in body["value"]:
+        if not isinstance(p, dict):
+            continue
+        if not isinstance(p.get("link"), dict):  # a direct grant (a link's own `grantedToV2` is its creator's)
+            out += _identity(p.get("grantedToV2") or p.get("grantedTo"))
+        for one in p.get("grantedToIdentitiesV2") or p.get("grantedToIdentities") or []:
+            out += _identity(one)  # the people a link was given to
+    return out
+
+
 def shape(kind: str, name: str, body: Any) -> Any:
     if kind != "knowledge" or not isinstance(body, dict) or not isinstance(body.get("value"), list):
         return body
+    if name == "permissions":
+        return {"principals": permissions(body)}
     if name == "changes":
         return _changes(body)
     if name == "browse":

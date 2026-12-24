@@ -407,6 +407,13 @@
       "kind": "bytes",
       "follow_redirect": true
     },
+    "permissions": {
+      "request": {
+        "method": "GET",
+        "path": "/drives/{{ args.drive_id }}/items/{{ item.id }}/permissions"
+      },
+      "principals_path": "principals"
+    },
     "folders": {
       "path": "kind",
       "equals": "folder",

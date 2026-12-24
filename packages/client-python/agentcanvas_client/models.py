@@ -6083,8 +6083,12 @@ class SourceIn(TypedDict):
     connector: str
     #: sync this often; null: by hand only
     every_hours: NotRequired[int | None]
+    #: runs a person started find only the files that person may open in the app (not for s3)
+    mirror_permissions: NotRequired[bool]
     #: what the source is called here (the folder's name)
     name: NotRequired[str]
+    #: with mirror_permissions, what runs no person started find: files everyone may read, or all
+    service_access: NotRequired[Literal["everyone", "all"]]
 
 
 class SourceOut(TypedDict):
@@ -6096,9 +6100,13 @@ class SourceOut(TypedDict):
     id: str
     kb_id: str
     last: 'SyncResult | None'
+    #: searches find only what the person a run acts for may open there
+    mirror_permissions: bool
     name: str
     #: a sync started and has not ended
     running: bool
+    #: what runs no person started find: everyone (files) or all
+    service_access: str
     synced_at: str | None
 
 
@@ -6107,7 +6115,10 @@ class SourcePatch(TypedDict):
     config: NotRequired[dict[str, Any] | None]
     #: null: by hand only
     every_hours: NotRequired[int | None]
+    #: on: its documents are hidden until the next sync reads who may open them
+    mirror_permissions: NotRequired[bool | None]
     name: NotRequired[str | None]
+    service_access: NotRequired[Literal["everyone", "all"] | None]
 
 
 class SpendCapAlertOut(TypedDict):

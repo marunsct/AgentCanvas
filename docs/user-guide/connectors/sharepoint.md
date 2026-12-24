@@ -64,4 +64,6 @@ Actions that change something ask a person first by default.
   AgentCanvas follows once and sends no token to. See
   [Knowledge](../knowledge.md#keep-a-google-drive-folder-a-sharepoint-library-or-an-s3-bucket-in-step).
 - The knowledge source reads with the organisation's **service** connection: what the knowledge base holds is
-  what that account can see.
+  what that account can see. With **Mirror permissions** on, each sync also reads each file's permissions (people
+  and Entra ID groups; not SharePoint's own site groups, nor organisation-wide links), so a run finds only what its
+  person may open ([permission mirroring](../knowledge.md#who-finds-a-synced-file-permission-mirroring)).

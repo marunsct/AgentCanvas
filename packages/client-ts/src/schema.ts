@@ -6050,8 +6050,12 @@ export interface SourceIn {
   connector: string;
   /** sync this often; null: by hand only */
   every_hours?: number | null;
+  /** runs a person started find only the files that person may open in the app (not for s3) */
+  mirror_permissions?: boolean;
   /** what the source is called here (the folder's name) */
   name?: string;
+  /** with mirror_permissions, what runs no person started find: files everyone may read, or all */
+  service_access?: "everyone" | "all";
 }
 
 export interface SourceOut {
@@ -6063,9 +6067,13 @@ export interface SourceOut {
   id: string;
   kb_id: string;
   last: SyncResult | null;
+  /** searches find only what the person a run acts for may open there */
+  mirror_permissions: boolean;
   name: string;
   /** a sync started and has not ended */
   running: boolean;
+  /** what runs no person started find: everyone (files) or all */
+  service_access: string;
   synced_at: string | null;
 }
 
@@ -6074,7 +6082,10 @@ export interface SourcePatch {
   config?: { [key: string]: unknown } | null;
   /** null: by hand only */
   every_hours?: number | null;
+  /** on: its documents are hidden until the next sync reads who may open them */
+  mirror_permissions?: boolean | null;
   name?: string | null;
+  service_access?: "everyone" | "all" | null;
 }
 
 export interface SpendCapAlertOut {

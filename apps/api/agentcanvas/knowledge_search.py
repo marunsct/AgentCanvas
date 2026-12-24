@@ -3,7 +3,8 @@
 Pure Python with no dependencies, so the server and exported projects search the same way. A knowledge base is a list
 of chunks: `{"id", "doc_id", "title", "source", "text", "page", "heading", "vector", "meta"}`; `vector` is the chunk's
 embedding (from the built-in embedder or a provider model), `None` when it has none; `meta` is its document's
-metadata ({"team": "sales", "year": 2026}), which a search `filter` matches (AIQ-07).
+metadata ({"team": "sales", "year": 2026}), which a search `filter` matches (AIQ-07); `acl` is who may read its document
+in the app it was synced from (COMP-8, `readable`), `None` when no one's permissions are mirrored.
 """
 
 from __future__ import annotations
@@ -209,6 +210,38 @@ def matches(meta: Any, filter: dict[str, list[str]] | None) -> bool:
     return True
 
 
+# -------------------------------------------------------------------- access ----
+# Who may read a document synced from an app (permission mirroring, COMP-8): its `acl` lists principals, and a search
+# reads for a set of them (the person a run acts for: `services/knowledge_acl.py`). A principal is one of
+#   anyone                  everyone the knowledge base serves, people and runs no person started
+#   user:<email>            one person, by their verified address
+#   group:<id or address>   a group from the identity provider (SCIM), by its id or its name
+#   domain:<domain>         everyone whose address is at that domain
+#   service                 runs no person started (a schedule, a webhook, a deployment), when the source allows it
+ANYONE = "anyone"
+SERVICE = "service"
+NOBODY: frozenset[str] = frozenset()  # reads only what is not mirrored
+UNATTENDED = frozenset({ANYONE, SERVICE})  # what a run no person started reads for
+
+
+def readable(acl: Any, reader: frozenset[str] | None) -> bool:
+    """Whether a document with this access list is shown to `reader` (a set of principals; None: no one's access is
+    checked, as in exported projects, whose files carry no lists). A document without a list (`None`: its source
+    mirrors no permissions, or it was uploaded) is everyone's; one with a list needs a principal in common with the
+    reader, so an empty or malformed list is no one's."""
+    if reader is None or acl is None:
+        return True
+    if not isinstance(acl, list):
+        return False
+    return any(isinstance(p, str) and p in reader for p in acl)
+
+
+def keeps(doc: dict[str, Any], wanted: dict[str, list[str]] | None, reader: frozenset[str] | None) -> bool:
+    """The one test a document passes to be searched: its metadata matches the search filter (from `check_filter`)
+    and the reader may read it (`readable`). Both the in-process search and the database's apply it."""
+    return readable(doc.get("acl"), reader) and matches(doc.get("meta"), wanted)
+
+
 # -------------------------------------------------------------------- search ----
 @dataclass
 class Index:
@@ -266,6 +299,7 @@ def search(
     min_score: float = 0.0,
     query_vector: Sequence[float] | None = None,
     filter: dict[str, Any] | None = None,
+    reader: frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """The best `top_k` chunks for `query`, each with `score` and a `cite` number (1, 2, …) for answers to quote.
     keyword = BM25 over words; semantic = cosine of embeddings (`query_vector` is the query's embedding from the
@@ -277,13 +311,15 @@ def search(
     semantic = the cosine; hybrid = the fused score relative to the most possible (1: first in both rankings).
 
     `filter` ({field: value or [values]}, see `check_filter`) keeps the chunks whose document's `meta` matches it;
-    the scores are then relative to the best match among those."""
+    the scores are then relative to the best match among those. `reader` (a set of principals, see `readable`) keeps
+    the chunks whose document it may read, in the same way."""
     if mode not in MODES:
         raise ValueError(f"unknown search mode {mode!r}; use one of {', '.join(MODES)}")
     wanted = check_filter(filter)
     if not index.chunks or not query.strip():
         return []
-    keep = None if wanted is None else [matches(c.get("meta"), wanted) for c in index.chunks]
+    checked = wanted is not None or (reader is not None and any(c.get("acl") is not None for c in index.chunks))
+    keep = [keeps(c, wanted, reader) for c in index.chunks] if checked else None
     if keep is not None and not any(keep):
         return []
 

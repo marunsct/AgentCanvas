@@ -3400,7 +3400,8 @@ class SyncOperations(SyncBase):
     def search_knowledge(self, kb_id: str, body: m.SearchIn) -> m.SearchOut:
         r"""Search Knowledge (`POST /v1/knowledge/{kb_id}/search`).
 
-        What a Search knowledge block with these settings would find.
+        What a Search knowledge block with these settings would find in a run you start: of the documents synced with
+        their permissions, only those you may open in the app (COMP-8).
         """
         return self._request("POST", "/v1/knowledge/{kb_id}/search", path={"kb_id": kb_id}, json=body)
 
@@ -3911,7 +3912,8 @@ class SyncOperations(SyncBase):
     def update_knowledge_source(self, kb_id: str, source_id: str, body: m.SourcePatch) -> m.SourceOut:
         r"""Update Knowledge Source (`PATCH /v1/knowledge/{kb_id}/sources/{source_id}`).
 
-        Rename the source, change how often it syncs, or (admins, for an app) follow another folder.
+        Rename the source, change how often it syncs, or (admins, for an app) follow another folder or change whether
+        it mirrors permissions (switched on, its documents are hidden until the next sync reads who may open them).
         """
         return self._request("PATCH", "/v1/knowledge/{kb_id}/sources/{source_id}", path={"kb_id": kb_id, "source_id": source_id}, json=body)
 

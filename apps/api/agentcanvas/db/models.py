@@ -1357,7 +1357,10 @@ class KnowledgeSource(Base):
     forward; `synced_at` is when the last one ended (`last`: what it did)."""
 
     __tablename__ = "knowledge_source"
-    __table_args__ = (Index("knowledge_source_kb", "kb_id"),)
+    __table_args__ = (
+        Index("knowledge_source_kb", "kb_id"),
+        CheckConstraint("service_access IN ('everyone','all')", name="knowledge_source_service_access"),
+    )
     id: Mapped[str] = mapped_column(String, primary_key=True)
     kb_id: Mapped[str] = mapped_column(ForeignKey("knowledge_base.id", ondelete="CASCADE"))
     connector: Mapped[str] = mapped_column(Text)  # a connector id with a knowledge section (google_drive), or s3
@@ -1365,7 +1368,10 @@ class KnowledgeSource(Base):
     config: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
     every_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: synced by hand only
     cursor: Mapped[Any] = mapped_column(Json, nullable=True)  # a provider's change cursor (sources that list deltas)
+    # COMP-8: each document keeps who may read its file there (`knowledge_document.acl`), refreshed at every sync;
+    # `service_access`: what runs no person started find (`everyone`: files everyone may read; `all`: every file)
     mirror_permissions: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    service_access: Mapped[str] = mapped_column(Text, server_default=text("'everyone'"), default="everyone")
     last: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
     claimed_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
@@ -1396,7 +1402,8 @@ class KnowledgeDocument(Base):
     )
     external_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     external_rev: Mapped[str | None] = mapped_column(Text, nullable=True)
-    acl: Mapped[Any] = mapped_column(Json, nullable=True)  # who may read it there (permission mirroring, later)
+    # who may read it there (permission mirroring, COMP-8): principals (`knowledge_search.readable`); None: everyone
+    acl: Mapped[Any] = mapped_column(Json, nullable=True)
     # what a search filter matches (AIQ-07): {"team": "sales", "year": 2026, "tags": ["policy", "travel"]}
     meta: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
 

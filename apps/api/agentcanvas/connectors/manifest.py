@@ -290,6 +290,17 @@ class KnowledgeFolders(_Strict):
     arg: str = Field(pattern=NAME, description="the setting the folder's id is listed with")
 
 
+class KnowledgePermissions(_Strict):
+    """Who may read an item there (permission mirroring, COMP-8): asked once per item at each sync of a source that
+    mirrors permissions (`item` is the listed item, `args` the source's settings). The answer, as the connector's
+    `shape` hook reshapes it (kind `knowledge`, name `permissions`), lists principals at `principals_path`: `anyone`,
+    `user:<address>`, `group:<id or address>` or `domain:<domain>` (`services/knowledge_acl.py`); anything else names
+    no one."""
+
+    request: Request
+    principals_path: str = Field("principals", pattern=PATH)
+
+
 class Knowledge(_Strict):
     config_schema: dict[str, Any] = Field(
         default_factory=lambda: {"type": "object", "properties": {}},
@@ -303,7 +314,7 @@ class Knowledge(_Strict):
     changes: KnowledgeList = Field(description="what the source holds now, a page at a time")
     fetch: KnowledgeFetch
     folders: KnowledgeFolders | None = None
-    permissions: Request | None = None
+    permissions: KnowledgePermissions | None = Field(None, description="who may read an item (permission mirroring)")
     scopes: list[str] = Field(default_factory=list)
 
     @field_validator("config_schema")
