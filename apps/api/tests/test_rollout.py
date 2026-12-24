@@ -106,7 +106,7 @@ async def test_advancing_moves_through_the_steps_and_completes_as_a_release(app,
     assert (newest["action"], newest["version_id"], newest["message"]) == ("promote", v2, "try Hey")
     assert (await api_client.post(f"/v1/deployments/{dep['id']}/rollout/advance", json={})).status_code == 404
     history = (await api_client.get(f"/v1/deployments/{dep['id']}/rollouts")).json()
-    assert [r["status"] for r in history] == ["completed"]
+    assert [r["status"] for r in history["items"]] == ["completed"]
 
 
 async def test_a_rollout_ends_when_the_deployment_changes_under_it(app, api_client):
@@ -243,6 +243,11 @@ async def test_where_the_rule_asks_for_approval_the_rollout_waits_for_it(app, ap
     assert no.status_code == 200
     got = (await api_client.get(f"/v1/deployments/{dep['id']}/rollout")).json()
     assert got["status"] == "cancelled" and "rejected" in got["reason"]
+    first = (await api_client.get(f"/v1/deployments/{dep['id']}/rollouts", params={"limit": 1})).json()
+    params = {"limit": 1, "cursor": first["next_cursor"]}
+    rest = (await api_client.get(f"/v1/deployments/{dep['id']}/rollouts", params=params)).json()
+    assert [r["status"] for r in first["items"] + rest["items"]] == ["cancelled", "completed"]
+    assert rest["next_cursor"] is None
 
 
 def test_the_rules_compare_the_candidate_with_live():

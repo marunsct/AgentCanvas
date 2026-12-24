@@ -7,13 +7,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, may_release_to
 from agentcanvas.api.v1.deployments import checker, gate_failed
 from agentcanvas.api.v1.workflows import service
 from agentcanvas.db.models import DeploymentRollout, ReleaseRequest, WorkflowVersion
-from agentcanvas.errors import Conflict, NotFound
+from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ir.models import Workflow
 from agentcanvas.services import releases, rollout
 from agentcanvas.services.deployments import DeploymentService
@@ -100,24 +100,33 @@ async def get_rollout(dep_id: str, session: AsyncSession = Depends(get_session))
     return await rollout.out(session, ro, with_comparison=True)
 
 
-@router.get("/deployments/{dep_id}/rollouts", response_model=list[RolloutOut])
+class RolloutPage(BaseModel):
+    items: list[RolloutOut]
+    next_cursor: str | None = Field(description="where the next page starts (none: this is the last)")
+
+
+@router.get("/deployments/{dep_id}/rollouts", response_model=RolloutPage)
 async def list_rollouts(
     dep_id: str,
     limit: int = Query(20, ge=1, le=100),
+    cursor: str | None = paging.cursor_query(),
     session: AsyncSession = Depends(get_session),
-) -> list[RolloutOut]:
-    """The deployment's rollouts, newest first (without comparisons)."""
+) -> RolloutPage:
+    """The deployment's rollouts, newest first (without comparisons), a page at a time."""
     await DeploymentService(session).require(dep_id)
     await rollout.latest(session, dep_id)  # a stale pending or superseded one is settled first
-    rows = (
-        await session.scalars(
-            select(DeploymentRollout)
-            .where(DeploymentRollout.deployment_id == dep_id)
-            .order_by(DeploymentRollout.created_at.desc(), DeploymentRollout.id.desc())
-            .limit(limit)
+    q = select(DeploymentRollout).where(DeploymentRollout.deployment_id == dep_id)
+    q = q.order_by(DeploymentRollout.created_at.desc(), DeploymentRollout.id.desc())
+    if cursor:
+        at = await session.get(DeploymentRollout, cursor)
+        if at is None or at.deployment_id != dep_id:
+            raise InvalidInput("cursor: not one of this deployment's rollouts")
+        older = (DeploymentRollout.created_at < at.created_at) | (
+            (DeploymentRollout.created_at == at.created_at) & (DeploymentRollout.id < at.id)
         )
-    ).all()
-    return [await rollout.out(session, r) for r in rows]
+        q = q.where(older)
+    rows, next_cursor = paging.page(list((await session.scalars(q.limit(limit + 1))).all()), limit, lambda r: r.id)
+    return RolloutPage(items=[await rollout.out(session, r) for r in rows], next_cursor=next_cursor)
 
 
 @router.post("/deployments/{dep_id}/rollout/advance", response_model=RolloutOut)

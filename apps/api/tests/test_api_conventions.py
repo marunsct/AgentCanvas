@@ -120,6 +120,7 @@ KEYED = {
     ("post", "/v1/workflows/{wf_id}/publish"),
     ("post", "/v1/workflows/{wf_id}/promote"),
     ("post", "/v1/deployments/{dep_id}/rollback"),
+    ("post", "/v1/deployments/{dep_id}/rollout"),  # a staged rollout (AIQ-03)
     ("post", "/v1/projects/{project_id}/manifest/apply"),
     ("post", "/v1/projects/import"),
     ("post", "/v1/apps/{app_id}/batches"),  # a bulk run of an app (HELP-7)
