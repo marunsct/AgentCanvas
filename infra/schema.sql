@@ -2487,7 +2487,8 @@ CREATE TABLE public.workflow_version (
     message text DEFAULT ''::text NOT NULL,
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    copilot_changes jsonb DEFAULT '[]'::jsonb NOT NULL
+    copilot_changes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    code_pinned boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.workflow_version FORCE ROW LEVEL SECURITY;
@@ -7117,7 +7118,6 @@ ALTER TABLE public.run_callback ENABLE ROW LEVEL SECURITY;
 --
 -- Name: run_digest; Type: ROW SECURITY; Schema: public; Owner: -
 --
-
 ALTER TABLE public.run_digest ENABLE ROW LEVEL SECURITY;
 
 --
