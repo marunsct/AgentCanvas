@@ -305,10 +305,13 @@ In AgentCanvas each deployment has an [AI-system record](publish.md#ai-system-re
 | What stops it misbehaving? | Safety steps, agent add-ons, the budget, the organisation's policies, approval steps and the steps nobody approves |
 | What evidence was it tested on? | The release gate, the latest experiment and red-team run, online evaluators' scores |
 | How long is its data kept? | Conversation, audit and memory retention, approval expiry, trace redaction |
+| What went wrong, and was it reported? | Its AI incidents: written down, or drafted when a high-risk system was rolled back, an alert opened or its guards blocked far more than usual |
 
 A record marked high risk without evaluation evidence or an approval step gets a note, not an error: whether a use is
 high-risk under Annex III, and what it then needs, stays your decision. The record is evidence for your own
-assessment, not a conformity assessment.
+assessment, not a conformity assessment. For a deployment you mark high risk, AgentCanvas also keeps its logs six
+months, drafts a FRIA and a DPIA from the record and keeps an incident register: see
+[High-risk AI systems and the AI Act](ai-act.md).
 
 ## Reporting a vulnerability
 

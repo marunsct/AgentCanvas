@@ -63,6 +63,7 @@ nav:
           - Settings and moving around: user-guide/settings.md
           - Organisations, roles and policies: user-guide/accounts.md
           - Security, privacy and compliance: user-guide/security.md
+          - High-risk AI systems and the AI Act: user-guide/ai-act.md
           - Licensing: user-guide/licensing.md
           - Editions and support: user-guide/editions.md
           - Evaluate AgentCanvas: user-guide/evaluate.md

@@ -115,7 +115,13 @@ EVAL_ALERT_OPEN = Gauge(
 )
 EVAL_ALERTS = Counter("agentcanvas_eval_alerts_total", "Drift alerts opened by online evaluators", ["kind"])
 ONLINE_SCORING_DROPPED = Counter(
-    "agentcanvas_online_scoring_dropped_total", "Deployment runs left unscored: the instance's scoring queue was full"
+    "agentcanvas_online_scoring_dropped_total", "Deployment runs left unscored: the scoring backlog was full"
+)
+ONLINE_SCORING_BACKLOG = Gauge(
+    "agentcanvas_online_scoring_backlog", "Finished deployment runs waiting to be scored by online evaluators"
+)
+ONLINE_SCORING_OLDEST = Gauge(
+    "agentcanvas_online_scoring_oldest_seconds", "How long the oldest run waiting to be scored has waited (0: none)"
 )
 
 # background jobs (hand-over, cron, retention, ...): a round that raised is only logged by the job, so count it here

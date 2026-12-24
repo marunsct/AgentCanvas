@@ -264,6 +264,7 @@ _ORG_WRITES: tuple[tuple[str, str], ...] = (
     ("/org/environments/", "policies.manage"),
     ("/org/guards", "policies.manage"),  # the organisation's guards: rules every run gets, like its policies
     ("/org/models", "policies.manage"),  # the model registry: approved and blocked models, prices budgets count
+    ("/org/incidents", "policies.manage"),  # the AI incident register (AIQ-11): open, dismiss, close, report
 )
 # requests that need something other than their area's permission
 ROUTES: dict[tuple[str, str], str | None] = {
@@ -334,7 +335,7 @@ _WRITES: tuple[tuple[str, str], ...] = (
     (r"^/hooks/", "run.start"),
     (r"^/forms/", "run.start"),
     (r"^/channels/", "run.start"),  # Slack's and Teams' calls (HELP-5a/5b): public, their signatures are the check
-    (r"^/deployments/\{dep_id\}/online-evaluators", "eval.manage"),
+    (r"^/deployments/\{dep_id\}/(online-evaluators|scores/backfill$)", "eval.manage"),
     (r"^/deployments/\{dep_id\}/", "deployment.manage"),
     (r"^/projects/\{project_id\}/secrets/", "secrets.manage"),
     (r"^/projects/\{project_id\}/(files/|files-move$|scripts$|sandbox$)", "code.edit"),

@@ -2202,6 +2202,88 @@
         "title": "AuthorizeOut",
         "type": "object"
       },
+      "BackfillIn": {
+        "properties": {
+          "days": {
+            "default": 7,
+            "description": "runs that started in the last this many days",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 200,
+            "description": "runs looked at, newest first",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "online_evaluator_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only these online evaluators of the deployment (default: all)",
+            "title": "Online Evaluator Ids"
+          },
+          "sampling": {
+            "default": true,
+            "description": "apply each evaluator's sampling rate; false: score every run",
+            "title": "Sampling",
+            "type": "boolean"
+          }
+        },
+        "title": "BackfillIn",
+        "type": "object"
+      },
+      "BackfillOut": {
+        "properties": {
+          "already": {
+            "description": "runs already scored by those evaluators, or waiting to be",
+            "title": "Already",
+            "type": "integer"
+          },
+          "backlog": {
+            "description": "runs waiting to be scored now, every deployment's",
+            "title": "Backlog",
+            "type": "integer"
+          },
+          "dropped": {
+            "description": "runs left out: the scoring backlog is full",
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "queued": {
+            "description": "runs queued to be scored",
+            "title": "Queued",
+            "type": "integer"
+          },
+          "unmatched": {
+            "description": "runs no evaluator's filter or sample takes",
+            "title": "Unmatched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queued",
+          "already",
+          "unmatched",
+          "dropped",
+          "backlog"
+        ],
+        "title": "BackfillOut",
+        "type": "object"
+      },
       "Beat": {
         "properties": {
           "selected": {
@@ -5094,6 +5176,12 @@
           "memory_days": {
             "description": "long-term memories not updated for this long are deleted (0: kept)",
             "title": "Memory Days",
+            "type": "integer"
+          },
+          "minimum_days": {
+            "default": 0,
+            "description": "a high-risk system's conversations are kept at least this many days, whatever the organisation's retention (0: no floor)",
+            "title": "Minimum Days",
             "type": "integer"
           },
           "output_marked": {
@@ -11329,6 +11417,520 @@
           "report"
         ],
         "title": "Imported",
+        "type": "object"
+      },
+      "IncidentBrief": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "report_due": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Due"
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported At"
+          },
+          "serious": {
+            "title": "Serious",
+            "type": "boolean"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "severity",
+          "serious",
+          "source",
+          "occurred_at",
+          "reported_at",
+          "report_due"
+        ],
+        "title": "IncidentBrief",
+        "type": "object"
+      },
+      "IncidentIn": {
+        "properties": {
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the AI system (deployment) it is about",
+            "title": "Deployment Id"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 10000,
+            "title": "Description",
+            "type": "string"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when it happened (default: now)",
+            "title": "Occurred At"
+          },
+          "serious": {
+            "default": false,
+            "description": "a serious incident (harm to health, safety or fundamental rights, to property or the environment, or a disruption of critical infrastructure): reported to the authority within 15 days",
+            "title": "Serious",
+            "type": "boolean"
+          },
+          "severity": {
+            "default": "medium",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "IncidentIn",
+        "type": "object"
+      },
+      "IncidentOut": {
+        "properties": {
+          "actions": {
+            "title": "Actions",
+            "type": "string"
+          },
+          "authority_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authority Ref"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "who wrote it down (null: drafted by the server)",
+            "title": "Created By"
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Id"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "report_due": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a serious incident not reported yet: report it by then",
+            "title": "Report Due"
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported At"
+          },
+          "root_cause": {
+            "title": "Root Cause",
+            "type": "string"
+          },
+          "serious": {
+            "title": "Serious",
+            "type": "boolean"
+          },
+          "severity": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "manual",
+              "rollback",
+              "eval_alert",
+              "guard_spike"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "open",
+              "closed",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "severity",
+          "serious",
+          "status",
+          "source",
+          "source_ref",
+          "deployment_id",
+          "workflow_id",
+          "environment",
+          "root_cause",
+          "actions",
+          "authority_ref",
+          "occurred_at",
+          "reported_at",
+          "closed_at",
+          "report_due",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "IncidentOut",
+        "type": "object"
+      },
+      "IncidentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "IncidentPage",
+        "type": "object"
+      },
+      "IncidentPatch": {
+        "description": "What changes; fields left out stay.",
+        "properties": {
+          "actions": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what was done about it",
+            "title": "Actions"
+          },
+          "authority_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the authority's reference",
+            "title": "Authority Ref"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when it was reported to the authority",
+            "title": "Reported At"
+          },
+          "root_cause": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Cause"
+          },
+          "serious": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serious"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "open",
+                  "closed",
+                  "dismissed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "IncidentPatch",
         "type": "object"
       },
       "InlineRequest": {
@@ -19602,6 +20204,20 @@
       "RecordFields": {
         "description": "What the person responsible writes down; every field may stay empty.",
         "properties": {
+          "affected_persons": {
+            "default": "",
+            "description": "the people and groups its outputs affect (applicants, patients, \u2026)",
+            "maxLength": 2000,
+            "title": "Affected Persons",
+            "type": "string"
+          },
+          "complaints": {
+            "default": "",
+            "description": "how the people affected question a result or complain, and to whom",
+            "maxLength": 2000,
+            "title": "Complaints",
+            "type": "string"
+          },
           "data_categories": {
             "description": "kinds of data it handles, e.g. personal data, health data",
             "items": {
@@ -19624,6 +20240,13 @@
             ],
             "description": "its end users are the public (customers, visitors); false: only your own staff, which picks the internal wording of its AI notice",
             "title": "End User Facing"
+          },
+          "legal_basis": {
+            "default": "",
+            "description": "the legal basis of processing personal data, and why it is needed",
+            "maxLength": 2000,
+            "title": "Legal Basis",
+            "type": "string"
           },
           "owner_id": {
             "anyOf": [
@@ -19680,6 +20303,13 @@
             "maxLength": 2000,
             "title": "Risk Rationale",
             "type": "string"
+          },
+          "use_period": {
+            "default": "",
+            "description": "when and how often it is used",
+            "maxLength": 2000,
+            "title": "Use Period",
+            "type": "string"
           }
         },
         "title": "RecordFields",
@@ -19687,6 +20317,20 @@
       },
       "RecordOut": {
         "properties": {
+          "affected_persons": {
+            "default": "",
+            "description": "the people and groups its outputs affect (applicants, patients, \u2026)",
+            "maxLength": 2000,
+            "title": "Affected Persons",
+            "type": "string"
+          },
+          "complaints": {
+            "default": "",
+            "description": "how the people affected question a result or complain, and to whom",
+            "maxLength": 2000,
+            "title": "Complaints",
+            "type": "string"
+          },
           "data_categories": {
             "description": "kinds of data it handles, e.g. personal data, health data",
             "items": {
@@ -19709,6 +20353,13 @@
             ],
             "description": "its end users are the public (customers, visitors); false: only your own staff, which picks the internal wording of its AI notice",
             "title": "End User Facing"
+          },
+          "legal_basis": {
+            "default": "",
+            "description": "the legal basis of processing personal data, and why it is needed",
+            "maxLength": 2000,
+            "title": "Legal Basis",
+            "type": "string"
           },
           "owner_email": {
             "anyOf": [
@@ -19806,6 +20457,13 @@
               }
             ],
             "title": "Updated By Email"
+          },
+          "use_period": {
+            "default": "",
+            "description": "when and how often it is used",
+            "maxLength": 2000,
+            "title": "Use Period",
+            "type": "string"
           }
         },
         "required": [
@@ -19816,6 +20474,10 @@
           "data_categories",
           "end_user_facing",
           "review_date",
+          "affected_persons",
+          "use_period",
+          "complaints",
+          "legal_basis",
           "owner_email",
           "owner_member",
           "updated_by_email",
@@ -26980,6 +27642,14 @@
               "$ref": "#/components/schemas/HistoryEntry"
             },
             "title": "History",
+            "type": "array"
+          },
+          "incidents": {
+            "description": "its AI incidents, newest first",
+            "items": {
+              "$ref": "#/components/schemas/IncidentBrief"
+            },
+            "title": "Incidents",
             "type": "array"
           },
           "models": {
@@ -41139,6 +41809,92 @@
         ]
       }
     },
+    "/v1/deployments/{dep_id}/scores/backfill": {
+      "post": {
+        "description": "Score the deployment's past runs with its online evaluators (one added later, or runs a full backlog left\nout): the runs are queued, and workers score them like new ones. Asking again queues only what is neither\nscored nor waiting.",
+        "operationId": "backfill_scores_v1_deployments__dep_id__scores_backfill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackfillIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackfillOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Backfill Scores",
+        "tags": [
+          "online evaluation"
+        ]
+      }
+    },
     "/v1/deployments/{dep_id}/share": {
       "get": {
         "description": "The deployment's share link and chat page settings (sharing starts switched off). Reading them creates\nnothing: the link is made when the settings are first saved.",
@@ -41537,7 +42293,7 @@
     },
     "/v1/deployments/{dep_id}/system-record/export": {
       "get": {
-        "description": "The record as a document to hand an auditor or file in your AI inventory: Markdown, or an HTML page that\nprints as a PDF. Each download is in the audit log (`export_system_record`).",
+        "description": "The record as a document to hand an auditor or file in your AI inventory: Markdown, or an HTML page that\nprints as a PDF. `document` picks a fundamental rights impact assessment (fria) or a data protection impact\nassessment (dpia) instead, drafted from the record: what only people can say is marked \"To complete\". Each\ndownload is in the audit log (`export_system_record`).",
         "operationId": "export_system_record_v1_deployments__dep_id__system_record_export_get",
         "parameters": [
           {
@@ -41562,6 +42318,23 @@
                 "html"
               ],
               "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "record; or an assessment drafted from it: fria (AI Act Art. 27), dpia (GDPR Art. 35)",
+            "in": "query",
+            "name": "document",
+            "required": false,
+            "schema": {
+              "default": "record",
+              "description": "record; or an assessment drafted from it: fria (AI Act Art. 27), dpia (GDPR Art. 35)",
+              "enum": [
+                "record",
+                "fria",
+                "dpia"
+              ],
+              "title": "Document",
               "type": "string"
             }
           },
@@ -50882,6 +51655,377 @@
         "summary": "Try Org Guard",
         "tags": [
           "organisation guards"
+        ]
+      }
+    },
+    "/v1/org/incidents": {
+      "get": {
+        "description": "The register, newest first; filtered by status or deployment.",
+        "operationId": "list_incidents_v1_org_incidents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "open",
+                    "closed",
+                    "dismissed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deployment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Deployment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Incidents",
+        "tags": [
+          "AI incidents"
+        ]
+      },
+      "post": {
+        "description": "Write an incident down (it is open at once).",
+        "operationId": "create_incident_v1_org_incidents_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Incident",
+        "tags": [
+          "AI incidents"
+        ]
+      }
+    },
+    "/v1/org/incidents/{incident_id}": {
+      "get": {
+        "operationId": "get_incident_v1_org_incidents__incident_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Incident",
+        "tags": [
+          "AI incidents"
+        ]
+      },
+      "patch": {
+        "description": "Open or dismiss a draft, close an incident (or open it again), and record what was found and done. A serious\nincident is closed only once it was reported (`reported_at`).",
+        "operationId": "update_incident_v1_org_incidents__incident_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Incident",
+        "tags": [
+          "AI incidents"
         ]
       }
     },

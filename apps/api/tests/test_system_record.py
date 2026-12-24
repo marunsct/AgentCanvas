@@ -125,6 +125,7 @@ async def test_a_high_risk_system_without_evidence_or_approval_gets_notes_not_er
         "Marked high risk, but there is no evaluation evidence",
         "Marked high risk, but no step asks a person",
         "Marked high risk without an owner",
+        "Marked high risk",  # say who it affects and how they complain, for the FRIA (AIQ-11)
         f"Its review date ({(today_utc() - timedelta(days=1)).isoformat()}) has passed",
     ]
     # an online evaluator scoring its runs is evidence
@@ -329,7 +330,7 @@ async def test_publishing_shows_the_records_notes_and_goes_ahead(api_client):
     r = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert r.status_code == 200, r.text
     [check] = [c for c in r.json()["checklist"] if c["name"] == "system record"]
-    assert check["ok"] and check["detail"] == "3 note(s); publishing goes ahead"
+    assert check["ok"] and check["detail"] == "4 note(s); publishing goes ahead"  # the FRIA one too (AIQ-11)
     assert any("no evaluation evidence" in i for i in check["items"])
     history = (await api_client.get(f"/v1/deployments/{dep}/system-record")).json()["history"]
     assert [(h["action"], h["version"]) for h in history] == [

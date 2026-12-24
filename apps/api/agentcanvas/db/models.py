@@ -1438,6 +1438,42 @@ class EvalAlert(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
+class OnlineJob(Base):
+    """A finished deployment run waiting to be scored by online evaluators (AIQ-08a, services/online.py): written
+    when the run finishes (or by a backfill), scored by a worker that claims it with a lease, so a restart loses
+    none. Holds no run content: the worker reads the run's own row. Deleted with its run."""
+
+    __tablename__ = "online_job"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','delivered','failed')", name="online_job_status"),
+        CheckConstraint("source IN ('run','backfill')", name="online_job_source"),
+        # the workers read only jobs still to score
+        Index(
+            "online_job_due_idx",
+            "next_at",
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index("online_job_run_idx", "run_id"),  # deleting a run (cascade), a backfill's check
+        Index("online_job_deployment_idx", "deployment_id"),  # deleting a deployment (cascade)
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # ojb_<ulid>
+    run_id: Mapped[str] = mapped_column(ForeignKey("run.id", ondelete="CASCADE"))
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
+    # the online evaluators that sampled the run when it was queued (one removed meanwhile is skipped)
+    online_ids: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    # started with its own input (not a resume or a hand-over): its input is its own, not its conversation's first
+    fresh: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    source: Mapped[str] = mapped_column(Text, server_default=text("'run'"), default="run")
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"), default="pending")
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"), default=0)
+    next_at: Mapped[datetime] = _now()  # not before: the next attempt (or the end of the current one's lease)
+    last_status: Mapped[int | None] = mapped_column(Integer)  # unused (the outbox's HTTP status column)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    delivered_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = _now()
+
+
 class CostAlert(Base):
     """A workflow's spending reached a share of its day or month budget (S26): raised once per period and share."""
 
@@ -1951,6 +1987,48 @@ class GuardEvent(Base):
     categories: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _now()
+
+
+class AiIncident(Base):
+    """One entry of the organisation's AI incident register (AIQ-11, services/incidents.py; the AI Act's serious
+    incidents, Art. 73): written by a person, or drafted by the server for a high-risk system when it was rolled
+    back, an online evaluator's alert opened or its guards blocked far more than usual. A draft waits for someone to
+    open or dismiss it. Never deleted with its deployment: the register outlives what it is about."""
+
+    __tablename__ = "ai_incident"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','open','closed','dismissed')", name="ai_incident_status"),
+        CheckConstraint("severity IN ('low','medium','high','critical')", name="ai_incident_severity"),
+        CheckConstraint("source IN ('manual','rollback','eval_alert','guard_spike')", name="ai_incident_source"),
+        Index("ai_incident_org_idx", "org_id", "id"),
+        Index("ai_incident_deployment_idx", "deployment_id"),  # deleting a deployment (SET NULL)
+        # one draft per thing that caused it (an alert, a rollback, an hour's guard spike), however many servers see it
+        UniqueConstraint("org_id", "source_ref", name="ai_incident_once"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # inc_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("deployment.id", ondelete="SET NULL"))
+    workflow_id: Mapped[str | None] = mapped_column(Text)  # kept as text: the register outlives the workflow
+    environment: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    severity: Mapped[str] = mapped_column(Text, server_default=text("'medium'"), default="medium")
+    # a serious incident in the AI Act's sense (harm to health, rights, property or critical infrastructure): it is
+    # reported to the market surveillance authority, within 15 days of becoming aware of it
+    serious: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'draft'"), default="draft")
+    source: Mapped[str] = mapped_column(Text, server_default=text("'manual'"), default="manual")
+    source_ref: Mapped[str | None] = mapped_column(Text)  # what drafted it (an alert id, a release id, …)
+    root_cause: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    actions: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")  # what was done about it
+    authority_ref: Mapped[str | None] = mapped_column(Text)  # the authority's reference once reported
+    occurred_at: Mapped[datetime] = _now()
+    reported_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_by: Mapped[str | None] = mapped_column(Text)  # None: drafted by the server
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
 
 
 class EventLog(Base):

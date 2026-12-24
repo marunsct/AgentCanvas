@@ -47,6 +47,14 @@ groups:
         annotations:
           summary: "Online evaluator {{ $labels.evaluator }} drifted ({{ $labels.kind }}) on deployment {{ $labels.deployment }}"
           runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasOnlineScoringBehind
+        # finished runs wait to be scored by online evaluators (AIQ-08a): no worker runs, or judges are too slow
+        expr: max(agentcanvas_online_scoring_oldest_seconds) > 1800
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: Deployment runs have waited over 30 minutes to be scored by online evaluators (see the backlog gauge)
+          runbook: docs/user-guide/operations.md#runbooks
       - alert: AgentCanvasCostAlert
         # a workflow's spending reached a share of its day or month budget (S26); the app lists the alert too
         expr: sum by (period) (increase(agentcanvas_cost_alerts_total[15m])) > 0

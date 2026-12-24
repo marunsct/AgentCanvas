@@ -87,6 +87,7 @@ SECURITY_ACTIONS = frozenset({
     "set_gate", "delete_gate",  # release gates
     "apply_manifest", "import_project",  # projects as code: can change triggers, gates, variables and policies at once
     "promote", "rollback", "approve_release", "reject_release",  # what runs in an environment, and who approved it
+    "create_incident", "update_incident",  # the AI incident register: what went wrong, and what was reported (AIQ-11)
     "set_rule", "delete_rule",  # who must approve a release to an environment
     "create_webhook", "update_webhook", "delete_webhook",  # where the organisation's events are sent
     "put_notify_rules",  # where a workflow's results and failures are sent

@@ -19,6 +19,7 @@ function made(fields: Partial<SystemRecordOut["record"]> = {}, notes: string[] =
     version: { semver: "1.2.0" }, models: [{ model: "anthropic:claude-sonnet-5-5" }], subprocessors: [{ name: "Anthropic" }],
     tools: [], approvals: [], ungated: ["send_email"],
     evaluation: { release_gate: null, experiment: null, red_team: null, online: [], test_cases: 0 }, history: [], notes,
+    incidents: [], data_handling: { minimum_days: 0 },
   } as unknown as SystemRecordOut; // only what the section reads
 }
 
@@ -77,10 +78,12 @@ it("saves what a builder fills in, and asks why before a risk class is saved", a
   fireEvent.change(screen.getByLabelText("Other (separate with commas)"), { target: { value: "CVs, personal data" } });
   fireEvent.change(screen.getByLabelText("Its end users"), { target: { value: "false" } });
   fireEvent.change(screen.getByLabelText("Next review"), { target: { value: "2027-05-01" } });
+  fireEvent.change(screen.getByLabelText("Who its outputs affect"), { target: { value: " job applicants " } });
   await act(async () => { fireEvent.click(save); });
   expect(puts).toEqual([{
     purpose: "Screens job applications", owner_id: "usr_ada", risk_class: "high", risk_rationale: "decides about people's work",
     data_categories: ["personal data", "CVs"], end_user_facing: false, review_date: "2027-05-01",
+    affected_persons: "job applicants", use_period: "", complaints: "", legal_basis: "",
   }]);
   await waitFor(() => expect(screen.getByTestId("record-notes").textContent).toContain("Marked high risk"));
   expect(screen.getByRole("status").textContent).toBe("Saved.");
@@ -97,4 +100,21 @@ it("lets anyone download the record and only builders change it", async () => {
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Download (Markdown)" })); });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Download (HTML, prints as PDF)" })); });
   expect(downloads).toEqual(["/deployments/d1/system-record/export?format=markdown", "/deployments/d1/system-record/export?format=html"]);
+});
+
+it("drafts the impact assessments and says what a high-risk system gets (AIQ-11)", async () => {
+  record = {
+    ...made({ risk_class: "high", risk_rationale: "screens applicants" }),
+    incidents: [{ id: "inc1", status: "draft" }, { id: "inc2", status: "closed" }],
+    data_handling: { minimum_days: 183 },
+  } as unknown as SystemRecordOut;
+  show();
+  expect((await screen.findByTestId("record-high-risk")).textContent).toBe(
+    "Its conversations are kept at least 183 days. 2 AI incidents, 1 waiting or open (Settings › AI incidents).",
+  );
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Draft FRIA" })); });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Draft DPIA" })); });
+  expect(downloads).toEqual([
+    "/deployments/d1/system-record/export?format=html&document=fria", "/deployments/d1/system-record/export?format=html&document=dpia",
+  ]);
 });

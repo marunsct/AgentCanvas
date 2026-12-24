@@ -152,10 +152,14 @@ Each deployment keeps an **AI-system record**: the page an auditor, a risk owner
 | Data categories | The kinds of data it handles, e.g. personal data, health data, financial data |
 | End-user facing | Whether its end users are the public (customers, visitors) or only your own staff; for staff only, the share link's AI notice defaults to wording for colleagues (it is still shown) |
 | Review date | When the record is next reviewed |
+| Who its outputs affect, when and how often it is used, how people question a result, legal basis for personal data | What the [impact assessments](ai-act.md#impact-assessments-fria-and-dpia) (FRIA, DPIA) ask besides |
 
 In the Publish panel, open **System record** under a deployment: builders fill in the fields and press **Save
 record**; everyone sees its notes and a line summing up the evidence, and can **Download** it as Markdown or as an
-HTML page (open it in a browser and print it to get a PDF).
+HTML page (open it in a browser and print it to get a PDF), or draft a fundamental rights impact assessment (**Draft
+FRIA**) or a data protection impact assessment (**Draft DPIA**) from it. A deployment marked high risk also keeps its
+conversations at least 183 days and gets an AI incident register entry when something goes wrong: see
+[High-risk AI systems and the AI Act](ai-act.md).
 
 Everything else is read from what the server keeps, at the moment you open the record, so it never falls out of
 date: the published version and what changed since the version before it; the models and their providers, and every
@@ -163,8 +167,8 @@ other service its runs send data to (app connectors, web APIs, remote agents, ju
 tools, with the fingerprints of the app connector tools pinned at publish; its guardrails (safety steps, agent
 add-ons, the budget) and the organisation's policies for its environment; where a person approves, and which steps
 act outside without anyone approving; evaluation evidence (the release gate, the latest experiment and red-team run,
-online evaluators' scores over 30 days); who published it, unpublished it and changed its record; and its retention
-and data handling.
+online evaluators' scores over 30 days); who published it, unpublished it and changed its record; its AI incidents;
+and its retention and data handling.
 
 The record also lists **notes**: reminders, never errors, of what an auditor would ask about. A deployment marked
 high risk with no evaluation evidence, with no step that asks a person, or without an owner gets one; so does an
@@ -174,7 +178,7 @@ owner who left the organisation and a review date that passed. Publishing lists 
 | Request | Does |
 |---|---|
 | `GET /v1/deployments/{id}/system-record` | The whole record as JSON (viewers and above) |
-| `GET /v1/deployments/{id}/system-record/export?format=markdown` (or `html`) | The record as a document to hand an auditor or file in your AI inventory: Markdown, or an HTML page that prints as a PDF. Each download is in the audit log (`export_system_record`) |
+| `GET /v1/deployments/{id}/system-record/export?format=markdown` (or `html`) | The record as a document to hand an auditor or file in your AI inventory: Markdown, or an HTML page that prints as a PDF; `document=fria` or `document=dpia` drafts an impact assessment from it instead. Each download is in the audit log (`export_system_record`) |
 | `PUT /v1/deployments/{id}/system-record` with `{"purpose": "…", "owner_id": "usr_…", "risk_class": "high", "risk_rationale": "…", "data_categories": ["personal data"], "end_user_facing": true, "review_date": "2027-05-01"}` | Replace the fields people write (builders and above); a field left out is cleared. Refused when the owner is not a member or a risk class has no rationale |
 
 Changing the record is in the audit log (`update_system_record`, with the risk class, owner and review date) and is

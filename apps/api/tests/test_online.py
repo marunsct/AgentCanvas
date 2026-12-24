@@ -26,7 +26,7 @@ async def call(app, api, dep: str, key: str, who: str = "Ada", **metadata: str) 
     body = {"input": {"who": who}, "metadata": metadata}
     r = await api.post(f"/v1/deployments/{dep}/runs/wait", json=body, headers=bearer(key))
     assert r.status_code == 200, r.text
-    await app.state.online.drain()
+    await app.state.online.work()  # the workers' round: score what the run queued
     return r.json()
 
 
@@ -217,14 +217,61 @@ def test_sampling_filters_and_costs(monkeypatch):
     # the hourly and daily buckets: test_efficiency.py, through the endpoint (the database groups them)
 
 
-async def test_scoring_waits_in_a_bounded_queue_and_routing_never_waits_for_it(app, api_client, monkeypatch):
-    """Every finished deployment run used to queue a task holding the whole run behind 4 judge slots, before it
-    was known whether anything scored it; annotation routing waited in the same queue, and the queue had no bound."""
+# ------------------------------------------------------------------------------- the durable queue (AIQ-08a) ----
+async def _jobs(app) -> list:
+    from sqlalchemy import select
+
+    from agentcanvas.db.models import OnlineJob
+
+    async with app.state.db.sessionmaker() as s:
+        return list((await s.scalars(select(OnlineJob).order_by(OnlineJob.created_at, OnlineJob.id))).all())
+
+
+async def _scores(app, dep: str) -> list:
+    from sqlalchemy import select
+
+    from agentcanvas.db.models import RunScore
+
+    async with app.state.db.sessionmaker() as s:
+        return list((await s.scalars(select(RunScore).where(RunScore.deployment_id == dep))).all())
+
+
+async def watch(api, dep: str, ev: dict) -> dict:
+    r = await api.post(f"/v1/deployments/{dep}/online-evaluators", json={"evaluator_id": ev["id"]})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _run(api, dep: str, key: str, who: str) -> dict:
+    r = await api.post(f"/v1/deployments/{dep}/runs/wait", json={"input": {"who": who}}, headers=bearer(key))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_a_sampled_run_is_queued_before_its_caller_hears_it_ended(app, api_client):
+    """Scoring was an in-memory task: a restart between the answer and the judge lost the score."""
+    _, dep, key, ev = await deployed(api_client)
+    oev = (await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json={"evaluator_id": ev["id"]})).json()
+    run = await _run(api_client, dep, key, "Ada")
+    [job] = await _jobs(app)  # written by the finish hook, before runs/wait answered
+    assert (job.run_id, job.status, job.online_ids, job.fresh, job.source) == (
+        run["run_id"], "pending", [oev["id"]], True, "run",
+    )  # fmt: skip
+    assert await _scores(app, dep) == []
+    assert await app.state.online.work() == [job.id]
+    [score] = await _scores(app, dep)
+    assert (score.run_id, score.score, score.source) == (run["run_id"], 1.0, "online")
+    [job] = await _jobs(app)
+    assert job.status == "delivered" and job.attempts == 1
+
+
+async def test_a_restart_mid_queue_loses_nothing(app, api_client, monkeypatch):
+    """A server stopped while judges were scoring: its jobs go back to the queue at once, another server scores
+    every one of them, once."""
     import asyncio
 
-    from test_annotation import queue
-
     from agentcanvas.services import online as scoring
+    from agentcanvas.services.online import OnlineScorer
 
     release, judged = asyncio.Event(), scoring.score
 
@@ -232,45 +279,93 @@ async def test_scoring_waits_in_a_bounded_queue_and_routing_never_waits_for_it(a
         await release.wait()
         return await judged(*args, **kwargs)
 
-    monkeypatch.setattr(scoring, "score", slow_judge)
-    monkeypatch.setattr(scoring, "MAX_PENDING", scoring.CONCURRENCY + 1)
-    scorer = app.state.online
-
-    async def until(ok, what: str) -> None:
-        for _ in range(500):
-            if ok():
-                return
-            await asyncio.sleep(0.01)
-        raise AssertionError(f"timed out waiting for {what}")
-
     _, dep, key, ev = await deployed(api_client)
-    assert (
-        await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json={"evaluator_id": ev["id"]})
-    ).is_success
-    dropped = observability.ONLINE_SCORING_DROPPED._value.get()
-    for who in ("Ada", "Bob", "Cy", "Di", "Ed", "Fa", "Gu"):
-        r = await api_client.post(f"/v1/deployments/{dep}/runs/wait", json={"input": {"who": who}}, headers=bearer(key))
-        assert r.status_code == 200, r.text
-    await until(lambda: observability.ONLINE_SCORING_DROPPED._value.get() - dropped == 2, "2 runs left unscored")
-    assert scorer.pending == scoring.CONCURRENCY + 1  # 4 being judged, 1 waiting: no more are kept
-
-    # another deployment, with no online evaluator: its failed run reaches its queue while the judges are stuck
-    other, dep_b, key_b, _ = await deployed(api_client)
-    aq = await queue(api_client, other, rules={"failed": True})
-    r = await api_client.post(
-        f"/v1/deployments/{dep_b}/runs/wait", json={"input": {"who": "Hu"}}, headers=bearer(key_b)
-    )
-    failed = app.state.runner.handles[r.json()["run_id"]]
-    await scorer.on_run_finished(failed, "error", "boom", [])
-    items = f"/v1/annotation-queues/{aq['id']}/items"
-    for _ in range(200):
-        if (await api_client.get(items)).json():
+    await watch(api_client, dep, ev)
+    runs = [await _run(api_client, dep, key, who) for who in ("Ada", "Bob", "Cy")]
+    await app.state.online.drain()
+    monkeypatch.setattr(scoring, "score", slow_judge)
+    first = OnlineScorer(app.state.db, app.state.runner)
+    first.queue.start()
+    for _ in range(500):
+        if len(first.queue.held) == 3:
             break
         await asyncio.sleep(0.01)
-    assert [i["reason"] for i in (await api_client.get(items)).json()] == ["failed"]
-    assert scorer.pending == scoring.CONCURRENCY + 1  # nothing to score for it: it never joined the queue
+    assert len(first.queue.held) == 3  # all three being judged on the first server
+    await first.queue.stop()  # the server stops
+    jobs = await _jobs(app)
+    assert [(j.status, j.attempts) for j in jobs] == [("pending", 0)] * 3  # handed back, the attempt not spent
+    assert await _scores(app, dep) == []
 
     release.set()
-    await scorer.drain()
-    assert scorer.pending == 0
-    assert len((await api_client.get(f"/v1/deployments/{dep}/scored-runs")).json()) == 5
+    second = OnlineScorer(app.state.db, app.state.runner)  # another server (or the same one, restarted)
+    assert len(await second.work()) == 3
+    assert sorted(s.run_id for s in await _scores(app, dep)) == sorted(r["run_id"] for r in runs)
+    assert {j.status for j in await _jobs(app)} == {"delivered"}
+
+
+async def test_a_server_that_dies_leaves_its_jobs_to_another_once_the_lease_ends(app, api_client):
+    """No hand-back from a server that crashed: its lease keeps others off the job until it ends, then another
+    scores it; the first one's late result is thrown away, so the run is scored once."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from agentcanvas.db.models import OnlineJob
+    from agentcanvas.services.online import OnlineScorer
+
+    _, dep, key, ev = await deployed(api_client)
+    await watch(api_client, dep, ev)
+    await _run(api_client, dep, key, "Ada")
+    await app.state.online.drain()
+    [job] = await _jobs(app)
+    crashed = OnlineScorer(app.state.db, app.state.runner)
+    assert await crashed.queue.claim(job.id, 0)  # claimed, then the server died before scoring
+    other = OnlineScorer(app.state.db, app.state.runner)
+    assert await other.work() == []  # leased
+    async with app.state.db.sessionmaker() as s:  # the lease runs out
+        await s.execute(update(OnlineJob).values(next_at=datetime.now(UTC) - timedelta(seconds=1)))
+        await s.commit()
+    assert await other.work() == [job.id]
+    await crashed.score_job(job.id, 1)  # the first server's attempt finishes after all
+    assert len(await _scores(app, dep)) == 1
+
+
+async def test_a_full_backlog_drops_runs_and_says_so(app, api_client, monkeypatch):
+    from agentcanvas.services import online as scoring
+
+    monkeypatch.setattr(scoring, "MAX_PENDING", 1)
+    _, dep, key, ev = await deployed(api_client)
+    await watch(api_client, dep, ev)
+    dropped = observability.ONLINE_SCORING_DROPPED._value.get()
+    for who in ("Ada", "Bob"):
+        await _run(api_client, dep, key, who)
+    assert len(await _jobs(app)) == 1
+    assert observability.ONLINE_SCORING_DROPPED._value.get() - dropped == 1
+    await app.state.online.report()
+    assert observability.ONLINE_SCORING_BACKLOG._value.get() == 1
+    assert observability.ONLINE_SCORING_OLDEST._value.get() >= 0
+    await app.state.online.work()
+    await app.state.online.report()
+    assert observability.ONLINE_SCORING_BACKLOG._value.get() == 0
+    assert observability.ONLINE_SCORING_OLDEST._value.get() == 0
+
+
+async def test_backfill_scores_past_runs_once(app, api_client):
+    _, dep, key, ev = await deployed(api_client)
+    runs = [await _run(api_client, dep, key, who) for who in ("Ada", "Bob")]
+    assert await _jobs(app) == []  # nothing scored them when they ran
+    oev = (await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json={"evaluator_id": ev["id"]})).json()
+    url = f"/v1/deployments/{dep}/scores/backfill"
+    r = await api_client.post(url, json={"days": 1})
+    assert r.status_code == 202, r.text
+    assert r.json() == {"queued": 2, "already": 0, "unmatched": 0, "dropped": 0, "backlog": 2}
+    assert (await api_client.post(url, json={})).json()["queued"] == 0  # waiting already: not queued twice
+    assert {j.source for j in await _jobs(app)} == {"backfill"}
+    assert len(await app.state.online.work()) == 2
+    assert sorted(s.run_id for s in await _scores(app, dep)) == sorted(r["run_id"] for r in runs)
+    again = (await api_client.post(url, json={"online_evaluator_ids": [oev["id"]]})).json()
+    assert (again["queued"], again["already"]) == (0, 2)  # scored already
+    assert (await api_client.post(url, json={"online_evaluator_ids": ["oev_nope"]})).status_code == 404
+    unmatched = await api_client.patch(f"/v1/online-evaluators/{oev['id']}", json={"filter": {"status": ["error"]}})
+    assert unmatched.status_code == 200
+    assert (await api_client.post(url, json={})).json()["unmatched"] == 2
