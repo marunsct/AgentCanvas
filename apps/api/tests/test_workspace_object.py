@@ -221,3 +221,11 @@ async def test_a_volume_keeps_workspaces_as_before(app, api_client):
     assert remote.current() is None
     await api_client.put(f"{P}/files/scripts/v.py", json={"content": "V = 1\n"})
     assert await head_in_db(app) is None
+
+
+@pytest.mark.parametrize("project_id", ["..", ".", "", "../other", "a/../b", "a/b", "/etc"])
+def test_a_workspace_is_a_folder_directly_inside_the_workspaces_folder(tmp_path, project_id):
+    sync = WorkspaceSync(None, blob.FsBlobStore(tmp_path / "blobs"), tmp_path / "ws")
+    assert sync.root("prj_1") == (tmp_path / "ws" / "prj_1").resolve()
+    with pytest.raises(ValueError, match="invalid project id"):
+        sync.root(project_id)
