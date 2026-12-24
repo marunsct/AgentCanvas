@@ -56,11 +56,12 @@ def configure_logging(json: bool = False, level: int = logging.INFO) -> None:
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
     ]
-    processors = shared[:]
-    if json:  # JSON lines carry the traceback as text (the console renderer formats it itself)
-        processors.append(structlog.processors.format_exc_info)
-    processors.append(hide_secret_values)
-    processors.append(structlog.processors.JSONRenderer() if json else structlog.dev.ConsoleRenderer())
+    # Tracebacks are plain text in both forms, made before the secrets are masked. The console renderer's own (rich)
+    # prints every frame's local variables: they can hold keys and people's data, and formatting them blocked the
+    # event loop for minutes when a large object was among them.
+    processors = [*shared, structlog.processors.format_exc_info, hide_secret_values]
+    console = structlog.dev.ConsoleRenderer(exception_formatter=structlog.dev.plain_traceback)
+    processors.append(structlog.processors.JSONRenderer() if json else console)
     structlog.configure(
         processors=processors,
         wrapper_class=structlog.make_filtering_bound_logger(level),

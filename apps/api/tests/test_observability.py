@@ -158,6 +158,35 @@ async def test_a_crash_is_counted_logged_with_its_request_id_and_masked(app, api
     assert "RuntimeError" in crashed[0]["exception"] and "sk-crash-secret-value" not in crashed[0]["exception"]
 
 
+def test_a_readable_traceback_shows_no_local_values_and_masks_secrets(capsys, monkeypatch):
+    """The console renderer's own traceback (rich) printed every frame's local variables: keys and people's data on
+    the terminal, and minutes of formatting on the event loop when one was a large object."""
+    from agentcanvas.log import configure_logging, get_logger
+    from agentcanvas.services import projects
+
+    monkeypatch.setattr(projects, "CURRENT", type("R", (), {"secrets": {"p": {"API_KEY": "sk-console-secret"}}})())
+    formatted = []
+
+    class Local:
+        def __repr__(self) -> str:
+            formatted.append(1)
+            return "a-local-value"
+
+    def fails() -> None:
+        password, large = "local-" + "password", Local()  # noqa: F841 - what a frame may hold
+        raise RuntimeError("refused sk-console-secret")
+
+    configure_logging(json=False)
+    try:
+        fails()
+    except RuntimeError:
+        get_logger("test_console").exception("it.failed", step="x")
+    out = capsys.readouterr().out
+    assert "it.failed" in out and "Traceback (most recent call last)" in out and "in fails" in out
+    assert "RuntimeError: refused ***" in out and "sk-console-secret" not in out
+    assert "local-password" not in out and "a-local-value" not in out and not formatted
+
+
 def test_library_and_server_logs_are_json_lines_too(capsys, monkeypatch):
     """With JSON logs on (the images), only the app's own lines were JSON: uvicorn's access and error lines and every
     library's warnings went out as plain text, without the request id, and a traceback there kept secrets in clear."""
