@@ -58,6 +58,9 @@ def test_the_built_in_matrix_of_well_known_routes():
         ("PUT", "/v1/org/members"): "admin",
         ("GET", "/v1/org/audit"): "admin",
         ("POST", "/v1/org/runs/stop"): "admin",
+        ("GET", "/v1/org/guards"): "viewer",
+        ("GET", "/v1/org/guards/events"): "admin",  # which runs a guard stopped: audit material (AIQ-02b)
+        ("PUT", "/v1/org/guards/{guard_id}"): "admin",
         ("GET", "/v1/me"): "user",
         ("POST", "/v1/me/tokens"): "user",
         ("GET", "/v1/apps"): "user",
@@ -135,3 +138,12 @@ async def test_the_user_role_reaches_only_its_own_account_and_apps(app, api_clie
     assert (await api_client.get("/v1/projects")).status_code == 403
     assert (await api_client.get(f"/v1/workflows/{wf['id']}")).status_code == 403
     assert (await api_client.post("/v1/me/tokens", json={"name": "t", "role": "user"})).status_code == 201
+
+
+def test_guard_events_need_the_audit_permission_and_guard_changes_the_policy_one():
+    """An auditor reads which runs the organisation's guards stopped; whoever manages policies manages the guards."""
+    assert permissions.required("GET", "/v1/org/guards/events") == "audit.read"
+    assert permissions.required("POST", "/v1/org/guards") == "policies.manage"
+    assert permissions.required("DELETE", "/v1/org/guards/{guard_id}") == "policies.manage"
+    assert permissions.required("GET", "/v1/org/guards") == "workspace.read"
+    assert "audit.read" in permissions.builtin("admin") and "audit.read" not in permissions.builtin("builder")

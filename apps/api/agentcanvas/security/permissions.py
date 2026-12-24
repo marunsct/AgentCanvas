@@ -212,6 +212,7 @@ def separated(perms: frozenset[str], base: str, separate_publish: bool) -> froze
 # areas whose every request (reads too) needs one permission, by path prefix (without /v1); the first match counts
 _AREAS: tuple[tuple[str, str], ...] = (
     ("/org/audit", "audit.read"),
+    ("/org/guards/events", "audit.read"),  # which runs a guard blocked or changed (no text): audit material
     ("/org/spending", "spending.read"),
     ("/org/tokens", "tokens.manage"),
     ("/org/scim", "tokens.manage"),
@@ -232,6 +233,7 @@ _ORG_WRITES: tuple[tuple[str, str], ...] = (
     ("/org/runs/holds", "policies.manage"),
     ("/org/runs/stop", "runs.stop"),
     ("/org/environments/", "policies.manage"),
+    ("/org/guards", "policies.manage"),  # the organisation's guards: rules every run gets, like its policies
 )
 # requests that need something other than their area's permission
 ROUTES: dict[tuple[str, str], str | None] = {
