@@ -11,13 +11,33 @@
     {"id": "days", "kind": "choice", "label": "On which days?", "default": "1-5",
      "options": [{"value": "1-5", "label": "Monday to Friday"}, {"value": "*", "label": "Every day"}]},
     {"id": "timezone", "kind": "timezone", "label": "In which time zone?", "default": "UTC"},
-    {"id": "post_to", "kind": "connection", "label": "Post it to", "connection_kinds": ["slack_webhook", "slack_bot", "teams_webhook", "webhook"],
+    {"id": "where", "kind": "choice", "label": "Where should it be posted?", "default": "connection",
+     "options": [
+       {"value": "slack", "label": "A Slack channel", "connector": "slack", "help": "Through your organisation's Slack: pick the channel from a list."},
+       {"value": "teams", "label": "A Microsoft Teams channel", "connector": "microsoft_teams", "help": "Through your organisation's Teams: pick the channel from a list."},
+       {"value": "connection", "label": "A webhook or bot we set up ourselves", "help": "One of the project's connections: a Slack or Teams webhook, a bot, or any web address."}
+     ]},
+    {"id": "slack_channel", "kind": "item", "label": "Which Slack channel?", "connector": "slack", "owner": "post_message", "field": "channel", "when": {"where": "slack"}},
+    {"id": "teams_channel", "kind": "item", "label": "Which Teams channel?", "connector": "microsoft_teams", "owner": "post_message", "field": "channel_id", "when": {"where": "teams"}},
+    {"id": "post_to", "kind": "connection", "label": "Which connection?", "connection_kinds": ["slack_webhook", "slack_bot", "teams_webhook", "webhook"], "when": {"where": "connection"},
      "help": "A Slack or Teams channel, or a webhook. Add one here if it is not in the list."},
     {"id": "audience", "kind": "text", "label": "Who reads it?", "default": "the leadership team", "max_length": 100},
     {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false}
   ],
+  "edits": [
+    {"when": {"where": "slack"}, "nodes": [
+       {"id": "n_post", "type": "connector.action", "name": "post_report", "label": "Post the report to Slack",
+        "config": {"connector": "slack", "action": "post_message", "identity": "auto", "output": "posted",
+                   "arguments": {"channel": "{{ answers.slack_channel.channel }}", "text": "{{ state.report.headline }}\n\n{{ state.report.summary }}\n\nStatus: {{ state.report.status }}. Day: {{ state.report_day }}."}}}
+    ]},
+    {"when": {"where": "teams"}, "nodes": [
+       {"id": "n_post", "type": "connector.action", "name": "post_report", "label": "Post the report to Teams",
+        "config": {"connector": "microsoft_teams", "action": "post_message", "identity": "auto", "output": "posted",
+                   "arguments": {"team_id": "{{ answers.teams_channel.team_id }}", "channel_id": "{{ answers.teams_channel.channel_id }}", "text": "{{ state.report.headline }}\n\n{{ state.report.summary }}\n\nStatus: {{ state.report.status }}. Day: {{ state.report_day }}."}}}
+    ]}
+  ],
   "set": [
-    {"node": "n_post", "path": "config.connection", "value": "{{ answers.post_to }}"}
+    {"node": "n_post", "path": "config.connection", "value": "{{ answers.post_to }}", "when": {"where": "connection"}}
   ],
   "triggers": [
     {"kind": "cron", "config": {

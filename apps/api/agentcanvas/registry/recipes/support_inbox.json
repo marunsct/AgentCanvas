@@ -1,16 +1,19 @@
 {
   "key": "support_inbox",
   "title": "Answer a support inbox",
-  "outcome": "Each customer e-mail is checked, sorted and answered with a drafted reply. A person approves every reply before it is sent, and each one is logged in a table.",
+  "outcome": "Each customer message is checked, sorted and answered with a drafted reply. A person approves every reply before it is sent, and each one is logged in a table.",
   "icon": "mail",
   "order": 1,
   "name": "Support inbox",
   "template": "event_support_inbox",
   "skip_files": ["events/"],
   "questions": [
-    {"id": "source", "kind": "choice", "label": "Where does your support e-mail arrive?", "default": "imap",
+    {"id": "source", "kind": "choice", "label": "Where do your customers' messages arrive?", "default": "imap",
      "options": [
-       {"value": "imap", "label": "A mailbox we read", "help": "Gmail, Outlook or any mailbox with IMAP. New mail is left unread."},
+       {"value": "gmail", "label": "Gmail or Google Workspace", "connector": "gmail", "help": "Signs in with Google: no password to enter. Replies go out from the same mailbox."},
+       {"value": "outlook", "label": "Outlook or Microsoft 365", "connector": "outlook", "help": "Signs in with Microsoft: no password to enter. Replies go out from the same mailbox."},
+       {"value": "zendesk", "label": "Zendesk", "connector": "zendesk", "help": "Each new ticket. The approved reply goes to the customer on the ticket."},
+       {"value": "imap", "label": "Another mailbox we read", "help": "Any mailbox with IMAP and a password. New mail is left unread."},
        {"value": "mailgun", "label": "Mailgun forwards it"},
        {"value": "sendgrid", "label": "SendGrid forwards it"},
        {"value": "postmark", "label": "Postmark forwards it"}
@@ -18,17 +21,101 @@
     {"id": "mailbox", "kind": "connection", "label": "Which mailbox?", "connection_kinds": ["imap"], "when": {"source": "imap"},
      "help": "Add one here if it is not in the list: you need the mail server, the user name and a password."},
     {"id": "send_from", "kind": "connection", "label": "Send the approved replies from", "connection_kinds": ["smtp"], "required": false,
+     "when": {"source": ["imap", "mailgun", "sendgrid", "postmark"]},
      "help": "Leave it empty to send through this server's own mail server."},
     {"id": "sign_off", "kind": "text", "label": "Sign the replies as", "default": "The support team", "max_length": 80},
+    {"id": "reference", "kind": "choice", "label": "Must every message carry an order or case number?", "default": "no",
+     "options": [
+       {"value": "no", "label": "No, answer every message"},
+       {"value": "yes", "label": "Yes", "help": "When it is missing, a person is asked to look it up before a reply is drafted."}
+     ]},
+    {"id": "reference_example", "kind": "example", "label": "What does such a number look like?", "placeholder": "AB-123456", "max_length": 40,
+     "when": {"reference": "yes"}, "help": "One real example. Others with the same letters, signs and digits are recognised."},
     {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false,
      "help": "E-mail addresses, separated by commas."}
   ],
+  "edits": [
+    {"when": {"reference": "no"}, "drop": ["n_ask"], "drop_channels": ["details"]},
+    {"when": {"reference": "yes"},
+     "files": {"scripts/support_inbox_clean.py": ["\\b[A-Z]{2}-\\d{6}\\b", "{{ answers.reference_example.pattern }}"]},
+     "kit_text": {"AB-482913": "{{ answers.reference_example.text }}", "AB-310577": "{{ answers.reference_example.text }}",
+                  "AB-209114": "{{ answers.reference_example.text }}", "AB-118342": "{{ answers.reference_example.text }}"}},
+    {"when": {"source": ["gmail", "outlook"]}, "drop": ["e0"], "passes": ["n_new"],
+     "channels": [
+       {"name": "mail_id", "io": "in", "default": "", "description": "The id of a new e-mail in the mailbox: it is read first. Left empty: the e-mail is given as subject, email and sender"},
+       {"name": "mail", "type": {"type": "object"}, "io": "private", "description": "The e-mail as the mailbox gives it"},
+       {"name": "thread_id", "default": "", "description": "The conversation the reply goes into"}
+     ],
+     "nodes": [
+       {"id": "n_new", "type": "core.router", "name": "new_in_the_mailbox", "label": "New in the mailbox?",
+        "config": {"cases": [{"when": "has(state.mail_id) && state.mail_id != \"\"", "route": "read"}], "default": "given"}}
+     ],
+     "edges": [
+       {"id": "g0", "kind": "flow", "source": {"node": "START"}, "target": {"node": "n_new"}},
+       {"id": "g1", "kind": "flow", "source": {"node": "n_new", "port": "route:given"}, "target": {"node": "n_injection"}}
+     ]},
+    {"when": {"source": "gmail"},
+     "nodes": [
+       {"id": "n_fetch", "type": "connector.action", "name": "read_email", "label": "Read the e-mail in Gmail",
+        "policies": {"retry": {"max_attempts": 3}},
+        "config": {"connector": "gmail", "action": "read_email", "identity": "auto", "arguments": {"id": "{{ state.mail_id }}"}, "output": "mail"}},
+       {"id": "n_unpack", "type": "core.set", "name": "unpack_email", "label": "Take out its parts",
+        "config": {"values": {"subject": "{{ state.mail.subject }}", "email": "{{ state.mail.text }}", "sender": "{{ state.mail.from.split('<')[-1].rstrip('> ') }}",
+                              "message_id": "{{ state.mail.message_id }}", "thread_id": "{{ state.mail.thread_id }}"}}},
+       {"id": "n_send", "type": "connector.action", "name": "send_reply", "label": "Send the reply from Gmail",
+        "config": {"connector": "gmail", "action": "send_email", "identity": "auto", "output": "sent",
+                   "arguments": {"to": "{{ [state.sender] | tojson }}", "subject": "Re: {{ state.subject }}", "text": "{{ state.reply }}",
+                                 "thread_id": "{{ state.thread_id }}", "in_reply_to": "{{ state.message_id }}"}}}
+     ],
+     "edges": [
+       {"id": "g2", "kind": "flow", "source": {"node": "n_new", "port": "route:read"}, "target": {"node": "n_fetch"}},
+       {"id": "g3", "kind": "flow", "source": {"node": "n_fetch"}, "target": {"node": "n_unpack"}},
+       {"id": "g4", "kind": "flow", "source": {"node": "n_unpack"}, "target": {"node": "n_injection"}}
+     ]},
+    {"when": {"source": "outlook"}, "drop_channels": ["thread_id"],
+     "nodes": [
+       {"id": "n_fetch", "type": "connector.action", "name": "read_email", "label": "Read the e-mail in Outlook",
+        "policies": {"retry": {"max_attempts": 3}},
+        "config": {"connector": "outlook", "action": "read_email", "identity": "auto", "arguments": {"message_id": "{{ state.mail_id }}"}, "output": "mail"}},
+       {"id": "n_unpack", "type": "core.set", "name": "unpack_email", "label": "Take out its parts",
+        "config": {"values": {"subject": "{{ state.mail.subject }}", "email": "{{ state.mail.body.content }}", "sender": "{{ state.mail.from.emailAddress.address }}"}}},
+       {"id": "n_send", "type": "connector.action", "name": "send_reply", "label": "Send the reply from Outlook",
+        "config": {"connector": "outlook", "action": "reply", "identity": "auto", "output": "sent",
+                   "arguments": {"message_id": "{{ state.mail_id }}", "text": "{{ state.reply }}"}}}
+     ],
+     "edges": [
+       {"id": "g2", "kind": "flow", "source": {"node": "n_new", "port": "route:read"}, "target": {"node": "n_fetch"}},
+       {"id": "g3", "kind": "flow", "source": {"node": "n_fetch"}, "target": {"node": "n_unpack"}},
+       {"id": "g4", "kind": "flow", "source": {"node": "n_unpack"}, "target": {"node": "n_injection"}}
+     ]},
+    {"when": {"source": "zendesk"},
+     "channels": [{"name": "ticket_id", "io": "in", "default": "", "description": "The Zendesk ticket's number: the reply goes there"}],
+     "nodes": [
+       {"id": "n_send", "type": "connector.action", "name": "send_reply", "label": "Reply on the Zendesk ticket",
+        "config": {"connector": "zendesk", "action": "add_comment", "identity": "auto", "output": "sent",
+                   "arguments": {"ticket_id": "{{ state.ticket_id }}", "text": "{{ state.reply }}", "public": "true"}}}
+     ]}
+  ],
   "set": [
-    {"node": "n_send", "path": "config.connection", "value": "{{ answers.send_from }}"},
-    {"node": "n_send", "path": "config.from_name", "value": "{{ answers.sign_off }}"},
+    {"node": "n_check", "path": "config.cases", "value": [{"when": "state.suspicious == true", "route": "suspicious"}], "when": {"reference": "no"}},
+    {"node": "n_draft", "path": "config.prompt", "replace": ["Order number: {{ state.order_number or state.details or \"not given\" }}\n\n", "\n"], "when": {"reference": "no"}},
+    {"node": "n_ask", "path": "config.prompt", "replace": ["for example AB-123456", "for example {{ answers.reference_example.text }}"], "when": {"reference": "yes"}},
+    {"node": "n_send", "path": "config.connection", "value": "{{ answers.send_from }}", "when": {"source": ["imap", "mailgun", "sendgrid", "postmark"]}},
+    {"node": "n_send", "path": "config.from_name", "value": "{{ answers.sign_off }}", "when": {"source": ["imap", "mailgun", "sendgrid", "postmark"]}},
+    {"node": "n_log", "path": "config.values.sent", "value": "{{ 'sent' if state.approved else 'not sent' }}", "when": {"source": ["gmail", "outlook", "zendesk"]}},
     {"node": "n_draft", "path": "config.prompt", "replace": ["sign off as \"The support team\"", "sign off as \"{{ answers.sign_off }}\""]}
   ],
   "triggers": [
+    {"kind": "app", "when": {"source": "gmail"}, "config": {
+      "connector": "gmail", "trigger": "new_email", "input_mapping": {"mail_id": "{{ body.id }}"}
+    }},
+    {"kind": "app", "when": {"source": "outlook"}, "config": {
+      "connector": "outlook", "trigger": "new_email", "input_mapping": {"mail_id": "{{ body.id }}"}
+    }},
+    {"kind": "app", "when": {"source": "zendesk"}, "config": {
+      "connector": "zendesk", "trigger": "new_ticket",
+      "input_mapping": {"ticket_id": "{{ body.id }}", "subject": "{{ body.subject }}", "email": "{{ body.description }}"}
+    }},
     {"kind": "email", "config": {
       "source": "{{ answers.source }}",
       "connection_id": "{{ answers.mailbox.id }}",
@@ -37,8 +124,10 @@
   ],
   "alerts": {"to": "alert_to", "events": ["failure", "could_not_start"]},
   "tests": [
-    {"name": "the sample e-mail waits for approval", "expect": {"status": "interrupted"},
-     "input": {"subject": "Charged twice for order AB-482913", "email": "Hi,\n\nI was charged twice for order AB-482913 this morning. Please refund the second payment.\n\nThanks,\nJane", "sender": "jane.doe@example.com", "message_id": "<c4f1@mail.example.com>"}}
+    {"name": "the sample e-mail waits for approval", "expect": {"status": "interrupted"}, "when": {"reference": "yes"},
+     "input": {"subject": "Charged twice for order {{ answers.reference_example.text }}", "email": "Hi,\n\nI was charged twice for order {{ answers.reference_example.text }} this morning. Please refund the second payment.\n\nThanks,\nJane", "sender": "jane.doe@example.com", "message_id": "<c4f1@mail.example.com>"}},
+    {"name": "the sample e-mail waits for approval", "expect": {"status": "interrupted"}, "when": {"reference": "no"},
+     "input": {"subject": "Charged twice this month", "email": "Hi,\n\nI was charged twice this morning. Please refund the second payment.\n\nThanks,\nJane", "sender": "jane.doe@example.com", "message_id": "<c4f1@mail.example.com>"}}
   ],
   "notes": ["Replies wait in the Inbox until someone approves them: nothing is sent on its own."]
 }

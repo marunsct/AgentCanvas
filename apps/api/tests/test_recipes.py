@@ -23,8 +23,9 @@ MAILBOX = {"name": "Support mailbox", "kind": "imap", "config": {"host": "imap.e
 SMTP = {"name": "Support mail", "kind": "smtp", "config": {"host": "smtp.example.com", "port": 587,
         "username": "support", "from": "support@example.com"}, "secret": {"password": "pw"}}  # fmt: skip
 SLACK = {"name": "Team channel", "kind": "slack_webhook", "secret": {"url": "https://hooks.slack.com/services/T0/B0/x"}}
-KEYS = ["support_inbox", "docs_answers", "morning_report", "approve_requests", "form_submissions"]
-OUTSIDE_TEXT = ("email", "form", "webhook")  # triggers that take text from outside
+KEYS = ["support_inbox", "docs_answers", "morning_report", "approve_requests", "form_submissions", "folder_digest",
+        "ticket_drafts"]  # fmt: skip
+OUTSIDE_TEXT = ("email", "form", "webhook", "app")  # triggers that take text from outside
 
 
 @pytest.fixture
@@ -54,13 +55,27 @@ async def _answers(app, api, key: str) -> dict:
         return {"time": "07:30", "timezone": "Europe/Berlin", "post_to": conns["slack_webhook"]}
     if key == "approve_requests":
         return {"approvers": "boss@example.com", "send_from": conns["smtp"], "rules": "Up to 100 EUR is fine."}
+    if key == "folder_digest":
+        return {"folder": "1AbCdEf", "slack_channel": {"channel": "C1", "label": "general"}}
+    if key == "ticket_drafts":
+        return {"sign_off": "Acme support"}
     return {"results_to": "sales@example.com", "alert_to": "ops@example.com"}
+
+
+def _ways(r: recipes.Recipe) -> list[dict]:
+    """Every combination of a wizard's choices, the questions each leaves out not multiplied."""
+    out: list[dict] = [{}]
+    for q in r.questions:
+        if q.kind == "choice":
+            out = [{**way, q.id: o.value} if recipes._asked(q.when, way) else way for way in out for o in q.options]
+    return [dict(way) for way in {tuple(sorted(w.items())) for w in out}]
 
 
 def test_every_recipe_loads_and_asks_plain_questions():
     assert list(recipes.all_recipes()) == KEYS and recipes.validate_all() == []
     for r in recipes.all_recipes().values():
-        assert 3 <= len(r.questions) <= 6, r.key
+        for way in _ways(r):
+            assert 3 <= len([q for q in r.questions if recipes._asked(q.when, way)]) <= recipes.MAX_ASKED, (r.key, way)
         words = " ".join([r.title, r.outcome, *r.notes, *(f"{q.label} {q.help}" for q in r.questions)])
         for jargon in ("JSON", "Jinja", "{{", "state.", "state channel", "cron", "IR ", "regex"):
             assert jargon not in words, (r.key, jargon)
@@ -82,6 +97,56 @@ def test_a_recipe_takes_outside_text_only_behind_an_injection_check(key):
     first = [e["target"]["node"] for e in doc["edges"] if e["source"]["node"] == "START"]
     types = {n["id"]: n["type"] for n in doc["nodes"]}
     assert not outside or [types[n] for n in first] == ["guard.injection"], (key, first)
+
+
+def _filled(r: recipes.Recipe, way: dict) -> dict:
+    """Answers for every question asked when these choices are made, checked as the API checks them."""
+    connections = [{"id": f"acn_{k}", "name": k, "kind": k} for k in ("imap", "smtp", "webhook")]
+    project = recipes.Project(connections=connections, knowledge_bases=["handbook"])
+    given = dict(way)
+    for q in r.questions:
+        if q.kind == "connection":
+            given[q.id] = next(c["id"] for c in project.connections if c["kind"] in q.connection_kinds)
+        elif q.kind == "knowledge_base":
+            given[q.id] = "handbook"
+        elif q.kind == "item":
+            given[q.id] = {f: "19:a@thread.tacv2" if f == "channel_id" else "8b081ef6-4792-4def-b2c9-c363a1bf41d5"
+                           for f in recipes.item_fields(q)}  # fmt: skip
+        elif q.kind == "example":
+            given[q.id] = "AB-1234"
+    return recipes.check_answers(r, given, project)
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_every_combination_of_choices_makes_a_valid_workflow_that_checks_outside_text_first(key):
+    """Whatever is chosen: no errors, nothing an AI wrote goes out unread (W130), and what comes from outside passes
+    the injection check before a model reads it, also when the mailbox is read in the workflow itself."""
+    from agentcanvas.ir.models import Workflow
+    from agentcanvas.validation import validate
+
+    r = recipes.recipe(key)
+    for way in _ways(r):
+        answers = _filled(r, way)
+        doc = recipes.build(r, answers, list_templates_doc(r))
+        wf = Workflow.model_validate({"id": "wf_x", "name": "x", **doc})
+        bad = [d for d in validate(wf) if d.severity == "error" or d.code in ("W130", "W131", "W132")]
+        assert not bad, (way, bad)
+        kinds = {t.kind for t in r.triggers if recipes._asked(t.when, answers)}
+        if not kinds & set(OUTSIDE_TEXT) and r.share is None:
+            continue
+        types = {n.id: n.type for n in wf.nodes}
+        after: dict[str, list[str]] = {}
+        for e in wf.flow_edges():
+            after.setdefault(e.source.node, []).append(e.target.node)
+        seen: set[str] = set()
+        todo = list(after["START"])
+        while todo:
+            n = todo.pop()
+            if n in seen or types.get(n, "guard.injection") == "guard.injection":
+                continue
+            seen.add(n)
+            todo += after.get(n, [])
+        assert {types[n] for n in seen} <= {"core.router", "core.set", "connector.action"}, (way, seen)
 
 
 def list_templates_doc(r: recipes.Recipe) -> dict | None:

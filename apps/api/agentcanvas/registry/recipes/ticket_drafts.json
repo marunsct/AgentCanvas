@@ -1,0 +1,49 @@
+{
+  "key": "ticket_drafts",
+  "title": "Draft replies for support tickets",
+  "outcome": "Each new Zendesk ticket gets a drafted reply as an internal note. Only your agents see it: they send it, change it or ignore it.",
+  "icon": "headset",
+  "order": 7,
+  "name": "Ticket drafts",
+  "template": "ticket_draft_note",
+  "questions": [
+    {"id": "knowledge_base", "kind": "knowledge_base", "label": "Which documents may it answer from?", "required": false,
+     "help": "A knowledge base of this project, such as your help pages. Leave it empty to draft from the ticket alone."},
+    {"id": "sign_off", "kind": "text", "label": "Sign the drafts as", "default": "The support team", "max_length": 80},
+    {"id": "tone", "kind": "text", "label": "How should the replies sound?", "default": "warm and specific", "max_length": 120},
+    {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false}
+  ],
+  "apps": ["zendesk"],
+  "edits": [
+    {"when": {"knowledge_base": "*"}, "drop": ["e6"], "passes": ["n_search"],
+     "channels": [
+       {"name": "passages", "type": {"type": "array"}, "description": "What the documents say about it"},
+       {"name": "sources", "type": {"type": "array"}, "io": "out", "description": "The documents the draft used"}
+     ],
+     "nodes": [
+       {"id": "n_search", "type": "knowledge.search", "name": "search_documents", "label": "Search {{ answers.knowledge_base }}",
+        "config": {"knowledge_base": "{{ answers.knowledge_base }}", "query": "{{ state.subject }}\n{{ state.description }}", "mode": "hybrid", "top_k": 4, "output": "passages", "sources_output": "sources"}}
+     ],
+     "edges": [
+       {"id": "k1", "kind": "flow", "source": {"node": "n_pii"}, "target": {"node": "n_search"}},
+       {"id": "k2", "kind": "flow", "source": {"node": "n_search"}, "target": {"node": "n_draft"}}
+     ]}
+  ],
+  "set": [
+    {"node": "n_draft", "path": "config.prompt", "replace": ["Be warm and specific,", "Be {{ answers.tone }},"]},
+    {"node": "n_draft", "path": "config.prompt", "replace": ["sign off as \"The support team\"", "sign off as \"{{ answers.sign_off }}\""]},
+    {"node": "n_draft", "path": "config.prompt", "replace": ["\n\nSubject:", "\n\nAnswer from these passages of our documents and name the ones you used, as [n]. When they do not answer it, say so to the agent in square brackets.\n{% for p in state.passages %}[{{ p.cite }}] {{ p.title }}: {{ p.text }}\n{% endfor %}\nSubject:"], "when": {"knowledge_base": "*"}}
+  ],
+  "triggers": [
+    {"kind": "app", "config": {
+      "connector": "zendesk", "trigger": "new_ticket",
+      "input_mapping": {"ticket_id": "{{ body.id }}", "subject": "{{ body.subject }}", "description": "{{ body.description }}"}
+    }}
+  ],
+  "alerts": {"to": "alert_to", "events": ["failure", "could_not_start"]},
+  "tests": [
+    {"name": "a sample ticket gets a draft", "expect": {"status": "success"},
+     "input": {"ticket_id": "4211", "subject": "A broken lamp", "description": "Hello, the lamp I ordered arrived with a broken shade. Can I get a new one, or my money back?\n\nSam"}}
+  ],
+  "notes": ["The customer never sees the draft: it is an internal note, and one of your agents decides."]
+}

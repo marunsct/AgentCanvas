@@ -7,6 +7,8 @@ workflow of its own, `workflow`), and what the answers change and add:
 
 - `set`: a step's setting gets an answer (`{"node", "path", "value"}`), or a piece of its text is replaced
   (`{"node", "path", "replace": [old, new]}`);
+- `edits`: steps, connections between them, data fields and kit files put in or taken out (`Edit`): where the job
+  differs by the app it uses;
 - `guard_first`: a prompt-injection check before the first step, for workflows that take text from outside;
 - `triggers`: what starts it (the first whose `when` matches): created switched off, the checklist turns it on;
 - `alerts` and `results`: who gets an e-mail when it fails, and with each result;
@@ -15,7 +17,9 @@ workflow of its own, `workflow`), and what the answers change and add:
 
 Answers fill `{{ answers.<question> }}` (and `{{ answers.<question>.<part> }}`: a connection's `id` or `name`, a
 time's `hour` or `minute`). A string that is only a placeholder takes the answer as it is (a list, a number, or
-nothing: the setting is then left out); placeholders inside text are replaced by the answer's text. Answers never
+nothing: the setting is then left out); placeholders inside text are replaced by the answer's text. A chosen
+channel or folder (`item`) has a part for each field its action takes (`{{ answers.channel.team_id }}`), and an
+example of a reference number (`example`) is a pattern that finds others like it. Answers never
 carry template markers (`{{`, `{%`, `{#`), so what a person types stays text in every prompt.
 """
 
@@ -39,14 +43,20 @@ MARKERS = ("{{", "{%", "{#", "%}", "}}", "#}")
 PLACEHOLDER = re.compile(r"\{\{ answers\.([a-z][a-z0-9_]*)(?:\.([a-z_]+))? \}\}")
 MAX_EMAILS = 20
 GUARD_ID = "n_recipe_guard"
+EXAMPLE = re.compile(r"[A-Za-z0-9 #/_.:-]{3,40}")
+MAX_ASKED = 7  # questions one person is asked, whatever they choose
 
-QuestionKind = Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone"]
+QuestionKind = Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone",
+                       "item", "example"]  # fmt: skip
 
 
 class RecipeOption(BaseModel):
     value: str
     label: str
     help: str = ""
+    connector: str | None = Field(
+        default=None, description="the app this choice works through: its connection is shown, and who sets it up"
+    )
 
 
 class RecipeQuestion(BaseModel):
@@ -63,6 +73,9 @@ class RecipeQuestion(BaseModel):
     max_length: int = Field(default=200, ge=1, le=4000)
     options: list[RecipeOption] = Field(default_factory=list, description="choice: the choices")
     connection_kinds: list[str] = Field(default_factory=list, description="connection: the kinds that fit")
+    connector: str | None = Field(default=None, description="item: the app it is in")
+    owner: str | None = Field(default=None, description="item: the action or trigger that will take it")
+    field: str | None = Field(default=None, description="item: that action's field, chosen with its picker")
     when: dict[str, str | list[str]] = Field(
         default_factory=dict, description="asked only when these earlier answers are given (one of the values)"
     )
@@ -73,6 +86,8 @@ class RecipeQuestion(BaseModel):
             raise ValueError(f"question '{self.id}': a choice needs options")
         if self.kind == "connection" and not self.connection_kinds:
             raise ValueError(f"question '{self.id}': say which connection kinds fit")
+        if self.kind == "item" and not (self.connector and self.owner and self.field):
+            raise ValueError(f"question '{self.id}': say which app, action and field it is for")
         return self
 
 
@@ -84,8 +99,24 @@ class SetStep(BaseModel):
     when: dict[str, str | list[str]] = Field(default_factory=dict)
 
 
+class Edit(BaseModel):
+    """Steps, edges, data fields and kit files put in or taken out. What is put in replaces what has the same id."""
+
+    when: dict[str, str | list[str]] = Field(default_factory=dict)
+    drop: list[str] = Field(default_factory=list, description="steps and edges, by id (a step takes its edges along)")
+    drop_channels: list[str] = Field(default_factory=list)
+    nodes: list[dict[str, Any]] = Field(default_factory=list)
+    edges: list[dict[str, Any]] = Field(default_factory=list)
+    channels: list[dict[str, Any]] = Field(default_factory=list)
+    files: dict[str, tuple[str, str]] = Field(
+        default_factory=dict, description="kit file -> [text, what replaces it]: the text must be there"
+    )
+    kit_text: dict[str, str] = Field(default_factory=dict, description="text replaced in the kit's tests and dataset")
+    passes: list[str] = Field(default_factory=list, description="steps the template's own saved tests now pass too")
+
+
 class RecipeTrigger(BaseModel):
-    kind: Literal["email", "form", "cron", "webhook"]
+    kind: Literal["email", "form", "cron", "webhook", "app"]
     config: dict[str, Any] = Field(default_factory=dict)
     when: dict[str, str | list[str]] = Field(default_factory=dict)
 
@@ -102,6 +133,7 @@ class RecipeTest(BaseModel):
     input: dict[str, Any]
     expect: dict[str, Any] = Field(default_factory=dict)
     mocks: dict[str, Any] = Field(default_factory=dict)
+    when: dict[str, str | list[str]] = Field(default_factory=dict)
 
 
 class Recipe(BaseModel):
@@ -114,14 +146,16 @@ class Recipe(BaseModel):
     template: str | None = None
     workflow: dict[str, Any] | None = Field(default=None, description="a workflow of its own, instead of a template")
     skip_files: list[str] = Field(default_factory=list, description="kit files left out, by path prefix")
-    questions: list[RecipeQuestion] = Field(min_length=1, max_length=8)
+    questions: list[RecipeQuestion] = Field(min_length=1, max_length=16)
     set: list[SetStep] = Field(default_factory=list)
+    edits: list[Edit] = Field(default_factory=list)
     guard_first: str | None = Field(default=None, description="the input field a prompt-injection check reads first")
     triggers: list[RecipeTrigger] = Field(default_factory=list)
     alerts: Rule | None = None
     results: Rule | None = None
     tests: list[RecipeTest] = Field(default_factory=list)
     share: str | None = Field(default=None, description="where people use it: website, slack, teams or app")
+    apps: list[str] = Field(default_factory=list, description="the apps it always works through, by connector id")
     notes: list[str] = Field(default_factory=list, description="what to know before going live, in plain words")
 
     @model_validator(mode="after")
@@ -137,6 +171,11 @@ class Recipe(BaseModel):
         return next((q for q in self.questions if q.id == qid), None)
 
 
+class QuestionOut(RecipeQuestion):
+    picking: dict[str, Any] | None = Field(default=None, description="item: its picker, as for a step's field")
+    fields: list[str] = Field(default_factory=list, description="item: every field the answer gives")
+
+
 class RecipeOut(BaseModel):
     """A wizard as the gallery shows it: what it does, its questions, and what applying it makes."""
 
@@ -144,7 +183,8 @@ class RecipeOut(BaseModel):
     title: str
     outcome: str
     icon: str
-    questions: list[RecipeQuestion]
+    questions: list[QuestionOut]
+    apps: list[str] = Field(default_factory=list, description="the apps it always works through")
     makes: list[str] = Field(description="what applying it makes, in plain words")
     notes: list[str]
     share: str | None
@@ -179,6 +219,7 @@ TRIGGER_WORDS = {
     "form": "a form page",
     "cron": "a schedule",
     "webhook": "a webhook address",
+    "app": "a trigger on new items in the app",
 }
 SHARE_WORDS = {
     "website": "a chat page for your website",
@@ -210,9 +251,33 @@ def makes(r: Recipe) -> list[str]:
 def out(r: Recipe) -> RecipeOut:
     return RecipeOut(
         key=r.key, title=r.title, outcome=r.outcome, icon=r.icon,
-        questions=list(r.questions), makes=makes(r), notes=r.notes,
+        questions=[_question_out(q) for q in r.questions], makes=makes(r), apps=r.apps, notes=r.notes,
         share=r.share if r.share in SHARE_WORDS else None,
     )  # fmt: skip
+
+
+def item_fields(q: RecipeQuestion) -> list[str]:
+    """What an `item` answer gives: its field, and those its picker needs first and the action takes (a channel's
+    team)."""
+    from agentcanvas.connectors.manifest import builtin
+
+    m = builtin().get(q.connector or "")
+    act = (m.action(q.owner or "") or m.trigger(q.owner or "")) if m else None
+    props = (act.input_schema.get("properties") or {}) if act else {}
+    if m is None or q.field not in props or (p := m.picker_of(q.owner or "", q.field or "")) is None:
+        raise ValueError(f"question '{q.id}': {q.connector}.{q.owner} has no picker for '{q.field}'")
+    return [*(n for n in p.needs if n in props), str(q.field)]
+
+
+def _question_out(q: RecipeQuestion) -> QuestionOut:
+    if q.kind != "item":
+        return QuestionOut(**q.model_dump())
+    from agentcanvas.connectors.manifest import builtin
+
+    m = builtin()[q.connector or ""]
+    act = m.action(q.owner or "") or m.trigger(q.owner or "")
+    assert act is not None
+    return QuestionOut(**q.model_dump(), picking=m.picking(act)[q.field or ""], fields=item_fields(q))
 
 
 # ------------------------------------------------------------------------------------------------ answers ---
@@ -227,6 +292,8 @@ def _asked(q_when: dict[str, str | list[str]], answers: dict[str, Any]) -> bool:
     for qid, wanted in q_when.items():
         given = answers.get(qid)
         allowed = wanted if isinstance(wanted, list) else [wanted]
+        if allowed == ["*"] and given not in (None, "", []):  # any answer
+            continue
         if given not in allowed:
             return False
     return True
@@ -258,6 +325,49 @@ def _emails(q: RecipeQuestion, v: Any) -> list[str]:
     return found
 
 
+def _item(q: RecipeQuestion, v: Any) -> dict[str, Any]:
+    """A chosen channel or folder: {field: value} for the action's fields (just the id when it takes only one), each
+    as the action accepts it. `label`, its name, is only for people."""
+    from agentcanvas.connectors.manifest import builtin
+
+    fields = item_fields(q)
+    if isinstance(v, str) and len(fields) == 1:
+        v = {fields[0]: v}
+    if not isinstance(v, dict) or not set(v) <= {*fields, "label"} or not all(isinstance(x, str) for x in v.values()):
+        raise InvalidInput(f"{q.label}: choose one, or type {' and '.join(fields)}")
+    given = {k: x.strip() for k, x in v.items()}
+    m = builtin()[q.connector or ""]
+    act = m.action(q.owner or "") or m.trigger(q.owner or "")
+    props = act.input_schema["properties"] if act else {}
+    for name in fields:
+        x = given.get(name, "")
+        pattern = props[name].get("pattern")
+        if (
+            not x
+            or len(x) > min(1000, props[name].get("maxLength", 1000))
+            or any(k in x for k in MARKERS)
+            or (pattern and not re.search(pattern, x))
+        ):
+            raise InvalidInput(f"{q.label}: choose one, or type its {name.replace('_', ' ')}")
+    label = given.get("label", "")[:200]
+    return {k: given[k] for k in fields} | {"text": label if label and not any(k in label for k in MARKERS) else "it"}
+
+
+def _example(q: RecipeQuestion, v: Any) -> dict[str, str]:
+    """An example of a reference number, as a pattern for others like it: the same letters-digits shape, where a
+    number may have grown by two digits. It goes into a script's text: letters, digits and -#/_.: only."""
+    text = _text(q, v)
+    if not EXAMPLE.fullmatch(text) or not any(c.isdigit() for c in text):
+        raise InvalidInput(f"{q.label}: one real example with a number in it, such as AB-123456")
+    shape = ""
+    for run in re.finditer(r"[A-Z]+|[a-z]+|\d+|.", text):
+        s = run.group(0)
+        n = len(s)
+        shape += (f"\\d{{{n},{n + 2}}}" if s.isdigit() else f"[A-Z]{{{n}}}" if s.isupper()
+                  else f"[a-z]{{{n}}}" if s.islower() else re.escape(s))  # fmt: skip
+    return {"text": text, "pattern": rf"(?<!\w){shape}(?!\w)"}
+
+
 def _one(q: RecipeQuestion, v: Any, project: Project) -> Any:
     """An answer as the recipe uses it (None: not given)."""
     if v is None or v == "" or v == []:
@@ -281,6 +391,10 @@ def _one(q: RecipeQuestion, v: Any, project: Project) -> Any:
         if v not in project.knowledge_bases:
             raise InvalidInput(f"{q.label}: choose one of the project's knowledge bases (Knowledge page)")
         return v
+    if q.kind == "item":
+        return _item(q, v)
+    if q.kind == "example":
+        return _example(q, v)
     if q.kind == "time":
         m = TIME.match(str(v).strip())
         if not m:
@@ -412,14 +526,65 @@ def _guard_first(doc: dict[str, Any], field: str) -> None:
     })  # fmt: skip
 
 
+def _drop(doc: dict[str, Any], ids: set[str]) -> None:
+    def touches(e: dict[str, Any]) -> bool:
+        return e.get("id") in ids or e["source"].get("node") in ids or e["target"].get("node") in ids
+
+    for part in ("nodes", "resources"):
+        doc[part] = [x for x in doc.get(part, []) if x.get("id") not in ids]
+    doc["edges"] = [e for e in doc.get("edges", []) if not touches(e)]
+
+
+def _put(items: list[dict[str, Any]], new: list[dict[str, Any]], key: str) -> None:
+    for x in new:
+        at = next((i for i, y in enumerate(items) if y.get(key) == x.get(key)), None)
+        if at is None:
+            items.append(x)
+        else:
+            items[at] = x
+
+
+def _edit(doc: dict[str, Any], e: Edit, answers: dict[str, Any]) -> None:
+    there = {x["id"] for part in ("nodes", "edges", "resources") for x in doc.get(part, [])}
+    if gone := set(e.drop) - there:
+        raise ValueError(f"the workflow has no '{sorted(gone)[0]}' to take out")
+    _drop(doc, set(e.drop))
+    channels = doc.setdefault("state", {}).setdefault("channels", [])
+    channels[:] = [c for c in channels if c.get("name") not in e.drop_channels]
+    _put(doc["nodes"], fill(copy.deepcopy(e.nodes), answers), "id")
+    _put(doc["edges"], fill(copy.deepcopy(e.edges), answers), "id")
+    _put(channels, copy.deepcopy(e.channels), "name")
+    kit = (doc.get("metadata") or {}).get("kit") or {}
+    files = kit.get("files") or {}
+    for path, (old, new) in e.files.items():
+        if old not in files.get(path, ""):
+            raise ValueError(f"the kit's {path} has no '{old}'")
+        files[path] = files[path].replace(old, str(fill(new, answers)))
+    for old, new in e.kit_text.items():
+        text = json.dumps(str(fill(new, answers)))[1:-1]
+        for part in ("tests", "dataset"):
+            if part in kit:
+                kit[part] = json.loads(json.dumps(kit[part]).replace(json.dumps(old)[1:-1], text))
+    if "tests" in kit:
+        routes = [(t, (t.get("expect") or {}).get("route")) for t in kit["tests"]]
+        kit["tests"] = [t for t, route in routes if not set(route or []) & set(e.drop)]
+        for _, route in routes:
+            if route is not None:
+                route.extend(e.passes)
+
+
 def build(r: Recipe, answers: dict[str, Any], template_doc: dict[str, Any] | None) -> dict[str, Any]:
     """The workflow document the answers make (a template's, still with its gallery metadata and kit)."""
     source = template_doc if r.template else r.workflow
     if source is None:
         raise InvalidInput(f"the wizard's template '{r.template}' is not on this server")
     doc = fill(copy.deepcopy(source), answers)  # a recipe's own workflow may name answers anywhere
+    plain = {k: _plain(v) for k, v in answers.items()}
+    for e in r.edits:
+        if _asked(e.when, plain):
+            _edit(doc, e, answers)
     for step in r.set:
-        if not _asked(step.when, {k: _plain(v) for k, v in answers.items()}):
+        if not _asked(step.when, plain):
             continue
         node = _node(doc, step.node)
         if step.replace is not None:
@@ -443,6 +608,12 @@ def build(r: Recipe, answers: dict[str, Any], template_doc: dict[str, Any] | Non
     return doc
 
 
+def apps_of(r: Recipe, answers: dict[str, Any]) -> list[str]:
+    """The apps the choices made work through."""
+    found = [o.connector for q in r.questions for o in q.options if o.connector and answers.get(q.id) == o.value]
+    return list(dict.fromkeys([*r.apps, *found]))
+
+
 def _plain(v: Any) -> Any:
     """An answer as `when` compares it: a connection by its id, anything else as it is."""
     return v.get("id") if isinstance(v, dict) and "id" in v else v
@@ -458,7 +629,8 @@ def trigger_of(r: Recipe, answers: dict[str, Any]) -> RecipeTrigger | None:
 
 
 def tests_of(r: Recipe, answers: dict[str, Any]) -> list[RecipeTest]:
-    return [RecipeTest.model_validate(fill(t.model_dump(), answers)) for t in r.tests]
+    plain = {k: _plain(v) for k, v in answers.items()}
+    return [RecipeTest.model_validate(fill(t.model_dump(), answers)) for t in r.tests if _asked(t.when, plain)]
 
 
 def recipients(rule: Rule | None, answers: dict[str, Any]) -> list[str]:
@@ -485,4 +657,6 @@ def validate_all() -> list[str]:
             for qid in q.when:
                 if qid not in ids:
                     problems.append(f"{r.key}: question '{q.id}' depends on unknown '{qid}'")
+            if q.kind == "item":
+                item_fields(q)
     return problems
