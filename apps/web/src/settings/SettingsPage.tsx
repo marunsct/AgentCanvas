@@ -5,7 +5,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, NavLink, useParams } from "react-router";
 import { PROJECT_NAME } from "../api/queries";
-import { useCan, useCanOrg, useMe, type Role } from "../api/session";
+import { hasPermission, useCan, useCanOrg, useMe, type Role } from "../api/session";
 import { CopilotSettings } from "../copilot/CopilotSettings";
 import { useUi } from "../editor/ui";
 import { TraceExportSettings } from "../observability/TraceExportSettings";
@@ -19,6 +19,7 @@ import { ModelDefaults } from "./ModelDefaults";
 import { NotificationSettings } from "./NotificationSettings";
 import { OrgWebhooks } from "./OrgWebhooks";
 import { OrgLimits } from "./OrgLimits";
+import { OrgRoles } from "./OrgRoles";
 import { OrgSecurity } from "./OrgSecurity";
 import { OrgSettings } from "./OrgSettings";
 import { MyData, OrgData } from "./OrgData";
@@ -40,7 +41,10 @@ const MembersPage = lazy(() => import("../app/MembersPage").then((m) => ({ defau
 const PoliciesPage = lazy(() => import("../app/PoliciesPage").then((m) => ({ default: m.PoliciesPage })));
 const AuditPage = lazy(() => import("../app/AuditPage").then((m) => ({ default: m.AuditPage })));
 
-interface Section { id: string; group: "Project" | "Organisation" | "You"; label: string; read?: Role; render: () => React.ReactNode }
+/** `read: "admin"`: listed for admins only, or for a role with the permission `perm` (a custom role, SEC-4). */
+interface Section {
+  id: string; group: "Project" | "Organisation" | "You"; label: string; read?: Role; perm?: string; render: () => React.ReactNode;
+}
 
 export const SECTIONS: Section[] = [
   { id: "general", group: "Project", label: "General", render: () => <ProjectSettings /> },
@@ -56,12 +60,13 @@ export const SECTIONS: Section[] = [
   { id: "organisation", group: "Organisation", label: "General", render: () => <><OrgSettings /><OrgLimits /><StopRuns /><OrgData /></> },
   { id: "security", group: "Organisation", label: "Security", render: () => <OrgSecurity /> },
   { id: "members", group: "Organisation", label: "Members", render: () => <MembersPage /> },
+  { id: "roles", group: "Organisation", label: "Roles", render: () => <OrgRoles /> },
   { id: "policies", group: "Organisation", label: "Policies", render: () => <PoliciesPage /> },
   { id: "connectors", group: "Organisation", label: "Connectors", render: () => <ConnectorsSettings /> },
-  { id: "notifications", group: "Organisation", label: "Notifications", read: "admin", render: () => <NotificationSettings /> },
-  { id: "event-webhooks", group: "Organisation", label: "Event webhooks", read: "admin", render: () => <OrgWebhooks /> },
-  { id: "spending", group: "Organisation", label: "Spending", read: "admin", render: () => <><SpendingCaps /><SpendingSettings /></> },
-  { id: "audit", group: "Organisation", label: "Audit log", read: "admin", render: () => <AuditPage /> },
+  { id: "notifications", group: "Organisation", label: "Notifications", read: "admin", perm: "org.settings", render: () => <NotificationSettings /> },
+  { id: "event-webhooks", group: "Organisation", label: "Event webhooks", read: "admin", perm: "org.settings", render: () => <OrgWebhooks /> },
+  { id: "spending", group: "Organisation", label: "Spending", read: "admin", perm: "spending.read", render: () => <><SpendingCaps /><SpendingSettings /></> },
+  { id: "audit", group: "Organisation", label: "Audit log", read: "admin", perm: "audit.read", render: () => <AuditPage /> },
   { id: "server", group: "Organisation", label: "Server", read: "admin", render: () => <ServerSettings /> },
   { id: "appearance", group: "You", label: "Appearance", render: () => <Appearance /> },
   { id: "shortcuts", group: "You", label: "Keyboard shortcuts", render: () => <Shortcuts /> },
@@ -78,7 +83,9 @@ export function SettingsPage() {
   const projectAdmin = useCan("admin");
   const orgAdmin = useCanOrg("admin");
   const org = useMe((s) => s.me.org_names?.[s.me.org_id]);
-  const visible = SECTIONS.filter((s) => s.read !== "admin" || (s.group === "Project" ? projectAdmin : orgAdmin));
+  const me = useMe((s) => s.me);
+  const visible = SECTIONS.filter((s) => s.read !== "admin" || (s.group === "Project" ? projectAdmin : orgAdmin)
+    || (s.group !== "Project" && s.perm !== undefined && hasPermission(me, s.perm)));
   const current = visible.find((s) => s.id === section);
   if (!current) return <Navigate to={`/settings/${visible[0].id}`} replace />;
   const groups = { Project: PROJECT_NAME, Organisation: org ?? "This organisation", You: "Only you" } as const;

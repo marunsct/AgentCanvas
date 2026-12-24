@@ -78,6 +78,16 @@ describe("OrgSecurity (E-8)", () => {
     expect(sent).toEqual([{ security: { allowed_networks: ["10.0.0.0/8"], private_projects: true } }]);
   });
 
+  it("separates building from publishing, sending it only when it changed (SEC-4)", async () => {
+    show();
+    const box = await screen.findByTestId("separate-publish") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(screen.getByText(/a publisher \(a ready-made role/)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText("Save")); });
+    expect(sent).toEqual([{ security: { allowed_networks: ["10.0.0.0/8"], separate_publish: true } }]);
+  });
+
   it("is read-only for everyone but admins", async () => {
     admin = false;
     show();

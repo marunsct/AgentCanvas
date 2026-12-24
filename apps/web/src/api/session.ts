@@ -6,8 +6,10 @@ import { apiFetch } from "./client";
 import type { MeOut } from "./generated";
 import { applyPreferences } from "./preferences";
 
-export type Role = "viewer" | "reviewer" | "builder" | "admin";
-const RANK: Record<Role, number> = { viewer: 0, reviewer: 1, builder: 2, admin: 3 };
+/** The built-in roles, weakest first (SEC-4): `user` only runs the apps shared with them. A custom role has one of
+ * them as its base (`custom_role` on /me); what it may do is `permissions`. */
+export type Role = "user" | "viewer" | "reviewer" | "builder" | "admin";
+const RANK: Record<Role, number> = { user: 0, viewer: 1, reviewer: 2, builder: 3, admin: 4 };
 
 /** GET /me with the roles narrowed (the API types them as strings), and the role in the current project. */
 export type Me = Omit<MeOut, "role" | "memberships"> & {
@@ -62,6 +64,17 @@ export function useCanOrg(role: Role): boolean {
 /** Whether the signed-in user's role in the organisation is at least `role`. */
 export function canOrg(role: Role): boolean {
   return RANK[ME.role] >= RANK[role];
+}
+
+/** Whether the organisation role may do what `permission` covers (`GET /org/permissions`): a custom role may have
+ * permissions above its base, or lack some of it. Before /me answers (dev mode, unit tests): admins may. */
+export function hasPermission(me: Me, permission: string): boolean {
+  return me.permissions ? me.permissions.includes(permission) : me.role === "admin";
+}
+
+/** `hasPermission`, for components. */
+export function usePermission(permission: string): boolean {
+  return hasPermission(useMe((s) => s.me), permission);
 }
 
 /** A page of the current organisation in Matura's customer portal (`members`, or "" for its overview with SSO and

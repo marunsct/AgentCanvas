@@ -6,8 +6,8 @@ import { apiFetch } from "../api/client";
 import type { GroupMapping, OrgSettingsOut } from "../api/generated";
 import { toast } from "../ui/dialog";
 
-type Role = "viewer" | "reviewer" | "builder" | "admin";
-const ROLES: Role[] = ["viewer", "reviewer", "builder", "admin"];
+type Role = "user" | "viewer" | "reviewer" | "builder" | "admin";
+const ROLES: Role[] = ["user", "viewer", "reviewer", "builder", "admin"];
 export type Row = { group: string; role: Role };
 
 /** The table the API stores: blank group names dropped, a repeated group keeps its last role. */

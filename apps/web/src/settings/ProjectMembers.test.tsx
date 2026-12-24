@@ -9,6 +9,7 @@ let isPrivate = true;
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: Record<string, string> }) => {
     if (path === "/org/settings") return { security: { private_projects: isPrivate } };
+    if (path === "/org/roles") return [];  // the built-in roles only
     if (init?.method) {
       sent.push({ path, method: init.method, json: init.json });
       return { id: "pmb_new", kind: init.json?.group ? "group" : "user", email: init.json?.email ?? null, group: init.json?.group ?? null, role: init.json?.role };
