@@ -11,11 +11,14 @@ as part of the flow.
 - **HTTP request** (`action.http`) calls a web service (an HTTP API), for example to create a ticket, update a record
   in a CRM or post to a system that has an API.
 
-All four are in the palette under **Actions** (in Simple mode too). They work on the LangGraph framework; other
-frameworks list them as not supported. A **Do something in an app** step (a business app such as Slack, GitHub or
+All four are in the palette under **Actions** (in Simple mode too), and they work on every framework a workflow can run
+on: LangGraph, the OpenAI Agents SDK, CrewAI, Google ADK, Pydantic AI, Agno, the Microsoft Agent Framework, Strands,
+LlamaIndex and Mastra. Everything on this page holds on each of them. (Only the Echo demo engine sends nothing and
+lists them as not supported.) A **Do something in an app** step (a business app such as Slack, GitHub or
 Airtable: [Business apps on the canvas](agents-and-connectors.md#business-apps-on-the-canvas)) that changes something
 follows the same rules below: test runs preview it, a retried run does not repeat it, it counts towards the run's
-limit and it is in the audit log. One that only reads (for example *List issues*) runs as before.
+limit and it is in the audit log. One that only reads (for example *List issues*) runs as before. App steps run on
+LangGraph only.
 
 These are steps of the flow, not tools an AI agent may decide to call. If you want an agent to choose when to call a
 web service, give it the **Web API** tool instead ([Block reference](widgets.md)).
@@ -199,17 +202,32 @@ left out: the row stays in the project, where you can read it on the **Tables** 
 
 ## Exported apps
 
-An exported LangGraph app sends with its own settings, read from the environment:
+An exported app sends with its own settings, read from the environment. The export's `.env.example` lists the ones
+your workflow needs, with an example of each, and `make doctor` says which are missing:
 
 - a connection named *Support mailbox* is read from `AGENTCANVAS_CONNECTION_SUPPORT_MAILBOX`, a JSON object such as
   `{"kind": "smtp", "config": {"host": "smtp.example.com", "port": 587, "username": "support", "from":
   "support@example.com"}, "secret": {"password": "…"}}`;
 - a Slack, Teams or webhook connection the same way, e.g. `AGENTCANVAS_CONNECTION_SUPPORT_CHANNEL` set to
   `{"kind": "slack_webhook", "secret": {"url": "https://hooks.slack.com/services/…"}}`;
-- an Add row step keeps its table as a CSV file in `AGENTCANVAS_TABLES_DIR` (default `tables`), one file a table;
+- an Add row step keeps its table as a CSV file in `AGENTCANVAS_TABLES_DIR` (`data/tables` in
+  `.env.example`), one file a table;
 - a Send email step without a connection uses `AGENTCANVAS_SMTP_HOST`, `AGENTCANVAS_SMTP_PORT`,
   `AGENTCANVAS_SMTP_SECURITY`, `AGENTCANVAS_SMTP_USERNAME`, `AGENTCANVAS_SMTP_PASSWORD` and `AGENTCANVAS_SMTP_FROM`;
 - `AGENTCANVAS_MAX_ACTIONS_PER_RUN` and `AGENTCANVAS_ACTION_EMAIL_DOMAINS` set the same limits.
 
-The exported app keeps its record of what it sent in memory, so a retry within one process does not send twice; it
-has no audit log.
+The project's tests, and a service started with `DEMO_MODE=true`, only show what they would send. `make smoke` is a
+real run: it sends.
+
+What is different from running here (the export's `GAPS.md` says it too):
+
+- **Add row** has no project table to write to. It writes a CSV file on the machine the app runs on, because that
+  needs no other service and opens in any spreadsheet. Keep the folder on a disk that outlives the container, and run
+  one copy of the app or give each copy the same folder. To write to a real spreadsheet or database, send the row to a
+  webhook connection.
+- **Sent once** holds for a paused run that is continued, and tried again when that failed. A LangGraph app keeps what
+  it sent with the process; an app of another framework keeps it where its paused runs are: in Postgres
+  (`DATABASE_URL`, shared by every copy) or as files in `RUNS_DIR`.
+- There is no audit log, no organisation safety rules and no **Stop all runs**: each send is a line in the app's log.
+- A **Mastra** project runs these steps in its small Python helper, so it needs Python 3.12 or later next to
+  Node.js (its Dockerfile installs it).

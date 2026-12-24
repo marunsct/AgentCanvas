@@ -30,6 +30,19 @@ existing steps are not changed. A picker never shows more than that account sees
 switched off. A data field's description is a note for builders, so new public forms never show it. Reverse:
 `connectors/`, `services/forms.py`.
 
+### FIX-12: several accounts per app, chosen by name
+A name means the environment's own connection, else every environment's. One that something names cannot be renamed,
+because published versions cannot be edited. A step that chooses its account by itself (`auto`) uses the name too, once
+nobody starts its runs; a builder's draft still uses the builder's own account. An instant trigger is a webhook with a
+`source`, not a new kind, and nothing is registered at the provider: that would need wider rights than reading.
+Reverse: `connectors/named.py`, `services/push_triggers.py`.
+
+### FIX-13: exported steps that send keep a record; shipped packs give way to a public index
+The record lives in the export's database or runs folder for 90 days. Add row writes a local CSV there, since no project
+table exists. Packs are compared by their contents, as their bytes depend on the compression library, and changed
+contents get the next patch version. The packs name no licence until the owner chooses one. Reverse:
+`adapters/actionkit.py`, `scripts/build_gallery.py`.
+
 ### FIX-11: deciding together stays one decision each
 Up to 50 items of one step, without editing; each has its own checks and audit entry, and a refused one holds back none
 of the others. E-mail notices are on for new organisations only. An Excel formula is read as its stored result, and

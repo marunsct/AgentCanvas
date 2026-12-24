@@ -172,6 +172,11 @@ async def _source(request: Request, session: AsyncSession, user: CurrentUser, sr
         if entry is None:
             raise NotFound(f"gallery entry '{gid}' not found")
         return await packs.fetch_public(entry, public_only=request.app.state.settings.edition == "hosted")
+    if gid.startswith(packs.INCLUDED):
+        entry = next((e for e in await _included(request) if e.id == gid), None)
+        if entry is None:
+            raise NotFound(f"gallery entry '{gid}' not found")
+        return await asyncio.to_thread(packs.included_pack, entry)
     return await _bytes(await _item(session, user.org_id, gid, data=True))
 
 
@@ -193,6 +198,11 @@ async def _public(request: Request) -> list[packs.GalleryEntry]:
     if not settings.gallery_index_url:
         return []
     return await packs.public_entries(settings.gallery_index_url, public_only=settings.edition == "hosted")
+
+
+async def _included(request: Request) -> tuple[packs.GalleryEntry, ...]:
+    """The packs that come with the server; a server that names a public index shows that one instead."""
+    return () if request.app.state.settings.gallery_index_url else await asyncio.to_thread(packs.included)
 
 
 def _exists(root: Any, rel: str) -> bool:
@@ -299,11 +309,12 @@ def _entry(item: GalleryItem) -> packs.GalleryEntry:
 async def list_gallery(
     request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
 ) -> GalleryOut:
-    """The organisation's own packs, then the public gallery's (when the server names one): a public gallery that
-    cannot be read just now leaves the organisation's list as it is and says why."""
+    """The organisation's own packs, then the ones that come with the server or, when it names a public gallery, that
+    one's: a public gallery that cannot be read just now leaves the organisation's list as it is and says why."""
     q = select(GalleryItem).where(GalleryItem.org_id == user.org_id).order_by(GalleryItem.name, GalleryItem.created_at)
     items = [_entry(r) for r in (await session.scalars(q)).all()]
     url = request.app.state.settings.gallery_index_url
+    items += await _included(request)
     out = GalleryOut(items=items, public=urlsplit(url).hostname if url else None)
     try:
         out.items += await _public(request)

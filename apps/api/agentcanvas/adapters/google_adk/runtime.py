@@ -87,6 +87,13 @@ class Host(Protocol):
 
     async def script(self, import_path: str, state: dict[str, Any]) -> dict[str, Any]: ...
 
+    async def action(
+        self, node_id: str, name: str, type_: str, config: dict[str, Any], state: dict[str, Any], *, task: str
+    ) -> dict[str, Any]:
+        """Run a step that acts (`type_`, e.g. "action.email"); `task` is the same when the step runs again after a
+        failed continuation, so the host never sends the same thing twice."""
+        ...
+
 
 @dataclass
 class Canvas:
@@ -98,6 +105,7 @@ class Canvas:
     channels: dict[str, tuple[str, Any]]
     outputs: list[str]
     recursion_limit: int = 25
+    acts: bool = False  # a step sends something (an e-mail, a request, a message, a row)
 
 
 @dataclass
@@ -115,9 +123,13 @@ class Paused:
     # the asking step's model answers so far (ADK `LlmResponse`s as JSON), given again in order when its turn runs
     # again: a real model drafts a new reply each time, so the call a person approved would never come back
     replies: list[Any] = field(default_factory=list)
+    root: str | None = None  # names the run its steps that act belong to (a workflow without any has none)
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), default=str)
+        doc = asdict(self)
+        if self.root is None:  # nothing that acts: the pause stays readable by an earlier version
+            del doc["root"]
+        return json.dumps(doc, default=str)
 
     @classmethod
     def from_json(cls, text: str) -> Paused:
@@ -138,6 +150,16 @@ class StopRun(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+def new_root(host: Any) -> str:
+    """A name for a run whose steps act: they are never repeated under it. One begun by a host that only previews
+    says so, and stays a preview when it is continued."""
+    return ("preview-" if getattr(host, "preview", False) else "") + uuid.uuid4().hex
+
+
+def paused_root(paused: Paused) -> str:
+    return paused.root or paused.interrupt_id
 
 
 def interrupt_kind(payload: dict[str, Any]) -> str:
@@ -172,6 +194,8 @@ class _Execution:
         self.canvas, self.host, self.run_id, self.values = canvas, host, run_id, values
         self.events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         self.seen: Counter[str] = Counter()
+        # names this run for its steps that act (`task`); `preview-`: a run that only shows what it would send stays one
+        self.root = (paused_root(resume[0]) if resume else new_root(host)) if canvas.acts else None
         self.done: list[list[Any]] = []
         self.replay: dict[tuple[str, int], str | None] = {}
         self.answers: tuple[str, int, list[Any]] | None = None  # the step that asked, and its answers so far
@@ -212,6 +236,7 @@ class _Execution:
         answers = self.answers[2] if self.answers and mine else []
         run = Run(self, ctx, node_id, name, answers, calls=self.calls if mine else None,
                   replies=self.replies if mine else None)  # fmt: skip
+        run.task = f"{self.root}:{n}"
         try:
             try:
                 out = None if disabled else await fn(run)
@@ -346,7 +371,7 @@ async def run(
         node_id, occurrence, payload, interrupt_id, answers, calls, replies = ex.asked
         paused = Paused(values=_copy(ex.values), node_id=node_id, occurrence=occurrence, done=list(ex.done),
                         payload=payload, interrupt_id=interrupt_id, answers=_copy(answers),
-                        calls=_copy(calls), replies=_copy(replies))  # fmt: skip
+                        calls=_copy(calls), replies=_copy(replies), root=ex.root)  # fmt: skip
         info = {"id": interrupt_id, "kind": interrupt_kind(payload), "canvas_node_id": node_id, "payload": payload}
         yield {
             "type": "RUN_FINISHED", "outcome": "interrupt", "breakpoint": False, "interrupts": [info],
@@ -424,6 +449,7 @@ class Run:
         replies: list[Any] | None = None,
     ):
         self._ex, self.ctx, self.node_id, self.name = ex, ctx, node_id, name
+        self.task = ""  # which run of the step this is: the same when it runs again after a failed continuation
         self._answers = list(answers or [])  # a person's answers to this step, oldest first
         self._answer = self._answers[-1] if self._answers else _MISSING  # an approval or question: the latest
         pending, earlier = calls or (None, [])
@@ -595,6 +621,13 @@ class Run:
 
     async def script(self, import_path: str) -> dict[str, Any]:
         return dict(await self._ex.host.script(import_path, _copy(self.state)) or {})
+
+    # ---- acting ----
+    async def action(self, type_: str, config: dict[str, Any]) -> dict[str, Any]:
+        """Send an e-mail, make a web request, post a message or add a row, as `config` says with the run's fields.
+        Where the flow runs does it, once: previewed in a test, refused past the run's limits."""
+        done = await self._ex.host.action(self.node_id, self.name, type_, config, _copy(self.state), task=self.task)
+        return dict(done or {})
 
 
 # ------------------------------------------------------------------ helpers ----

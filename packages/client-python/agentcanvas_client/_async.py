@@ -2295,8 +2295,8 @@ class AsyncOperations(AsyncBase):
     async def list_gallery(self, *, timeout: float | None = None) -> m.GalleryOut:
         r"""List Gallery (`GET /v1/gallery`).
 
-        The organisation's own packs, then the public gallery's (when the server names one): a public gallery that
-        cannot be read just now leaves the organisation's list as it is and says why.
+        The organisation's own packs, then the ones that come with the server or, when it names a public gallery, that
+        one's: a public gallery that cannot be read just now leaves the organisation's list as it is and says why.
         """
         return await self._request("GET", "/v1/gallery", timeout=timeout)
 

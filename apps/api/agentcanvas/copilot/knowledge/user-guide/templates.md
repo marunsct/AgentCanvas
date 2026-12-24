@@ -48,8 +48,8 @@ text goes out.
 | **Shared folder digest** | Posts the approved digest to a Slack channel through the Slack business app. |
 | **Draft a reply on each ticket** | Adds the draft to the Zendesk ticket as an internal note. |
 
-Steps that act run on LangGraph flows (the default). A workflow switched to another framework lists them as blocks
-it cannot run there.
+Steps that act run on every framework; business app steps, like the last template's, run on LangGraph only
+([What each framework can do](frameworks.md#what-each-framework-can-do)).
 
 ## What a template adds beside the workflow
 
@@ -82,7 +82,8 @@ triggers and model-graded evaluators are listed as left out, to add again after 
 - **Share one.** In the editor, open **Publish** and choose **Share as a pack…**. Give it a version, an author and a
   licence (for example `MIT`), then **Download the pack**. Admins can also **Add to the organisation's gallery**.
 - **Use one.** On **Home**, under **…or start from a template or a pack**, open the **Gallery** tab. It lists your
-  organisation's packs and, when the server names one, a public gallery. **Import a pack file…** opens a pack you
+  organisation's packs and the ones that **come with AgentCanvas**: the templates above that do real work, as packs.
+  A server can show a public gallery in their place. **Import a pack file…** opens a pack you
   were sent.
 - **Review it first.** Every pack opens in a review: what it is, who made it, its licence, what it needs and adds,
   what it could not carry, and every line of code it brings. A file your project already has is kept; the pack's
@@ -93,9 +94,9 @@ triggers and model-graded evaluators are listed as left out, to add again after 
 
 Admins remove a pack from the organisation's gallery with **Remove** on its card; workflows made from it stay. The
 server checks every pack before it shows it: its size, its files and that each one is exactly the file its list
-names. A pack from the public gallery must match the fingerprint the gallery lists, or it is refused. The public
-gallery is set by the server operator (`AGENTCANVAS_GALLERY_INDEX_URL`, [Server settings](server-settings.md));
-the file format is in the developer documentation (`docs/developer/gallery-format.md`).
+names. A pack from the public gallery must match the fingerprint the gallery lists, or it is refused. A public
+gallery is set by the server operator (`AGENTCANVAS_GALLERY_INDEX_URL`, [Server settings](server-settings.md)) and is
+shown instead of the packs that come with the server; there is no public AgentCanvas gallery yet. The file format is in the developer documentation (`docs/developer/gallery-format.md`).
 
 ## Getting started
 

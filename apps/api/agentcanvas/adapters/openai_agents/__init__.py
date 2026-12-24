@@ -22,6 +22,7 @@ from contextlib import ExitStack, asynccontextmanager
 from typing import Any
 
 from agentcanvas.adapters import toolguard
+from agentcanvas.adapters.flowactions import FlowActions
 from agentcanvas.adapters.langchain import nodes as ac
 from agentcanvas.adapters.langchain.bridge import model_bridge
 from agentcanvas.adapters.langchain.events import UsageTracker, node_index
@@ -148,7 +149,7 @@ class OpenAIAgentsAdapter:
             else:
                 await paused_runs.store().drop(spec.thread_id)
             usage = UsageTracker(node_index(wf))
-            host = ServerHost(wf, resources, await model_bridge(), usage, self)
+            host = ServerHost(wf, resources, await model_bridge(), usage, self, FlowActions(wf, resources, spec))
         except Exception as exc:  # noqa: BLE001 - every failure reaches the UI as RUN_ERROR
             yield {"type": "RUN_ERROR", "code": "error", "message": f"{type(exc).__name__}: {exc}"}
             return
@@ -161,6 +162,8 @@ class OpenAIAgentsAdapter:
                         yield {"type": "CUSTOM", "name": "ac.model_reply", "value": reply}
                     for io in usage.drain_tool_io():
                         yield {"type": "CUSTOM", "name": "ac.tool_io", "value": io}
+                    for made in host.actions.drain():
+                        yield made
                     paused = ev.pop("paused", None)
                     if paused is not None:
                         await paused_runs.save(spec.thread_id, paused.to_json())
@@ -177,8 +180,10 @@ class ServerHost:
     """What a flow's steps get inside AgentCanvas: canvas models through the bridge, canvas tools as SDK tools,
     the project's knowledge bases and workspace code."""
 
-    def __init__(self, wf: Workflow, resources: ac.Resources, bridge: Any, usage: UsageTracker, adapter: Any):
+    def __init__(self, wf: Workflow, resources: ac.Resources, bridge: Any, usage: UsageTracker, adapter: Any,
+                 actions: FlowActions):  # fmt: skip
         self.wf, self.resources, self.bridge, self.usage, self.adapter = wf, resources, bridge, usage, adapter
+        self.actions = actions
         self._stack = ExitStack()
         self._keys: dict[tuple[str, str], str] = {}
 
@@ -224,6 +229,11 @@ class ServerHost:
 
     async def script(self, import_path: str, state: dict[str, Any]) -> dict[str, Any]:
         return await self.adapter.script(self.resources, import_path)(state)
+
+    async def action(
+        self, node_id: str, name: str, type_: str, config: dict[str, Any], state: dict[str, Any], *, task: str
+    ) -> dict[str, Any]:
+        return await self.actions.run(node_id, task, state)  # with the settings of the workflow the server holds
 
 
 def sdk_tool(t: Any, config: dict[str, Any], needs_approval: bool, resources: Any = None) -> Any:

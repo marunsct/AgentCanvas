@@ -560,6 +560,8 @@
  "notify.webhook.secretNone": "Ein Signaturgeheimnis entsteht, wenn Sie eine Adresse speichern.",
  "notify.webhook.secretSet": "Das Signaturgeheimnis ist gesetzt.",
  "notify.what": "die Benachrichtigungseinstellungen",
+ "packs.included": "Mit AgentCanvas geliefert",
+ "packs.includedHelp": "Workflows, die eine ganze Aufgabe erledigen: Sie senden, posten oder speichern das Ergebnis. Ein Test zeigt nur, was gesendet würde.",
  "picker.askAdmin": "Eine Person mit Adminrechten schaltet sie unter Einstellungen › Konnektoren ein.",
  "picker.choose": "Auswählen: {what}…",
  "picker.close": "Liste schließen",

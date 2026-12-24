@@ -48,6 +48,8 @@ def main(argv: list[str]) -> int:
         print(f"✗ /healthz answered {status}: {health}")
         return 1
     print(f"✓ {url}/healthz: {health['workflow']} {health['version']}")
+    if KIT.get("sends"):
+        print(f"  This run is a real one: {', '.join(KIT['sends'])} may send something (nothing with DEMO_MODE=true).")
     base = f"/v1/deployments/{KIT['slug']}"
     status, out = call(url, key, f"{base}/runs/wait", {"input": KIT["example_input"], "context": KIT.get("example_context", {})})
     for _ in range(5):  # approvals and questions in the example: answer yes

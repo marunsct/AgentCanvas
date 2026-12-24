@@ -66,7 +66,7 @@ ASKED = {"text": "write to ada@example.com"}
 
 async def test_the_worker_frameworks_tools_are_checked(guarded):
     action, rg = guarded
-    host = crewai.ServerHost(None, Server(), None, None, None)  # type: ignore[arg-type]
+    host = crewai.ServerHost(None, Server(), None, None, None, None)  # type: ignore[arg-type]
     host._tools[("send", "send_reply")] = send_reply
     host._config = lambda _step: {}  # type: ignore[method-assign]
     call = {"resource": "send", "tool": "send_reply", "step": "agent"}

@@ -560,6 +560,8 @@
  "notify.webhook.secretNone": "A signing secret is made when you save an address.",
  "notify.webhook.secretSet": "Its signing secret is set.",
  "notify.what": "the notification settings",
+ "packs.included": "Comes with AgentCanvas",
+ "packs.includedHelp": "Workflows that do a whole job: they send, post or save the result. A test only shows what they would send.",
  "picker.askAdmin": "An admin of your organisation switches it on in Settings › Connectors.",
  "picker.choose": "Choose {what}…",
  "picker.close": "Close the list",

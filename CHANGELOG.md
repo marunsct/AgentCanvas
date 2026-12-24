@@ -434,6 +434,14 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   workflow uses one that is switched off or removed is refused at the start, with the reason (E060).
 - Channels, folders, sheets and projects are chosen from a list in steps, app triggers and wizards; typing an id still
   works. A step can use the organisation's account or the person's by itself (`auto`).
+- An app can have **several named accounts** for the organisation (support@ and sales@, a sandbox and production), each
+  for all or some projects and for one or every environment. Steps, agents and app triggers choose one by name, else use
+  the default; a project never uses one it may not, at publish (E063), at a run's start or in a call. Settings lists what
+  uses each before it is removed. The account there was becomes "Default".
+- **Instant app triggers** for GitHub, Slack, Stripe and Zendesk: the app calls a signed address instead of being read
+  every minute.
+- App triggers no longer miss items that share a timestamp, and list actions read up to 5 pages and say when there is
+  more.
 
 #### Developer platform
 - Environments: secrets and project connections can have their own value per environment; Settings › Variables holds
@@ -483,6 +491,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - Clients wait for the calls a server holds, take `timeout=` on every call, and a retry of a slow publish or run returns
   the first one's result. A token can be a function; workload identity tokens renew themselves.
 - The TypeScript client builds to JavaScript with type declarations. The install guides work from a commit today.
+- Send email, Post message, Add row and HTTP request run on all ten frameworks, on the server and in exported projects,
+  with the same previews, limits, checks and send-once rule. Exported copies of a service share one record of what they
+  sent (LangGraph's keeps it in memory). Business app steps still run on LangGraph only.
 
 #### Helpfulness and the web app
 - Action steps: Send email, HTTP request, Post message (Slack, Microsoft Teams or any webhook) and Add row (a project
@@ -536,6 +547,10 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - Bulk runs read Excel files and return Excel or CSV; rows that wait link to the Inbox.
 - The Copilot proposes app steps and triggers (switched off until you turn them on) and lists which apps and connections
   are ready.
+- The gallery comes with ready packs for real work (`make gallery` builds them; the folder can be hosted as it is). A
+  public index, when one is set, replaces them.
+- The comparison, editions, support and trust pages say what is offered today and what is not proven yet, and there is a
+  step-by-step route from Flowise and OpenAI's Agent Builder.
 
 #### Fixed
 - The support-inbox wizard no longer insists on an order number, and a workflow's internal flags are no longer inputs in
@@ -572,9 +587,11 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - An S3 answer that contains a document type is refused.
 
 #### Upgrading
-- The new migrations run at start-up, in one chain ending at `c9e5b1d7f3a2`; take a backup
+- The new migrations run at start-up, in one chain ending at `b6d1f4a9c2e7`; take a backup
   first (`python -m agentcanvas.ops.backup`, or `migrations.preDump` in Helm).
 - New Python dependencies: `signxml` 5.4.0 (SAML) and `openpyxl` (Excel files); the API image gains the `uv` binary (sandbox packages).
+- Add further accounts to a business app only after every replica is upgraded: older ones know one account per app.
+  Downgrading past `b6d1f4a9c2e7` deletes the added ones.
 - `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation
   library pin (`library:` in `agentcanvas.yaml`), which push applies and `agentcanvas pull`/`push` carry.
 - The cloud-credentials warning moved from W028 to W030: update anything that matches on the code.

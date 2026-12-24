@@ -17,7 +17,7 @@ import re
 from agentcanvas import designs
 from agentcanvas.adapters.checked import python_only, require_valid
 from agentcanvas.adapters.langchain.codegen import doc_line, one_line
-from agentcanvas.adapters.openai_agents.codegen import _camel, _lit, _py, model_settings
+from agentcanvas.adapters.openai_agents.codegen import ACTION_STEPS, _camel, _lit, _py, action_call, model_settings
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Node, Workflow
 from agentcanvas.registry import default_registry
@@ -27,7 +27,7 @@ LITELLM_VERSION = "1.105.7"
 RUNTIME_IMPORT = "from agentcanvas.adapters.google_adk import runtime as rt"
 STEP_TYPES = {
     "core.set", "core.router", "core.join", "core.approval", "core.human_input", "core.script", "core.llm",
-    "core.agent", "knowledge.search", "core.decide",
+    "core.agent", "knowledge.search", "core.decide", *ACTION_STEPS,
 }  # fmt: skip
 RESOURCE_TYPES = {"model.chat", "tool.python", "mw.model_call_limit"}
 MODEL_CALLS = 20  # an agent's model calls in one turn, unless a model call limit block says otherwise
@@ -228,6 +228,8 @@ def _step(wf: Workflow, n: Node, names: _Names) -> tuple[str, str, str]:
             f"return await run.search(\n    {_py(c['knowledge_base'])}, rt.render({_py(query)}, run.state), "
             + ", ".join(kw) + ",\n)"
         ), ""  # fmt: skip
+    if n.type in ACTION_STEPS:
+        return "", action_call(n, state=""), ""
     raise NotImplementedError(f"a Google ADK workflow cannot run '{n.type}' blocks")
 
 
@@ -284,6 +286,7 @@ def _canvas(wf: Workflow) -> str:
             "    },",
             f"    outputs={_py(wanted)},",
             f"    recursion_limit={wf.settings.recursion_limit},",
+            *(["    acts=True,"] if any(n.type in ACTION_STEPS for n in wf.nodes) else []),
             ")",
         ]
     )

@@ -3728,7 +3728,6 @@ CREATE INDEX approval_notice_due_idx ON public.approval_notice USING btree (stat
 --
 
 CREATE INDEX approval_notice_interrupt_idx ON public.approval_notice USING btree (interrupt_id);
-
 --
 -- Name: approval_notice_org_idx; Type: INDEX; Schema: public; Owner: -
 --

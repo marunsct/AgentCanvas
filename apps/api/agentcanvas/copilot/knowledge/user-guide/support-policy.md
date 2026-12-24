@@ -1,21 +1,20 @@
 # Support policy
 
-What the maintainers of AgentCanvas commit to for each release line. Words in **OWNER:** brackets are decisions the
-project owner has not made yet; until they are, the rule beside them is what applies.
+What the maintainers of AgentCanvas commit to for each release line. What is not decided yet says so.
 
 ## Release lines
 
-- **Minor releases** (`1.4.0`, `1.5.0`) come out about every **OWNER: 4–8 weeks**. Each minor line gets patch
+- **Minor releases** (`1.4.0`, `1.5.0`) come out when they are ready: there is no fixed schedule yet. Each minor line gets patch
   releases (`1.4.1`) with bug and security fixes.
 - **Supported:** the newest minor line and the one before it (N and N-1). Each minor line is supported for
   **12 months** from its first release, or until two newer minor lines are out, whichever is later.
-- **Long-term support (LTS):** **OWNER: one minor line a year**, named in its release notes, gets security and
-  critical fixes for **OWNER: 24 months**. Until a line is named LTS, there is none.
+- **Long-term support (LTS):** not offered yet. A line would be named LTS in its release notes, with how long it gets
+  security and critical fixes; until one is, there is none.
 - **Major releases** may remove or rename settings, APIs and workflow fields, always with upgrade notes and, where
   possible, one minor line that warns first. The API keeps `/v1` working for the whole of a major line.
 - Before 1.0, the 0.x lines follow the same N / N-1 rule with 6 months instead of 12.
 
-| Kind of fix | Newest line (N) | N-1 | LTS line | Older |
+| Kind of fix | Newest line (N) | N-1 | LTS line (none yet) | Older |
 |---|---|---|---|---|
 | Critical or high security fix | yes | yes | yes | no: upgrade |
 | Medium or low security fix | yes | yes | if the fix is small | no |
@@ -52,7 +51,7 @@ you send it. Do not send database dumps, logs as they are, or `.env` files; we n
 
 - **Source:** the full source, build files and history are public on GitHub; every release is reproducible from its
   tag with the documented build.
-- **OWNER: source escrow** for customers who need it (an escrow agent, deposit on every minor release), and
-  **OWNER: commercial support** contacts and hours. Until then, support is through GitHub issues and the security
-  policy's private reporting.
+- **Source escrow and commercial support:** not offered yet. Support is through
+  [GitHub issues](https://github.com/marunsct/AgentCanvas/issues), and security problems are reported privately as the
+  security policy says. If you need either, say so in an issue.
 - **End of life:** a release line's end of support is announced in the release notes at least **3 months** ahead.

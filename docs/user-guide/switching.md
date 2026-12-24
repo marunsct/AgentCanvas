@@ -11,12 +11,30 @@ builder exports. AgentCanvas recognises which builder wrote it and creates a new
 The same button also imports [Open Agent Spec](agents-and-connectors.md) files (from WayFlow, or pyagentspec's
 LangGraph and AutoGen adapters).
 
-!!! note "Two builders are closing"
-    **OpenAI's Agent Builder** shuts down on 30 November 2026 (its Evals become read-only on 31 October); OpenAI's
-    way out is to export your workflow as Agents SDK code. **Flowise** was archived in August 2026 and is no longer
-    maintained. Both import here: see [From OpenAI Agent Builder or the Agents SDK](#from-openai-agent-builder-or-the-agents-sdk)
-    and the Flowise row below. Your workflow then runs on LangGraph or the OpenAI Agents SDK, exports as a project of
-    either, and keeps working whichever provider you choose.
+!!! note "Two builders have closed"
+    **OpenAI's Agent Builder** and its Evals were [shut down](https://developers.openai.com/api/docs/deprecations) on
+    30 November 2026. **Flowise** [reached its end of life](https://github.com/FlowiseAI/Flowise/discussions/6727) on
+    31 August 2026. Files from both import here: see
+    [Moving from Flowise or OpenAI Agent Builder](#moving-from-flowise-or-openai-agent-builder). (Both pages checked on
+    2026-12-25.)
+
+## Moving from Flowise or OpenAI Agent Builder
+
+1. **Get the file.**
+    - *Flowise:* on your own server, open the flow's settings (⚙) and choose **Export Chatflow** or **Export
+      Agentflow**. Do it for each flow, and keep the documents and keys the flows use.
+    - *OpenAI Agent Builder:* the builder is gone, so you need the Agents SDK code you exported in Python before it
+      closed, or the code your application runs now. Without either, describe the flow to the
+      [Copilot](copilot.md) and it builds a first version.
+2. **Import it** with **Import a file…** on the home page, and read the notes: they list each thing that did not carry
+   over.
+3. **Replace what is missing.** Documents go to a [knowledge base](knowledge.md). Slack, e-mail, web requests and
+   spreadsheets become [steps that act](actions.md) or [business app steps](connectors/index.md). Custom code becomes a
+   Python step.
+4. **Check it against the old one.** Run a few real questions, save the good answers as
+   [test cases](evaluation.md), and compare models if you like. Test runs send nothing.
+5. **Publish it**, and point your application or website at the new address ([Publish](publish.md)). To keep running
+   on the OpenAI Agents SDK, set the framework to it and [export the project](export.md).
 
 ## How to export from each builder
 
@@ -56,8 +74,7 @@ know shows a warning in **Problems**, and you can pick another in the model bloc
 
 ## From OpenAI Agent Builder or the Agents SDK
 
-In Agent Builder, open the workflow and use its **Code** export for the Agents SDK in Python, saved as a `.py` file (any
-Python file written with the [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) works the same way).
+Use the Python code that Agent Builder exported for the Agents SDK, saved as a `.py` file (any Python file written with the [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) works the same way).
 **Import a file…** reads it without running it:
 
 | In the code | In AgentCanvas |
@@ -72,7 +89,7 @@ Python file written with the [OpenAI Agents SDK](https://openai.github.io/openai
 | guardrails, `if`/`else` between agents | listed in the notes: add a safety step or a **Choose a path** step |
 
 Agent Builder's file search used OpenAI vector stores: upload the same files to a [knowledge base](knowledge.md).
-Its evaluations do not come with the workflow; build a [dataset and evaluators](evaluation.md) from a few runs.
+Its evaluations did not come with the code; build a [dataset and evaluators](evaluation.md) from a few runs.
 
 ## Through the API
 

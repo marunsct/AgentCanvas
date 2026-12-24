@@ -30,7 +30,7 @@ from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry.adapters import all_manifests
-from agentcanvas.runtime import masking
+from agentcanvas.runtime import masking, previews
 from agentcanvas.runtime.tracing import trace_id
 from agentcanvas.runtime.types import CheckpointInfo, InterruptInfo, RunSpec, ThreadState, interrupt_kind
 from agentcanvas.sdk import _SECRETS
@@ -326,7 +326,7 @@ class LangChainAdapter:
         cfg = self._config(wf, spec.thread_id, spec.checkpoint_id, spec.run_id, spec.labels)
         if spec.org_id:  # memory nodes, memory tools and Deep Agent folders prefix their namespaces with it
             cfg.setdefault("configurable", {})[ac.ORG_KEY] = spec.org_id
-        if spec.dry_run or spec.labels.get("origin") == "test":  # test cases and experiments never wait for days
+        if spec.dry_run or spec.labels.get("origin") in previews.ORIGINS:  # tests and shadow runs never wait for days
             cfg.setdefault("configurable", {})[ac.SKIP_WAITS] = True
             # and never act: steps that send say what they would send (HELP-1a)
             cfg.setdefault("configurable", {})[PREVIEW_KEY] = True

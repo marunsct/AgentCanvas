@@ -2,7 +2,7 @@
 
 Everything a penetration tester needs to test an AgentCanvas installation, and the template for the summary a
 customer may ask for. **No independent penetration test of AgentCanvas has been done or published yet.**
-**OWNER:** commission one, then fill in [the summary](#summary-template) and link it from the [trust pack](index.md).
+None has been commissioned. When one is done, its [summary](#summary-template) will be linked from the [trust pack](index.md).
 
 Customers testing their own installation can use the same scope and accounts. Test only an installation you run;
 report what you find in AgentCanvas itself privately, as the
@@ -74,25 +74,26 @@ Testers' time is best spent on what these cannot see: chains of steps, the deplo
 
 ## Summary template
 
-The summary a customer receives. It names no exploit details for findings that are not yet fixed.
+The summary a customer would receive once a test is done; the words in square brackets are to be filled in then. It
+names no exploit details for findings that are not yet fixed.
 
 > **AgentCanvas penetration test: summary**
 >
-> - **Tester:** **OWNER:** the firm and its accreditation (for example CREST or OSCP-certified staff)
-> - **Dates of testing:** **OWNER:** from, to
-> - **Version tested:** **OWNER:** release tag, API and web image digests, Helm chart version
-> - **Configuration:** the [hardening checklist](hardening.md); doctor output attached: **OWNER:** yes or no
-> - **Scope:** as [above](#scope); exclusions: **OWNER:** any beyond the standard ones
-> - **Method:** **OWNER:** for example OWASP ASVS 5.0 level 2, OWASP Top 10 for LLM applications; grey box with
->   the accounts above
+> - **Tester:** [the firm and its accreditation (for example CREST or OSCP-certified staff)]
+> - **Dates of testing:** [from, to]
+> - **Version tested:** [release tag, API and web image digests, Helm chart version]
+> - **Configuration:** the [hardening checklist](hardening.md); doctor output attached: [yes or no]
+> - **Scope:** as [above](#scope); exclusions: [any beyond the standard ones]
+> - **Method:** [for example OWASP ASVS 5.0 level 2, OWASP Top 10 for LLM applications; grey box with
+>   the accounts above]
 >
 > | Severity | Found | Fixed | Fixed in release | Accepted (with reason) |
 > |---|---|---|---|---|
-> | Critical | **OWNER** | **OWNER** | **OWNER** | **OWNER** |
-> | High | **OWNER** | **OWNER** | **OWNER** | **OWNER** |
-> | Medium | **OWNER** | **OWNER** | **OWNER** | **OWNER** |
-> | Low and informational | **OWNER** | **OWNER** | **OWNER** | **OWNER** |
+> | Critical | [number] | [number] | [number] | [number] |
+> | High | [number] | [number] | [number] | [number] |
+> | Medium | [number] | [number] | [number] | [number] |
+> | Low and informational | [number] | [number] | [number] | [number] |
 >
-> - **Retest:** **OWNER:** date, and that every critical and high finding was fixed and retested
-> - **Advisories published:** **OWNER:** links to the GitHub security advisories, if any
-> - **Statement:** **OWNER:** the tester's signed letter of attestation, on request under NDA
+> - **Retest:** [date, and that every critical and high finding was fixed and retested]
+> - **Advisories published:** [links to the GitHub security advisories, if any]
+> - **Statement:** [the tester's signed letter of attestation, on request under NDA]

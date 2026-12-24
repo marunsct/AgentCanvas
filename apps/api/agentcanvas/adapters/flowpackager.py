@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import licensing
-from agentcanvas.adapters import deploykit
+from agentcanvas.adapters import actionkit, deploykit
 from agentcanvas.adapters.agno.codegen import AGNO_VERSION, OPENAI_VERSION
 from agentcanvas.adapters.langchain.packager import (
     RESERVED,
@@ -404,18 +404,19 @@ from pathlib import Path
 from typing import Any
 
 {models_code}
-from agentcanvas import knowledge_search as ks
+from agentcanvas import knowledge_search as ks{acting_import}
 
 MODELS: dict[str, dict[str, Any]] = {models}
 TOOLS: dict[str, str] = {tools}
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[1] / "knowledge"
 
 
-class Host:
+class Host{acting}:
     """`mocks` (model block -> replies, as saved test cases have them) script the models instead of calling them."""
 
     def __init__(self, mocks: dict[str, list[Any]] | None = None):
         self.mocks = mocks or {{}}
+        self.preview = mocks is not None  # a test or demo run: a step that sends says what it would send
         self._kbs: dict[str, ks.Index] = {{}}
 
     def model(self, resource: str, step: str, **settings: Any) -> Any:
@@ -570,7 +571,7 @@ def test_flow_loads():
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES] or None)
 async def test_saved_case(case, tmp_path, monkeypatch):
     monkeypatch.setenv("RUNS_DIR", str(tmp_path))
-    last = await run_once(case["input"], mocks=case["mocks"], quiet=True)
+    last = await run_once(case["input"], mocks=case["mocks"] or {{}}, quiet=True)
     status = {{"success": "success", "interrupt": "interrupted"}}.get(last.get("outcome"), "error")
     expect = case["expect"] or {{}}
     assert status == expect.get("status", "success"), last
@@ -605,9 +606,16 @@ def package(
     tools = {r.name: r.config["import_path"] for r in wf.resources if r.type == "tool.python"}
     cases = _exportable_cases(wf, test_cases or [])
     kit, kit_readme = deploykit.flow_kit(wf, framework, pkg, version, cases, target)
-    host = HOST.format(models_code=t.models, models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4))
+    host = HOST.format(
+        models_code=t.models,
+        models=json.dumps(models, indent=4),
+        tools=json.dumps(tools, indent=4),
+        **actionkit.host_base(wf),
+    )
     files: dict[str, str | bytes] = {
-        "pyproject.toml": _pyproject(wf, t, pkg, version, found.requirements if found else []),
+        "pyproject.toml": _pyproject(
+            wf, t, pkg, version, [*(found.requirements if found else []), *actionkit.requirements(wf)]
+        ),
         "GAPS.md": gaps_md(wf, f"a {t.label} flow", framework),
         "README.md": _readme(wf, t, framework, pkg, models) + kit_readme,
         ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\ndata/\n",
@@ -624,6 +632,8 @@ def package(
     files.update(kit)  # the service, its deploy files and guides (its .env.example says every setting)
     for rel in ["expr.py", "knowledge_search.py", "adapters/supersteps.py", f"adapters/{framework}/runtime.py"]:
         files[f"src/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
+    if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
+        files.update(actionkit.files())
     for rel in found.files if found else []:
         files[f"src/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy

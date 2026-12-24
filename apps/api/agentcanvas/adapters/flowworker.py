@@ -7,8 +7,8 @@ CrewAI and Google ADK workers: the server's messages on stdin, the worker's on t
 
 Server -> worker: `{"op": "run", "run": id, "source": <generated module>, "input"|"resume": ..., "models": {...},
 "tools": {...}}`, `{"op": "cancel", "run": id}` and `{"reply": n, "value"|"error": ...}`.
-Worker -> server: `{"run": id, "event": {...}}`, `{"run": id, "call": n, "op": "tool"|"search"|"script", "args":
-{...}}` (the server answers with a reply) and `{"run": id, "end": true}`.
+Worker -> server: `{"run": id, "event": {...}}`, `{"run": id, "call": n, "op": "tool"|"search"|"script"|"action",
+"args": {...}}` (the server answers with a reply) and `{"run": id, "end": true}`.
 
 The canvas models are served by the server's model bridge (an OpenAI-compatible address with a key per step), so
 every call is traced and costed there; tools, knowledge bases and workspace code stay on the server too. Import this
@@ -131,6 +131,11 @@ class RemoteHost:
 
     async def script(self, import_path: str, state: dict[str, Any]) -> dict[str, Any]:
         return await self.worker.call(self.run_id, "script", import_path=import_path, state=state)
+
+    async def action(
+        self, node_id: str, name: str, type_: str, config: dict[str, Any], state: dict[str, Any], *, task: str
+    ) -> dict[str, Any]:
+        return await self.worker.call(self.run_id, "action", node=node_id, task=task, state=state)
 
 
 def _hint(prop: Any) -> Any:

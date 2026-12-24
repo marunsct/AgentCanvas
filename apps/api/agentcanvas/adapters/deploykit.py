@@ -25,6 +25,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 from agentcanvas import cloudmodels, designs
+from agentcanvas.adapters import actionkit
 from agentcanvas.adapters.langchain.codegen import one_line
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.contract import output_names
@@ -265,6 +266,8 @@ class Facts:
     example_context: dict[str, Any] = field(default_factory=dict)
     stack: Stack = field(default_factory=lambda: LANGGRAPH)
     demo_mocks: dict[str, list[Any]] = field(default_factory=dict)  # a flow's DEMO_MODE: replies per model block
+    sends: list[str] = field(default_factory=list)  # the steps that act: a real run sends something
+    tables: bool = False  # one of them keeps its rows in a CSV file here
     python_helper: bool = False  # a Mastra flow with Python workspace code or knowledge search (python/sidecar.py)
 
     @property
@@ -371,6 +374,7 @@ def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
         if isinstance(c.get("input"), dict) and c["input"]:
             return c["input"]
     wanted = set(wf.settings.input_channels or [])
+    addresses = actionkit.example_addresses(wf)
     out: dict[str, Any] = {}
     for ch in wf.state.channels:
         if (wanted and ch.name not in wanted) or (not wanted and ch.io not in ("in", "inout")):
@@ -381,6 +385,8 @@ def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
             hinted is not None
         ):  # the channel's own example, default or first allowed value: a made-up string may not parse
             out[ch.name] = hinted
+        elif kind == "string" and ch.name in addresses:  # an e-mail step sends there: a sentence is no address
+            out[ch.name] = "person@example.com"
         elif ch.reducer == "add_messages":
             out[ch.name] = [{"role": "user", "content": "Hello! What can you do?"}]
         elif kind == "boolean":
@@ -470,8 +476,14 @@ def facts(
                     env[one["key_env"]] = {"name": one["key_env"], "kind": "model_key", "required": False,
                                            "where": f"optional: {why}, if it needs one"}  # fmt: skip
         f.demo_mocks = demo_mocks(wf, stack)
-        # as adapters/mastra/packager.py decides whether the export holds python/
-        f.python_helper = stack.kind == "node" and any(el.type in PYTHON_HELPER for el in [*wf.nodes, *wf.resources])
+        f.python_helper = stack.kind == "node" and needs_python(wf)
+    for v in actionkit.settings(wf):
+        env.setdefault(v["name"], v)
+    for url, why in actionkit.hosts(wf):
+        if host := _host(url):
+            hosts.setdefault(host[0], {"host": host[0], "port": host[1], "kind": "action", "why": why})
+    f.sends = [n.name for n in actionkit.acting(wf)]
+    f.tables = any(v["name"] == "AGENTCANVAS_TABLES_DIR" for v in env.values())
     f.env, f.hosts = list(env.values()), list(hosts.values())
     f.example_input = _example(wf, cases or [])
     f.example_context = _example_context(wf, cases or []) if stack.kind == "langgraph" else {}
@@ -480,6 +492,14 @@ def facts(
 
 DEMO_REPLY = "Demo reply (no model key configured)."
 PYTHON_HELPER = {"tool.python", "core.script", "knowledge.search"}  # what a Mastra flow runs in python/sidecar.py
+
+
+def needs_python(wf: Workflow) -> bool:
+    """Whether a Mastra export holds python/: Python code, knowledge search, or steps that act (the helper sends)."""
+    return bool(actionkit.acting(wf)) or any(
+        el.type in PYTHON_HELPER and not (el.type == "core.script" and el.config.get("language") == "javascript")
+        for el in [*wf.nodes, *wf.resources]
+    )
 
 
 def demo_mocks(wf: Workflow, stack: Stack) -> dict[str, list[Any]]:
@@ -538,7 +558,7 @@ def kit_json(wf: Workflow, f: Facts, target: Target) -> str:
             "local_store": f.local_store, "env": env, "hosts": f.hosts, "tools": tools, "models": models,
             "demo_mocks": f.demo_mocks,
             "needs_database": f.needs_database, "example_input": f.example_input, "parts": f.parts,
-            "example_context": f.example_context,
+            "example_context": f.example_context, "sends": f.sends,
             "node_ids": {n.name: n.id for n in wf.nodes}, "output_channels": outputs,
             "context_fields": [{"name": c.name, "source": c.source, "required": c.required}
                                for c in wf.context.fields],
@@ -593,6 +613,17 @@ def env_example(f: Facts, target: Target) -> str:
         lines += ["", "# Variables the workflow uses: the values of the environment this runs as (AgentCanvas →",
                   "# Settings → Variables)"]  # fmt: skip
         lines += [f"{v['name']}=" for v in variables]
+    connections = [v for v in f.env if v["kind"] == "connection"]
+    if connections:
+        lines += ["", "# What the steps that send something send through (DEMO_MODE=true sends nothing and needs none)"]
+        for v in connections:
+            lines += [f"# {one_line(v['where'])}"]
+            lines += [f"#   {v['name']}='{v['example']}'"] if v.get("example") else []
+            lines += [f"{v['name']}={v['value']}"]
+    limits = [v for v in f.env if v["kind"] == "action"]
+    if limits:
+        lines += ["", "# Limits and folders of those steps"]
+        lines += [line for v in limits for line in (f"# {v['where']}", f"{v['name']}={v['value']}")]
     if f.stack.kind != "langgraph" and f.stack.models:
         lines += ["", "# Optional: another model or address for a model block (any OpenAI-compatible server), e.g."]
         lines += [f"# {name.upper()}_MODEL=  {name.upper()}_BASE_URL=" for name in f.stack.models]
@@ -945,7 +976,7 @@ def _compose_files(f: Facts, target: Target) -> dict[str, str]:
     if f.postgres:
         app_data = f"""    environment:
       DATABASE_URL: ${{DATABASE_URL:-postgresql://app:{password}@db:5432/app}}
-{app_ports}    depends_on:
+{app_ports}{"    volumes: [data:/app/data]" + chr(10) if f.tables else ""}    depends_on:
       db: {{condition: service_healthy}}
 """
     else:  # a Mastra service keeps paused runs as files: on a volume, so a restart keeps them
@@ -980,7 +1011,10 @@ services:
     restart: unless-stopped
 """
     compose += (
-        "volumes:\n" + ("  db: {}\n" if f.postgres else "  data: {}\n") + ("  caddy: {}\n" if t == "server" else "")
+        "volumes:\n"
+        + ("  db: {}\n" if f.postgres else "")
+        + ("  data: {}\n" if f.tables or not f.postgres else "")
+        + ("  caddy: {}\n" if t == "server" else "")
     )
     files = {
         f"deploy/{t}/docker-compose.yml": compose,
@@ -1139,7 +1173,7 @@ def prerequisites(f: Facts, target: Target) -> dict[str, Any]:
         "tools": [
             {"name": t.name, "why": t.why, "install": t.install, "optional": t.optional} for t in tools_of(f, target)
         ],
-        "keys": [{"name": v["name"], "kind": v["kind"], "where": v["where"]} for v in f.env],
+        "keys": [{"name": v["name"], "kind": v["kind"], "where": v["where"]} for v in f.env if v["kind"] != "action"],
         "deploy_settings": [{"name": n, "what": w} for n, w in target.deploy_env],
         "hosts": [{"host": h["host"], "port": h["port"], "why": h["why"]} for h in f.hosts],
         "database": {

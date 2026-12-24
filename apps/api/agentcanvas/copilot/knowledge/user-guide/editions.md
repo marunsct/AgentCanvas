@@ -4,19 +4,20 @@ Every edition of AgentCanvas is **the same software**. No feature is held back f
 evaluation, export to every framework, publishing, connectors, sign-in, roles, policies and the audit log are in
 all of them. What differs is the right to use it in production, the support you get and who runs the server.
 
-Words in **OWNER:** brackets are decisions the project owner has not made yet. Until they are, ask through
-[Contact](#contact).
+Today AgentCanvas is offered as software you run yourself, with community support. The columns below marked *not
+offered yet* say what is planned, not what you can buy: prices, paid support and a hosted service have not been
+decided. If you need one of them, say so through [Contact](#contact).
 
 ## The editions
 
 | | Community | Business | Enterprise | Hosted service |
 |---|---|---|---|---|
-| Who it is for | Anyone developing, testing, evaluating or learning; production use the licence makes free | A company using AgentCanvas in production | A company that needs commitments: response times, security reviews, a named contact | Teams that want the licensor to run the server |
-| Who runs the server | You | You | You | **OWNER:** the licensor, if offered |
+| Who it is for | Anyone developing, testing, evaluating or learning; production use the licence makes free | A company using AgentCanvas in production | A company that needs commitments, such as response times or a named contact (not offered yet) | Teams that want the licensor to run the server |
+| Who runs the server | You | You | You | Not offered yet |
 | Every feature | Yes | Yes | Yes | Yes, minus what the hosted edition refuses for safety (code on the server, private networks) |
 | Production use | Where the [licence](licensing.md) makes it free | Yes | Yes | Yes |
-| Support | Community (public issues and discussions) | Standard (below) | Priority (below) | Standard or Priority |
-| Price | Free | **OWNER:** per server or per seat, per year | **OWNER:** quoted | **OWNER:** per seat or per run, per month |
+| Support | Community (public issues and discussions) | Community today; Standard is not offered yet | Community today; Priority is not offered yet | Not offered yet |
+| Price | Free | Not published yet: [ask](#contact) | Not published yet: [ask](#contact) | Not offered yet |
 
 Who may use AgentCanvas in production for free, and who needs a commercial licence, is set by the
 [licence](licensing.md) alone; this page does not change it. Settings › **About** shows which edition a server
@@ -26,16 +27,15 @@ runs (self-hosted or the hosted service), its licence and a **Get a licence** li
 
 | | Community | Standard | Priority |
 |---|---|---|---|
-| Where | GitHub issues and discussions | **OWNER:** e-mail or a support portal | **OWNER:** as Standard, plus a named contact |
-| Hours | Best effort | **OWNER:** business hours, time zone | **OWNER:** 24 × 7 for severity 1 |
-| First answer, severity 1 (production down) | Best effort | **OWNER:** 1 business day | **OWNER:** 4 hours |
-| First answer, other problems | Best effort | **OWNER:** 2 business days | **OWNER:** 1 business day |
-| Security fixes | As the [support policy](support-policy.md) says, for everyone | Same | Same, plus advance notice of advisories **OWNER** |
-| Help with upgrades and evaluations | The guides | **OWNER:** yes | **OWNER:** yes, with a review of your set-up |
-| Security questionnaires | [Security, privacy and compliance](security.md) | **OWNER:** answered on request | **OWNER:** answered, with a call |
+| Available | Yes | Not offered yet | Not offered yet |
+| Where | GitHub issues and discussions | — | — |
+| Hours | Best effort | — | — |
+| First answer | Best effort: no time is promised | — | — |
+| Security fixes | As the [support policy](support-policy.md) says, for everyone | Same | Same |
+| Help with upgrades and evaluations | The guides | The guides | The guides |
+| Security questionnaires | [Security, privacy and compliance](security.md) | The same page | The same page |
 
-Severity 1 means production is down or data is at risk; severity 2, a major feature fails with no workaround;
-severity 3, everything else. Which release lines get fixes is in the [support policy](support-policy.md).
+Plan for community support until a paid tier is on this page. Which release lines get fixes is in the [support policy](support-policy.md).
 
 ## Evaluate first
 
@@ -45,6 +45,7 @@ Microsoft Copilot Studio and LangSmith.
 
 ## Contact
 
-For a commercial licence, a quote, support or help with an evaluation: **OWNER:** the licensor's sales address or
-page. An operator can point **Settings › About › Get a licence** at it with `AGENTCANVAS_LICENCE_CONTACT_URL`
-([server settings](server-settings.md)). Until then, the ways in [Licensing](licensing.md#commercial-licences) apply.
+There is no sales address yet. For a commercial licence, a quote, support or help with an evaluation, ask through a
+[GitHub issue](https://github.com/marunsct/AgentCanvas/issues) (it is public: leave out what you want to keep private)
+or one of the ways in [Licensing](licensing.md#commercial-licences). An operator can point **Settings › About › Get a licence** at another page with `AGENTCANVAS_LICENCE_CONTACT_URL`
+([server settings](server-settings.md)).

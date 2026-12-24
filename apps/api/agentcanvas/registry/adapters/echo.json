@@ -27,9 +27,9 @@
     "core.wait": "a Wait step needs saved checkpoints that a scheduler can wake days later: run this workflow on LangGraph (Framework in the workflow settings)",
     "core.llm": "answers with the scripted reply for its AI model, or repeats its prompt",
     "model.chat": "only names the scripted replies; no model is called",
-    "action.http": "a step that acts (sends e-mail, posts a message, calls a web API, adds a row) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
-    "action.email": "a step that acts (sends e-mail, posts a message, calls a web API, adds a row) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
-    "action.message": "a step that acts (sends e-mail, posts a message, calls a web API, adds a row) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)",
-    "action.add_row": "a step that acts (sends e-mail, posts a message, calls a web API, adds a row) needs the server's connections, previews in test runs and sends at most once on a retry: run this workflow on LangGraph (Framework in the workflow settings)"
+    "action.http": "the demo engine sends nothing: pick another framework (Framework in the workflow settings)",
+    "action.email": "the demo engine sends nothing: pick another framework (Framework in the workflow settings)",
+    "action.message": "the demo engine sends nothing: pick another framework (Framework in the workflow settings)",
+    "action.add_row": "the demo engine sends nothing: pick another framework (Framework in the workflow settings)"
   }
 }

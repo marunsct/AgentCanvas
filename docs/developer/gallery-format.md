@@ -112,10 +112,20 @@ Secret values never go in a pack: the export empties any configuration value who
 - `sha256`: the pack file's SHA-256 in hex. A pack whose bytes do not match is refused.
 - `size` (optional): an entry that says it is larger than 5 MB is left out.
 
-The server operator names the index with `AGENTCANVAS_GALLERY_INDEX_URL`. The server fetches it (at most 1 MB, kept
+The server operator names the index with `AGENTCANVAS_GALLERY_INDEX_URL`; it is shown in place of the packs that come
+with the server. The server fetches it (at most 1 MB, kept
 for ten minutes) and the packs, never the browser; on the hosted edition only from public addresses. Entries that do
 not follow these rules are left out; text is cut to size and stripped of control and direction characters. An index
 that cannot be read leaves the organisation's own gallery listed, with the reason.
+
+## The packs that come with the server
+
+`apps/api/agentcanvas/registry/gallery/` holds an index and its packs, one for each template with a step that acts
+(send, post, add a row, a web request, a business app). The gallery shows them when no public index is named.
+`make gallery` builds them from `registry/templates`: run it after changing one of those templates, and commit the
+result. `tests/test_builtin_gallery.py` builds them again and compares. A pack whose contents changed gets the next
+patch version. The index follows the rules above with addresses relative to itself, so the folder can be put on a web
+server as it is to start a public gallery.
 
 ## The organisation's gallery
 

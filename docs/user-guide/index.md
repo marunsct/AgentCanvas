@@ -16,17 +16,18 @@ Google ADK, Pydantic AI, Agno, the Microsoft Agent Framework, Strands, LlamaInde
 | | |
 |---|---|
 | **Use any model** | Claude, GPT, Gemini, Mistral, Groq, DeepSeek, Grok, any OpenAI-compatible API, or models on your own computer (Ollama, LM Studio, vLLM, llama.cpp). Choose one on the first-run screen, with its API key. |
-| **Build** | Drag widgets onto a canvas, wire them up, and configure them in the Inspector. Start from one of 41 templates (beginner to advanced) in the [template gallery](templates.md), a guided six-step tutorial, or the [Beginner's guide](beginner-guide.md). Hover or click any dot on a block to see what it does and what can connect to it. Add your own Python scripts, tools and custom widgets in the project workspace. |
+| **Build** | Drag widgets onto a canvas, wire them up, and configure them in the Inspector. Start from one of 41 templates (beginner to advanced) in the [template gallery](templates.md), a guided four-step build, or the [Beginner's guide](beginner-guide.md). Hover or click any dot on a block to see what it does and what can connect to it. Add your own Python scripts, tools and custom widgets in the project workspace. |
 | **Run and debug** | Run a workflow and watch each step light up. Pause for human approvals, set breakpoints, step back through the timeline, edit state and fork, and read a plain-language explanation of what happened. See tokens, cost and latency per step. |
+| **Connect** | Work in business apps with [connectors](connectors/index.md), answer from documents kept in step with Drive, SharePoint, Confluence or S3 ([Knowledge](knowledge.md)), and end a flow with an e-mail, a message, a table row or a web request ([Steps that act](actions.md)): tests only show what would be sent. |
 | **Test and evaluate** | Save runs as test cases, build datasets, score runs with evaluators (exact match, regex, schema, LLM judge, tool trajectory, your own code), compare versions in experiments, and block releases that score worse. |
-| **Ship** | Freeze versions, export a standalone Python project, or publish to an environment behind an API key. Start runs from webhooks, schedules or events, and keep scoring live traffic in production. |
-| **Govern** | Sign in with your identity provider, keep organisations apart, give people roles, write policies the editor and publishing enforce, and read the audit log. How your data is stored, protected and shared is in [Security, privacy and compliance](security.md). |
+| **Ship** | Freeze versions, export a standalone project, or publish to an environment: an app page, a chat page, a website widget, Slack, Teams or an API. Start runs from a form, an e-mail, a schedule, a webhook or something new in an app, and keep scoring live traffic in production. |
+| **Govern** | Sign in with your identity provider (OIDC or SAML), keep organisations apart, give people roles, write policies the editor and publishing enforce, and read the audit log. How your data is stored, protected and shared is in [Security, privacy and compliance](security.md). |
 
 ## Where to start
 
 1. [Run AgentCanvas on your computer](run-locally.md): one Docker command, or from source with a two-minute smoke
    test.
-   Coming from OpenAI Agent Builder (closing 30 November 2026), Flowise (archived), Langflow or n8n? [Import your flows](switching.md).
+   Coming from OpenAI Agent Builder or Flowise (both have closed), Langflow or n8n? [Import your flows](switching.md).
 2. [Getting started](getting-started.md): build and run your first workflow.
 3. [Core concepts](concepts.md): the handful of ideas everything else builds on.
 

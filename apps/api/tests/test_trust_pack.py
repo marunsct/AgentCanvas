@@ -169,7 +169,10 @@ def test_no_page_claims_a_certification_the_project_does_not_have():
         assert missing in said, missing
 
 
-@pytest.mark.parametrize("name", ["index.md", "pen-test.md", "caiq-lite.md", "templates/baa.md",
-                                  "templates/sub-processors.md"])  # fmt: skip
-def test_what_only_the_owner_can_provide_is_marked_as_theirs(name: str):
-    assert "**OWNER:**" in _text(TRUST / name), name
+def test_what_the_project_has_not_decided_is_said_plainly():
+    """A visitor reads what is offered today; what the owner still has to decide is in the owner's checklist."""
+    for page in PAGES:
+        assert "OWNER" not in _text(page), page.name
+    owner = _text(ROOT / "docs/developer/owner-items-2026-12-24.md")
+    for item in ("penetration test", "SOC 2", "FIPS 140", "CAIQ", "business associate agreement", "sub-processor"):
+        assert item in owner, item

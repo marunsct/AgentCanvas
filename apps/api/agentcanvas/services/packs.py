@@ -22,14 +22,16 @@ links, encryption and repeated names; every file must be listed in pack.json wit
 in it; workspace files must be text files in the workspace's code folders. Importing executes nothing: its code is
 listed for review (`code`) and the import needs `accept_code` when there is any.
 
-The gallery is the organisation's own packs (`gallery_item`, admins add them) and, when the server names one
-(`AGENTCANVAS_GALLERY_INDEX_URL`), a public index: a static JSON file listing packs with their address and SHA-256
-(docs/developer/gallery-format.md). The server fetches the index and the packs, never the browser; every entry is
-checked like a registry entry, and a pack whose SHA-256 is not the index's is refused.
+The gallery is the organisation's own packs (`gallery_item`, admins add them) and the packs that come with the server
+(registry/gallery, made from the templates by scripts/build_gallery.py) or, when the server names one
+(`AGENTCANVAS_GALLERY_INDEX_URL`), a public index in their place: a static JSON file listing packs with their address
+and SHA-256 (docs/developer/gallery-format.md). The server fetches the index and the packs, never the browser; every
+entry is checked like a registry entry, and a pack whose SHA-256 is not the index's is refused.
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import json
@@ -600,13 +602,20 @@ MAX_INDEX_BYTES = 1_000_000
 MAX_INDEX_ITEMS = 500
 ENTRY_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 PUBLIC = "public:"  # a public entry's id in the gallery's list, beside the organisation's gal_ ids
+INCLUDED = "included:"  # the id of a pack that comes with the server
+INCLUDED_DIR = Path(__file__).resolve().parent.parent / "registry" / "gallery"
+INCLUDED_INDEX = "index.json"
 
 
 class GalleryEntry(BaseModel):
-    """One pack in the gallery: the organisation's own (source organisation) or the public index's."""
+    """One pack in the gallery: the organisation's own (source organisation), one that comes with the server, or the
+    public index's."""
 
-    id: str = Field(description="gal_... for the organisation's own, public:<id> for the public index's")
-    source: Literal["organisation", "public"]
+    id: str = Field(
+        description="gal_... for the organisation's own, included:<id> for one that comes with the server, "
+        "public:<id> for the public index's"
+    )
+    source: Literal["organisation", "included", "public"]
     name: str
     version: str
     description: str = ""
@@ -615,7 +624,7 @@ class GalleryEntry(BaseModel):
     category: str | None = None
     tags: list[str] = Field(default_factory=list)
     needs: template_preview.TemplateNeeds = Field(default_factory=template_preview.TemplateNeeds)
-    code: list[str] = Field(default_factory=list, description="the code it brings (the organisation's own packs)")
+    code: list[str] = Field(default_factory=list, description="the code it brings (not known of a public entry)")
     size: int = 0
     sha256: str
     homepage: str | None = None
@@ -767,4 +776,25 @@ async def fetch_public(entry: GalleryEntry, *, public_only: bool) -> bytes:
         raise InvalidInput(
             f"'{entry.name}' is not the pack the gallery index lists (its SHA-256 differs): not imported"
         )
+    return raw
+
+
+# ------------------------------------------------------------------------------------------- the server's own ----
+@functools.cache
+def included() -> tuple[GalleryEntry, ...]:
+    """The packs that come with the server (INCLUDED_DIR), from the same kind of index a public gallery has. Blocking
+    the first time: run it off the event loop."""
+    body = json.loads((INCLUDED_DIR / INCLUDED_INDEX).read_text(encoding="utf-8"))
+    out = []
+    for entry in parse_index(body, "https://included.invalid/", public_only=False):
+        own = {"id": INCLUDED + entry.id.removeprefix(PUBLIC), "source": "included", "pack_url": None}
+        mine = entry.model_copy(update=own)
+        out.append(mine.model_copy(update={"code": read(included_pack(mine)).code}))
+    return tuple(out)
+
+
+def included_pack(entry: GalleryEntry) -> bytes:
+    raw = (INCLUDED_DIR / f"{entry.id.removeprefix(INCLUDED)}{SUFFIX}").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != entry.sha256:
+        raise InvalidInput(f"'{entry.name}' is not the pack this server came with (its SHA-256 differs): not imported")
     return raw

@@ -3190,14 +3190,14 @@ export type Version11 = string;
 export type Author1 = string;
 export type Category7 = string | null;
 /**
- * the code it brings (the organisation's own packs)
+ * the code it brings (not known of a public entry)
  */
 export type Code5 = string[];
 export type CreatedAt25 = string | null;
 export type Description23 = string;
 export type Homepage = string | null;
 /**
- * gal_... for the organisation's own, public:<id> for the public index's
+ * gal_... for the organisation's own, included:<id> for one that comes with the server, public:<id> for the public index's
  */
 export type Id61 = string;
 export type Licence1 = string;
@@ -3248,7 +3248,7 @@ export type Tools3 = string[];
 export type PackUrl = string | null;
 export type Sha2561 = string;
 export type Size3 = number;
-export type Source10 = "organisation" | "public";
+export type Source10 = "organisation" | "included" | "public";
 export type Tags1 = string[];
 export type Version12 = string;
 export type Items4 = GalleryEntry[];
@@ -15635,7 +15635,8 @@ export interface PackMeta {
   version?: Version11;
 }
 /**
- * One pack in the gallery: the organisation's own (source organisation) or the public index's.
+ * One pack in the gallery: the organisation's own (source organisation), one that comes with the server, or the
+ * public index's.
  *
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "GalleryEntry".

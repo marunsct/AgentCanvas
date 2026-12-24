@@ -2354,16 +2354,18 @@ class GalleryAddIn(TypedDict):
 
 
 class GalleryEntry(TypedDict):
-    r"""One pack in the gallery: the organisation's own (source organisation) or the public index's."""
+    r"""One pack in the gallery: the organisation's own (source organisation), one that comes with the server, or the
+    public index's.
+    """
 
     author: NotRequired[str]
     category: NotRequired[str | None]
-    #: the code it brings (the organisation's own packs)
+    #: the code it brings (not known of a public entry)
     code: NotRequired[list[str]]
     created_at: NotRequired[str | None]
     description: NotRequired[str]
     homepage: NotRequired[str | None]
-    #: gal_... for the organisation's own, public:<id> for the public index's
+    #: gal_... for the organisation's own, included:<id> for one that comes with the server, public:<id> for the public index's
     id: str
     licence: NotRequired[str]
     name: str
@@ -2372,7 +2374,7 @@ class GalleryEntry(TypedDict):
     pack_url: NotRequired[str | None]
     sha256: str
     size: NotRequired[int]
-    source: Literal["organisation", "public"]
+    source: Literal["organisation", "included", "public"]
     tags: NotRequired[list[str]]
     version: str
 

@@ -238,15 +238,22 @@ class LocalActions(ActionGateway):
         super().__init__()
         self.env = environ if environ is not None else os.environ
 
+    def _set(self, name: str) -> str:
+        """A setting, or "" when it is not given (a platform's secret store holds no empty value: "unset", "none")."""
+        value = (self.env.get(name) or "").strip()
+        return "" if value.lower() in ("unset", "none") else value
+
     async def policy(self) -> Policy:
-        domains = [d.strip().lower() for d in self.env.get("AGENTCANVAS_ACTION_EMAIL_DOMAINS", "").split(",")]
+        domains = [d.strip().lower() for d in self._set("AGENTCANVAS_ACTION_EMAIL_DOMAINS").split(",")]
         return Policy(
             limit=int(self.env.get("AGENTCANVAS_MAX_ACTIONS_PER_RUN") or DEFAULT_LIMIT),
             email_domains=[d for d in domains if d],
         )
 
     async def connection(self, name: str) -> Connection | None:
-        raw = self.env.get("AGENTCANVAS_CONNECTION_" + re.sub(r"[^A-Za-z0-9]", "_", name).upper())
+        raw = self._set("AGENTCANVAS_CONNECTION_" + re.sub(r"[^A-Za-z0-9]", "_", name).upper())
+        if len(raw) > 1 and raw[0] == raw[-1] == "'":  # `docker run --env-file` keeps the quotes a shell needs
+            raw = raw[1:-1]
         if not raw:
             return None
         try:
@@ -261,15 +268,15 @@ class LocalActions(ActionGateway):
         )
 
     def smtp(self) -> dict[str, Any] | None:
-        host, sender = self.env.get("AGENTCANVAS_SMTP_HOST"), self.env.get("AGENTCANVAS_SMTP_FROM")
+        host, sender = self._set("AGENTCANVAS_SMTP_HOST"), self._set("AGENTCANVAS_SMTP_FROM")
         if not (host and sender):
             return None
         return {
             "host": host,
-            "port": int(self.env.get("AGENTCANVAS_SMTP_PORT") or 587),
+            "port": int(self._set("AGENTCANVAS_SMTP_PORT") or 587),
             "security": self.env.get("AGENTCANVAS_SMTP_SECURITY") or "starttls",
-            "username": self.env.get("AGENTCANVAS_SMTP_USERNAME"),
-            "password": self.env.get("AGENTCANVAS_SMTP_PASSWORD"),
+            "username": self._set("AGENTCANVAS_SMTP_USERNAME") or None,
+            "password": self._set("AGENTCANVAS_SMTP_PASSWORD") or None,
             "from": sender,
         }
 
@@ -338,6 +345,7 @@ class ActionContext:
     task: str | None = None  # the engine's task (checkpoint namespace), the same on a retry from the same checkpoint
     files: Any = None  # reads a file reference: (bytes, media type, name)
     policy: Policy = field(default_factory=Policy)
+    emit: Callable[[dict[str, Any]], None] | None = None  # takes the step's events; None: the graph run's own stream
 
     def key(self) -> str | None:
         """The send's idempotency key, or None outside a conversation (nothing to resume)."""
@@ -365,7 +373,10 @@ def _run_config() -> dict[str, Any]:
         return {}
 
 
-def _emit(event: dict[str, Any]) -> None:
+def _emit(ctx: ActionContext, event: dict[str, Any]) -> None:
+    if ctx.emit is not None:  # a flow of another framework: whoever runs it hands the events on
+        ctx.emit(event)
+        return
     try:
         from langgraph.config import get_stream_writer
 
@@ -427,7 +438,7 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
             if connection is not None or not prepared.connection
             else (f" (the connection '{prepared.connection}' does not exist yet: add it before the step runs for real)")
         )
-        _emit({**base, "mode": "preview", "status": "preview", "would_send": shown(prepared.shown)})
+        _emit(ctx, {**base, "mode": "preview", "status": "preview", "would_send": shown(prepared.shown)})
         if ctx.gateway.record_preview:
             await ctx.gateway.record({**base, "mode": "preview", "status": "preview"})
         return {
@@ -444,7 +455,7 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
         raise ActionRefused(f"'{ctx.name}' was not run: this run is being stopped")
     key = ctx.key()
     if key is not None and not await ctx.gateway.claim(key, ctx.run_id):
-        _emit({**base, "mode": "live", "status": "duplicate"})
+        _emit(ctx, {**base, "mode": "live", "status": "duplicate"})
         await ctx.gateway.record({**base, "status": "duplicate"})
         return {
             "ok": True,
@@ -457,13 +468,13 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
         if key is not None and exc.sent is False:
             await ctx.gateway.release(key)  # nothing went out: a retry may send
         status = "refused" if isinstance(exc, ActionRefused) else "failed"
-        _emit({**base, "mode": "live", "status": status, "error": str(exc)})
+        _emit(ctx, {**base, "mode": "live", "status": status, "error": str(exc)})
         await ctx.gateway.record({**base, "status": status, "error": str(exc), "sent": exc.sent})
         raise
     except Exception:  # an unexpected failure: whether it went out is unknown, so it is not repeated
         await ctx.gateway.record({**base, "status": "failed", "error": "unexpected failure", "sent": None})
         raise
-    _emit({**base, "mode": "live", "status": "sent"})
+    _emit(ctx, {**base, "mode": "live", "status": "sent"})
     await ctx.gateway.record({**base, "status": "sent", **{k: v for k, v in detail.items() if k in AUDITED}})
     return {"ok": True, "status": "sent", "summary": prepared.summary[:1].upper() + prepared.summary[1:], **detail}
 
@@ -476,24 +487,56 @@ def action_node(
 ) -> Callable[[Any], Any]:
     """A flow step that acts (`action.*`): its output field gets {ok, status, summary, ...}. With "If it fails" set
     to continue, a failure is written there ({ok: false, error}) and the flow goes on; else the run stops."""
-    kind = ACTION_TYPES.get(type_) or type_.removeprefix("action.")
-    output = config.get("output")
-    on_error: OnError = config.get("on_error") or "stop"
 
     async def run(state: Any) -> dict[str, Any]:
-        ctx = context(node_id, name, resources)
-        try:
-            result = await perform(kind, config, state, ctx)
-        except ActionRefused:
-            raise
-        except ActionError as exc:
-            if on_error != "continue":
-                raise
-            result = {"ok": False, "status": "failed", "error": str(exc)}
-        return {output: result} if output else {}
+        return await act(type_, config, state, context(node_id, name, resources))
 
     run.__name__ = name
     return run
+
+
+async def act(type_: str, config: dict[str, Any], state: Any, ctx: ActionContext) -> dict[str, Any]:
+    """One step that acts, whatever framework runs the workflow: performs it, applies the step's "If it fails" and
+    returns the field it sets ({} without one)."""
+    output = config.get("output")
+    on_error: OnError = config.get("on_error") or "stop"
+    try:
+        result = await perform(ACTION_TYPES.get(type_) or type_.removeprefix("action."), config, state, ctx)
+    except ActionRefused:
+        raise
+    except ActionError as exc:
+        if on_error != "continue":
+            raise
+        result = {"ok": False, "status": "failed", "error": str(exc)}
+    return {output: result} if output else {}
+
+
+class FlowMessage(dict):  # type: ignore[type-arg]
+    """A chat message of a flow (plain JSON), read by a template as LangGraph's message objects are."""
+
+    @property
+    def content(self) -> Any:
+        return self.get("content")
+
+    @property
+    def type(self) -> str:
+        return str(self.get("type") or self.get("role") or "")
+
+
+_ROLES = {"human", "user", "ai", "assistant", "system", "tool"}
+
+
+def flow_state(values: dict[str, Any]) -> dict[str, Any]:
+    """A flow's fields as a step that acts reads them: a conversation's messages are messages, so a setting that is
+    `{{ state.messages }}` sends their text, not their JSON."""
+
+    def message(v: Any) -> bool:
+        return isinstance(v, dict) and "content" in v and (v.get("type") or v.get("role")) in _ROLES
+
+    return {
+        k: [FlowMessage(m) for m in v] if isinstance(v, list) and v and all(message(m) for m in v) else v
+        for k, v in values.items()
+    }
 
 
 def context(node_id: str, name: str, resources: Any) -> ActionContext:

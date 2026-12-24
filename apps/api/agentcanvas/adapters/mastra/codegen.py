@@ -18,7 +18,7 @@ from agentcanvas import designs
 from agentcanvas.adapters.checked import require_valid
 from agentcanvas.adapters.flowgen import RESOURCE_TYPES, STEP_TYPES  # noqa: F401 - what a Mastra flow can run
 from agentcanvas.adapters.langchain.codegen import one_line, ts_doc_line
-from agentcanvas.adapters.openai_agents.codegen import model_settings
+from agentcanvas.adapters.openai_agents.codegen import ACTION_STEPS, model_settings
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Node, Workflow
 from agentcanvas.registry import default_registry
@@ -185,6 +185,9 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> str:
     if n.type == "core.script":
         language = ', "javascript"' if c.get("language") == "javascript" else ""
         return head + f"  return await run.script({_js(c['import_path'])}, state{language});\n}}"
+    if n.type in ACTION_STEPS:
+        settings = {k: v for k, v in c.items() if v is not None}
+        return head + f"  return await run.action({_js(n.type)}, {_js(settings)}, state);\n}}"
     if n.type == "knowledge.search":
         opts: dict[str, Any] = {"output": c.get("output", "passages")}
         if c.get("mode", "hybrid") != "hybrid":

@@ -11,6 +11,7 @@ import builtins
 import json
 import keyword
 import re
+import textwrap
 from typing import Any
 
 from agentcanvas import designs
@@ -23,9 +24,12 @@ from agentcanvas.sampling import without_sampling
 
 SDK_VERSION = "0.24.0"
 RUNTIME_IMPORT = "from agentcanvas.adapters.openai_agents import runtime as rt"
+# steps that act: every framework's flow hands them to its host, which runs one shared implementation
+# (adapters/langchain/actions.py) on the server and in exports
+ACTION_STEPS = ("action.http", "action.email", "action.message", "action.add_row")
 STEP_TYPES = {
     "core.set", "core.router", "core.join", "core.approval", "core.human_input", "core.script", "core.llm",
-    "core.agent", "knowledge.search", "core.decide",
+    "core.agent", "knowledge.search", "core.decide", *ACTION_STEPS,
 }  # fmt: skip
 RESOURCE_TYPES = {"model.chat", "tool.python", "mw.model_call_limit"}
 _TAKEN = {"rt", "Agent", "ModelSettings", "BaseModel", "Field", "Any", "Literal", "FLOW", "annotations"}
@@ -48,6 +52,12 @@ def _py(value: Any) -> str:
     if isinstance(value, dict):
         return "{" + ", ".join(f"{_py(k)}: {_py(v)}" for k, v in value.items()) + "}"
     return repr(value)
+
+
+def action_call(n: Node, state: str = ", state") -> str:
+    """The body of a step that acts: `run.action("action.email", {<its settings>}, state)`."""
+    settings = "".join(f"\n    {_py(k)}: {_py(v)}," for k, v in n.config.items() if v is not None)
+    return f"return await run.action({_py(n.type)}, {{{settings}\n}}{state})"
 
 
 def model_settings(m: Resource) -> dict[str, Any]:
@@ -180,6 +190,8 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> tuple[str, str]:
             f"    return await run.search(\n        {_py(c['knowledge_base'])}, rt.render({_lit(query)}, state), "
             + ", ".join(kw) + ",\n    )"
         ), ""  # fmt: skip
+    if n.type in ACTION_STEPS:
+        return head + textwrap.indent(action_call(n), "    "), ""
     raise NotImplementedError(f"the OpenAI Agents SDK flow cannot run '{n.type}' blocks")
 
 
