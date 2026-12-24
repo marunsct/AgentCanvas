@@ -1406,6 +1406,21 @@ CREATE TABLE public.model_spend (
 ALTER TABLE ONLY public.model_spend FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: model_stat; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.model_stat (
+    org_id character varying NOT NULL,
+    day date NOT NULL,
+    model text NOT NULL,
+    calls integer DEFAULT 0 NOT NULL,
+    timed integer DEFAULT 0 NOT NULL,
+    latency_ms bigint DEFAULT 0 NOT NULL
+);
+
+ALTER TABLE ONLY public.model_stat FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: oauth_client; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1957,6 +1972,7 @@ CREATE TABLE public.run (
     output jsonb,
     interrupts jsonb,
     trigger_id character varying,
+    models jsonb,
     CONSTRAINT run_mode CHECK ((mode = ANY (ARRAY['normal'::text, 'debug'::text]))),
     CONSTRAINT run_status CHECK ((status = ANY (ARRAY['running'::text, 'success'::text, 'interrupted'::text, 'error'::text, 'cancelled'::text])))
 );
@@ -3052,6 +3068,13 @@ ALTER TABLE ONLY public.membership
 
 ALTER TABLE ONLY public.model_spend
     ADD CONSTRAINT model_spend_pkey PRIMARY KEY (project_id, hour, kind);
+
+--
+-- Name: model_stat model_stat_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.model_stat
+    ADD CONSTRAINT model_stat_pkey PRIMARY KEY (org_id, day, model);
 
 --
 -- Name: oauth_client oauth_client_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5100,6 +5123,13 @@ ALTER TABLE ONLY public.model_spend
     ADD CONSTRAINT model_spend_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
+-- Name: model_stat model_stat_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.model_stat
+    ADD CONSTRAINT model_stat_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
 -- Name: oauth_client oauth_client_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6099,6 +6129,12 @@ CREATE POLICY agentcanvas_tenant ON public.model_spend USING (((current_setting(
   WHERE ((p.id)::text = (model_spend.project_id)::text)))));
 
 --
+-- Name: model_stat agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.model_stat USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: oauth_client agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6727,6 +6763,12 @@ ALTER TABLE public.legal_hold ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.model_spend ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: model_stat; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.model_stat ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: oauth_client; Type: ROW SECURITY; Schema: public; Owner: -
