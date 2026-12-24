@@ -308,6 +308,21 @@ async def test_support_access_is_a_viewer_seat_that_admins_see_and_that_ends_by_
     assert (await client.delete(f"/v1/operator/orgs/{org_id}/support-access", headers=OLIVIA)).status_code == 404
 
 
+async def test_one_request_naming_the_support_organisation_moves_the_operator_there_and_back(client):
+    """The console's "Work in this organisation" (OPS-7b): a request with X-Org-Id makes the organisation the
+    sign-in's default, so the web app, which sends no header, works there next; and back to their own likewise."""
+    org_id = await tenant(client)
+    assert (await client.get("/v1/me", headers=OLIVIA)).json()["org_id"] == "org_default"
+    r = await client.post(f"/v1/operator/orgs/{org_id}/support-access", headers=OLIVIA, json={"reason": "ticket 1"})
+    assert r.status_code == 201, r.text
+    assert (await client.get("/v1/me", headers={**OLIVIA, "X-Org-Id": org_id})).json()["org_id"] == org_id
+    me = (await client.get("/v1/me", headers=OLIVIA)).json()
+    assert me["org_id"] == org_id and me["role"] == "viewer" and me["operator"] is True
+    assert (await client.get("/v1/operator/orgs", headers=OLIVIA)).status_code == 200  # the console still opens
+    assert (await client.get("/v1/me", headers={**OLIVIA, "X-Org-Id": "org_default"})).json()["org_id"] == "org_default"
+    assert (await client.get("/v1/me", headers=OLIVIA)).json()["org_id"] == "org_default"
+
+
 async def test_the_public_status_says_one_word(app, client):
     r = await client.get("/v1/status")
     assert r.status_code == 200 and r.json()["status"] == "operational"
