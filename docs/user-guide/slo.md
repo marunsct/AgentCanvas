@@ -88,16 +88,18 @@ A page means users feel it now; a ticket means the month's budget will run out i
 
 The load runs of 24 December 2026 ([scale results](../developer/scale-results/2026-12-24.md)): one API process with
 demo models that wait 300 ms per call, Postgres 16 in a container, on one desktop machine (Intel Core Ultra 7 265K,
-20 cores, 91 GiB, shared with other work). In short:
+20 cores, 91 GiB, shared with other work), five runs. In short:
 
-- **Availability, run success:** no server error and no failed run in any run there (about 7,500 runs and 1,500
-  list reads in the first set, at 5 to 50 users at once). The targets leave room for what that machine cannot show:
-  restarts, database failovers, providers' errors.
-- **Time to first event:** under 2.5 s for every run below saturation, and for 99.9 % in a 5-minute soak. In one run
-  at 50 users, a process at its limit (one CPU core) let 4 % of runs take longer; in a repeat at 50 users, none. So
-  99 % holds while a process has headroom, and this alert is how you hear that it has none.
-- **Queue wait:** 48 runs started at once against a limit of 8: every one began within 30 s (about half within 5 s),
-  and the two projects' runs took turns.
+- **Availability, run success:** no server error and no failed run in the mixed and soak load (16,993 runs and 3,996
+  list reads at 5 to 50 users at once). One defect showed: 48 runs started at the same instant on one process can use
+  up its database connections: in two of the three tries that finished, about 30 of the 48 failed with a server error
+  (see the results' findings). The targets assume that defect is fixed, and leave room for what one machine cannot
+  show: restarts, database failovers, providers' errors.
+- **Time to first event:** under 2.5 s for every run while the process had headroom, for 99.93 % in a 5-minute soak,
+  and for 95.8 % in one run where the process was at its limit (one CPU core). So 99 % holds while a process has
+  headroom, and this alert is how you hear that it has none.
+- **Queue wait:** with 48 runs started at once against a limit of 8, every run began within 30 s (about half within
+  5 s), and the two projects' runs took turns.
 
 They are measured on one machine, with a model that answers in 300 ms: real models are slower and vary more, and a
 cluster has failures one machine does not. Treat them as defaults to adjust once your own dashboards have a month of

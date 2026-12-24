@@ -12,6 +12,7 @@ markdown_extensions:
   [tables, admonition, toc, attr_list, pymdownx.superfences, pymdownx.details, {pymdownx.tabbed: {alternate_style: true}}]
 not_in_nav: |
   /developer/spec/adapters/*
+  /developer/scale-results/2*
   /developer/build-guide/reference/**
   /user-guide/api-reference/*
 validation:
@@ -95,6 +96,8 @@ nav:
           - Deploy and operate: user-guide/deploy.md
           - Operations reference: user-guide/operations.md
           - Reference architectures: user-guide/reference-architectures.md
+          - Sizing: user-guide/sizing.md
+          - Service level objectives: user-guide/slo.md
           - Backups and disaster recovery: user-guide/disaster-recovery.md
           - Running the service for many organisations: user-guide/operator.md
           - Server settings: user-guide/server-settings.md
@@ -121,6 +124,7 @@ nav:
       - Status and roadmap (hardening.md): developer/hardening.md
       - Decisions log: developer/decisions.md
       - Owner checklist (2026-12-24): developer/owner-items-2026-12-24.md
+      - Scale results: developer/scale-results/README.md
       - Pack and gallery format: developer/gallery-format.md
       - Writing a business connector: developer/connector-authoring.md
       - Languages (i18n): developer/i18n.md
