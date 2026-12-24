@@ -1,6 +1,7 @@
 /** Knowledge sources (COMP-6, COMP-7): the Google Drive folders, SharePoint libraries and S3 bucket prefixes a knowledge
  * base keeps in step with.
- * A sync adds new files, replaces changed ones and removes deleted ones; it runs on a schedule or by hand. */
+ * A sync adds new files, replaces changed ones and removes deleted ones; it runs on a schedule or by hand.
+ * An app's source may mirror its permissions (COMP-8): runs then find only what their person may open there. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -24,10 +25,13 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
     onSuccess: (src) => { setAdding(null); done(); sync.mutate(src.id); },
   });
   const patch = useMutation({
-    mutationFn: ({ id, every_hours }: { id: string; every_hours: number | null }) =>
-      apiFetch(`${base}/${id}`, { method: "PATCH", json: { every_hours } }),
-    onSuccess: done,
+    mutationFn: ({ id, ...body }: { id: string } & SourcePatch) => apiFetch(`${base}/${id}`, { method: "PATCH", json: body }),
+    onSuccess: (_, body) => {
+      done();
+      if (body.mirror_permissions) sync.mutate(body.id); // hidden until a sync reads who may open each file
+    },
   });
+  const admin = canOrg("admin");
   const sync = useMutation({
     mutationFn: (id: string) => apiFetch<SyncResult>(`${base}/${id}/sync`, { method: "POST", timeoutMs: SLOW_REQUEST_TIMEOUT_MS }),
     onSettled: done,
@@ -45,7 +49,7 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
       </div>
       {list.length > 0 && (
         <table className="memory-table">
-          <thead><tr><th>Source</th><th>Documents</th><th>Sync</th><th>Last sync</th><th /></tr></thead>
+          <thead><tr><th>Source</th><th>Documents</th><th>Sync</th><th>Who finds its files</th><th>Last sync</th><th /></tr></thead>
           <tbody>
             {list.map((s) => (
               <tr key={s.id} data-testid="kb-source">
@@ -61,6 +65,24 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
                       )}
                     </select>
                   ) : (s.every_hours ? `Every ${s.every_hours} hours` : "By hand")}
+                </td>
+                <td>
+                  {s.connector === "s3" ? <span className="muted small">Every run</span> : admin ? (
+                    <select aria-label={`who finds ${s.name}`} value={accessChoice(s)} disabled={patch.isPending}
+                      title="Mirror the app's permissions: a run finds only the files the person who started it may open there"
+                      onChange={async (e) => {
+                        const choice = ACCESS_CHOICES.find((c) => c.value === e.target.value);
+                        if (!choice) return;
+                        if (choice.body.mirror_permissions && !s.mirror_permissions && !(await confirmDialog({
+                          title: `Mirror the permissions of ${s.name}?`,
+                          body: "Its files are hidden from every run until a sync has read who may open each one. A sync starts now.",
+                          confirm: "Mirror permissions",
+                        }))) return;
+                        patch.mutate({ id: s.id, ...choice.body });
+                      }}>
+                      {ACCESS_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                    </select>
+                  ) : <span className="small">{ACCESS_CHOICES.find((c) => c.value === accessChoice(s))?.label}</span>}
                 </td>
                 <td className="muted small" data-testid="kb-source-last">{s.running ? "Syncing…" : syncSummary(s.last)}</td>
                 <td className="row gap">
@@ -102,6 +124,21 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
       {adding === "s3" && <S3Form saving={create.isPending} onAdd={(body) => create.mutate(body)} onCancel={() => setAdding(null)} />}
     </section>
   );
+}
+
+type SourcePatch = { every_hours?: number | null; mirror_permissions?: boolean; service_access?: "everyone" | "all" };
+
+/** Who finds a source's files (COMP-8): every run, or each person what they may open in the app (and runs no person
+ * started either the files everyone may read, or all). */
+const ACCESS_CHOICES: { value: string; label: string; body: SourcePatch }[] = [
+  { value: "open", label: "Every run", body: { mirror_permissions: false } },
+  { value: "mirror", label: "Who may open it in the app", body: { mirror_permissions: true, service_access: "everyone" } },
+  { value: "mirror-all", label: "Who may open it; unattended runs all", body: { mirror_permissions: true, service_access: "all" } },
+];
+
+function accessChoice(s: SourceOut): string {
+  if (!s.mirror_permissions) return "open";
+  return s.service_access === "all" ? "mirror-all" : "mirror";
 }
 
 /** Pick a folder of the organisation's Google Drive service connection: browse into folders, or paste an id. */

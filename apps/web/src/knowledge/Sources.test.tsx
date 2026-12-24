@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const last = { at: "2026-12-24T09:00:00Z", added: 3, updated: 0, removed: 1, unchanged: 2, skipped: 1, more: false, error: null,
   failed: [{ name: "archive.zip", error: "larger than 20 MB: not fetched" }] };
 const sources = [{ id: "s1", kb_id: "kb1", connector: "google_drive", name: "Team", config: { folder_id: "top" }, every_hours: 24,
-  documents: 5, running: false, last, synced_at: "2026-12-24T09:00:00Z", created_at: "" }];
+  documents: 5, running: false, last, synced_at: "2026-12-24T09:00:00Z", created_at: "", mirror_permissions: false,
+  service_access: "everyone" }];
 const SITE = "contoso.sharepoint.com,2c712604-1370-44e7-a1f5-426573fda80a,2d2244c3-251a-49ea-93a8-39e1c3a060fe";
 const apiFetch = vi.fn(async (path: string, init?: { method?: string }): Promise<unknown> => {
   if (path === "/knowledge/kb1/sources" && !init?.method) return sources;
@@ -41,6 +42,24 @@ function renderSources(builder = true) {
 }
 
 describe("Knowledge sources (COMP-6)", () => {
+  it("lets an admin mirror an app's permissions, then syncs to read them (COMP-8)", async () => {
+    renderSources();
+    const who = await screen.findByLabelText("who finds Team");
+    expect((who as HTMLSelectElement).value).toBe("open");
+    fireEvent.change(who, { target: { value: "mirror" } });
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources/s1",
+      { method: "PATCH", json: { mirror_permissions: true, service_access: "everyone" } }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources/s1/sync", { method: "POST", timeoutMs: 600_000 }));
+  });
+
+  it("shows a builder who finds a source's files without letting them change it", async () => {
+    admin = false;
+    renderSources();
+    await screen.findByTestId("kb-source");
+    expect(screen.queryByLabelText("who finds Team")).toBeNull();
+    expect(screen.getByText("Every run")).toBeTruthy();
+  });
+
   it("lists a source with its last sync, changes its schedule, syncs it and removes it", async () => {
     renderSources();
     expect((await screen.findByTestId("kb-source-last")).textContent).toBe("3 added, 1 removed, 2 unchanged, 1 skipped (not a type it reads); 1 file failed");
