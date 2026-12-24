@@ -1974,7 +1974,6 @@ ALTER TABLE ONLY public.copilot_conversation
 
 ALTER TABLE ONLY public.cost_alert
     ADD CONSTRAINT cost_alert_once UNIQUE (workflow_id, period, period_start, share);
-
 --
 -- Name: cost_alert cost_alert_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
