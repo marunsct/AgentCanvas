@@ -177,7 +177,7 @@ export function Palette() {
                   onKeyDown={onActivate(() => addElement("connector.app", undefined, preset))}>
                   {c.title}<span className="visually-hidden"> business app</span></b>
                 <small className="blurb" id={`palette-blurb-app-${c.id}`}>
-                  {firstSentence(c.description)} · plug into an agent's tools{c.connection.you === "active" ? "" : " · connect your account in Settings"}
+                  {firstSentence(c.description)}{c.custom && " · your organisation's own"} · plug into an agent's tools{c.connection.you === "active" ? "" : " · connect your account in Settings"}
                 </small>
               </div>
             );
