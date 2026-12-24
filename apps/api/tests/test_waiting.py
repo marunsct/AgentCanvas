@@ -63,12 +63,8 @@ async def test_a_person_who_only_runs_apps_decides_what_names_them(app, triage_a
     assert await _list(triage_api) == [] and (await _decide(triage_api, mine)).status_code == 404  # once
     async with app.state.db.sessionmaker() as s:
         [entry] = (await s.scalars(select(AuditLog).where(AuditLog.action == "decide_mine"))).all()
-    assert (
-        entry.actor_id == "usr_lee"
-        and entry.target == f"interrupt_id={item['id']}"
-       
+    assert entry.actor_id == "usr_lee" and entry.target == f"interrupt_id={item['id']}"
     assert "Invoice" not in str(entry.detail)
-    )
 
 
 async def test_they_see_nothing_of_the_run_behind_it_nor_of_the_workspace(app, triage_api, acting):  # noqa: F811
