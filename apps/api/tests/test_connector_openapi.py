@@ -320,6 +320,9 @@ async def test_only_admins_import_and_never_over_a_built_in_connector(app, cclie
     assert r.status_code == 422
     r = await cclient.post("/v1/org/connectors/from-openapi", headers=ALICE, json={"id": "Bad Id", "document": PETS})
     assert r.status_code == 422
+    huge = {**PETS, "x-padding": "a" * (openapi.MAX_DOCUMENT_BYTES + 1)}  # sent as JSON: the same limit as text
+    r = await cclient.post("/v1/org/connectors/from-openapi", headers=ALICE, json={"id": "pets", "document": huge})
+    assert r.status_code == 422 and "larger than" in r.text
 
 
 async def test_removing_an_own_connector_removes_its_connections(app, cclient, pets):  # noqa: F811

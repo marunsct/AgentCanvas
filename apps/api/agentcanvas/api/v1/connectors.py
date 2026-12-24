@@ -9,6 +9,7 @@ through `POST /connections/callback`, as for MCP servers) or `PUT /connectors/{i
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -476,8 +477,8 @@ async def connector_from_openapi(
         doc = openapi.load(await _fetch_document(request, body.url))
     elif isinstance(body.document, str):
         doc = openapi.load(body.document)
-    else:
-        doc = openapi.check(body.document)
+    else:  # as text, so a document sent as JSON has the same size limit
+        doc = openapi.load(json.dumps(body.document))
     made = openapi.generate(
         doc, connector_id=body.id, title=body.title, operations=body.operations, server=body.server, test=body.test,
         source_url=body.url,
