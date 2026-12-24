@@ -468,3 +468,19 @@ async def test_a_new_message_in_a_tested_conversation_does_what_its_sender_asked
     assert len(service.got) == 1
     async with app.state.db.sessionmaker() as s:
         assert (await s.get(Thread, h.thread_id)).preview is None
+
+
+async def test_the_tests_a_publish_runs_leave_no_question_in_the_inbox(app, api_client, service):
+    """Each publish left one more "approve this" of its own saved test for the approvers to answer."""
+    wf = await make(api_client, linear(DRAFT, ASK, http_step(), channels=CHANNELS))
+    case = {"name": "waits", "input": {"who": "Ada"}, "expect": {"status": "interrupted"}}
+    r = await api_client.post(f"/v1/workflows/{wf}/test-cases", json=case)
+    assert r.status_code == 201, r.text
+    r = await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": "prod"})
+    assert r.status_code in (200, 201), r.text
+    [tests] = [c for c in r.json()["checklist"] if c["name"] == "tests"]
+    assert tests["ok"] and "1/1" in tests["detail"]  # it ran, and stopped at the approval as it should
+    assert (await api_client.get("/v1/inbox")).json() == []
+    # a person who runs the test themself still gets to answer it
+    await api_client.post(f"/v1/workflows/{wf}/test-cases/run", json={})
+    assert [i["preview"] for i in (await api_client.get("/v1/inbox")).json()] == [True]

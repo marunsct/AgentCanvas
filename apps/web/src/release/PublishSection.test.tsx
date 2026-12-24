@@ -78,7 +78,7 @@ it("after a publish says it is live, leads to what comes next, and refreshes Liv
   await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Publish to prod" })); });
   const done = await screen.findByTestId("publish-done");
   expect(done.textContent).toContain("v1.1.0 is live in prod");
-  expect(invalidated.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey[0])).toContain("live");
+  expect(invalidated.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey[0])).toEqual(expect.arrayContaining(["live", "go-live"]));
   fireEvent.click(screen.getByRole("button", { name: "Send its results and failures" }));
   expect(useUi.getState().publish).toBe("notify");
   fireEvent.click(screen.getByRole("button", { name: "Start it from outside" }));
