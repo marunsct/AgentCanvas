@@ -75,7 +75,7 @@ class ProbeOut(Probe):
 
 
 @router.post("/mcp-registry/probe", response_model=ProbeOut)
-async def probe_server(
+async def probe_mcp_server(
     body: ProbeIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
