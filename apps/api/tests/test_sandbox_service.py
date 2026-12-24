@@ -222,25 +222,38 @@ def test_the_sweep_after_a_call_leaves_nothing_for_the_next(tmp_path):
 
 
 # H2: code that forks a new process and exits, over and over, is never in the list a one-pass sweep read. Each
-# process sleeps a little; the chain shares one process group, which the probe kills at the end whatever the sweep did.
+# process sleeps a little and counts itself in memory shared with the probe, which so knows whether the chain still
+# runs without reading /proc (where it is easily missed: the very thing under test). The chain shares one process
+# group, which the probe kills at the end whatever the sweep did.
 FORK_RUNNER = """
-import os, signal, sys, time
+import mmap, os, signal, struct, sys, time
 from pathlib import Path
 from agentcanvas.sandbox import service
 
 service._become_subreaper()
+shared = mmap.mmap(-1, 8)
+
+
+def count():
+    return struct.unpack("q", shared[:8])[0]
+
+
 chain = os.fork()
 if chain == 0:
     os.setsid()
-    for _ in range(5000):
+    for i in range(20000):
         time.sleep(0.002)
         if os.fork():
             os._exit(0)
+        shared[:8] = struct.pack("q", i + 1)
     os._exit(0)
 time.sleep(0.3)
+started = count() > 0
 gave_up = []
 service.sweep(Path(sys.argv[1]), give_up=gave_up.append)
-print(os.getpid() == 1, bool(gave_up))
+after = count()
+time.sleep(0.5)
+print(os.getpid() == 1, started, bool(gave_up), count() > after)
 try:
     os.killpg(chain, signal.SIGKILL)
 except ProcessLookupError:
@@ -250,14 +263,17 @@ except ProcessLookupError:
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the sweep reads /proc")
 def test_the_sweep_is_not_outrun_by_code_that_keeps_forking(tmp_path):
-    """Outside its own container (here) the service cannot end such a chain, and gives up (restarting the replica)
-    instead of reporting a clean sweep; a one-pass sweep found nothing to kill and said so."""
+    """The sweep never reports a clean end while such a chain runs on: a one-pass sweep found nothing to kill and said
+    so. Outside its own container (here) the service mostly cannot end the chain and gives up (restarting the
+    replica); on a busy machine the chain is slow enough to be caught, and then it is gone."""
     import subprocess
 
     probe = subprocess.run([sys.executable, "-c", FORK_RUNNER, str(tmp_path)], capture_output=True, text=True,
                            timeout=60, check=False)  # fmt: skip
     assert probe.returncode == 0, probe.stderr
-    assert probe.stdout.split() == ["False", "True"], probe.stdout
+    is_pid_1, started, gave_up, still_running = (word == "True" for word in probe.stdout.split())
+    assert not is_pid_1 and started, probe.stdout
+    assert gave_up or not still_running, "the sweep reported a clean end, and the chain runs on"
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the sweep reads /proc")
@@ -275,7 +291,8 @@ def test_the_sandbox_containers_pid_1_ends_a_forking_chain(tmp_path):
     probe = subprocess.run([*namespace, sys.executable, "-c", FORK_RUNNER, str(tmp_path)],
                            capture_output=True, text=True, timeout=60, check=False)  # fmt: skip
     assert probe.returncode == 0, probe.stderr
-    assert probe.stdout.split() == ["True", "False"], probe.stdout
+    # PID 1, the chain ran, the sweep did not give up, and nothing of the chain runs on
+    assert probe.stdout.split() == ["True", "True", "False", "False"], probe.stdout
 
 
 def test_a_sweep_that_cannot_end_a_process_restarts_the_replica(monkeypatch, tmp_path):
