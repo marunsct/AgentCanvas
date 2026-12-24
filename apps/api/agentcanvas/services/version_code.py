@@ -19,7 +19,7 @@ import contextlib
 import functools
 import time
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -29,7 +29,7 @@ from sqlalchemy import select
 from agentcanvas.db.models import AuditLog, Deployment, Project, WorkflowRow, WorkflowVersion
 from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.log import get_logger
-from agentcanvas.workspace import locks, remote
+from agentcanvas.workspace import changes, locks, remote, versions
 from agentcanvas.workspace.versions import NONE, Code, CodeCache, CodeMissing, Lease, uses_code
 from agentcanvas.workspace.versions import lease as take
 
@@ -76,6 +76,34 @@ def current_commit() -> str | None:
     """The commit whose files what runs now loads (None: the live workspace), for runs it starts to load the same."""
     code = CURRENT.get()
     return code.commit if code is not None else None
+
+
+_USES: OrderedDict[str, bool] = OrderedDict()  # version id -> whether it uses workspace code (a version never changes)
+
+
+def runs_live_code(v: Any) -> bool:
+    """A version saved before a version kept its files, whose workflow uses some: its runs load the workspace as it is
+    now, until the workflow is published again. The Live page, the release history and the Go-live list say so."""
+    if v.code_pinned:
+        return False
+    if v.id not in _USES:
+        _USES[v.id] = uses_code(v.ir)
+        while len(_USES) > 5000:
+            _USES.popitem(last=False)
+    return _USES[v.id]
+
+
+async def live_code_of(s: Any, version_ids: Iterable[str]) -> set[str]:
+    """Of these versions, those `runs_live_code` is true of. Reads the workflow only of unpinned ones."""
+    ids = set(version_ids)
+    if not ids:
+        return set()
+    q = select(WorkflowVersion.id).where(WorkflowVersion.id.in_(ids), WorkflowVersion.code_pinned.is_(False))
+    unpinned = list((await s.scalars(q)).all())
+    if unknown := [i for i in unpinned if i not in _USES]:
+        for v in (await s.scalars(select(WorkflowVersion).where(WorkflowVersion.id.in_(unknown)))).all():
+            runs_live_code(v)
+    return {i for i in unpinned if _USES.get(i)}
 
 
 class VersionCode:
@@ -149,6 +177,46 @@ class VersionCode:
             CURRENT.reset(token)
             if held is not None:
                 held.release()
+
+    async def _repo(self, project_id: str, *commits: str) -> Path:
+        """The project's repository, brought up to date first when another server saved one of `commits`."""
+        repo = Path(self.projects.settings.workspaces_dir) / project_id
+        sync = remote.current()
+        if sync is not None and not all([await asyncio.to_thread(versions.has_commit, repo, c) for c in commits]):
+            async with locks.held(sync.root(project_id), self.db):
+                await sync.catch_up(project_id)
+        return repo
+
+    async def _commits(self, project_id: str, a: Any, b: Any) -> tuple[Path, str, str]:
+        """The repository and what the two versions run (None or unpinned: the workspace as it is now)."""
+        named = [v.workspace_commit or "" if v is not None and v.code_pinned else None for v in (a, b)]
+        repo = await self._repo(project_id, *[c for c in named if c])
+        head = ""
+        if None in named:
+            ws = self.projects.workspace(project_id)
+            head = await asyncio.to_thread(ws.head) or ""
+        before, after = (head if c is None else c for c in named)
+        return repo, before, after
+
+    async def changes(self, project_id: str, a: Any, b: Any) -> changes.CodeChanges | None:
+        """The workspace files that differ between what version `a` runs and what `b` runs (a `WorkflowVersion`;
+        None: the draft, which runs the live workspace). None: neither uses workspace code."""
+        if not any(v is None or uses_code(v.ir) for v in (a, b)):
+            return None
+        repo, before, after = await self._commits(project_id, a, b)
+        there = [bool(c) and await asyncio.to_thread(versions.has_commit, repo, c) for c in (before, after)]
+        found = await asyncio.to_thread(changes.between, repo, before, after) if all(there) else None
+        found = found or changes.CodeChanges()
+        found.missing = [v.semver if v else "draft" for v, ok in zip((a, b), there, strict=True) if not ok]
+        found.unpinned = [v.semver for v in (a, b) if v is not None and not v.code_pinned]
+        return found
+
+    async def file(self, project_id: str, a: Any, b: Any, path: str) -> changes.CodeFileDiff | None:
+        """One file of `changes`, with its text in both."""
+        repo, before, after = await self._commits(project_id, a, b)
+        if not before or not after:
+            return None
+        return await asyncio.to_thread(changes.file_between, repo, before, after, path)
 
     async def _audit(
         self, project_id: str, wf_id: str, version_id: str | None, deployment_id: str | None, commit: str, why: str

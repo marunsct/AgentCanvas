@@ -137,6 +137,11 @@ def entries(repo: Path, commit: str) -> list[_Entry] | None:
     return found
 
 
+def blob(repo: Path, oid: str) -> bytes | None:
+    """A file's content, by its git object id (from `entries`)."""
+    return _git(repo, "cat-file", "blob", oid)
+
+
 def _check_path(path: str, commit: str) -> None:
     parts = path.split("/")
     if path.startswith("/") or "\\" in path or "\0" in path or any(p in ("", ".", "..") for p in parts):

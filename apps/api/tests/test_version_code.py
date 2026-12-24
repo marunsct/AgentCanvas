@@ -382,3 +382,79 @@ async def test_a_deleted_projects_versions_go_with_it(app, api_client):
     r = await api_client.delete(f"/v1/projects/{project['id']}")
     assert r.status_code in (200, 204), r.text
     assert not root.parent.exists()
+
+
+# ----------------------------------------------------------------------------------------- what a release changes ----
+async def needs_approval(api, environment: str = "prod") -> None:
+    body = {"required_approvals": 1, "allow_self": True}
+    await ok(api.put(f"/v1/org/environments/{environment}/rule", json=body))
+
+
+async def test_a_release_request_names_the_workspace_files_that_change(app, api_client):
+    wf = await speaker(api_client, "one")
+    await ok(api_client.put(f"{P}/files/scripts/old.py", json={"content": "X = 1\n"}))
+    first = await publish(api_client, wf)
+    await save(api_client, "two")
+    await ok(api_client.put(f"{P}/files/tools/fresh.py", json={"content": "Y = 1\n"}))
+    assert (await api_client.delete(f"{P}/files/scripts/old.py")).status_code == 204
+    await needs_approval(api_client)
+    asked = await ok(api_client.post(f"/v1/workflows/{wf}/publish", json={}), 202)
+    code_ = asked["request"]["evidence"]["diff"]["code"]
+    assert [code_[k] for k in ("added", "changed", "removed")] == [1, 1, 1] and not code_["unpinned"]
+    assert [(f["path"], f["change"]) for f in code_["files"]] == [
+        ("scripts/old.py", "removed"), ("scripts/say.py", "changed"), ("tools/fresh.py", "added")]  # fmt: skip
+    await save(api_client, "three")  # the diff is of the two versions, not of the workspace
+    pair = f"/v1/workflows/{wf}/versions/{first['deployment']['semver']}/diff/{asked['request']['semver']}"
+    assert (await ok(api_client.get(pair)))["code"] == code_
+    said = await ok(api_client.get(f"{pair}/files/scripts/say.py"))
+    assert "'one'" in said["before"] and "'two'" in said["after"]
+    assert (await ok(api_client.get(f"{pair}/files/tools/fresh.py")))["before"] is None
+    assert (await ok(api_client.get(f"{pair}/files/scripts/old.py")))["after"] is None
+    for path in ("../../etc/passwd", "%2e%2e/%2e%2e/etc/passwd", "/etc/passwd", ".git/config", "nope.py"):
+        assert (await api_client.get(f"{pair}/files/{path}")).status_code == 404
+    draft = await ok(api_client.get(f"/v1/workflows/{wf}/versions/1.1.0/diff/draft"))
+    assert [f["path"] for f in draft["code"]["files"]] == ["scripts/say.py"]
+
+
+async def test_a_workflow_without_code_has_no_file_changes_to_name(app, api_client):
+    wf = await make_greeter(api_client)
+    await ok(api_client.post(f"/v1/workflows/{wf}/versions", json={}), 201)
+    await save(api_client, "two")
+    assert (await ok(api_client.get(f"/v1/workflows/{wf}/versions/1.0.0/diff/draft")))["code"] is None
+
+
+async def test_the_comparison_says_when_a_versions_files_are_gone(app, api_client):
+    wf = await speaker(api_client, "one")
+    await ok(api_client.post(f"/v1/workflows/{wf}/versions", json={}), 201)
+    await rewrite_history(app, wf)
+    got = await ok(api_client.get(f"/v1/workflows/{wf}/versions/1.0.0/diff/draft"))
+    assert got["code"]["missing"] == ["1.0.0"] and got["code"]["files"] == []
+
+
+async def test_what_is_live_on_an_unpinned_version_says_so_until_published_again(app, api_client):
+    wf = await speaker(api_client, "one")
+    prod = await publish(api_client, wf)
+    dep = prod["deployment"]["id"]
+    plain = await make_greeter(api_client)
+    await publish(api_client, plain)
+
+    async def told() -> list[bool]:
+        live = {w["id"]: w for w in await ok(api_client.get(f"{P}/live"))}
+        assert live[plain]["deployments"][0]["runs_live_code"] is False  # it uses no code: nothing to say
+        [listed] = await ok(api_client.get(f"/v1/workflows/{wf}/deployments"))
+        history = await ok(api_client.get(f"/v1/deployments/{dep}/releases"))
+        checks = {c["id"]: c for c in (await ok(api_client.get(f"/v1/workflows/{wf}/go-live")))["checks"]}
+        check = checks["published"]["status"] == "warn" and "Publish it again" in checks["published"]["why"]
+        return [live[wf]["deployments"][0]["runs_live_code"], listed["runs_live_code"], history[0]["runs_live_code"],
+                check]  # fmt: skip
+
+    assert await told() == [False] * 4
+    await unpin(app, plain)
+    await unpin(app, wf)
+    version_code._USES.clear()
+    assert await told() == [True] * 4
+    await save(api_client, "two")
+    got = await ok(api_client.get(f"/v1/workflows/{wf}/versions/1.0.0/diff/draft"))
+    assert got["code"]["unpinned"] == ["1.0.0"] and got["code"]["files"] == []  # both run the workspace as it is
+    await publish(api_client, wf)
+    assert await told() == [False] * 4

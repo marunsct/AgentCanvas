@@ -40,7 +40,7 @@ from agentcanvas.db.models import Organization, Project, ReleaseRequest, Workflo
 from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ir.models import Workflow
 from agentcanvas.security import permissions
-from agentcanvas.services import releases
+from agentcanvas.services import releases, version_code
 from agentcanvas.services.deployments import DeploymentService
 from agentcanvas.services.releases import ReleaseRequestOut, ReleaseRule, ReleaseService
 from agentcanvas.services.workflows import WorkflowService
@@ -85,6 +85,11 @@ class DeploymentReleaseOut(BaseModel):
     message: str
     created_at: datetime
     current: bool = Field(description="the release the environment serves now")
+    runs_live_code: bool = Field(
+        False,
+        description="the version was saved before a version kept its workspace files, and it uses some: its runs load "
+        "the workspace as it is now",
+    )
 
 
 class RollbackOut(BaseModel):
@@ -184,6 +189,7 @@ async def _release_outs(
         dict((await session.execute(select(WorkflowVersion.id, WorkflowVersion.semver).where(
             WorkflowVersion.id.in_(ids)))).tuples().all()) if ids else {}
     )  # fmt: skip
+    live_code = await version_code.live_code_of(session, [r.version_id for r in rows if r.version_id])
     people = {r.released_by or "" for r in rows} | {u for r in rows for u in r.approved_by or []}
     found = await releases.emails(session, people)
     newest = rows[0].id if rows else None
@@ -196,6 +202,7 @@ async def _release_outs(
             approved_by_emails=[found[u] for u in r.approved_by or [] if u in found], request_id=r.request_id,
             message=r.message, created_at=r.created_at,
             current=active and r.id == newest and r.version_id == current_version,
+            runs_live_code=r.version_id in live_code,
         )
         for r in rows
     ]  # fmt: skip

@@ -102,6 +102,11 @@ class DeploymentOut(BaseModel):
         "(added, changed, outcome); cleared when the workflow is published again",
     )
     oauth: bool = Field(False, description="people may also sign in to its endpoints and API with OAuth")
+    runs_live_code: bool = Field(
+        False,
+        description="its version was saved before a version kept its workspace files, and it uses some: its runs load "
+        "the workspace as it is now; publish the workflow again to pin them",
+    )
 
 
 class PublishOut(BaseModel):
@@ -153,7 +158,7 @@ def _dep(d: Deployment, v: WorkflowVersion, key_prefix: str | None) -> Deploymen
     return DeploymentOut(
         id=d.id, environment=d.environment, version_id=v.id, semver=v.semver, key_prefix=key_prefix,
         active=d.active, created_at=d.created_at, endpoint=f"/v1/deployments/{d.id}/runs/wait",
-        tool_drift=d.tool_drift, oauth=d.oauth is not None,
+        tool_drift=d.tool_drift, oauth=d.oauth is not None, runs_live_code=version_code.runs_live_code(v),
     )  # fmt: skip
 
 
@@ -195,6 +200,7 @@ def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id
         workflows=svc, secrets=lambda env: set(projects.secrets_for(project_id, env)),
         variables=lambda env: set(projects.variables_for(project_id, env)), demo=projects.resources_class is not None,
         run_tests=run_tests, evaluate=evaluate, code=lambda wf, vid, commit: codes.using(wf, project_id, vid, commit),
+        compare=lambda live, version: codes.changes(project_id, live, version),
     )  # fmt: skip
 
 

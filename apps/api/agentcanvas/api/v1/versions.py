@@ -31,6 +31,7 @@ from agentcanvas.services.versions import Bump, VersionService
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 from agentcanvas.workspace import remote, versions
+from agentcanvas.workspace.changes import CodeChanges, CodeFileDiff
 
 router = APIRouter(tags=["versions"])
 
@@ -76,6 +77,10 @@ class DiffOut(WorkflowDiff):
     a: str
     b: str
     summary: str
+    code: CodeChanges | None = Field(
+        default=None,
+        description="the workspace files that differ between what the two run; none: neither uses workspace code",
+    )
 
 
 def _version(v: WorkflowVersion) -> VersionOut:
@@ -149,10 +154,34 @@ async def get_version(wf_id: str, ref: str, session: AsyncSession = Depends(get_
 
 
 @router.get("/workflows/{wf_id}/versions/{a}/diff/{b}", response_model=DiffOut)
-async def diff_versions(wf_id: str, a: str, b: str, session: AsyncSession = Depends(get_session)) -> DiffOut:
-    """What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field."""
+async def diff_versions(
+    wf_id: str, a: str, b: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> DiffOut:
+    """What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field, and
+    the workspace files that differ between them."""
     diff = await VersionService(session).diff(wf_id, a, b)
-    return DiffOut(**diff.model_dump(), a=a, b=b, summary=diff.describe())
+    project_id, before, after = await _pair(session, wf_id, a, b)
+    code = await request.app.state.version_code.changes(project_id, before, after)
+    return DiffOut(**diff.model_dump(), a=a, b=b, summary=diff.describe(), code=code)
+
+
+async def _pair(session: AsyncSession, wf_id: str, a: str, b: str) -> tuple[str, Any, Any]:
+    row = await WorkflowRepo(session).require(wf_id)
+    svc = VersionService(session)
+    before, after = [None if ref == "draft" else await svc.get(wf_id, ref) for ref in (a, b)]
+    return row.project_id, before, after
+
+
+@router.get("/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path:path}", response_model=CodeFileDiff)
+async def diff_version_file(
+    wf_id: str, a: str, b: str, path: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> CodeFileDiff:
+    """One workspace file as `a` runs it and as `b` does (see the diff's `code`)."""
+    project_id, before, after = await _pair(session, wf_id, a, b)
+    found = await request.app.state.version_code.file(project_id, before, after, path)
+    if found is None:
+        raise NotFound(f"neither version has a file '{path}'")
+    return found
 
 
 @router.post("/workflows/{wf_id}/versions/{ref}/restore", response_model=WorkflowOut)
