@@ -44,7 +44,10 @@ export function ConfigForm({ element, manifest, isResource, readonly = false }: 
   return (
     <Form
       schema={schema} uiSchema={uiSchema} formData={config} validator={validator} widgets={WIDGETS} fields={FIELDS}
-      formContext={{ timezone: text(config.timezone), connector: text(config.connector), action: text(config.action), nodeType: manifest.type }}
+      formContext={{
+        timezone: text(config.timezone), connector: text(config.connector), action: text(config.action), nodeType: manifest.type,
+        elementId: isResource ? undefined : element.id,
+      }}
       templates={{ ButtonTemplates: BUTTON_TEMPLATES }}
       liveValidate showErrorList={false} noHtml5Validate idPrefix={`cfg_${element.id}`} readonly={readonly}
       onChange={(e) => {
