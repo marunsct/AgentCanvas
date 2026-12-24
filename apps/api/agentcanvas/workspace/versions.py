@@ -154,6 +154,8 @@ def _check_path(path: str, commit: str) -> None:
 
 
 def _oid(data: bytes, length: int) -> str:
+    # git's own object ids: which hash it is, is the repository's choice
+    # nosemgrep: insecure-hash-algorithm-sha1
     h = hashlib.sha1(usedforsecurity=False) if length == 40 else hashlib.sha256()
     h.update(b"blob %d\0" % len(data))
     h.update(data)
