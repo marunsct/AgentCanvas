@@ -28,6 +28,19 @@ test("an n8n import lists what did not carry over", async ({ page }) => {
   await expect(page.getByTestId("node-ai_agent")).toBeVisible();
 });
 
+test("an n8n import keeps its app steps, and its webhook comes along switched off", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#import-file").setInputFiles({ name: "lead.json", mimeType: "application/json", buffer: fixture("n8n_lead_webhook") });
+  const notes = page.getByTestId("import-notes");
+  await expect(notes).toContainText("press New secret address");
+  await expect(notes).toContainText("No credentials came with the file");
+  await notes.getByRole("link", { name: /Open New lead/ }).click();
+  await expect(page.getByTestId("node-add_to_sheet")).toBeVisible();
+  await expect(page.getByTestId("node-tell_sales")).toBeVisible();
+  await openPublish(page, "Triggers & schedules");
+  await expect(page.getByTestId("trigger-webhook").getByText("off", { exact: true })).toBeVisible();
+});
+
 test("the playground chats with a model and becomes a workflow", async ({ page }) => {
   await page.goto("/");
   await openMore(page, "playground-link");
