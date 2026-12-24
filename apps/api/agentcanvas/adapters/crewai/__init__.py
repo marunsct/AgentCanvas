@@ -31,6 +31,7 @@ from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar
 
+from agentcanvas.adapters import toolguard
 from agentcanvas.adapters.crewai import codegen
 from agentcanvas.adapters.langchain import nodes as ac
 from agentcanvas.adapters.langchain.bridge import model_bridge
@@ -276,8 +277,8 @@ class ServerHost:
             try:  # a tool's error is told to the model, as LangGraph does
                 out = await t.ainvoke(args.get("args") or {}, config=self._config(args.get("step", "")))
             except Exception as exc:  # noqa: BLE001
-                return f"Error: {type(exc).__name__}: {exc}"
-            content = getattr(out, "content", out)
+                return await toolguard.checked(self.resources, f"Error: {type(exc).__name__}: {exc}")
+            content = await toolguard.checked(self.resources, getattr(out, "content", out))
             return content if isinstance(content, str) else json.dumps(content, default=str)
         if op == "search":
             return await self.resources.search_knowledge(

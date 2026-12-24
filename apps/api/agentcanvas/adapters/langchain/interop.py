@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
+from langchain_core.tools import ToolException
 from langgraph.config import get_stream_writer
 from langgraph.types import interrupt
 
@@ -674,6 +675,7 @@ def designed_agent_node(
     approve_tools: list[str] | None = None,
     structured: bool = False,
     contract: dict[str, Any] | None = None,
+    check: Callable[[Any], Awaitable[Any]] | None = None,
 ) -> Callable:
     """An Agent block designed for another framework, run as one step of a LangGraph flow (S21 mixed flows).
 
@@ -684,9 +686,9 @@ def designed_agent_node(
 
     `contract` (S28) is the agent's typed boundary (`designs.contract`): its answer must match the output schema, or
     the step fails saying how. `module` may be a part (`parts.PartModule`): the agent then runs in its framework's own
-    environment."""
+    environment. `check`: what a tool answered as the agent may read it (the server's organisation guards)."""
     from langgraph.config import get_config
-    from langgraph.errors import GraphInterrupt
+    from langgraph.errors import GraphBubbleUp, GraphInterrupt
 
     from agentcanvas.adapters.langchain.bridge import model_bridge
 
@@ -750,7 +752,16 @@ def designed_agent_node(
                     )
                 if not allowed:
                     return "A person rejected this tool call. Do not try it again."
-            return await t.ainvoke(args, config=config)
+            if check is None:
+                return await t.ainvoke(args, config=config)
+            try:
+                answer = await t.ainvoke(args, config=config)
+            except GraphBubbleUp:  # not an error: the tool pauses the run
+                raise
+            except Exception as exc:  # noqa: BLE001 - the agent is told what went wrong: that too is an answer
+                told = await check(f"{type(exc).__name__}: {exc}")
+                raise ToolException(told) from None
+            return await check(answer)
 
         functions = [plain_tool(t, call) for t in tools]
         text = _conversation(state)
