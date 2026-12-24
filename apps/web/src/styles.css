@@ -1404,3 +1404,26 @@ ul.plain.files { max-height: none; }
 /* HELP-10: the schedule's and a new test case's input form */
 .schedule-input, .new-test-case { display: grid; gap: 6px; margin: 6px 0; }
 .new-test-case > summary { cursor: pointer; }
+
+/* HELP-6 apps: the gallery uses the template gallery's cards; an app's page is its form (or chat) and result, beside
+   the person's own runs */
+.app-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .app-layout { grid-template-columns: 1fr; } }
+.app-main { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+.app-form { display: flex; flex-direction: column; gap: 12px; }
+.app-runs { border-left: 1px solid var(--border); padding-left: 16px; }
+.app-runs li { margin: 4px 0; }
+.app-runs button[aria-current] { font-weight: 600; }
+.app-outcome { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: var(--panel); }
+.app-question { display: flex; flex-direction: column; gap: 8px; }
+.app-result { display: flex; flex-direction: column; gap: 14px; }
+.app-result-field h4 { margin: 0; font-size: 13px; color: var(--muted); }
+.app-result-text { white-space: pre-wrap; margin: 4px 0 0; }
+.app-result-json { white-space: pre-wrap; overflow-x: auto; max-height: 360px; }
+.app-result table { border-collapse: collapse; width: 100%; }
+.app-result th, .app-result td { border-bottom: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
+.app-chat-log { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; }
+.app-chat-you { align-self: flex-end; max-width: 80%; background: var(--accent-soft); border-radius: 8px; padding: 6px 10px; }
+.app-chat-app { max-width: 90%; }
+.app-chat textarea { flex: 1; }
+.app-preview { border-top: 1px dashed var(--border); margin-top: 12px; padding-top: 8px; }
