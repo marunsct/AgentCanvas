@@ -27,16 +27,36 @@ const PAGE = {
   models: [MODEL, OWN], approval: { listed: false, models: [], blocked: [], mode: "block" },
   settings: { unpriced: "ignore", unpriced_price: null },
 };
+const STATS = {
+  latency_days: 14, quality_days: 30, min_calls: 10, min_scores: 10,
+  models: [{ model: "openai:gpt-5-mini", calls: 40, latency_ms: 1234, timed: 40, scores: 20, pass_rate: 0.9, compared: ["fastest", "best_quality"] }],
+};
+const RETIRING_REPORT = {
+  workflows: 2,
+  models: [{
+    model: "openai:gpt-5-mini", label: "GPT-5 mini", retires: "2027-03-01", retired: false, replacement: "openai:gpt-5.5",
+    projects: [{ project_id: "prj_1", name: "Support" }],
+    workflows: [
+      { workflow_id: "wf_1", workflow_name: "Triage", project_id: "prj_1", project_name: "Support", blocks: ["m", "n (backup)"], follows_project_model: false, environments: ["prod"] },
+      { workflow_id: "wf_2", workflow_name: "Old", project_id: "prj_1", project_name: "Support", blocks: [], follows_project_model: false, environments: ["prod"] },
+    ],
+  }],
+};
 const calls: { path: string; method?: string; json?: unknown }[] = [];
 apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?: unknown }) => {
   calls.push({ path, ...init });
   if (path === "/org/models" && !init?.method) return PAGE;
   if (path === "/org/models" && init?.method === "PUT") return { ...OWN, ...(init.json as object) };
   if (path === "/org/models/approval" || path === "/org/models/settings") return PAGE;
+  if (path === "/org/models/stats") return STATS;
+  if (path === "/org/models/retiring") return RETIRING_REPORT;
+  if (path === "/org/models/retiring/replace") {
+    return { model: "openai:gpt-5-mini", replacement: "openai:gpt-5.5", workflows: 1, blocks: 1, following: 0, skipped: [] };
+  }
   throw new Error(`unexpected ${path}`);
 });
 
-const { OrgModels, modelBody, modelDraft, NEW_MODEL } = await import("./OrgModels");
+const { OrgModels, modelBody, modelDraft, NEW_MODEL, measured, draftsToChange } = await import("./OrgModels");
 
 afterEach(() => { cleanup(); calls.length = 0; admin.is = true; confirmDialog.mockClear(); });
 
@@ -101,5 +121,38 @@ describe("Settings › Organisation › Models", () => {
     expect(await screen.findByText("GPT-5 mini")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add a model of your own" })).toBeNull();
     expect(screen.queryByRole("button", { name: "approve openai:gpt-5-mini" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "retiring models" })).toBeNull();
+    expect(calls.some((c) => c.path === "/org/models/retiring")).toBe(false);  // it names every project's workflows
+  });
+
+  it("shows what runs measured of each model", async () => {
+    renderIt();
+    await waitFor(() => expect(screen.getByTestId("measured-openai:gpt-5-mini").textContent).toBe("1.2 s a call · 90% passed"));
+    expect(screen.getByTestId("measured-ollama:acme").textContent).toBe("—");
+    expect(measured({ model: "x", calls: 3, latency_ms: 420, timed: 3, scores: 0, pass_rate: null, compared: [] })).toBe("420 ms a call");
+  });
+
+  it("lists the workflows that use a retiring model and replaces it in their drafts after asking", async () => {
+    renderIt();
+    const section = await screen.findByRole("region", { name: "retiring models" });
+    expect(within(section).getByTestId("retiring-summary").textContent).toContain("2 workflows use a model that retires");
+    expect(within(section).getByText("Triage")).toBeTruthy();
+    expect(within(section).getByText("m, n (backup)")).toBeTruthy();
+    expect(within(section).getAllByText("prod: publish again").length).toBe(2);
+    expect(within(section).getByText(/The model of Support/)).toBeTruthy();
+    expect(draftsToChange(RETIRING_REPORT.models[0] as never)).toBe(1);  // the other only in its published version
+    fireEvent.click(within(section).getByRole("button", { name: "Replace with openai:gpt-5.5 in 1 draft" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/org/models/retiring/replace")).toBe(true));
+    expect(confirmDialog).toHaveBeenCalledOnce();
+    expect(calls.find((c) => c.path === "/org/models/retiring/replace")?.json).toEqual({ model: "openai:gpt-5-mini", replacement: "openai:gpt-5.5" });
+  });
+
+  it("replaces nothing when the admin says no", async () => {
+    confirmDialog.mockImplementationOnce(async () => false);
+    renderIt();
+    const section = await screen.findByRole("region", { name: "retiring models" });
+    fireEvent.click(within(section).getByRole("button", { name: /Replace with/ }));
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledOnce());
+    expect(calls.some((c) => c.path === "/org/models/retiring/replace")).toBe(false);
   });
 });

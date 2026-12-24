@@ -1,17 +1,22 @@
 /** Settings › Organisation › Models (AIQ-06a): the organisation's model registry. Every model the organisation can
  * use, with its price, retirement day, replacement, region and whether the provider keeps prompts; models of its own;
  * which are approved or blocked (the same list Settings › Policies shows as text); and how a model without a price is
- * counted. Everyone reads it; admins change it. */
+ * counted. Everyone reads it; admins change it. AIQ-06b: what runs measured of each model (speed, rating), and for
+ * admins the workflows that use a retiring model, with a one-click replacement. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
-import type { OrgModelOut, OrgModelsOut } from "../api/generated";
+import type {
+  ModelMeasureOut, ModelMeasuresOut, OrgModelOut, OrgModelsOut, ReplaceModelOut, RetiringModelOut, RetiringReportOut,
+} from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
 export const ORG_MODELS = ["org-models"] as const;
+export const MODEL_STATS = ["org-models", "stats"] as const;
+export const RETIRING = ["org-models", "retiring"] as const;
 type Unpriced = "ignore" | "price" | "refuse";
 
 /** A model's entry as the form edits it: text fields, "" for "as the catalogue has it". */
@@ -61,6 +66,15 @@ export function modelDraft(m: OrgModelOut): ModelDraft {
 
 const usd = (v: number | null | undefined) => (v == null ? "—" : `$${v < 1 ? v.toPrecision(2) : v.toFixed(2)}`);
 
+/** What runs measured of a model, in a few words: its average call and its share of passing scores. */
+export function measured(x: ModelMeasureOut | undefined): string {
+  if (!x) return "—";
+  const parts: string[] = [];
+  if (x.latency_ms != null) parts.push(x.latency_ms >= 1000 ? `${(x.latency_ms / 1000).toFixed(1)} s a call` : `${Math.round(x.latency_ms)} ms a call`);
+  if (x.pass_rate != null) parts.push(`${Math.round(x.pass_rate * 100)}% passed`);
+  return parts.join(" · ") || "—";
+}
+
 export function status(m: OrgModelOut): string {
   if (m.blocked) return "Blocked";
   return m.approved ? "Approved" : "Not approved";
@@ -70,6 +84,7 @@ export function OrgModels() {
   const qc = useQueryClient();
   const admin = useCanOrg("admin");
   const q = useQuery({ queryKey: ORG_MODELS, queryFn: () => apiFetch<OrgModelsOut>("/org/models") });
+  const stats = useQuery({ queryKey: MODEL_STATS, queryFn: () => apiFetch<ModelMeasuresOut>("/org/models/stats") });
   const [filter, setFilter] = useState("");
   const [draft, setDraft] = useState<ModelDraft | null>(null);
   const [editing, setEditing] = useState<OrgModelOut | null>(null);
@@ -92,6 +107,7 @@ export function OrgModels() {
   const { approval: lists } = q.data;
   const needle = filter.trim().toLowerCase();
   const shown = q.data.models.filter((m) => !needle || m.id.includes(needle) || m.label.toLowerCase().includes(needle));
+  const measures = new Map((stats.data?.models ?? []).map((x) => [x.model, x]));
   const approve = async (m: OrgModelOut, on: boolean) => {
     if (on && !lists.listed && !(await confirmDialog({
       title: `Start an approved list with ${m.label}?`,
@@ -122,7 +138,9 @@ export function OrgModels() {
           <input type="search" aria-label="find a model" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="claude, gpt, ollama…" />
         </label>
         <table className="table">
-          <thead><tr><th>Model</th><th>Per 1M tokens in / out</th><th>Retires</th><th>Region</th><th>Status</th><th aria-label="actions" /></tr></thead>
+          <thead><tr><th>Model</th><th>Per 1M tokens in / out</th><th>Retires</th><th>Region</th>
+            <th title={stats.data ? `average call over ${stats.data.latency_days} days; passing scores over ${stats.data.quality_days} days` : undefined}>Measured</th>
+            <th>Status</th><th aria-label="actions" /></tr></thead>
           <tbody>
             {shown.map((m) => (
               <tr key={m.id} className={m.blocked || m.retired ? "muted" : ""}>
@@ -132,6 +150,7 @@ export function OrgModels() {
                   {m.priced_by == null && <span className="muted small"> no price</span>}</td>
                 <td>{m.retires ?? "—"}{m.replacement && <span className="muted small"> → {m.replacement}</span>}</td>
                 <td>{m.region ?? "—"}{m.zero_retention && <span className="muted small"> · keeps no prompts</span>}</td>
+                <td className="small" data-testid={`measured-${m.id}`}>{measured(measures.get(m.id))}</td>
                 <td>{status(m)}{m.approved_by && m.approved_by !== m.id && <span className="muted small"> by {m.approved_by}</span>}</td>
                 <td className="actions">{admin && (
                   <span className="row gap">
@@ -166,8 +185,89 @@ export function OrgModels() {
         )}
         {(save.error || remove.error) && <p className="error-text small" role="alert">Could not save: {((save.error ?? remove.error) as Error).message}</p>}
       </section>
+      {admin && <RetiringModels />}
       <UnpricedSettings data={q.data} admin={admin} onSaved={page} />
     </>
+  );
+}
+
+/** The drafts a replacement would change: those with a block that names the model (not only by following the
+ * project's model, and not only in a published version). */
+export function draftsToChange(m: RetiringModelOut): number {
+  return m.workflows.filter((w) => w.blocks.length > 0).length;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Settings › Models › Retiring models (admins, AIQ-06b): every retiring model still in use, where, and a one-click
+ * replacement in the drafts that use it. */
+export function RetiringModels() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: RETIRING, queryFn: () => apiFetch<RetiringReportOut>("/org/models/retiring") });
+  const replace = useMutation({
+    mutationFn: (body: { model: string; replacement: string }) =>
+      apiFetch<ReplaceModelOut>("/org/models/retiring/replace", { method: "POST", json: body }),
+    onSuccess: (out) => {
+      const left = out.following ? `; ${plural(out.following, "block")} follow their project's model` : "";
+      const skipped = out.skipped.length ? `; ${plural(out.skipped.length, "workflow")} skipped` : "";
+      toast(`Replaced ${out.model} with ${out.replacement} in ${plural(out.workflows, "draft")}${left}${skipped}`);
+      void qc.invalidateQueries({ queryKey: RETIRING });
+    },
+  });
+  if (!q.data) return <section className="settings-card"><h2>Retiring models</h2><QueryStatus q={q} what="the retiring models" /></section>;
+  const ask = async (m: RetiringModelOut) => {
+    const n = draftsToChange(m);
+    if (!m.replacement || !(await confirmDialog({
+      title: `Replace ${m.label} with ${m.replacement}?`,
+      body: `${plural(n, "draft")} will be saved with ${m.replacement} instead, each as an edit you can undo from its versions. `
+        + "What is published changes when you publish again; blocks that follow their project's model are left alone.",
+      confirm: "Replace",
+    }))) return;
+    replace.mutate({ model: m.model, replacement: m.replacement });
+  };
+  return (
+    <section className="settings-card" aria-label="retiring models">
+      <h2>Retiring models</h2>
+      <p className="small" data-testid="retiring-summary">
+        {q.data.workflows === 0
+          ? "No workflow uses a model that retires."
+          : <>{plural(q.data.workflows, "workflow")} {q.data.workflows === 1 ? "uses" : "use"} a model that retires.</>}
+      </p>
+      {q.data.models.map((m) => (
+        <div key={m.model} className="stack gap" aria-label={`retiring ${m.model}`}>
+          <h3>{m.label} <code className="small">{m.model}</code></h3>
+          <p className={m.retired ? "error-text small" : "small"}>
+            {m.retired ? `Retired on ${m.retires}: calls to it fail.` : `Retires on ${m.retires}.`}{" "}
+            {m.replacement ? <>Move to <code>{m.replacement}</code>.</> : <>No replacement named yet: set <em>Move to</em> with Edit above.</>}
+          </p>
+          {m.workflows.length > 0 && (
+            <table className="table">
+              <thead><tr><th>Workflow</th><th>Project</th><th>In the draft</th><th>Published</th></tr></thead>
+              <tbody>
+                {m.workflows.map((w) => (
+                  <tr key={w.workflow_id}>
+                    <td><Link to={`/workflows/${w.workflow_id}`}>{w.workflow_name}</Link></td>
+                    <td>{w.project_name}</td>
+                    <td className="small">{w.blocks.join(", ") || "—"}
+                      {w.follows_project_model && <span className="muted"> (follows its project's model)</span>}</td>
+                    <td className="small">{w.environments.length ? `${w.environments.join(", ")}: publish again` : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {m.projects.length > 0 && (
+            <p className="small">The model of {m.projects.map((p) => p.name).join(", ")}: change it in the project's Settings › Models.</p>
+          )}
+          {m.replacement && draftsToChange(m) > 0 && (
+            <button type="button" className="primary" disabled={replace.isPending} onClick={() => void ask(m)}>
+              Replace with {m.replacement} in {plural(draftsToChange(m), "draft")}
+            </button>
+          )}
+        </div>
+      ))}
+      {replace.error && <p className="error-text small" role="alert">Could not replace: {(replace.error as Error).message}</p>}
+    </section>
   );
 }
 
