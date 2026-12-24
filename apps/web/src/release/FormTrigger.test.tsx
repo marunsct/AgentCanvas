@@ -66,6 +66,21 @@ describe("form triggers (HELP-4)", () => {
     expect(configOf(draftOf({ title: "Old" }, noted), inputFields(noted)).required).toEqual([]); // an older form asks as before
   });
 
+  it("gives the visitor a status page only when asked to, and shows there only what is ticked", async () => {
+    expect(configOf(draftFor(wf), inputFields(wf))).toMatchObject({ status_page: false, status_fields: [] });
+    expect(draftOf({ title: "Old" }, wf)).toMatchObject({ status_page: false, status_fields: [] }); // an older form
+    const onCreate = vi.fn(async () => true);
+    render(<NewFormTrigger onCreate={onCreate} wf={wf} />);
+    fireEvent.click(screen.getByRole("button", { name: /\+ Form/ }));
+    expect(screen.queryByTestId("form-status-fields")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Give the visitor a page that says how it went"));
+    const shown = screen.getByTestId("form-status-fields");
+    expect([...shown.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["out"]); // outputs only
+    fireEvent.click(shown.querySelector("input")!);
+    fireEvent.click(screen.getByRole("button", { name: "Make the form" }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ status_page: true, status_fields: ["out"] })));
+  });
+
   it("shows the link to copy and open, and makes a new one", async () => {
     const t = { id: "tr_f", kind: "form", enabled: true, config: { title: "Get in touch" }, form_url: "/f/fm_abc" } as never;
     render(<FormRow t={t} act={async (c) => { await c(); }} onShown={() => {}} wf={wf} />);

@@ -60,8 +60,9 @@ test("a wizard is found from the top bar, and its sample shows what it would sen
   await expect(outcome).toContainText("asks a person and shows them:");
   await expect(outcome.getByTestId("would-send-email")).toContainText("sam@example.com");
   await expect(outcome.getByTestId("wizard-nothing-sent")).toBeVisible();
-  // then on to the checklist, where the people who approve have a line
+  // then on to the checklist, on a page of its own, where the people who approve have a line
   await page.getByTestId("wizard-go-live").click();
+  await expect(page).toHaveURL(/\/workflows\/[^/]+\/go-live$/);
   await expect(page.getByTestId("go-live-approver_notices")).toContainText("The people who approve are told");
 });
 
@@ -157,4 +158,26 @@ test("the wizards and the Inbox speak German when the person chooses it", async 
   await page.goto("/inbox");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Posteingang");
   expect(await page.evaluate(() => document.documentElement.lang)).toBe("de");
+});
+
+test("whoever sends a public form can follow it on a page of their own", async ({ page }) => {
+  const wf = await approval(page.request, `Form ${Date.now()}`);
+  const form = await page.request.post(`/api/v1/workflows/${wf.id}/triggers`, { data: { kind: "form", config: {
+    title: "Ask us", fields: ["who"], labels: { who: "Your name" }, status_page: true, status_fields: [] } } });
+  expect(form.ok(), await form.text()).toBeTruthy();
+  await page.goto((await form.json()).form_url);
+  await page.getByLabel("Your name").fill("Sam Lee");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("link", { name: "See how it is going" }).click();
+  await expect(page).toHaveURL(/\/f\/status#fs_/);
+  const status = page.getByTestId("form-status");
+  await expect(status).toContainText("Still in progress");
+  const items = (await (await page.request.get("/api/v1/inbox")).json()) as { id: string; workflow_id: string }[];
+  const item = items.find((i) => i.workflow_id === wf.id)!;
+  await page.request.post(`/api/v1/inbox/${item.id}/decision`, { data: { value: { approved: false } } });
+  await expect(async () => {
+    await page.getByRole("button", { name: "Check again" }).click({ timeout: 1000 });
+    await expect(status).toContainText("Not accepted", { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(page.locator("body")).not.toContainText("second monitor"); // what was refused is not shown
 });

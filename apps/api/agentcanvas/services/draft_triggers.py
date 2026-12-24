@@ -29,6 +29,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db.models import (
     Deployment,
     EnvironmentRule,
@@ -67,12 +68,18 @@ class DraftRule:
 
     @property
     def why(self) -> str | None:
-        return "; ".join(self.reasons) or None
+        """The reasons in one line (`i18n.tell` says it in another language)."""
+        both: str | None = None
+        for r in self.reasons:
+            both = r if both is None else i18n.said("draftRule.and", a=both, b=r)
+        return both
 
     def refusal(self) -> InvalidInput:
         served = [e.environment for e in self.environments]
-        then = f"choose one: {', '.join(served)}" if served else "publish the workflow first, then choose where"
-        return InvalidInput(f"a trigger names the environment it runs here ({self.why}): {then}", environments=served)
+        why = self.why or ""
+        if served:
+            return InvalidInput(i18n.said("draftRule.refused", why=why, served=", ".join(served)), environments=served)
+        return InvalidInput(i18n.said("draftRule.refusedUnpublished", why=why), environments=served)
 
 
 def level_of(own: dict[str, Any] | None) -> str:
@@ -110,8 +117,8 @@ async def rule(s: AsyncSession, project_id: str, wf_id: str | None = None) -> Dr
     level = await level_for(s, project_id)
     reasons = {
         UNLESS_RULES: [],
-        NO_NEW: ["your organisation lets no new trigger run a draft"],
-        NEVER: ["your organisation lets no trigger run a draft"],
+        NO_NEW: [i18n.said("draftRule.noNew")],
+        NEVER: [i18n.said("draftRule.never")],
     }[level]
     rules = await s.scalars(
         select(EnvironmentRule)
@@ -126,8 +133,8 @@ async def rule(s: AsyncSession, project_id: str, wf_id: str | None = None) -> Dr
         .order_by(EnvironmentRule.environment)
     )  # fmt: skip
     for r in rules.all():
-        what = "releases there need approval" if r.required_approvals else "it takes promoted versions only"
-        reasons.append(f"{r.environment} has a release rule: {what}")
+        key = "draftRule.approval" if r.required_approvals else "draftRule.promoted"
+        reasons.append(i18n.said(key, environment=r.environment))
     gated = await s.scalars(
         select(ReleaseGate.environment)
         .join(WorkflowRow, WorkflowRow.id == ReleaseGate.workflow_id)
@@ -135,7 +142,7 @@ async def rule(s: AsyncSession, project_id: str, wf_id: str | None = None) -> Dr
         .distinct()
         .order_by(ReleaseGate.environment)
     )
-    reasons += [f"{env} has a release gate in this project" for env in gated.all()]
+    reasons += [i18n.said("draftRule.gate", environment=env) for env in gated.all()]
     return DraftRule(level, reasons, await served(s, wf_id) if wf_id else [])
 
 
@@ -190,7 +197,7 @@ async def bind(s: AsyncSession, wf_id: str, environment: str) -> Deployment:
         )
     )
     if dep is None:
-        raise InvalidInput(f"{environment} serves no version of this workflow: publish it there first")
+        raise InvalidInput(i18n.said("draftRule.notServed", environment=environment))
     return dep
 
 

@@ -539,7 +539,8 @@ async def _decide(
     defs = await roles.definitions(s, b.org_id)
     access = await project_access.load(s, b.org_id, uid, member_role, custom_role=custom_role, defs=defs)
     role = access.role_in(b.project_id)
-    if role is None or "inbox.decide" not in (access.permissions_in(b.project_id) or ()):
+    policy = approvers.Approvers.of(task.approvers)
+    if role is None or not approvers.entitled(policy, role, access.permissions_in(b.project_id) or ()):
         raise Refusal("Your role in this project cannot decide approvals: it needs reviewer or above.")
     user = CurrentUser(id=uid, org_id=b.org_id, role=role, email=email, memberships={b.org_id: member_role})
     t = await _thread(s, task.thread_id)

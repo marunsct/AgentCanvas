@@ -26,6 +26,7 @@ from agentcanvas.adapters.langchain.nodes import Resources
 from agentcanvas.db.models import DataRow, DataTable, Organization, Project
 from agentcanvas.db.rls import TENANT_TABLES
 from agentcanvas.ir.models import Workflow
+from agentcanvas.services import tables
 from agentcanvas.validation import validate
 
 URL = "/v1/projects/prj_default/tables"
@@ -158,6 +159,29 @@ async def test_another_organisation_s_tables_are_not_found(app, api_client):
     assert TENANT_TABLES["data_row"] == ("table_id", "data_table")
 
 
+async def test_a_step_reads_the_newest_rows_in_a_test_run_too_and_only_its_projects(app, api_client):
+    read = {"id": "n_read", "type": "action.read_rows", "name": "read", "config": {
+        "table": "Leads", "limit": 2, "output": "row_result"}}  # fmt: skip
+    wf = await make(api_client, linear(read, channels=CHANNELS))
+    # no such table here; another organisation's of that name is not it
+    async with app.state.db.sessionmaker() as s:
+        s.add(Organization(id="org_other", name="Other"))
+        await s.flush()
+        s.add(Project(id="prj_other", org_id="org_other", name="Theirs"))
+        await s.flush()
+        await tables.add_row(s, "prj_other", "Leads", {"Name": "Secret"}, run_id=None, step=None)
+    evs = await _run(api_client, wf, {"input": {}})
+    assert evs[-1]["type"] == "RUN_ERROR" and "no table 'Leads'" in evs[-1]["message"]
+    async with app.state.db.sessionmaker() as s:
+        for name in ("Ada", "Bo", "Cy"):
+            await tables.add_row(s, "prj_default", "Leads", {"Name": name}, run_id=None, step=None)
+    for body in ({"input": {}}, {"input": {}, "dry_run": True, "mode": "debug"}):
+        out = _state(await _run(api_client, wf, body))["row_result"]
+        assert out["status"] == "read" and out["columns"] == ["Name"] and out["total"] == 3
+        assert [r["Name"] for r in out["rows"]] == ["Bo", "Cy"] and out["rows"][0]["added_at"]  # newest, oldest first
+    assert await _audit(app) == []  # it changed nothing
+
+
 def test_an_add_row_step_needs_one_place_for_its_row():
     def wf(**config: Any) -> Workflow:
         ir = linear(row_step(**config), channels=CHANNELS)
@@ -177,6 +201,10 @@ async def test_an_exported_app_keeps_a_table_as_a_csv_file(tmp_path):
     await perform("row", {"table": "Leads", "values": {"Name": "Bo", "Score": "7"}}, {}, ctx)
     rows = list(csv.reader((tmp_path / "Leads.csv").open(encoding="utf-8")))
     assert rows == [["Name", "Score"], ["'@SUM(A1)", ""], ["Bo", "7"]]
+    got = await perform("rows", {"table": "Leads", "limit": 1}, {}, ctx)
+    assert got["rows"] == [{"Name": "Bo", "Score": "7"}] and got["total"] == 2
+    with pytest.raises(acts.ActionError, match="no table 'Nope' yet"):
+        await perform("rows", {"table": "Nope"}, {}, ctx)
 
 
 async def test_a_server_without_tables_says_where_to_send_the_row():

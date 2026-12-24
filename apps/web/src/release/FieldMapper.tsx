@@ -2,6 +2,7 @@
  * input fields, click a value in the tree, and that field is filled from it in every delivery. The mapping is kept as
  * templates (`{{ body.customer.name }}`), which "Edit as text" shows for anything a click cannot say. */
 import { useMemo, useState } from "react";
+import { t, useT } from "../i18n";
 
 export type Mapping = Record<string, string>;
 
@@ -26,8 +27,8 @@ export function pathOf(template: string): string | null {
 function preview(v: unknown): string {
   if (v === null) return "null";
   if (typeof v === "string") return v.length > 60 ? `“${v.slice(0, 60)}…”` : `“${v}”`;
-  if (Array.isArray(v)) return `list of ${v.length}`;
-  if (typeof v === "object") return `${Object.keys(v as object).length} fields`;
+  if (Array.isArray(v)) return t("mapper.list", { n: v.length });
+  if (typeof v === "object") return t("mapper.fields", { n: Object.keys(v as object).length });
   return String(v);
 }
 
@@ -35,6 +36,7 @@ function Node({ name, value, path, onPick, bound, depth }: {
   name: string; value: unknown; path: (string | number)[]; onPick: (p: (string | number)[]) => void;
   bound: Map<string, string>; depth: number;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(depth < 2);
   const branch = value !== null && typeof value === "object";
   const tpl = templateFor(path);
@@ -43,11 +45,11 @@ function Node({ name, value, path, onPick, bound, depth }: {
     <li>
       <span className="row gap">
         {branch && (
-          <button type="button" className="link small" aria-expanded={open} aria-label={`${open ? "collapse" : "expand"} ${name}`}
+          <button type="button" className="link small" aria-expanded={open} aria-label={open ? t("mapper.collapse", { name }) : t("mapper.expand", { name })}
             onClick={() => setOpen(!open)}>{open ? "▾" : "▸"}</button>
         )}
         <button type="button" className="link small mapper-value" data-testid={`pick-${pathOf(tpl)}`}
-          title={`Use ${tpl}`} onClick={() => onPick(path)}>
+          title={t("mapper.use", { template: tpl })} onClick={() => onPick(path)}>
           <b>{name}</b> <span className="muted">{preview(value)}</span>
         </button>
         {usedBy && <span className="badge ok small">→ {usedBy}</span>}
@@ -66,16 +68,17 @@ function Node({ name, value, path, onPick, bound, depth }: {
 export function FieldMapper({ sample, fields, mapping, onSave }: {
   sample: unknown; fields: string[]; mapping: Mapping | null; onSave: (m: Mapping | null) => Promise<void> | void;
 }) {
+  const t = useT();
   const [draft, setDraft] = useState<Mapping>(mapping ?? {});
   const names = useMemo(() => [...new Set([...fields, ...Object.keys(draft)])], [fields, draft]);
   const [target, setTarget] = useState(fields[0] ?? "");
   const [other, setOther] = useState("");
   const [raw, setRaw] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const bound = useMemo(() => new Map(Object.entries(draft).map(([f, t]) => [t.trim(), f])), [draft]);
+  const bound = useMemo(() => new Map(Object.entries(draft).map(([f, tpl]) => [tpl.trim(), f])), [draft]);
   const field = target === "__other" ? other.trim() : target;
   const pick = (path: (string | number)[]) => {
-    if (!field) { setError("Choose the input field to fill first."); return; }
+    if (!field) { setError(t("mapper.chooseFirst")); return; }
     setError(null);
     setDraft({ ...draft, [field]: templateFor(path) });
   };
@@ -85,11 +88,11 @@ export function FieldMapper({ sample, fields, mapping, onSave }: {
       try {
         const parsed = JSON.parse(raw || "null") as unknown;
         if (parsed !== null && (typeof parsed !== "object" || Array.isArray(parsed) || Object.values(parsed).some((v) => typeof v !== "string"))) {
-          throw new Error("a mapping is an object of field → template text");
+          throw new Error(t("mapper.shape"));
         }
         next = parsed as Mapping | null;
       } catch (e) {
-        setError(`Not a mapping: ${(e as Error).message}`);
+        setError(t("mapper.invalid", { why: (e as Error).message }));
         return;
       }
     }
@@ -99,37 +102,36 @@ export function FieldMapper({ sample, fields, mapping, onSave }: {
   return (
     <div className="field-mapper" data-testid="field-mapper">
       <p className="small muted">
-        Pick an input field, then click the value in the test delivery that should fill it. Nothing mapped: the whole
-        delivery is the input.
+        {t("mapper.intro")}
       </p>
       <div className="row gap wrap small">
-        <label className="row gap">Fill
-          <select aria-label="input field to fill" value={target} onChange={(e) => setTarget(e.target.value)}>
+        <label className="row gap">{t("mapper.fill")}
+          <select aria-label={t("mapper.target")} value={target} onChange={(e) => setTarget(e.target.value)}>
             {names.map((n) => <option key={n} value={n}>{n}</option>)}
-            <option value="__other">another field…</option>
+            <option value="__other">{t("mapper.other")}</option>
           </select>
         </label>
         {target === "__other" && (
-          <input aria-label="field name" placeholder="field name" value={other} onChange={(e) => setOther(e.target.value)} size={14} />
+          <input aria-label={t("mapper.fieldName")} placeholder={t("mapper.fieldName")} value={other} onChange={(e) => setOther(e.target.value)} size={14} />
         )}
-        <span className="muted">with a value below</span>
+        <span className="muted">{t("mapper.withValue")}</span>
       </div>
-      <ul className="mapper-tree" aria-label="test delivery">
+      <ul className="mapper-tree" aria-label={t("mapper.delivery")}>
         <Node name="body" value={sample} path={[]} onPick={pick} bound={bound} depth={0} />
       </ul>
       {Object.keys(draft).length > 0 && (
-        <ul className="small" aria-label="mapped fields">
-          {Object.entries(draft).map(([f, t]) => (
+        <ul className="small" aria-label={t("mapper.mapped")}>
+          {Object.entries(draft).map(([f, tpl]) => (
             <li key={f} className="row gap">
-              <b>{f}</b> ← <code>{pathOf(t) ?? t}</code>
-              <button type="button" className="link small" aria-label={`unmap ${f}`}
+              <b>{f}</b> ← <code>{pathOf(tpl) ?? tpl}</code>
+              <button type="button" className="link small" aria-label={t("mapper.unmap", { name: f })}
                 onClick={() => { const { [f]: _, ...rest } = draft; setDraft(rest); }}>✕</button>
             </li>
           ))}
         </ul>
       )}
       <div className="row gap">
-        <button type="button" className="small" onClick={() => void save()}>Save mapping</button>
+        <button type="button" className="small" onClick={() => void save()}>{t("mapper.save")}</button>
         <button type="button" className="link small" aria-pressed={raw !== null}
           onClick={() => {
             if (raw === null) { setRaw(JSON.stringify(Object.keys(draft).length ? draft : null, null, 2)); return; }
@@ -140,11 +142,11 @@ export function FieldMapper({ sample, fields, mapping, onSave }: {
             } catch { /* not JSON: the clicked mapping stays */ }
             setRaw(null);
           }}>
-          {raw === null ? "Edit as text" : "Back to clicking"}
+          {raw === null ? t("mapper.asText") : t("mapper.asClicks")}
         </button>
       </div>
       {raw !== null && (
-        <textarea className="mono small" aria-label="mapping as text" rows={6} value={raw} onChange={(e) => setRaw(e.target.value)} />
+        <textarea className="mono small" aria-label={t("mapper.text")} rows={6} value={raw} onChange={(e) => setRaw(e.target.value)} />
       )}
       {error && <p className="error-text small" role="alert">{error}</p>}
     </div>

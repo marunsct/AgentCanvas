@@ -52,6 +52,7 @@ from agentcanvas.connectors import named
 from agentcanvas.db.models import Deployment, EventDedup, OrgConnector, Project, Trigger, WorkflowRow
 from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound, Unavailable
 from agentcanvas.expr import ExpressionError
+from agentcanvas.i18n import capital, said
 from agentcanvas.ids import new_id
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import oauth
@@ -153,7 +154,7 @@ async def switched_off(s: AsyncSession, wf_id: str, connector: str) -> list[str]
     row = await s.get(OrgConnector, (where[0], connector)) if where is not None else None
     if row is not None and row.enabled:
         return []
-    return [f"{named.title_of(connector)} is not switched on: an admin switches it on in Settings > Connectors"]
+    return [said("trigger.warn.appOff", title=named.title_of(connector))]
 
 
 async def warnings(s: AsyncSession, trig: Trigger) -> list[str]:
@@ -167,15 +168,15 @@ async def warnings(s: AsyncSession, trig: Trigger) -> list[str]:
     try:
         title = connectors.manifest_for(cid, row).title
     except DomainError:
-        return [f"There is no connector '{cid}' any more: delete this trigger"]
+        return [said("trigger.warn.appGone", app=cid)]
     if row is None or not row.enabled:
-        return [f"{title} is not switched on: an admin switches it on in Settings > Connectors"]
+        return [said("trigger.warn.appOff", title=title)]
     got = named.choose(await named.load(s, where[0], [cid]), title, trig.config.get("connection"),
                        project_id=where[1], environment=await environment_of(s, trig))  # fmt: skip
     if isinstance(got, named.Problem):
-        return [got.text[:1].upper() + got.text[1:]]
+        return [capital(got.text)]
     if got.status != "active":
-        return [f"{title}'s service connection needs Reconnect: an admin connects it again in Settings > Connectors"]
+        return [said("trigger.warn.appReconnect", title=title)]
     return []
 
 

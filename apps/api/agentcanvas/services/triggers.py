@@ -64,6 +64,7 @@ from agentcanvas.db.models import Deployment, EventDedup, Project, Trigger, Work
 from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound, Unauthorized, Unavailable
 from agentcanvas.expr import render_template
+from agentcanvas.i18n import said
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.security import token_hash
@@ -310,6 +311,15 @@ class FormConfig(BaseModel):
     success_message: str = Field(
         default="Thank you. We have received your answers.", min_length=1, max_length=1000,
         description="what people see once they have sent the form",
+    )  # fmt: skip
+
+    status_page: bool = Field(
+        default=False, description="give the visitor a private link to a page that says how it went: waiting, done or "
+        "not accepted",
+    )  # fmt: skip
+    status_fields: list[str] = Field(
+        default_factory=list, max_length=20, description="the output fields that page shows once it is done (none: it "
+        "says only that it is)",
     )  # fmt: skip
 
     @field_validator("labels")
@@ -776,9 +786,7 @@ class TriggerService:
         whose provider's key is not set fails every run (W033)."""
         row = await self.s.get(WorkflowRow, wf_id)
         return [
-            f"'{name}' signs in as the person who started the run, but a trigger's runs have no person: "
-            "set it to the service connection (an admin connects it) or its calls will fail"
-            for name in person_connectors(row.draft_ir if row else None)
+            said("trigger.warn.person", name=name) for name in person_connectors(row.draft_ir if row else None)
         ] + await self._model_keys(row)
 
     async def trigger_warnings(self, trig: Trigger) -> list[str]:
@@ -803,14 +811,7 @@ class TriggerService:
         ai = any(t in AI_STEPS or t.startswith(("agent.", "crewai.")) for t in types)
         if not ai or "guard.injection" in types:
             return found
-        who = {"email": "e-mail", "form": "a form", "app": "what reaches the app (an e-mail, a ticket, a row)"}[
-            "app" if instant else trig.kind
-        ]
-        return [
-            *found,
-            f"Anyone who can send {who} can put instructions in it: add a 'Check for prompt injection' step "
-            "before the first AI step, so text sent in cannot steer the AI",
-        ]
+        return [*found, said("trigger.warn.injection", kind="app" if instant else trig.kind)]
 
     async def _model_keys(self, row: WorkflowRow | None) -> list[str]:
         """W033 for a trigger: its runs start unattended, so a model with no key fails where nobody sees it."""

@@ -1475,6 +1475,12 @@ Debug-run aids; never part of the workflow or its exported code.
 | `mocks` | object of array of any or null |  |  |
 | `pins` | object of object or null |  |  |
 
+## Decided { #decided }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `decided` | boolean | yes | your answer was taken, and the run goes on |
+
 ## DecidedItem { #decideditem }
 
 | Field | Type | Required | Description |
@@ -2327,6 +2333,8 @@ see `attachments`).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `message` | string | yes |  |
+| `status_token` | string or null |  | when the form has a status page: what opens it (`/f/status#<token>`), for this visitor alone |
+| `status_until` | string (date-time) or null |  | when that link stops working |
 
 ## FormShape { #formshape }
 
@@ -2335,6 +2343,17 @@ see `attachments`).
 | `attachments` | [`AttachShape`](#attachshape) or null |  | the file input files go to; none: it takes no files |
 | `fields` | array of [`FormField`](#formfield) |  |  |
 | `sample` | object |  | the values the form starts with |
+
+## FormStatus { #formstatus }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `answer` | array of [`StatusAnswer`](#statusanswer) | yes | what the form's builder shows once it is done |
+| `locale` | string |  | Default `"en"`. |
+| `sent_at` | string (date-time) | yes |  |
+| `state` | one of `"waiting"`, `"done"`, `"declined"`, `"stopped"` | yes | waiting; done; declined: a person did not accept it; stopped: it did not finish |
+| `title` | string | yes | the form's title |
+| `until` | string (date-time) | yes | when this link stops working |
 
 ## FormSubmit { #formsubmit }
 
@@ -5021,7 +5040,7 @@ A model provider: the `provider:` prefix of a model id, its integration and wher
 | `fields` | array of string |  | item: every field the answer gives |
 | `help` | string |  | Default `""`. |
 | `id` | string | yes |  |
-| `kind` | one of `"choice"`, `"text"`, `"emails"`, `"connection"`, `"knowledge_base"`, `"members"`, `"time"`, `"timezone"`, `"item"`, `"example"` | yes |  |
+| `kind` | one of `"choice"`, `"text"`, `"emails"`, `"connection"`, `"knowledge_base"`, `"members"`, `"time"`, `"timezone"`, `"item"`, `"example"`, `"table"` | yes |  |
 | `label` | string | yes |  |
 | `long` | boolean |  | text: several lines Default `false`. |
 | `max_length` | integer |  | Default `200`. |
@@ -6733,6 +6752,20 @@ Fields left out keep their value; `null` for a limit removes it.
 | `checkpoint_id` | string or null |  |  |
 | `values` | object | yes |  |
 
+## StatusAnswer { #statusanswer }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | one of `"text"`, `"markdown"`, `"table"`, `"json"` | yes |  |
+| `label` | string | yes |  |
+| `value` | any |  |  |
+
+## StatusAsk { #statusask }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `token` | string | yes | what the visitor was given on sending the form |
+
 ## StatusOut { #statusout }
 
 | Field | Type | Required | Description |
@@ -7723,6 +7756,27 @@ A video part.
 | `detail` | string | yes |  |
 | `problem` | string | yes | off (not switched on), missing (not connected), reconnect, choose (this project may use none of them, or must name one) or gone |
 | `title` | string | yes |  |
+
+## WaitingItem { #waitingitem }
+
+One decision that waits for you: what is asked and what it is about, nothing of the run behind it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |
+| `id` | string | yes |  |
+| `kind` | string | yes | approval, tool_approval (an AI asks to use a tool) or input (a question) |
+| `payload` | object | yes | what is asked, as the Inbox shows it |
+| `preview` | boolean | yes | a test: nothing it leads to is sent |
+| `step` | string or null | yes | the step that asks, by its label |
+| `title` | string | yes | the workflow's name |
+
+## WaitingPage { #waitingpage }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`WaitingItem`](#waitingitem) | yes |  |
+| `next_cursor` | string or null | yes | where the next page starts (none: this is the last) |
 
 ## WaitsFor { #waitsfor }
 

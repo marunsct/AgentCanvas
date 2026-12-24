@@ -14,7 +14,7 @@ from test_templates import demo_resources
 from agentcanvas import i18n
 from agentcanvas.db.models import RunNotifyRule, TestCase, Trigger, WorkflowRow
 from agentcanvas.errors import InvalidInput
-from agentcanvas.services import recipes
+from agentcanvas.services import recipes, tables
 from agentcanvas.services.testcases import TestCaseService
 from agentcanvas.services.workflows import list_templates
 
@@ -27,6 +27,7 @@ SMTP = {"name": "Support mail", "kind": "smtp", "config": {"host": "smtp.example
 SLACK = {"name": "Team channel", "kind": "slack_webhook", "secret": {"url": "https://hooks.slack.com/services/T0/B0/x"}}
 KEYS = ["support_inbox", "docs_answers", "morning_report", "approve_requests", "form_submissions", "folder_digest",
         "ticket_drafts"]  # fmt: skip
+SPECIAL = {"channel_id": "19:a@thread.tacv2", "worksheet": "Sheet1"}
 OUTSIDE_TEXT = ("email", "form", "webhook", "app")  # triggers that take text from outside
 
 
@@ -54,7 +55,14 @@ async def _answers(app, api, key: str) -> dict:
         assert (await api.post(f"{P}/knowledge", json={"sample": "handbook"})).status_code == 201
         return {"knowledge_base": "handbook", "where": "slack", "alert_to": ["ops@example.com"]}
     if key == "morning_report":
-        return {"time": "07:30", "timezone": "Europe/Berlin", "post_to": conns["slack_webhook"]}
+        table = {"name": "Sales", "columns": ["Day", "Orders"]}
+        assert (await api.post(f"{P}/tables", json=table)).status_code == 201
+        async with app.state.db.sessionmaker() as s:
+            for day, orders in (("2027-01-03", 290), ("2027-01-04", 312)):
+                row = {"Day": day, "Orders": str(orders)}
+                await tables.add_row(s, "prj_default", "Sales", row, run_id=None, step=None)
+        return {"source": "table", "table": "Sales", "time": "07:30", "timezone": "Europe/Berlin",
+                "post_to": conns["slack_webhook"]}  # fmt: skip
     if key == "approve_requests":
         return {"approvers": "boss@example.com", "send_from": conns["smtp"], "rules": "Up to 100 EUR is fine."}
     if key == "folder_digest":
@@ -104,7 +112,7 @@ def test_a_recipe_takes_outside_text_only_behind_an_injection_check(key):
 def _filled(r: recipes.Recipe, way: dict) -> dict:
     """Answers for every question asked when these choices are made, checked as the API checks them."""
     connections = [{"id": f"acn_{k}", "name": k, "kind": k} for k in ("imap", "smtp", "webhook")]
-    project = recipes.Project(connections=connections, knowledge_bases=["handbook"])
+    project = recipes.Project(connections=connections, knowledge_bases=["handbook"], tables=["Sales"])
     given = dict(way)
     for q in r.questions:
         if q.kind == "connection":
@@ -112,8 +120,10 @@ def _filled(r: recipes.Recipe, way: dict) -> dict:
         elif q.kind == "knowledge_base":
             given[q.id] = "handbook"
         elif q.kind == "item":
-            given[q.id] = {f: "19:a@thread.tacv2" if f == "channel_id" else "8b081ef6-4792-4def-b2c9-c363a1bf41d5"
+            given[q.id] = {f: SPECIAL.get(f, "8b081ef6-4792-4def-b2c9-c363a1bf41d5")
                            for f in recipes.item_fields(q)}  # fmt: skip
+        elif q.kind == "table":
+            given[q.id] = "Sales"
         elif q.kind == "example":
             given[q.id] = "AB-1234"
     return recipes.check_answers(r, given, project)
@@ -194,7 +204,9 @@ def test_answers_are_checked_against_the_project():
         with pytest.raises(InvalidInput, match=why):
             recipes.check_answers(r, bad, project)
     with pytest.raises(InvalidInput, match="time zone"):
-        recipes.check_answers(recipes.recipe("morning_report"), {"timezone": "Mars/Olympus", "post_to": "x"}, project)
+        recipes.check_answers(
+            recipes.recipe("morning_report"), {"source": "sample", "timezone": "Mars/Olympus"}, project
+        )
 
 
 @pytest.mark.parametrize("key", KEYS)
@@ -235,6 +247,7 @@ async def test_a_wizard_makes_a_workflow_that_validates_clean_and_runs_its_sampl
         assert out["trigger"]["form_url"].startswith("/f/fm_")
     # the sample, keyless: demo models answer, the project's sample knowledge base is searched
     demo = demo_resources(app)
+    demo.actions = app.state.actions.for_project("prj_default")  # the project's own tables
     if key == "docs_answers":
         demo.knowledge = app.state.projects.knowledge.for_project("prj_default")
     app.state.resources_factory = lambda thread_id, wf: demo

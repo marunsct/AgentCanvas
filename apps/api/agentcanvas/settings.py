@@ -388,8 +388,8 @@ class Settings(BaseSettings):
     rate_limit_by_environment: dict[str, int] = {}
     # share links: requests per minute from one client address to one link, on top of the deployment's and
     # project's limits, so one anonymous visitor cannot use up a deployment's whole budget. The other pages that need
-    # no sign-in (a run's summary, an approval link) take as many each; reads that start nothing (opening a chat page,
-    # a deployment's MCP and A2A cards) ten times as many
+    # no sign-in (a run's summary, an approval link, how a sent form is going) take as many each; reads that start
+    # nothing (opening a chat page, a deployment's MCP and A2A cards) ten times as many
     rate_limit_per_share_client: int = 30
     # form triggers: answers a minute from one client address to one form, on top of the form's own limit (the
     # webhook one) and the project's, so one visitor cannot fill a form in a loop

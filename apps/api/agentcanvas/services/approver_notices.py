@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import i18n
 from agentcanvas.db.models import OrgNotifier
 from agentcanvas.services import notifier, project_access
-from agentcanvas.services.approvers import ROLES, Approvers
+from agentcanvas.services.approvers import ROLES, RUN_ONLY, Approvers
 
 CHECK = "approver_notices"
 ASKING = ("core.approval", "core.human_input")
@@ -52,7 +52,8 @@ async def may_decide(s: AsyncSession, org_id: str, project_id: str, node: dict[s
     policy = Approvers.of((node.get("config") or {}).get("approvers"))
     roles = await project_access.member_roles(s, org_id, project_id)
     found = await notifier.deciders_of(s, org_id, policy, None, None, project_id)
-    return [uid for uid in found if roles.get(uid) in ROLES]
+    named = (*ROLES, RUN_ONLY) if policy.people or policy.groups else ROLES  # a person who only runs apps, by name
+    return [uid for uid in found if roles.get(uid) in named]
 
 
 async def check(

@@ -123,7 +123,7 @@ def settings(wf: Workflow) -> list[dict[str, Any]]:
             ):
                 name = f"AGENTCANVAS_SMTP_{var}"
                 out[name] = {"name": name, "kind": "connection", "required": True, "value": value, "where": where}
-        elif n.type == "action.add_row":
+        elif n.type in ("action.add_row", "action.read_rows"):
             out["AGENTCANVAS_TABLES_DIR"] = {
                 "name": "AGENTCANVAS_TABLES_DIR", "kind": "action", "required": False, "value": TABLES_DIR,
                 "where": "the folder where a table is kept as a CSV file",
@@ -181,5 +181,12 @@ def gaps(wf: Workflow) -> list[str]:
                 "that folder on a disk that outlives the container, and run one copy of the service or give each copy "
                 "the same folder. To add rows to a spreadsheet or a database instead, give the step a webhook "
                 "connection."
+            )
+        elif n.type == "action.read_rows":
+            file = re.sub(r"[^A-Za-z0-9_.-]", "_", table).strip("._") or "table"
+            out.append(
+                f"'{n.name}' reads the table '{table}'. This project has no AgentCanvas tables: it reads the CSV file "
+                f"`{TABLES_DIR}/{file}.csv` (AGENTCANVAS_TABLES_DIR). Download the table on the Tables page and put it "
+                "there, or let this project's own Add row steps write it."
             )
     return out

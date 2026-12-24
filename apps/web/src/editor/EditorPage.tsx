@@ -87,6 +87,13 @@ export function EditorActions({ onTab: show }: { onTab: (tab: "copilot" | "run")
   );
 }
 
+/** The side tab an address asks for: what the go-live page sends people here to do ("?side=tests", or a step's
+ * settings with "?node=n_send"). */
+export function linkedSide(params: URLSearchParams): "run" | "tests" | "inspect" | null {
+  const side = params.get("side");
+  return side === "run" || side === "tests" ? side : params.get("node") ? "inspect" : null;
+}
+
 export function EditorPage() {
   const canBuild = useCan("builder");
   const role = useMe((s) => projectRole(s.me));
@@ -138,7 +145,7 @@ export function EditorPage() {
     useRun.getState().setThread(null);
     useRun.setState({ runId: null, running: false });
     useCopilot.setState({ workflowId: null, conversation: null, ghost: null, error: null, busy: false, live: null });
-    const sel = recallView(id)?.selected; // back from the Workspace: the block you had selected (S17)
+    const sel = params.get("node") ?? recallView(id)?.selected; // "?node=n_send": a step to look at; else back from the Workspace: the block you had selected (S17)
     useEditor.getState().load(id)
       .then(() => {
         if (!current) return;
@@ -148,6 +155,8 @@ export function EditorPage() {
       .catch((e: Error) => { if (current) setError(e.message); });
     const publish = params.get("publish") as PublishTab | null; // "?publish=triggers": a link into the Publish drawer
     if (publish && PUBLISH_TABS.includes(publish)) useUi.getState().setPublish(publish);
+    const side = linkedSide(params);
+    if (side) setSideTab(side);
     const thread = params.get("thread");  // "open this run's timeline", e.g. from an experiment's results
     if (thread) {
       useRun.getState().setThread(thread);

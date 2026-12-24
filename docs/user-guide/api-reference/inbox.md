@@ -2,13 +2,15 @@
 
 # API reference: inbox
 
-The 3 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 5 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
 | [`POST /v1/approval-links/decision`](#decide_by_link) | `decide_by_link` |
 | [`POST /v1/approval-links/inspect`](#inspect_approval_link) | `inspect_approval_link` |
 | [`GET /v1/inbox/notices`](#inbox_notices) | `inbox_notices` |
+| [`GET /v1/waiting`](#waiting) | `waiting` |
+| [`POST /v1/waiting/{waiting_id}/decision`](#decide_mine) | `decide_mine` |
 
 ## `POST /v1/approval-links/decision` { #decide_by_link }
 
@@ -61,4 +63,46 @@ Whether anybody is told when something waits for you: by the organisation, or be
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | [`InboxNotices`](schemas.md#inboxnotices) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/waiting` { #waiting }
+
+The decisions a workflow's step names you for, by your address or a group you are in, newest first. Only what
+you may decide now: what waits for others is not listed, nor how much of it there is.
+
+- **Sign-in:** permission `apps.use` (built-in roles from user up)
+- **Clients:** Python `waiting` (every page: `iter_waiting`), TypeScript `waiting`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `next_cursor` in the body
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer |  |  |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`WaitingPage`](schemas.md#waitingpage) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `POST /v1/waiting/{waiting_id}/decision` { #decide_mine }
+
+Decide one of your items, as the Inbox does (`POST /inbox/{id}/decision`), without the run's id or result.
+One that is not yours, no longer waits or never existed is not found, in the same words.
+
+- **Sign-in:** permission `apps.use` (built-in roles from user up)
+- **Clients:** Python `decide_mine`, TypeScript `decideMine`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `waiting_id` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`Decision`](schemas.md#decision)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `value` | any | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`Decided`](schemas.md#decided) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

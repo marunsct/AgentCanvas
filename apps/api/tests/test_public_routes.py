@@ -69,6 +69,7 @@ PUBLIC: dict[str, dict[str, str]] = {
     "POST /v1/channels/slack/{binding_id}/interactions": {NETWORKS: SENDER},
     "POST /v1/channels/teams/{binding_id}/messages": {NETWORKS: SENDER},
     "GET /v1/forms/{token}": ALL, "POST /v1/forms/{token}": ALL,
+    "POST /v1/form-status": ALL,
     "GET /v1/share/{token}": ALL, "GET /v1/share/{token}/conversation": ALL,
     "DELETE /v1/share/{token}/conversation": ALL, "POST /v1/share/{token}/files": ALL,
     "POST /v1/share/{token}/runs/stream": ALL, "POST /v1/share/{token}/threads/{thread_id}/resume": ALL,

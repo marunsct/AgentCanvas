@@ -48,7 +48,7 @@ EXAMPLE = re.compile(r"[A-Za-z0-9 #/_.:-]{3,40}")
 MAX_ASKED = 7  # questions one person is asked, whatever they choose
 
 QuestionKind = Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone",
-                       "item", "example"]  # fmt: skip
+                       "item", "example", "table"]  # fmt: skip
 
 
 class RecipeOption(BaseModel):
@@ -113,6 +113,7 @@ class Edit(BaseModel):
         default_factory=dict, description="kit file -> [text, what replaces it]: the text must be there"
     )
     kit_text: dict[str, str] = Field(default_factory=dict, description="text replaced in the kit's tests and dataset")
+    drop_files: list[str] = Field(default_factory=list, description="kit files left out: nothing runs them any more")
     passes: list[str] = Field(default_factory=list, description="steps the template's own saved tests now pass too")
 
 
@@ -134,6 +135,9 @@ class RecipeTest(BaseModel):
     input: dict[str, Any]
     expect: dict[str, Any] = Field(default_factory=dict)
     mocks: dict[str, Any] = Field(default_factory=dict)
+    pins: dict[str, dict[str, Any]] = Field(
+        default_factory=dict, description="step -> what it gives in this test, instead of running (an app not asked)"
+    )
     when: dict[str, str | list[str]] = Field(default_factory=dict)
 
 
@@ -211,7 +215,7 @@ def recipe(key: str) -> Recipe:
 
     found = _load().get(key)
     if found is None:
-        raise NotFound(f"wizard '{key}' not found")
+        raise NotFound(i18n.said("recipe.notFound", name=key))
     return found
 
 
@@ -290,6 +294,17 @@ def item_fields(q: RecipeQuestion) -> list[str]:
     return [*(n for n in p.needs if n in props), str(q.field)]
 
 
+def item_extras(q: RecipeQuestion) -> list[str]:
+    """What an `item` answer may give besides: what its picker finds along the way and the action takes when it is
+    there (the drive a shared workbook is in)."""
+    from agentcanvas.connectors.manifest import builtin
+
+    m = builtin()[q.connector or ""]
+    act = m.action(q.owner or "") or m.trigger(q.owner or "")
+    p = m.picker_of(q.owner or "", q.field or "")
+    return [n for n in (p.uses if p else []) if act and n in (act.input_schema.get("properties") or {})]
+
+
 def _question_out(q: RecipeQuestion) -> QuestionOut:
     if q.kind != "item":
         return QuestionOut(**q.model_dump())
@@ -307,6 +322,7 @@ class Project(BaseModel):
 
     connections: list[dict[str, str]] = Field(default_factory=list, description="{id, name, kind}")
     knowledge_bases: list[str] = Field(default_factory=list)
+    tables: list[str] = Field(default_factory=list, description="the project's tables, by name")
 
 
 def _asked(q_when: dict[str, str | list[str]], answers: dict[str, Any]) -> bool:
@@ -359,16 +375,21 @@ def _item(q: RecipeQuestion, v: Any) -> dict[str, Any]:
     as the action accepts it. `label`, its name, is only for people."""
     from agentcanvas.connectors.manifest import builtin
 
-    fields = item_fields(q)
+    fields, extras = item_fields(q), item_extras(q)
     if isinstance(v, str) and len(fields) == 1:
         v = {fields[0]: v}
-    if not isinstance(v, dict) or not set(v) <= {*fields, "label"} or not all(isinstance(x, str) for x in v.values()):
+    if (
+        not isinstance(v, dict)
+        or not set(v) <= {*fields, *extras, "label"}
+        or not all(isinstance(x, str) for x in v.values())
+    ):
         raise _Wrong("item", fields=", ".join(f.replace("_", " ") for f in fields))
     given = {k: x.strip() for k, x in v.items()}
     m = builtin()[q.connector or ""]
     act = m.action(q.owner or "") or m.trigger(q.owner or "")
     props = act.input_schema["properties"] if act else {}
-    for name in fields:
+    extras = [n for n in extras if given.get(n)]
+    for name in [*fields, *extras]:
         x = given.get(name, "")
         pattern = props[name].get("pattern")
         if (
@@ -379,7 +400,9 @@ def _item(q: RecipeQuestion, v: Any) -> dict[str, Any]:
         ):
             raise _Wrong("item", fields=name.replace("_", " "))
     label = given.get("label", "")[:200]
-    return {k: given[k] for k in fields} | {"text": label if label and not any(k in label for k in MARKERS) else "it"}
+    return {k: given[k] for k in [*fields, *extras]} | {
+        "text": label if label and not any(k in label for k in MARKERS) else "it"
+    }
 
 
 def _example(q: RecipeQuestion, v: Any) -> dict[str, str]:
@@ -420,6 +443,10 @@ def _one(q: RecipeQuestion, v: Any, project: Project) -> Any:
         if v not in project.knowledge_bases:
             raise _Wrong("knowledge")
         return v
+    if q.kind == "table":
+        if v not in project.tables:
+            raise _Wrong("table")
+        return v
     if q.kind == "item":
         return _item(q, v)
     if q.kind == "example":
@@ -445,7 +472,7 @@ def check_answers(r: Recipe, given: dict[str, Any], project: Project, locale: st
     A question left empty takes its default; a required one still empty is refused."""
     unknown = set(given) - {q.id for q in r.questions}
     if unknown:
-        raise InvalidInput(f"no such question: {sorted(unknown)[0]}")
+        raise InvalidInput(i18n.t("recipe.wrong.question", locale, name=sorted(unknown)[0]))
     answers: dict[str, Any] = {}
     plain: dict[str, Any] = {}  # the answers as given, for the next questions' `when`
     for q in r.questions:
@@ -592,6 +619,10 @@ def _edit(doc: dict[str, Any], e: Edit, answers: dict[str, Any]) -> None:
         if old not in files.get(path, ""):
             raise ValueError(f"the kit's {path} has no '{old}'")
         files[path] = files[path].replace(old, str(fill(new, answers)))
+    if gone := set(e.drop_files) - set(files):
+        raise ValueError(f"the kit has no '{sorted(gone)[0]}' to leave out")
+    for path in e.drop_files:
+        del files[path]
     for old, new in e.kit_text.items():
         text = json.dumps(str(fill(new, answers)))[1:-1]
         for part in ("tests", "dataset"):

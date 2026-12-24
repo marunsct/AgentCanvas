@@ -301,5 +301,22 @@ async def test_without_a_mail_server_the_fix_opens_the_notification_settings(app
     assert _by_id(german)[NOTICES]["title"] == "Wer genehmigt, wird benachrichtigt"
 
 
+async def test_the_whole_checklist_is_in_the_readers_language(app, api_client, health, smtp_server):  # noqa: F811
+    """P1: ten of eleven checks used to be English inside a German page. No title, reason or button may stay so."""
+    wf = await _wizard(api_client)
+    english = await _go_live(api_client, wf)
+    await api_client.put("/v1/me/preferences", json={"locale": "de"})
+    german = _by_id(await _go_live(api_client, wf))
+    for c in english["checks"]:
+        g = german[c["id"]]
+        assert g["title"] != c["title"] and g["why"] != c["why"], c["id"]
+        assert (g["status"], bool(g["fix"])) == (c["status"], bool(c["fix"]))
+        if c["fix"]:
+            assert g["fix"]["label"] != c["fix"]["label"] and g["fix"]["edit"] == c["fix"]["edit"]
+    assert german["trigger"]["title"] == "Etwas startet es"
+    assert german["spend_cap"]["fix"]["label"] == "Auf 10 USD pro Tag begrenzen"
+    assert german["trigger"]["why"] == "1 Auslöser, ausgeschaltet."
+
+
 async def test_a_workflow_that_asks_nobody_skips_the_check(api_client, health):
     assert _by_id(await _go_live(api_client, await make_greeter(api_client)))[NOTICES]["status"] == "skip"

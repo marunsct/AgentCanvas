@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { SampleOut, TriggerCreated, TriggerOut } from "../api/generated";
+import { msg, rich, useT } from "../i18n";
 import type { WF } from "../ir/model";
 import { useActionConnections } from "../inspector/ActionFields";
 import { type InputField, inputFields } from "../run/inputForm";
@@ -14,31 +15,32 @@ import { hookUrl } from "./WebhookTrigger";
 
 export type Source = "imap" | "mailgun" | "sendgrid" | "postmark";
 
+/** Where mail can come from (message keys). */
 export const SOURCES: Record<Source, string> = {
-  imap: "A mailbox I connect (IMAP: Gmail, Outlook, any mail server)",
-  mailgun: "A Mailgun route",
-  sendgrid: "SendGrid Inbound Parse",
-  postmark: "Postmark inbound",
+  imap: msg("emailTrigger.source.imap"),
+  mailgun: msg("emailTrigger.source.mailgun"),
+  sendgrid: msg("emailTrigger.source.sendgrid"),
+  postmark: msg("emailTrigger.source.postmark"),
 };
 
 const PASTE: Record<Exclude<Source, "imap">, string> = {
-  mailgun: "In Mailgun: Receiving › Create route, action “Forward” to this address; then paste the route's HTTP webhook signing key (Settings › API Security) below.",
-  sendgrid: "In SendGrid: Settings › Inbound Parse › Add Host & URL, and paste this address as the Destination URL. Keep it like a password: anyone with it can send mail in.",
-  postmark: "In Postmark: your server's inbound stream › Settings, and paste this address (it holds a user name and password) as the webhook URL.",
+  mailgun: msg("emailTrigger.paste.mailgun"),
+  sendgrid: msg("emailTrigger.paste.sendgrid"),
+  postmark: msg("emailTrigger.paste.postmark"),
 };
 
-/** The parts of an e-mail an input field can be filled with, in plain words. */
+/** The parts of an e-mail an input field can be filled with, in plain words (message keys). */
 export const EMAIL_PARTS: [string, string][] = [
-  ["text", "Message (without quoted replies)"],
-  ["subject", "Subject"],
-  ["from", "Sender's address"],
-  ["from_name", "Sender's name"],
-  ["full_text", "Whole message text"],
-  ["to", "To addresses"],
-  ["cc", "Cc addresses"],
-  ["message_id", "Message id (to reply in the same thread)"],
-  ["date", "Date sent"],
-  ["attachments", "Attachments (files)"],
+  ["text", msg("emailTrigger.part.text")],
+  ["subject", msg("emailTrigger.part.subject")],
+  ["from", msg("emailTrigger.part.from")],
+  ["from_name", msg("emailTrigger.part.fromName")],
+  ["full_text", msg("emailTrigger.part.fullText")],
+  ["to", msg("emailTrigger.part.to")],
+  ["cc", msg("emailTrigger.part.cc")],
+  ["message_id", msg("emailTrigger.part.messageId")],
+  ["date", msg("emailTrigger.part.date")],
+  ["attachments", msg("emailTrigger.part.attachments")],
 ];
 
 /** A first guess at the part of an e-mail that fills an input field, from the field's name ("" for none). Pure. */
@@ -78,17 +80,18 @@ function fieldsOf(wf: WF | null): InputField[] {
 }
 
 function Pickers({ fields, choice, onChange }: { fields: InputField[]; choice: Record<string, string>; onChange: (c: Record<string, string>) => void }) {
-  if (!fields.length) return <p className="small muted">Open the workflow to choose which part of each e-mail fills its input; without a choice the e-mail's own fields (from, subject, text…) are the input.</p>;
+  const t = useT();
+  if (!fields.length) return <p className="small muted">{t("emailTrigger.openWorkflow")}</p>;
   return (
-    <table className="small email-pickers" aria-label="what fills each input field">
+    <table className="small email-pickers" aria-label={t("emailTrigger.pickers")}>
       <tbody>
         {fields.map((f) => (
           <tr key={f.name}>
             <td><b>{f.label ?? f.name}</b></td>
             <td>
-              <select aria-label={`fill ${f.name} with`} value={choice[f.name] ?? ""} onChange={(e) => onChange({ ...choice, [f.name]: e.target.value })}>
-                <option value="">— not from the e-mail —</option>
-                {EMAIL_PARTS.map(([part, label]) => <option key={part} value={part}>{label}</option>)}
+              <select aria-label={t("emailTrigger.fill", { field: f.name })} value={choice[f.name] ?? ""} onChange={(e) => onChange({ ...choice, [f.name]: e.target.value })}>
+                <option value="">{t("emailTrigger.notFromMail")}</option>
+                {EMAIL_PARTS.map(([part, label]) => <option key={part} value={part}>{t(label)}</option>)}
               </select>
             </td>
           </tr>
@@ -103,6 +106,7 @@ const splitList = (text: string) => text.split(/[\s,;]+/).map((s) => s.trim()).f
 export function NewEmailTrigger({ onCreate, wf }: {
   onCreate: (config: Record<string, unknown>, secret?: string) => Promise<boolean | void>; wf?: WF | null;
 }) {
+  const t = useT();
   const [source, setSource] = useState<Source>("imap");
   const connections = useActionConnections();
   const mailboxes = (Array.isArray(connections.data) ? connections.data : []).filter((c) => c.kind === "imap");
@@ -116,7 +120,7 @@ export function NewEmailTrigger({ onCreate, wf }: {
     setChoice(Object.fromEntries(fields.map((f) => [f.name, suggest(f.name)])));
   }, [fields]);
   const chosen = connection || mailboxes[0]?.id || "";
-  const blocker = source === "imap" && !chosen ? "Add a mailbox connection first" : null;
+  const blocker = source === "imap" && !chosen ? t("emailTrigger.addMailbox") : null;
   const create = () => {
     const config: Record<string, unknown> = { source, input_mapping: mappingFor(choice) };
     if (source === "imap") { config.connection_id = chosen; config.folder = folder.trim() || "INBOX"; }
@@ -125,112 +129,119 @@ export function NewEmailTrigger({ onCreate, wf }: {
   };
   return (
     <fieldset className="email-builder">
-      <legend className="small">E-mail: each e-mail that arrives starts a run</legend>
+      <legend className="small">{t("emailTrigger.title")}</legend>
       <div className="row gap wrap small">
-        <label className="row gap">Mail comes from
-          <select aria-label="where the mail comes from" value={source} onChange={(e) => setSource(e.target.value as Source)}>
-            {(Object.keys(SOURCES) as Source[]).map((s) => <option key={s} value={s}>{SOURCES[s]}</option>)}
+        <label className="row gap">{t("emailTrigger.comesFrom")}
+          <select aria-label={t("emailTrigger.sourceLabel")} value={source} onChange={(e) => setSource(e.target.value as Source)}>
+            {(Object.keys(SOURCES) as Source[]).map((s) => <option key={s} value={s}>{t(SOURCES[s])}</option>)}
           </select>
         </label>
         {source === "imap" && mailboxes.length > 0 && (
           <>
-            <select aria-label="mailbox" value={chosen} onChange={(e) => setConnection(e.target.value)}>
+            <select aria-label={t("emailTrigger.mailbox")} value={chosen} onChange={(e) => setConnection(e.target.value)}>
               {mailboxes.map((c) => <option key={c.id} value={c.id}>{c.name}{c.config.address ? ` (${String(c.config.address)})` : ""}</option>)}
             </select>
-            <input aria-label="folder" value={folder} onChange={(e) => setFolder(e.target.value)} size={10} placeholder="INBOX" />
+            <input aria-label={t("emailTrigger.folder")} value={folder} onChange={(e) => setFolder(e.target.value)} size={10}
+              placeholder="INBOX" // i18n-ignore: a folder's name
+            />
           </>
         )}
       </div>
       {source === "imap" && Array.isArray(connections.data) && mailboxes.length === 0 && (
-        <p className="small warn-text">No mailbox yet: add one under <a href="/settings/action-connections">Settings › Mailboxes and webhooks</a> (kind “Mailbox (IMAP)”), then come back.</p>
+        <p className="small warn-text">{rich("emailTrigger.noMailbox", { link: <a href="/settings/action-connections">{t("emailTrigger.mailboxSettings")}</a> })}</p>
       )}
-      {source === "imap" && mailboxes.length > 0 && <p className="small muted">Mail that arrives from now on is read about once a minute and left unread. Forward or send mail to the mailbox to start runs.</p>}
-      {source !== "imap" && <p className="small muted">{PASTE[source]}</p>}
+      {source === "imap" && mailboxes.length > 0 && <p className="small muted">{t("emailTrigger.reads")}</p>}
+      {source !== "imap" && <p className="small muted">{t(PASTE[source])}</p>}
       {source === "mailgun" && (
-        <label className="small">HTTP webhook signing key (you can paste it later)
-          <input type="password" autoComplete="off" aria-label="Mailgun signing key" value={secret} onChange={(e) => setSecret(e.target.value)} />
+        <label className="small">{t("emailTrigger.key")}
+          <input type="password" autoComplete="off" aria-label={t("emailTrigger.keyLabel")} value={secret} onChange={(e) => setSecret(e.target.value)} />
         </label>
       )}
-      <label className="small">Only from (optional: addresses or domains, e.g. example.com)
-        <input aria-label="only from these senders" value={senders} onChange={(e) => setSenders(e.target.value)} placeholder="anyone" />
+      <label className="small">{t("emailTrigger.senders")}
+        <input aria-label={t("emailTrigger.sendersLabel")} value={senders} onChange={(e) => setSenders(e.target.value)} placeholder={t("emailTrigger.anyone")} />
       </label>
       <Pickers fields={fields} choice={choice} onChange={setChoice} />
-      <p className="small muted">Automatic mail (out-of-office replies, bounces, newsletters) never starts a run.</p>
+      <p className="small muted">{t("emailTrigger.automatic")}</p>
       {blocker && <p className="small muted">{blocker}</p>}
-      <button type="button" className="small" disabled={Boolean(blocker)} onClick={() => void create()}>+ E-mail trigger</button>
+      <button type="button" className="small" disabled={Boolean(blocker)} onClick={() => void create()}>{t("emailTrigger.add")}</button>
     </fieldset>
   );
 }
 
 /** An e-mail trigger in the list: where mail goes (to copy), which mail it takes, a test e-mail, and the pickers. */
-export function EmailRow({ t, act, onShown, wf }: {
+export function EmailRow({ t: trigger, act, onShown, wf }: {
   t: TriggerOut; act: (call: () => Promise<unknown>) => Promise<void>; onShown: (t: TriggerCreated) => void; wf?: WF | null;
 }) {
-  const source = String(t.config.source ?? "imap") as Source;
+  const t = useT();
+  const source = String(trigger.config.source ?? "imap") as Source;
   const [editing, setEditing] = useState(false);
-  const [choice, setChoice] = useState<Record<string, string>>(() => choiceOf(t.config.input_mapping));
+  const [choice, setChoice] = useState<Record<string, string>>(() => choiceOf(trigger.config.input_mapping));
   const [secret, setSecret] = useState("");
   const fields = useMemo(() => fieldsOf(wf ?? null), [wf]);
-  const listening = !!t.listening_until;
+  const listening = !!trigger.listening_until;
   const sample = useQuery({
-    queryKey: ["trigger-sample", t.id],
-    queryFn: () => apiFetch<SampleOut>(`/triggers/${t.id}/sample`),
-    enabled: listening || !!t.sample_at,
+    queryKey: ["trigger-sample", trigger.id],
+    queryFn: () => apiFetch<SampleOut>(`/triggers/${trigger.id}/sample`),
+    enabled: listening || !!trigger.sample_at,
     refetchInterval: listening ? 3000 : false,
   });
   const caught = sample.data?.received_at ? (sample.data.body as Record<string, unknown> | undefined) : undefined;
   const qc = useQueryClient();
   useEffect(() => { if (listening && caught) void qc.invalidateQueries({ queryKey: ["triggers"] }); }, [listening, caught, qc]);
   const patch = (json: Record<string, unknown>) => act(async () => {
-    const out = await apiFetch<TriggerCreated>(`/triggers/${t.id}`, { method: "PATCH", json });
+    const out = await apiFetch<TriggerCreated>(`/triggers/${trigger.id}`, { method: "PATCH", json });
     if (out.secret || out.secret_url) onShown(out);
   });
-  const senders = Array.isArray(t.config.senders) ? (t.config.senders as string[]) : [];
-  const needsKey = source === "mailgun" && !t.secret_set;
+  const senders = Array.isArray(trigger.config.senders) ? (trigger.config.senders as string[]) : [];
+  const needsKey = source === "mailgun" && !trigger.secret_set;
   return (
     <div className="webhook-row small" data-testid="email-row">
       {source === "imap" ? (
         <div className="row gap wrap">
-          <span>Send or forward mail to</span>
-          {t.address ? <CopyText text={t.address} label="the mailbox's address" testId="email-address" /> : <span className="warn-text">the mailbox (its connection has no address)</span>}
-          <span className="muted">· folder {String(t.config.folder ?? "INBOX")}</span>
+          <span>{t("emailTrigger.sendTo")}</span>
+          {trigger.address ? <CopyText text={trigger.address} label={t("emailTrigger.mailboxAddress")} testId="email-address" />
+            : <span className="warn-text">{t("emailTrigger.noAddress")}</span>}
+          <span className="muted">· {t("emailTrigger.inFolder", { folder: String(trigger.config.folder ?? "INBOX") })}</span>
         </div>
       ) : (
         <div className="row gap wrap">
-          <span>{SOURCES[source]} posts to</span>
-          {t.url ? <CopyText text={hookUrl(t.url)} label="the address" testId="email-address" /> : <span className="muted">its secret address (shown when made)</span>}
+          <span>{t("emailTrigger.postsTo", { source: t(SOURCES[source] ?? "") })}</span>
+          {trigger.url ? <CopyText text={hookUrl(trigger.url)} label={t("emailTrigger.address")} testId="email-address" />
+            : <span className="muted">{t("emailTrigger.addressHidden")}</span>}
         </div>
       )}
       {needsKey && (
         <div className="row gap wrap" data-testid="email-needs-key">
-          <span className="warn-text">⚠ Refuses every e-mail until you paste Mailgun's HTTP webhook signing key.</span>
-          <input type="password" autoComplete="off" aria-label="Mailgun signing key" value={secret} onChange={(e) => setSecret(e.target.value)} />
-          <button type="button" className="small" disabled={!secret.trim()} onClick={() => void patch({ secret: secret.trim() }).then(() => setSecret(""))}>Save</button>
+          <span className="warn-text">{t("emailTrigger.needsKey")}</span>
+          <input type="password" autoComplete="off" aria-label={t("emailTrigger.keyLabel")} value={secret} onChange={(e) => setSecret(e.target.value)} />
+          <button type="button" className="small" disabled={!secret.trim()} onClick={() => void patch({ secret: secret.trim() }).then(() => setSecret(""))}>{t("common.save")}</button>
         </div>
       )}
-      <p className="muted">{senders.length ? `Only mail from ${senders.join(", ")}.` : "Mail from anyone."} Automatic mail never runs.</p>
+      <p className="muted">{senders.length ? t("emailTrigger.onlyFrom", { senders: senders.join(", ") }) : t("emailTrigger.fromAnyone")}</p>
       <div className="row gap wrap">
         <button type="button" className="link small" aria-pressed={listening}
-          onClick={() => void act(() => apiFetch(`/triggers/${t.id}/listen`, { method: "POST", json: { on: !listening } }))}>
-          {listening ? "Stop waiting" : "Wait for a test e-mail"}
+          onClick={() => void act(() => apiFetch(`/triggers/${trigger.id}/listen`, { method: "POST", json: { on: !listening } }))}>
+          {listening ? t("emailTrigger.stopWaiting") : t("emailTrigger.wait")}
         </button>
-        <button type="button" className="link small" aria-expanded={editing} onClick={() => setEditing(!editing)}>Choose what fills each field</button>
+        <button type="button" className="link small" aria-expanded={editing} onClick={() => setEditing(!editing)}>{t("emailTrigger.map")}</button>
         {(source === "sendgrid" || source === "postmark") && (
           <button type="button" className="link small" onClick={() => void patch({ rotate_secret: true })}>
-            {source === "sendgrid" ? "New secret address" : "New password"}
+            {source === "sendgrid" ? t("emailTrigger.newAddress") : t("emailTrigger.newPassword")}
           </button>
         )}
       </div>
-      {listening && !caught && <p className="muted" aria-live="polite">Waiting… send a test e-mail now (for ten minutes). It is kept to check the fields, not run.</p>}
+      {listening && !caught && <p className="muted" aria-live="polite">{t("emailTrigger.waiting")}</p>}
       {caught && (
         <p className="muted" data-testid="email-sample">
-          Test e-mail from <b>{String(caught.from ?? "?")}</b>: “{String(caught.subject ?? "")}” — {String(caught.text ?? "").slice(0, 120)}
+          {rich("emailTrigger.sample", {
+            from: <b>{String(caught.from ?? "?")}</b>, subject: String(caught.subject ?? ""), text: String(caught.text ?? "").slice(0, 120),
+          })}
         </p>
       )}
       {editing && (
         <div>
           <Pickers fields={fields} choice={choice} onChange={setChoice} />
-          <button type="button" className="small" onClick={() => void patch({ input_mapping: mappingFor(choice) }).then(() => setEditing(false))}>Save</button>
+          <button type="button" className="small" onClick={() => void patch({ input_mapping: mappingFor(choice) }).then(() => setEditing(false))}>{t("common.save")}</button>
         </div>
       )}
     </div>

@@ -111,6 +111,26 @@ async def add_row(
     return {"table": name, "row_id": row.id}
 
 
+async def newest(s: AsyncSession, project_id: str, name: str, limit: int) -> dict[str, Any] | None:
+    """The newest `limit` rows of the project's table `name`, oldest first, for a Read rows step: {table, columns,
+    rows, total}, each row with `added_at`. None when the project has no such table."""
+    table = await s.scalar(select(DataTable).where(DataTable.project_id == project_id, DataTable.name == name.strip()))
+    if table is None:
+        return None
+    columns = list(table.columns or [])
+    latest = select(DataRow).where(DataRow.table_id == table.id)
+    rows = (await s.scalars(latest.order_by(DataRow.created_at.desc(), DataRow.id.desc()).limit(limit))).all()
+    return {
+        "table": table.name,
+        "columns": columns,
+        "rows": [
+            {**{c: str((r.values or {}).get(c, "")) for c in columns}, "added_at": r.created_at.isoformat()}
+            for r in reversed(rows)
+        ],
+        "total": await count_rows(s, table.id),
+    }
+
+
 async def clear(s: AsyncSession, table_id: str) -> int:
     gone = await s.execute(delete(DataRow).where(DataRow.table_id == table_id))
     await s.commit()

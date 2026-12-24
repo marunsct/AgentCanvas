@@ -33,6 +33,10 @@ const DIGEST = {
     { id: "slack_channel", kind: "item", label: "Which Slack channel?", when: { where: "slack" } },
   ],
 };
+const REPORT = {
+  ...SUPPORT, key: "morning_report", title: "Send a report",
+  questions: [{ id: "table", kind: "table", label: "Which table?" }],
+};
 const app = (id: string, title: string, enabled: boolean, service: string | null) => ({ id, title, org: { enabled }, connection: { service }, actions: [] });
 const APPS = {
   enabled: true, ask: ["Ana Admin"],
@@ -50,8 +54,9 @@ const OUTCOME = {
   ],
   answer: "", result: [], stopped: null,
 };
-apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
-  if (path === "/recipes") return [SUPPORT, FORM, DIGEST];
+apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?: unknown }) => {
+  if (path === "/recipes") return [SUPPORT, FORM, DIGEST, REPORT];
+  if (path.endsWith("/tables")) return [{ id: "tbl_1", name: "Sales", columns: ["Day"], rows: 12 }];
   if (path === "/connectors") return APPS;
   if (path === "/connectors/google_drive/options/search_files") return { options: [{ id: "F1", label: "Board papers" }], account: "service" };
   if (path.endsWith("/action-connections") && !init?.method) {
@@ -77,6 +82,7 @@ function renderAt(path: string) {
         <Routes>
           <Route path="/wizards/:key?" element={<WizardsPage />} />
           <Route path="/workflows/:id" element={<p data-testid="editor">editor</p>} />
+          <Route path="/workflows/:id/go-live" element={<p data-testid="go-live-page">go live</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -123,7 +129,15 @@ describe("outcome wizards (HELP-8)", () => {
     expect(screen.getByTestId("would-send-row").textContent).toContain("TableSupport logRowCategorybilling");
     expect(screen.getByTestId("wizard-nothing-sent").textContent).toContain("Nothing was sent or saved");
     fireEvent.click(screen.getByTestId("wizard-go-live"));
-    expect(await screen.findByTestId("editor")).toBeTruthy(); // the workflow, with the Go-live checklist open
+    expect(await screen.findByTestId("go-live-page")).toBeTruthy(); // the checklist, not the canvas
+  });
+
+  it("says a folder's link can be pasted while its app is not connected (P5)", async () => {
+    renderAt("/wizards/folder_digest");
+    expect((await screen.findByTestId("picker-paste")).textContent).toBe(
+      "Google Drive is not connected yet, so there is no list to choose from. Paste its link into the field for now, or type its ID: you can change it later.");
+    fireEvent.change(screen.getByLabelText(/Or type its folder ID/), { target: { value: "https://drive.google.com/drive/folders/F42?usp=x" } });
+    expect((screen.getByLabelText(/Or type its folder ID/) as HTMLInputElement).value).toBe("F42");
   });
 
   it("adds a missing connection of the kind the question wants, in place", async () => {
@@ -172,5 +186,15 @@ describe("outcome wizards (HELP-8)", () => {
   it("keeps the cards of a wizard apart", async () => {
     const fs = await import("node:fs" as string); // vitest empties an imported stylesheet
     expect(fs.readFileSync("src/styles.css", "utf8")).toMatch(/\.wizards \.stack\.gap \{[^}]*flex-direction: column;[^}]*gap: \d+px/);
+  });
+
+  it("picks one of the project's tables for the numbers of a report", async () => {
+    renderAt("/wizards/morning_report");
+    const table = await screen.findByLabelText("Which table?");
+    await screen.findByText("Sales (12 rows)");
+    fireEvent.change(table, { target: { value: "Sales" } });
+    await act(async () => { fireEvent.click(screen.getByTestId("wizard-create")); });
+    const call = apiFetch.mock.calls.find(([p]) => String(p).endsWith("morning_report/apply"))!;
+    expect(call[1].json).toEqual({ answers: { table: "Sales" } });
   });
 });

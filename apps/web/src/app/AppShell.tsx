@@ -2,12 +2,12 @@
  * the project, the product's pages, Settings and the person's menu, so moving between pages never goes through Home. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, AppWindow, BookOpen, Brain, Building2, ChevronDown, Ellipsis, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, type LucideIcon, Plus, Radio, Settings, Sparkles, Table2, User, Wand2 } from "lucide-react";
-import { Suspense } from "react";
+import { Suspense, useMemo } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { maturaMode, signInEnabled, signOut, switchOrganisation } from "../api/auth";
 import { apiFetch } from "../api/client";
 import { savePreference } from "../api/preferences";
-import { PROJECT_ID, PROJECT_NAME, switchProject, useInbox, WORKSPACE_ID, WORKSPACES, chooseWorkspace } from "../api/queries";
+import { PROJECT_ID, PROJECT_NAME, switchProject, useInbox, useWaiting, WORKSPACE_ID, WORKSPACES, chooseWorkspace } from "../api/queries";
 import { useCan, useCanOrg, useMe, useRunOnly } from "../api/session";
 import { useNewItems } from "../inbox/useNewItems";
 import { type Locale, LOCALES, msg, setLocale, useI18n, useT } from "../i18n";
@@ -94,15 +94,20 @@ function TopBar() {
   return useRunOnly() ? <AppsBar /> : <FullBar />;
 }
 
-/** The bar of someone who only runs apps (the `user` role, HELP-6): Apps and their own menu, no project, nothing
- * they could not open. */
+const WAITING: Page = { to: "/waiting", label: msg("nav.waiting"), icon: Inbox, testId: "waiting-link", place: "always" };
+
+/** The bar of someone who only runs apps (the `user` role, HELP-6): Apps, what waits for them by name and their own
+ * menu, no project, nothing they could not open. */
 function AppsBar() {
   const t = useT();
+  const waiting = useWaiting().data;
+  useNewItems(useMemo(() => waiting?.map((i) => ({ ...i, may_decide: true, workflow_name: i.title })), [waiting]), "/waiting");
   return (
     <header className="topbar app-bar">
       <NavLink to="/apps" className="brand" aria-label={t("shell.brandApps")}>{t("shell.brand")}</NavLink>
       <nav className="nav-links" aria-label={t("shell.pages")}>
         <BarLink page={{ ...PAGES.find((p) => p.to === "/apps")!, place: "always" }} />
+        <BarLink page={WAITING} waiting={waiting?.length ?? 0} />
       </nav>
       <span className="spacer" />
       <PersonMenu />

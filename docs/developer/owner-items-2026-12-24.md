@@ -306,17 +306,19 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   Mailgun; nginx's error log shows a secret webhook path.
 
 ### Helpfulness and the web app
+- People who only run apps cannot switch on their own e-mail notices (the organisation's apply). The Live page, quoted
+  provider errors, stored trigger errors and the approval-link page's refusals are in English only. **Read rows** has not met
+  a real Google or Microsoft tenant.
 - Runs' From column cannot tell a schedule from a webhook.
-- Form triggers do not show the run's result on the page.
-- Apps: a run-only user has no Inbox (approvals are a note only); the gallery shows no project name; share-link
+- Apps: the gallery shows no project name; share-link
   visitors cannot download files; the top bar is crowded at 1280 px.
 - Bulk runs: repeated policy refusals do not stop a batch; the results CSV of a large batch is built in one request;
   no Runs-page control for builders' summary links.
-- Wizards: alerts by e-mail only; the morning report keeps its sample-data script; a slow model server delays the
+- Wizards: alerts by e-mail only; a slow model server delays the
   Go-live checklist; turning on triggers points deployment-less triggers at production.
 - Not done from HELP-9/10: an FAQ bot template; the ticket triage, onboarding buddy and résumé screening templates are
   unchanged; no inline rich prompt editor.
 - An exported LangGraph app keeps send-once claims in memory; the other frameworks' exports keep them in their database or
   their runs folder. SMTP partial refusals count as sent.
-- Languages: only the top bar, Home, Apps and the public pages use the message catalogue; the canvas, run views,
-  Settings, the Copilot, role names and server error messages are still English only. Server plurals know one/other.
+- Languages: the canvas, run views, most of Settings, the Copilot, role names and most server error messages are still
+  English only. Server plurals know one/other.

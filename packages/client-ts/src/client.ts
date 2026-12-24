@@ -1085,6 +1085,16 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Decide Mine (`POST /v1/waiting/{waiting_id}/decision`).
+   *
+   * Decide one of your items, as the Inbox does (`POST /inbox/{id}/decision`), without the run's id or result.
+   * One that is not yours, no longer waits or never existed is not found, in the same words.
+   */
+  decideMine(waitingId: string, body: S.Decision, options: CallOptions = {}): Promise<S.Decided> {
+    return this.request("POST", "/v1/waiting/{waiting_id}/decision", { ...options, path: { waiting_id: waitingId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Decide Proposal (`POST /v1/workflows/{wf_id}/copilot/proposals/{proposal_id}`).
    *
    * Record what the person did with a proposal: rejected, or accepted with its commands already applied by the
@@ -4326,6 +4336,18 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Read Form Status (`POST /v1/form-status`).
+   *
+   * How a sent form is going, for the visitor who sent it: waiting, done, not accepted or stopped, and once it is
+   * done the output fields the form's builder chose for this page. Nothing else of the run. The token is in the body,
+   * so no access log keeps it. An unknown, changed or expired one, and one of a form whose status page was switched
+   * off or that was deleted, answer the same 404.
+   */
+  readFormStatus(body: S.StatusAsk, options: CallOptions = {}): Promise<S.FormStatus> {
+    return this.request("POST", "/v1/form-status", { ...options, body, bodyKind: "json" });
+  }
+
+  /**
    * Read Member Run Summary (`GET /v1/me/run-summaries/{token}`).
    *
    * A run's summary page for a signed-in member of the run's organisation (any link); another organisation's
@@ -5659,6 +5681,21 @@ export class AgentCanvasClient extends BaseClient {
    */
   verifyAuditLog(options: CallOptions = {}): Promise<S.AuditVerifyOut> {
     return this.request("GET", "/v1/org/audit/verify", { ...options });
+  }
+
+  /**
+   * Waiting (`GET /v1/waiting`).
+   *
+   * The decisions a workflow's step names you for, by your address or a group you are in, newest first. Only what
+   * you may decide now: what waits for others is not listed, nor how much of it there is.
+   */
+  waiting(options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.WaitingPage> {
+    return this.request("GET", "/v1/waiting", { ...options });
+  }
+
+  /** Every item of `waiting`, a page (`limit` items) at a time. */
+  iterWaiting(options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.WaitingItem> {
+    return this.paginate("GET", "/v1/waiting", { ...options }, true);
   }
 
   /**

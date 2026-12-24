@@ -10,6 +10,7 @@ import type { OptionOut, OptionsOut } from "../api/generated";
 import { PROJECT_ID } from "../api/queries";
 import { useCanOrg } from "../api/session";
 import { msg, useT } from "../i18n";
+import { useBusinessConnectors } from "./businessConnectors";
 
 /** What the server says about a field that takes an id (`picking`): how it is chosen, or why it is typed. */
 export interface Picking {
@@ -45,6 +46,20 @@ export interface PickerProps {
 
 const PROBLEMS = { off: msg("picker.off"), connect: msg("picker.connect"), refused: msg("picker.refused") };
 
+/** What to do before the app is connected (P5): the list has to wait, the field does not. Said beside the closed list,
+ * not after opening it. Nothing while the app can be asked, by the person's own connection or the organisation's. */
+function NotConnected({ connector, picking, identity }: Pick<PickerProps, "connector" | "picking" | "identity">) {
+  const t = useT();
+  const app = useBusinessConnectors().data?.connectors.find((c) => c.id === connector);
+  if (!app) return null;
+  const mine = identity !== "service" && app.connection.you === "active";
+  if (app.org.enabled && (mine || app.connection.service === "active")) return null;
+  return (
+    <p className="small muted" data-testid="picker-paste">
+      {picking.address ? t("picker.pasteLink", { app: app.title }) : t("picker.typeId", { app: app.title })}</p>
+  );
+}
+
 /** "Choose…" beside a field, opening the list. */
 export function OptionPicker(props: PickerProps) {
   const t = useT();
@@ -58,6 +73,7 @@ export function OptionPicker(props: PickerProps) {
       <button type="button" className="link small" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
         {open ? t("picker.close") : t("picker.choose", { what: picking.title })}
       </button>
+      {!open && <NotConnected connector={props.connector} picking={picking} identity={props.identity} />}
       {open && (
         <OptionList {...props} onPick={(patch, o) => { setChosen({ id: o.id, label: o.label }); setOpen(false); props.onPick(patch, o); }} />
       )}
@@ -120,7 +136,7 @@ function OptionList({ connector, owner, field, picking, values, identity, connec
           {first.problem.kind === "off" && !admin
             ? t("picker.askAdmin")
             : <Link to="/settings/connectors">{t("picker.settings")}</Link>}{" "}
-          {t("picker.typeInstead")}
+          {picking.address ? t("picker.pasteInstead") : t("picker.typeInstead")}
         </p>
       )}
       <ul>

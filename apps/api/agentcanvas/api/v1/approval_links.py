@@ -183,7 +183,8 @@ async def decide_by_link(
     defs = await roles.definitions(session, org_id)  # custom roles of the member and their project bindings
     access = await project_access.load(session, org_id, uid, member_role, custom_role=custom_role, defs=defs)
     role = access.role_in(found.project.id)
-    if role is None or "inbox.decide" not in (access.permissions_in(found.project.id) or ()):
+    policy = approvers.Approvers.of(task.approvers)
+    if role is None or not approvers.entitled(policy, role, access.permissions_in(found.project.id) or ()):
         raise Forbidden("your role in this project cannot decide: it needs 'reviewer' or above")
     user = CurrentUser(id=uid, org_id=org_id, role=role, email=found.email or "", memberships={org_id: member_role})
     request.state.user = user  # the audit log's actor: the person the link was sent to

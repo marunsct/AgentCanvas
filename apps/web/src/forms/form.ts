@@ -1,10 +1,10 @@
 /** Form triggers' public pages (HELP-4): their talk with the API. No sign-in: the link's token is the capability, so
  * this module never sends the signed-in user's token (it does not use the authenticated client). */
-import type { FormInfo, FormSent, TriggerFormField } from "../api/generated";
+import type { FormInfo, FormSent, FormStatus, TriggerFormField } from "../api/generated";
 import type { Channel, WF } from "../ir/model";
 import { t } from "../i18n";
 
-export type { FormInfo };
+export type { FormInfo, FormSent, FormStatus };
 export type FormField = TriggerFormField;
 
 const BASE = "/api/v1/forms";
@@ -40,13 +40,29 @@ export async function loadForm(token: string): Promise<FormInfo> {
 }
 
 /** Send the form; `website` is the field people never see (robots fill it in). */
-export async function sendForm(token: string, values: Record<string, unknown>, website = ""): Promise<string> {
+export async function sendForm(token: string, values: Record<string, unknown>, website = ""): Promise<FormSent> {
   const res = await fetch(`${BASE}/${encodeURIComponent(token)}`, {
     method: "POST", credentials: "omit", headers: { "content-type": "application/json" },
     body: JSON.stringify({ values, website }),
   });
   if (!res.ok) throw await problem(res);
-  return ((await res.json()) as FormSent).message;
+  return (await res.json()) as FormSent;
+}
+
+/** A visitor's own page about what they sent. The token is in the fragment: it reaches no server's log, nor another
+ * site as the page someone came from. */
+export const statusPath = (token: string) => `/f/status#${token}`;
+
+export const statusToken = (hash: string = location.hash): string => hash.replace(/^#/, "").trim();
+
+/** How what a visitor sent is going. */
+export async function readStatus(token: string): Promise<FormStatus> {
+  const res = await fetch("/api/v1/form-status", {
+    method: "POST", credentials: "omit", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }),
+  });
+  if (res.ok) return (await res.json()) as FormStatus;
+  const why = { 404: t("form.status.gone"), 422: t("form.status.gone"), 429: t("form.status.tooMany") }[res.status];
+  throw new FormError(res.status, why ?? t("common.somethingWrong"));
 }
 
 /** The form's fields as a workflow the shared input form reads (run/InputForm.tsx): every field asked for at once

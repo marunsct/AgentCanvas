@@ -17,6 +17,13 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### LAST-H: who else may decide, and what a visitor may see
+A person who only runs apps decides only what names them or their group: a role is never enough, and an API token gets
+nothing there. An item that is not theirs is not found, in the same words as one that does not exist. The status link of a
+form is sealed, not stored: no migration, but one link cannot be revoked alone (switching the page off closes all). Its
+outputs are opt-in, and a request that was not accepted shows none. Translated refusals need the web app's
+`X-AgentCanvas-Locale` header, so scripts keep English. Reverse: `api/v1/waiting.py`, `services/form_status.py`.
+
 ### LAST-Q: the model is part of a version
 The concrete model is written into the version's own document at save; versions from before are marked, not rewritten, as
 with workspace code. With only a safety block (no organisation guard), the end of a streamed run still carries what a

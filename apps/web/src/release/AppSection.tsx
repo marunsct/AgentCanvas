@@ -6,19 +6,21 @@ import { apiFetch } from "../api/client";
 import type { AppSettingsOut, DeploymentOut, LayoutItem } from "../api/generated";
 import { AppForm } from "../apps/AppForm";
 import { APP_ICONS, AppIcon } from "../apps/AppIcon";
+import { msg, rich, useT } from "../i18n";
 
 type Kind = NonNullable<LayoutItem["kind"]>;
 const KINDS: { id: Kind; label: string }[] = [
-  { id: "auto", label: "Pick by the value" }, { id: "text", label: "Text" }, { id: "markdown", label: "Formatted text" },
-  { id: "table", label: "Table" }, { id: "file", label: "File to download" }, { id: "json", label: "Data (JSON)" },
+  { id: "auto", label: msg("appShare.kind.auto") }, { id: "text", label: msg("appShare.kind.text") }, { id: "markdown", label: msg("appShare.kind.markdown") },
+  { id: "table", label: msg("appShare.kind.table") }, { id: "file", label: msg("appShare.kind.file") }, { id: "json", label: msg("appShare.kind.json") },
 ];
 const AUDIENCES = [
-  { id: "org", label: "Everyone in the organisation" },
-  { id: "project", label: "The members of this project" },
-  { id: "link", label: "Only people I send the link to (in the organisation)" },
+  { id: "org", label: msg("appShare.audience.org") },
+  { id: "project", label: msg("appShare.audience.project") },
+  { id: "link", label: msg("appShare.audience.link") },
 ] as const;
 
 export function AppSection({ deployment }: { deployment: DeploymentOut }) {
+  const t = useT();
   const qc = useQueryClient();
   const key = ["app-settings", deployment.id];
   const settings = useQuery({ queryKey: key, queryFn: () => apiFetch<AppSettingsOut>(`/deployments/${deployment.id}/app`) });
@@ -40,14 +42,14 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
     onSuccess: (out, body) => {
       qc.setQueryData(key, out);
       if ("title" in body) seed(out);
-      setNote(typeof body.enabled === "boolean" ? (body.enabled ? "The app is on." : "The app is off.") : "Saved.");
+      setNote(typeof body.enabled === "boolean" ? (body.enabled ? t("appShare.on") : t("appShare.off")) : t("appShare.saved"));
       void qc.invalidateQueries({ queryKey: ["apps"] });
     },
   });
   const d = settings.data;
   const id = `app-${deployment.id}`;
-  if (settings.isPending) return <p className="muted small" role="status">Loading…</p>;
-  if (!d) return <p className="error-text small" role="alert">Could not load the app settings: {(settings.error as Error)?.message}</p>;
+  if (settings.isPending) return <p className="muted small" role="status">{t("common.loading")}</p>;
+  if (!d) return <p className="error-text small" role="alert">{t("appShare.loadFailed", { why: (settings.error as Error)?.message ?? "" })}</p>;
   const url = `${location.origin}${d.path}`;
   const chosen = new Map(layout.map((i) => [i.field, i]));
   const toggleField = (field: string, on: boolean) =>
@@ -56,67 +58,69 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
     setLayout((l) => l.map((i) => (i.field === field ? { ...i, ...change } : i)));
   return (
     <details className="connect share-box small" data-testid={`app-section-${deployment.environment}`} open={d.enabled || undefined}>
-      <summary>An app for your colleagues</summary>
+      <summary>{t("appShare.title")}</summary>
       <p>
-        People in your organisation open it from <b>Apps</b> and run it without being able to change it. Give people
-        the <b>user</b> role to let them use apps and nothing else.
+        {rich("appShare.intro", {
+          apps: <b>{t("nav.apps")}</b>,
+          role: <b>user</b>, // i18n-ignore: a role's name
+        })}
       </p>
       {save.error && <p className="error-text" role="alert">{(save.error as Error).message}</p>}
       {note && <p className="muted" role="status">{note}</p>}
       <label className="row gap">
         <input type="checkbox" checked={d.enabled} disabled={save.isPending} data-testid={`${id}-enabled`}
           onChange={(e) => save.mutate({ enabled: e.target.checked })} />
-        Show it as an app
+        {t("appShare.enable")}
       </label>
       {d.enabled && (
-        <p>Its address: <a href={d.path} target="_blank" rel="noreferrer" data-testid={`${id}-link`}>{url}</a></p>
+        <p>{rich("appShare.address", { link: <a href={d.path} target="_blank" rel="noreferrer" data-testid={`${id}-link`}>{url}</a> })}</p>
       )}
       <form className="stack" onSubmit={(e) => {
         e.preventDefault();
         save.mutate({ ...form, output_layout: layout });
       }}>
-        <label htmlFor={`${id}-title`}>Name</label>
+        <label htmlFor={`${id}-title`}>{t("common.name")}</label>
         <input id={`${id}-title`} value={form.title} maxLength={120} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-        <label htmlFor={`${id}-description`}>What it does, in a sentence</label>
+        <label htmlFor={`${id}-description`}>{t("appShare.description")}</label>
         <textarea id={`${id}-description`} rows={2} maxLength={1000} value={form.description}
           onChange={(e) => setForm({ ...form, description: e.target.value })} />
         <div className="row gap">
-          <label className="stack">Category
-            <input value={form.category} maxLength={60} placeholder="e.g. Support" onChange={(e) => setForm({ ...form, category: e.target.value })} />
+          <label className="stack">{t("appShare.category")}
+            <input value={form.category} maxLength={60} placeholder={t("appShare.categoryPlaceholder")} onChange={(e) => setForm({ ...form, category: e.target.value })} />
           </label>
-          <label className="stack">Icon
-            <select value={form.icon} onChange={(e) => setForm({ ...form, icon: e.target.value })} aria-label="icon">
-              <option value="">Default</option>
+          <label className="stack">{t("appShare.icon")}
+            <select value={form.icon} onChange={(e) => setForm({ ...form, icon: e.target.value })} aria-label={t("appShare.iconLabel")}>
+              <option value="">{t("appShare.defaultIcon")}</option>
               {Object.keys(APP_ICONS).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
           <AppIcon name={form.icon} size={22} />
         </div>
         <fieldset>
-          <legend>It is</legend>
+          <legend>{t("appShare.mode")}</legend>
           <label className="row gap"><input type="radio" name={`${id}-mode`} checked={d.mode === "form"}
-            onChange={() => save.mutate({ mode: "form" })} /> a form: people fill it in and get a result</label>
+            onChange={() => save.mutate({ mode: "form" })} /> {t("appShare.mode.form")}</label>
           <label className="row gap"><input type="radio" name={`${id}-mode`} checked={d.mode === "chat"} disabled={!d.can_chat}
-            onChange={() => save.mutate({ mode: "chat" })} /> a chat{!d.can_chat && " (the workflow has no text input)"}</label>
+            onChange={() => save.mutate({ mode: "chat" })} /> {d.can_chat ? t("appShare.mode.chat") : t("appShare.mode.noChat")}</label>
         </fieldset>
         <fieldset>
-          <legend>Who finds it</legend>
+          <legend>{t("appShare.audience")}</legend>
           {AUDIENCES.map((a) => (
             <label key={a.id} className="row gap"><input type="radio" name={`${id}-audience`} checked={d.audience === a.id}
-              onChange={() => save.mutate({ audience: a.id })} /> {a.label}</label>
+              onChange={() => save.mutate({ audience: a.id })} /> {t(a.label)}</label>
           ))}
         </fieldset>
         {d.mode === "form" && (
           <>
-            <label htmlFor={`${id}-submit`}>Button</label>
-            <input id={`${id}-submit`} value={form.submit_label} maxLength={40} placeholder="Run"
+            <label htmlFor={`${id}-submit`}>{t("appShare.button")}</label>
+            <input id={`${id}-submit`} value={form.submit_label} maxLength={40} placeholder={t("apps.run")}
               onChange={(e) => setForm({ ...form, submit_label: e.target.value })} />
           </>
         )}
         <fieldset data-testid={`${id}-layout`}>
-          <legend>The result shows</legend>
-          {d.outputs.length === 0 && <p className="muted">The workflow has no output fields.</p>}
-          {layout.length === 0 && d.outputs.length > 0 && <p className="muted">Every output field (pick some to choose).</p>}
+          <legend>{t("appShare.result")}</legend>
+          {d.outputs.length === 0 && <p className="muted">{t("appShare.noOutputs")}</p>}
+          {layout.length === 0 && d.outputs.length > 0 && <p className="muted">{t("appShare.everyOutput")}</p>}
           {d.outputs.map((field) => {
             const item = chosen.get(field);
             return (
@@ -124,10 +128,10 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
                 <label className="row gap"><input type="checkbox" checked={!!item} onChange={(e) => toggleField(field, e.target.checked)} /> {field}</label>
                 {item && (
                   <>
-                    <input aria-label={`${field} label`} placeholder={field} value={item.label ?? ""} maxLength={120}
+                    <input aria-label={t("appShare.fieldLabel", { field })} placeholder={field} value={item.label ?? ""} maxLength={120}
                       onChange={(e) => editField(field, { label: e.target.value })} />
-                    <select aria-label={`${field} shown as`} value={item.kind ?? "auto"} onChange={(e) => editField(field, { kind: e.target.value as Kind })}>
-                      {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                    <select aria-label={t("appShare.fieldKind", { field })} value={item.kind ?? "auto"} onChange={(e) => editField(field, { kind: e.target.value as Kind })}>
+                      {KINDS.map((k) => <option key={k.id} value={k.id}>{t(k.label)}</option>)}
                     </select>
                   </>
                 )}
@@ -135,11 +139,11 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
             );
           })}
         </fieldset>
-        <button type="submit" disabled={save.isPending}>Save</button>
+        <button type="submit" disabled={save.isPending}>{t("common.save")}</button>
       </form>
       {d.mode === "form" && (
         <div className="app-preview" data-testid={`${id}-preview`}>
-          <p className="menu-heading">Preview: what people fill in</p>
+          <p className="menu-heading">{t("appShare.preview")}</p>
           <AppForm id={`preview:${deployment.id}`} title={form.title || d.title} form={d.form} submitLabel={form.submit_label}
             disabled onSubmit={() => undefined} testId={`${id}-preview-form`} />
         </div>

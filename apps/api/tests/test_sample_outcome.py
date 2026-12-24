@@ -18,6 +18,7 @@ async def _sample(app, api, key: str) -> tuple[str, str]:
     demo = demo_resources(app)
     if key == "docs_answers":
         demo.knowledge = app.state.projects.knowledge.for_project("prj_default")
+    demo.actions = app.state.actions.for_project("prj_default")  # the project's own tables
     app.state.resources_factory = lambda thread_id, wf: demo
     return r.json()["workflow_id"], r.json()["test_id"]
 

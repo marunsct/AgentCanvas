@@ -28,6 +28,9 @@ vi.mock("../api/session", () => ({
 
 const { WizardsPage } = await import("../app/wizards/WizardsPage");
 const { InboxPage } = await import("../inbox/InboxPage");
+const { WaitingPage } = await import("../inbox/WaitingPage");
+const { GoLive } = await import("../release/GoLive");
+const { FormStatusPage } = await import("../forms/FormStatusPage");
 const { YourNotices } = await import("../settings/YourNotices");
 const { NotificationSettings } = await import("../settings/NotificationSettings");
 const { ActionConnections } = await import("../settings/ActionConnections");
@@ -40,6 +43,7 @@ const RECIPE = {
     { id: "source", kind: "choice", label: d("Where"), help: d("Help"), options: [{ value: "a", label: d("Here"), help: d("Help") }] },
     { id: "box", kind: "connection", label: d("Which"), connection_kinds: KINDS },
     { id: "kb", kind: "knowledge_base", label: d("Docs"), required: false },
+    { id: "table", kind: "table", label: d("Table"), required: false },
     { id: "who", kind: "emails", label: d("Who"), required: false },
     { id: "at", kind: "time", label: d("When"), default: "08:30" },
     { id: "text", kind: "text", long: true, label: d("Text"), required: false },
@@ -79,6 +83,7 @@ describe("a business user's screens in the pseudo-locale", () => {
     answers.set(`${P}/action-connections`, [{ id: "c1", name: d("Mail"), kind: "imap", kind_label: "Mailbox", status: "failed" }]);
     const form = show(wizards, "/wizards/k");
     await screen.findByTestId("no-knowledge");
+    await screen.findByTestId("no-tables");
     expect(leftovers(form.container, EXAMPLES)).toEqual([]);
   });
 
@@ -155,6 +160,43 @@ describe("a business user's screens in the pseudo-locale", () => {
     const empty = show(<InboxPage />);
     await screen.findByTestId("inbox-empty");
     expect(leftovers(empty.container, [])).toEqual([]);
+  });
+
+  it("what waits for someone who only runs apps, and a decision that was refused", async () => {
+    const item = (id: string, kind: string, payload: unknown, over = {}) =>
+      ({ id, kind, payload, title: d("Refunds"), step: d("Approve"), created_at: now, preview: false, ...over });
+    answers.set("/waiting", { items: [item("w1", "approval", { value: d("80 euros") }, { preview: true }), item("w2", "input", { question: d("Which?") }, { step: null })] });
+    answers.set("/waiting/w1/decision", new Error(d("the server's own words")));
+    show(<WaitingPage />, "/waiting?item=gone");
+    const [first] = await screen.findAllByTestId("waiting-item");
+    fireEvent.click(within(first).getAllByRole("button")[0]);
+    await within(first).findByRole("alert");
+    expect(leftovers(document.body, [])).toEqual([]);
+    cleanup();
+    answers.set("/waiting", { items: [] });
+    show(<WaitingPage />, "/waiting");
+    await screen.findByTestId("waiting-empty");
+    expect(leftovers(document.body, [])).toEqual([]);
+  });
+
+  it("the Go-live list, and how a sent form is going", async () => {
+    answers.set("/workflows/wf_1/go-live", { workflow_id: "wf_1", ready: true, done: 1, total: 2, checks: [
+      { id: "model", title: d("The model"), status: "ok", why: d("It answers.") },
+      { id: "trigger", title: d("Something starts it"), status: "warn", why: d("The draft."), fix: { kind: "open", label: d("Look"), to: "run" } },
+    ] });
+    show(<GoLive wfId="wf_1" outside />);
+    await screen.findByTestId("go-live-look");
+    expect(leftovers(document.body, [])).toEqual([]);
+    cleanup();
+    for (const state of ["waiting", "done", "declined", "stopped"]) {
+      const says = { title: d("Ask us"), state, sent_at: now, until: now, locale: "pseudo", answer: state === "done" ? [{ label: d("Reply"), kind: "text", value: d("Yes") }] : [] };
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(says), { status: 200 })));
+      show(<FormStatusPage />);
+      await screen.findByTestId("form-status");
+      expect(leftovers(document.body, []), state).toEqual([]);
+      cleanup();
+    }
+    vi.unstubAllGlobals();
   });
 
   it("who is told, and the connections page", async () => {

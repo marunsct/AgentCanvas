@@ -32,7 +32,7 @@ apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => 
   return {};
 });
 
-const { GoLive } = await import("./GoLive");
+const { GoLive, openTarget } = await import("./GoLive");
 const { useUi } = await import("../editor/ui");
 
 afterEach(() => { cleanup(); apiFetch.mockClear(); editor.dispatch.mockClear(); useUi.setState({ publish: null, side: null }); });
@@ -46,12 +46,47 @@ function renderIt() {
 }
 
 describe("the Go-live checklist (HELP-8)", () => {
+  it("leads into the editor for what is done there, on a page of its own", () => {
+    const go = vi.fn();
+    openTarget("run", go, "/workflows/wf_1");
+    openTarget("tests", go, "/workflows/wf_1");
+    openTarget("node:n_send", go, "/workflows/wf_1");
+    openTarget("/settings/models", go, "/workflows/wf_1");
+    expect(go.mock.calls.map(([to]) => to)).toEqual([
+      "/workflows/wf_1?side=run", "/workflows/wf_1?side=tests", "/workflows/wf_1?node=n_send", "/settings/models"]);
+    openTarget("publish:triggers", go, "/workflows/wf_1"); // on the page itself
+    expect(useUi.getState().publish).toBe("triggers");
+    expect(go).toHaveBeenCalledTimes(4);
+  });
+
   it("says what is left, why, and offers one fix for each", async () => {
     renderIt();
     expect((await screen.findByTestId("go-live-left")).textContent).toContain("2 of 5 done");
     expect(screen.getByTestId("go-live-model").textContent).toContain("answered");
     expect(screen.queryByTestId("go-live-fix-model")).toBeNull(); // done: nothing to do
     expect(screen.getByTestId("go-live-fix-trigger").textContent).toBe("Turn the form on");
+  });
+
+  it("stays open and says how many warnings stand when nothing is to do (P3)", async () => {
+    const list = checks("ok");
+    list.ready = true;
+    list.checks = list.checks.filter((c) => c.status !== "todo");
+    list.checks.push({ id: "alerts", title: "Someone hears", status: "warn", why: "Nobody is told." } as never);
+    apiFetch.mockResolvedValueOnce(list);
+    renderIt();
+    expect((await screen.findByTestId("go-live-look")).textContent).toBe("Ready, 2 to look at");
+    expect((screen.getByTestId("go-live") as HTMLDetailsElement).open).toBe(true);
+    expect(screen.queryByTestId("go-live-ready")).toBeNull();
+  });
+
+  it("folds to Ready only when nothing is left at all", async () => {
+    const list = checks("ok");
+    list.ready = true;
+    list.checks = list.checks.filter((c) => c.status === "ok");
+    apiFetch.mockResolvedValueOnce(list);
+    renderIt();
+    expect((await screen.findByTestId("go-live-ready")).textContent).toContain("Ready: it does its job on its own");
+    expect((screen.getByTestId("go-live") as HTMLDetailsElement).open).toBe(false);
   });
 
   it("does an action fix on the server and shows the new list", async () => {

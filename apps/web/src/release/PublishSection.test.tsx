@@ -4,11 +4,15 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 
 const posts: string[] = [];
+let triggers: { id: string; kind: string; deployment_id: string | null }[] = [];
+const patches: [string, unknown][] = [];
 let held = true; // the environment's rule holds a publish for approval
 vi.mock("../api/client", () => ({
   API_BASE: "/api/v1",
   ApiError: class extends Error {},
-  apiFetch: vi.fn(async (path: string, init?: { method?: string }) => {
+  apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
+    if (init?.method === "PATCH") { patches.push([path, init.json]); return {}; }
+    if (path.endsWith("/triggers")) return triggers;
     if (init?.method === "POST") {
       posts.push(path);
       if (path.endsWith("/publish") && !held) {
@@ -41,7 +45,7 @@ vi.mock("../ui/dialog", () => ({ confirmDialog: (...a: unknown[]) => answer(...(
 const { PublishSection, curlExample } = await import("./PublishSection");
 const { useUi } = await import("../editor/ui");
 const { MemoryRouter } = await import("react-router");
-afterEach(() => { cleanup(); held = true; posts.length = 0; });
+afterEach(() => { cleanup(); held = true; posts.length = 0; patches.length = 0; triggers = []; });
 
 it("creates a deployment's callback secret after asking, and shows it once", async () => {
   render(
@@ -85,6 +89,22 @@ it("after a publish says it is live, leads to what comes next, and refreshes Liv
   expect(useUi.getState().publish).toBe("triggers");
   // the first call sends the sample input, not {}
   expect(screen.getByTestId("api-curl").textContent).toContain(`-d '{"input":{"question":"What'\\''s a graph?"}}'`);
+});
+
+it("after a publish, offers to let what still runs the draft run the published version (P3)", async () => {
+  held = false;
+  triggers = [{ id: "t_form", kind: "form", deployment_id: null }, { id: "t_cron", kind: "cron", deployment_id: "d1" }];
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><PublishSection wfId="wf_1" /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Publish to prod" })); });
+  expect((await screen.findByTestId("publish-drafts")).textContent).toContain("One thing that starts this workflow still runs the draft");
+  expect(patches).toEqual([]); // offered, not done behind their back
+  await act(async () => { fireEvent.click(screen.getByTestId("publish-bind")); });
+  expect(patches).toEqual([["/triggers/t_form", { environment: "prod" }]]); // the schedule keeps its own
+  expect((await screen.findByTestId("publish-bound")).textContent).toContain("prod v1.1.0");
 });
 
 it("the curl example sends the workflow's sample input", () => {

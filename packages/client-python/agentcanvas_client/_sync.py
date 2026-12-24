@@ -886,6 +886,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/approval-links/decision", json=body, timeout=timeout)
 
+    def decide_mine(self, waiting_id: str, body: m.Decision, *, timeout: float | None = None) -> m.Decided:
+        r"""Decide Mine (`POST /v1/waiting/{waiting_id}/decision`).
+
+        Decide one of your items, as the Inbox does (`POST /inbox/{id}/decision`), without the run's id or result.
+        One that is not yours, no longer waits or never existed is not found, in the same words.
+        """
+        return self._request("POST", "/v1/waiting/{waiting_id}/decision", path={"waiting_id": waiting_id}, json=body, timeout=timeout)
+
     def decide_proposal(self, wf_id: str, proposal_id: str, body: m.ProposalDecision, *, timeout: float | None = None) -> None:
         r"""Decide Proposal (`POST /v1/workflows/{wf_id}/copilot/proposals/{proposal_id}`).
 
@@ -3469,6 +3477,16 @@ class SyncOperations(SyncBase):
         r"""Read File (`GET /v1/projects/{project_id}/files/{path}`)."""
         return self._request("GET", "/v1/projects/{project_id}/files/{path}", path={"project_id": project_id, "path": path}, timeout=timeout)
 
+    def read_form_status(self, body: m.StatusAsk, *, timeout: float | None = None) -> m.FormStatus:
+        r"""Read Form Status (`POST /v1/form-status`).
+
+        How a sent form is going, for the visitor who sent it: waiting, done, not accepted or stopped, and once it is
+        done the output fields the form's builder chose for this page. Nothing else of the run. The token is in the body,
+        so no access log keeps it. An unknown, changed or expired one, and one of a form whose status page was switched
+        off or that was deleted, answer the same 404.
+        """
+        return self._request("POST", "/v1/form-status", json=body, timeout=timeout)
+
     def read_member_run_summary(self, token: str, *, timeout: float | None = None) -> m.RunSummaryOut:
         r"""Read Member Run Summary (`GET /v1/me/run-summaries/{token}`).
 
@@ -4540,6 +4558,18 @@ class SyncOperations(SyncBase):
         changed or deleted after it was written shows. It reads the whole log: a long one takes a while.
         """
         return self._request("GET", "/v1/org/audit/verify", timeout=timeout)
+
+    def waiting(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> m.WaitingPage:
+        r"""Waiting (`GET /v1/waiting`).
+
+        The decisions a workflow's step names you for, by your address or a group you are in, newest first. Only what
+        you may decide now: what waits for others is not listed, nor how much of it there is.
+        """
+        return self._request("GET", "/v1/waiting", query={"limit": limit, "cursor": cursor}, timeout=timeout)
+
+    def iter_waiting(self, *, limit: int | None = None, timeout: float | None = None) -> Iterator[m.WaitingItem]:
+        r"""Every item of `waiting`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/waiting", query={"limit": limit}, timeout=timeout, envelope=True)
 
     def webhook(self, trigger_id: str, *, idempotency_key: str | None = None, timeout: float | None = None) -> Any:
         r"""Webhook (`POST /v1/hooks/{trigger_id}`).

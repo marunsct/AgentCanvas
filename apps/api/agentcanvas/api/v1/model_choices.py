@@ -32,6 +32,7 @@ from agentcanvas.api.v1 import setup
 from agentcanvas.api.v1.setup import list_server_models
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import Conflict
+from agentcanvas.i18n import said
 from agentcanvas.registry import ProviderInfo, Registry, default_registry, installed_providers
 from agentcanvas.security import outbound_errors
 from agentcanvas.services import model_defaults, org_models
@@ -218,32 +219,34 @@ async def model_health(
     """Whether `model` can answer in this project now (see above). `base_url`: the provider's own address or the one
     saved with the project's model, where its stored key may go. `own_key`: the block names a key of its own."""
     if not model:
-        return ModelHealth(status="not_set", detail="no model is chosen for this project yet")
+        return ModelHealth(status="not_set", detail=said("model.notSet"))
     p = default_registry().provider(model.partition(":")[0])
     if p is None:
-        return ModelHealth(model=model, status="unknown", detail=f"'{model.partition(':')[0]}' is not a known provider")
+        return ModelHealth(
+            model=model, status="unknown", detail=said("model.unknownProvider", provider=model.partition(":")[0])
+        )
     out = ModelHealth(model=model, status="unknown", detail="", provider=p.label, local=p.local)
     installed = next((x for x in installed_providers() if x.id == p.id), p)
     if not installed.installed:
-        return out.model_copy(update={"detail": f"{p.label} is not installed on this server ({p.package})"})
+        return out.model_copy(update={"detail": said("model.notInstalled", provider=p.label, package=p.package)})
     if getattr(request.app.state, "demo_models", False):
-        return out.model_copy(update={"status": "ready", "detail": "the demo server answers every model"})
+        return out.model_copy(update={"status": "ready", "detail": said("model.demo")})
     secrets = request.app.state.projects.secrets.get(project_id, {})
     hosted = request.app.state.settings.edition == "hosted"
     if cloudmodels.cloud_of(model):
         problem = cloudmodels.credentials_problem(model, secrets, hosted=hosted)
         problem = problem or cloudmodels.region_problem(model, {})
-        detail = problem or "credentials and a region are set"
+        detail = problem or said("model.cloudReady")
         return out.model_copy(update={"status": "no_key" if problem else "ready", "detail": detail})
     if p.key_env and not (p.local or p.base_url_required):
         if own_key or _has_key(p, secrets):
-            detail = "the block's own key" if own_key else f"{p.key_env} is set"
+            detail = said("model.ownKey") if own_key else said("model.keySet", name=p.key_env)
             return out.model_copy(update={"status": "ready", "detail": detail})
-        detail = f"{p.key_env} is not set: add it in Settings > Secrets"
+        detail = said("model.noKey", name=p.key_env)
         return out.model_copy(update={"status": "no_key", "detail": detail})
     base = (base_url or "").strip() or installed.base_url
     if not base:
-        return out.model_copy(update={"status": "unknown", "detail": f"{p.label} needs a base URL"})
+        return out.model_copy(update={"status": "unknown", "detail": said("model.needsUrl", provider=p.label)})
     name = p.optional_key_env or (setup.COMPATIBLE_KEY if p.base_url_required else None)
     key = (secrets.get(name) or os.environ.get(name)) if name else None
     cache = (project_id, model, base, hashlib.sha256((key or "").encode()).hexdigest()[:12])
@@ -253,12 +256,12 @@ async def model_health(
     found = await list_server_models(request, installed, base, key, timeout=HEALTH_LIST_TIMEOUT_S)
     wanted = model.partition(":")[2]
     if not found.ok:
-        status, detail = "unreachable", f"{base} does not answer: {found.error}"
+        status, detail = "unreachable", said("model.noAnswer", url=base, error=found.error)
     elif found.models and wanted not in found.models:
         listed = ", ".join(found.models[:5]) + ("…" if len(found.models) > 5 else "")
-        status, detail = "unknown", f"the server answers but does not list '{wanted}' (it has {listed})"
+        status, detail = "unknown", said("model.notListed", model=wanted, listed=listed)
     else:
-        status, detail = "ready", f"the server at {base} answers"
+        status, detail = "ready", said("model.answers", url=base)
     result = out.model_copy(update={"status": status, "base_url": base, "detail": detail})
     _health[cache] = (now, result)
     while len(_health) > 500:  # projects by models asked: bounded

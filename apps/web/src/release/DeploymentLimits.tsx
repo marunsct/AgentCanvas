@@ -6,12 +6,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { DeploymentOut, EndUserLimits, RunLimit } from "../api/generated";
+import { msg, rich, useT } from "../i18n";
 
 type Field = keyof EndUserLimits;
 const FIELDS: { key: Field; label: string; step: string }[] = [
-  { key: "requests_per_minute", label: "Calls a minute", step: "1" },
-  { key: "runs_per_day", label: "Runs a day", step: "1" },
-  { key: "usd_per_day", label: "USD a day", step: "0.01" },
+  { key: "requests_per_minute", label: msg("limits.callsPerMinute"), step: "1" },
+  { key: "runs_per_day", label: msg("limits.runsPerDay"), step: "1" },
+  { key: "usd_per_day", label: msg("limits.usdPerDay"), step: "0.01" },
 ];
 
 /** A form value as the API wants it: empty is no limit. */
@@ -21,6 +22,7 @@ export function limitOf(text: string): number | null {
 }
 
 export function DeploymentLimits({ deployment }: { deployment: DeploymentOut }) {
+  const t = useT();
   const qc = useQueryClient();
   const queryKey = ["deployment-limits", deployment.id];
   const limits = useQuery({ queryKey, queryFn: () => apiFetch<EndUserLimits>(`/deployments/${deployment.id}/limits`) });
@@ -50,33 +52,30 @@ export function DeploymentLimits({ deployment }: { deployment: DeploymentOut }) 
       });
       return { out, run };
     },
-    onSuccess: ({ out, run }) => { qc.setQueryData(queryKey, out); qc.setQueryData(runKey, run); setNote("Saved."); },
+    onSuccess: ({ out, run }) => { qc.setQueryData(queryKey, out); qc.setQueryData(runKey, run); setNote(t("limits.saved")); },
   });
   const set = Object.values(limits.data ?? {}).some((v) => v != null) || runLimit.data?.max_concurrent_runs != null;
   const error = (limits.error ?? runLimit.error ?? save.error) as Error | null;
   return (
     <details className="connect small" data-testid={`limits-${deployment.environment}`}>
-      <summary>Limits for each end user{set ? ": on" : ""}</summary>
+      <summary>{set ? t("limits.titleOn") : t("limits.title")}</summary>
       <p>
-        Keep one person from using up this deployment for everyone else. Each person calling its API (by the{" "}
-        <code>user_id</code> the caller passes, or their OAuth sign-in) and each visitor of its share link gets these
-        limits; a call over one is refused (429) before its run starts. Empty: no limit. Calls that name no end user
-        count only against the deployment&apos;s own rate limit.
+        {rich("limits.intro", { field: <code>user_id</code> /* i18n-ignore: an API field */ })}
       </p>
       {error && <p className="error-text" role="alert">{error.message}</p>}
       {limits.data && (
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); setNote(null); save.mutate(); }}>
           {FIELDS.map((f) => (
-            <label key={f.key}>{f.label}
-              <input type="number" min="0" step={f.step} value={form[f.key]} aria-label={f.label} placeholder="no limit"
+            <label key={f.key}>{t(f.label)}
+              <input type="number" min="0" step={f.step} value={form[f.key]} aria-label={t(f.label)} placeholder={t("limits.none")}
                 onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />
             </label>
           ))}
-          <label title="The most of its runs that go at once, for everyone together; more wait in the run queue">Runs at once
-            <input type="number" min="0" step="1" value={atOnce} aria-label="Runs at once" placeholder="no limit"
+          <label title={t("limits.atOnceHint")}>{t("limits.atOnce")}
+            <input type="number" min="0" step="1" value={atOnce} aria-label={t("limits.atOnce")} placeholder={t("limits.none")}
               onChange={(e) => setAtOnce(e.target.value)} />
           </label>
-          <button type="submit" disabled={save.isPending}>Save limits</button>
+          <button type="submit" disabled={save.isPending}>{t("limits.save")}</button>
         </form>
       )}
       {note && <p className="muted" role="status">{note}</p>}

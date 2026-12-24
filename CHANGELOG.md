@@ -204,6 +204,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   Connectors is **Business connectors** and My connections is **My app sign-ins**; their addresses are unchanged.
 - Choosing a Google Sheet from a list needs a new permission: connect Google Sheets again to get it. Connections made
   before keep working with typed ids.
+- Someone who only runs apps (the `user` role) and is named on a step, or is in a group named on it, can now decide it, on
+  the new page **Waiting for me** and through links and buttons in messages. Viewers still cannot.
+- The morning report wizard asks for your data instead of `days` and `audience`; a call that still sends those is refused.
 - A version saved from now on keeps the project's model it was saved with, so changing that model reaches published
   workflows only once they are published again. Versions published before keep following the project's model and are
   marked. Publishing an unchanged draft that follows it makes a new version, its earlier gate and red-team results no
@@ -601,6 +604,13 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   public index, when one is set, replaces them.
 - The comparison, editions, support and trust pages say what is offered today and what is not proven yet, and there is a
   step-by-step route from Flowise and OpenAI's Agent Builder.
+- **Waiting for me**: people who only run apps see and decide exactly what names them, and nothing around it.
+- A public form can give its visitor a status page (off for existing forms): waiting, done, not accepted or not finished, and
+  the output fields the builder ticks. The link is sealed and works for 30 days.
+- Go live has a page of its own, outside the editor, and keeps its warnings visible; publishing offers to move triggers and
+  forms that run the draft to the published version.
+- The new step **Read rows** reads a table of the project, a Google Sheet or an Excel file; the morning report uses it.
+- Go live, the Publish drawer and common refusals are in English and German.
 
 #### Fixed
 - The support-inbox wizard no longer insists on an order number, and a workflow's internal flags are no longer inputs in

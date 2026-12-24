@@ -2,11 +2,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
 import type { ContractChange, ContractOut } from "../api/generated";
+import { useT } from "../i18n";
 
 const fields = (m: Record<string, { type?: unknown }> | undefined) =>
   Object.entries(m ?? {}).map(([k, v]) => `${k}: ${String(v?.type ?? "any")}`).join(", ") || "—";
 
 export function ContractSection({ wfId, against }: { wfId: string; against: string | null }) {
+  const t = useT();
   const c = useQuery({ queryKey: ["contract", wfId], queryFn: () => apiFetch<ContractOut>(`/workflows/${wfId}/contract`) });
   const diff = useQuery({
     queryKey: ["contract-diff", wfId, against], enabled: Boolean(against),
@@ -15,18 +17,18 @@ export function ContractSection({ wfId, against }: { wfId: string; against: stri
   if (!c.data) return null;
   const breaking = (diff.data ?? []).filter((d) => d.severity === "breaking");
   return (
-    <section aria-label="contract" data-testid="contract" className="small">
-      <h4>Contract</h4>
-      <p><b>Input</b> {fields(c.data.input as never)}</p>
-      <p><b>Output</b> {fields(c.data.output as never)}</p>
-      {(c.data.required_context ?? []).length > 0 && <p><b>Required context</b> {(c.data.required_context ?? []).join(", ")}</p>}
+    <section aria-label={t("contract.label")} data-testid="contract" className="small">
+      <h4>{t("contract.title")}</h4>
+      <p><b>{t("contract.input")}</b> {fields(c.data.input as never)}</p>
+      <p><b>{t("contract.output")}</b> {fields(c.data.output as never)}</p>
+      {(c.data.required_context ?? []).length > 0 && <p><b>{t("contract.context")}</b> {(c.data.required_context ?? []).join(", ")}</p>}
       {Object.keys(c.data.pauses ?? {}).length > 0 && (
-        <p><b>May pause at</b> {Object.entries(c.data.pauses ?? {}).map(([s, k]) => `${s} (${k})`).join(", ")}</p>
+        <p><b>{t("contract.pauses")}</b> {Object.entries(c.data.pauses ?? {}).map(([s, k]) => `${s} (${k})`).join(", ")}</p>
       )}
       <ul>{(c.data.surfaces ?? []).map((s, i) => <li key={i}><code>{s.kind}</code> {s.detail}</li>)}</ul>
       {against && diff.data && (
         <div className={breaking.length ? "diff-box" : ""} data-testid="contract-diff">
-          {breaking.length ? `⚠ ${breaking.length} breaking change(s) vs v${against}:` : `Compatible with v${against}.`}
+          {breaking.length ? t("contract.breaking", { n: breaking.length, version: against }) : t("contract.compatible", { version: against })}
           <ul>{(diff.data ?? []).map((d, i) => <li key={i} className={d.severity === "breaking" ? "error-text" : "muted"}>{d.message}</li>)}</ul>
         </div>
       )}

@@ -17,6 +17,7 @@ from agentcanvas import connectors
 from agentcanvas.connectors import named
 from agentcanvas.db.models import AppUser, Membership, OrgConnector
 from agentcanvas.errors import DomainError
+from agentcanvas.i18n import said
 
 Problem = Literal["gone", "off", "missing", "reconnect", "choose"]
 ASK = 3  # admins named at most
@@ -31,18 +32,10 @@ class AppState:
 
     @property
     def why(self) -> str:
-        """What is in the way, in a sentence."""
-        if self.problem == "gone":
-            return f"There is no app '{self.title}' any more."
-        if self.problem == "off":
-            return f"{self.title} is not switched on for your organisation."
-        if self.problem == "missing":
-            return f"{self.title} is not connected for your organisation."
-        if self.problem == "reconnect":
-            return f"Your organisation's connection to {self.title} has expired: it must be connected again."
+        """What is in the way, in a sentence (`i18n.tell` says it in another language)."""
         if self.problem == "choose":
-            return f"{self.title}: {self.detail}."
-        return f"{self.title} is connected for your organisation."
+            return said("appstate.choose", app=self.title, detail=self.detail)
+        return said(f"appstate.{self.problem or 'ok'}", app=self.title)
 
 
 async def states(
@@ -100,6 +93,7 @@ async def who_to_ask(s: AsyncSession, org_id: str) -> list[str]:
 def asking(admins: list[str]) -> str:
     """Whom to turn to, for the end of a sentence about an app."""
     if not admins:
-        return "An admin does it in Settings > Connectors."
-    names = admins[0] if len(admins) == 1 else f"{', '.join(admins[:-1])} or {admins[-1]}"
-    return f"An admin ({names}) does it in Settings > Connectors."
+        return said("appstate.askAnAdmin")
+    if len(admins) == 1:
+        return said("appstate.ask", who=admins[0])
+    return said("appstate.ask", who=said("appstate.or", some=", ".join(admins[:-1]), last=admins[-1]))

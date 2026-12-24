@@ -56,9 +56,10 @@ export function ActionConnectionWidget(props: WidgetProps) {
   );
 }
 
-/** An Add row step's table: one of the project's, or a new name (made with the step's first row). */
+/** A step's table: one of the project's, or, for an Add row step, a new name (made with the step's first row). */
 export function DataTableWidget(props: WidgetProps) {
-  const { id, value, onChange, disabled, readonly } = props;
+  const { id, value, onChange, disabled, readonly, formContext } = props;
+  const reads = (formContext as { nodeType?: string } | undefined)?.nodeType === "action.read_rows";
   const list = useTables();
   const name = typeof value === "string" ? value : "";
   const known = !name || !list.data || list.data.some((t) => t.name === name);
@@ -70,7 +71,8 @@ export function DataTableWidget(props: WidgetProps) {
       <datalist id={listId}>
         {(list.data ?? []).map((t) => <option key={t.id} value={t.name}>{`${t.rows} rows`}</option>)}
       </datalist>
-      {!known && <p className="small muted">A new table: the first row a live run adds makes it.</p>}
+      {!known && (reads ? <p className="small warn-text">This project has no table by that name yet: pick one from the list.</p>
+        : <p className="small muted">A new table: the first row a live run adds makes it.</p>)}
       <p className="small muted">See the rows in <Link to="/tables">Tables</Link>.</p>
     </>
   );

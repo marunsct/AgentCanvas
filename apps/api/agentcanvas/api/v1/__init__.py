@@ -89,6 +89,7 @@ from agentcanvas.api.v1 import (
     triggers,
     variables,
     versions,
+    waiting,
     workflows,
     workspace,
 )
@@ -164,6 +165,7 @@ signed_in.include_router(releases.router)
 signed_in.include_router(rollouts.router)  # staged rollouts: canary and shadow (AIQ-03)
 signed_in.include_router(share.router)
 signed_in.include_router(apps.router)  # apps for the organisation's own people (HELP-6)
+signed_in.include_router(waiting.router)  # what waits for one of them by name (LAST-H)
 signed_in.include_router(batches.router)  # bulk runs of an app from a CSV file (HELP-7)
 signed_in.include_router(run_summaries.router)  # links to a run's summary page (HELP-7)
 signed_in.include_router(channels.router)  # a deployment's Slack app and Teams bot (HELP-5a/5b)

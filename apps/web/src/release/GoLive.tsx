@@ -2,7 +2,8 @@
  * its own (its model answers, its connections work, a sample run worked, it has a test, people approve what AI writes
  * before it goes out, a spending limit, failure alerts, published, shared, something starts it), each with why and the
  * one thing to do about it. A fix is a button that does it (turn the triggers on), an editor change you can undo (the
- * spending limit), or a link to where it is done. */
+ * spending limit), or a link to where it is done. It stays open while anything is left, a warning too: a form that runs
+ * the draft must not be folded away under "Ready" (P3). The page outside the editor (GoLivePage.tsx) shows the same. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
@@ -10,28 +11,33 @@ import type { GoLiveCheck, GoLiveFix, GoLiveOut } from "../api/generated";
 import { useCan } from "../api/session";
 import { useEditor } from "../editor/store";
 import { type PublishTab, useUi } from "../editor/ui";
+import { msg, useT } from "../i18n";
 import type { Command } from "../ir/commands";
 
 const MARK: Record<string, { icon: string; word: string }> = {
-  ok: { icon: "✓", word: "done" },
-  todo: { icon: "○", word: "to do" },
-  warn: { icon: "!", word: "check" },
-  skip: { icon: "–", word: "not needed" },
+  ok: { icon: "✓", word: msg("goLive.mark.ok") },
+  todo: { icon: "○", word: msg("goLive.mark.todo") },
+  warn: { icon: "!", word: msg("goLive.mark.warn") },
+  skip: { icon: "–", word: msg("goLive.mark.skip") },
 };
 
 export const goLiveKey = (wfId: string) => ["go-live", wfId] as const;
 
 /** Where an "open" fix goes: a page (`/settings/…`), a Publish tab (`publish:triggers`), a side tab (`run`, `tests`)
- * or a step on the canvas (`node:n_send`). */
-export function openTarget(to: string, navigate: (path: string) => void) {
+ * or a step on the canvas (`node:n_send`). Outside the editor (`editor`: its address) the last two lead into it. */
+export function openTarget(to: string, navigate: (path: string) => void, editor?: string) {
   const ui = useUi.getState();
   if (to.startsWith("/")) navigate(to);
   else if (to.startsWith("publish:")) ui.setPublish(to.slice("publish:".length) as PublishTab);
+  else if (editor && (to === "run" || to === "tests")) navigate(`${editor}?side=${to}`);
+  else if (editor && to.startsWith("node:")) navigate(`${editor}?node=${encodeURIComponent(to.slice("node:".length))}`);
   else if (to === "run" || to === "tests") ui.showSide(to);
   else if (to.startsWith("node:")) { useEditor.getState().select(to.slice("node:".length)); ui.showSide("inspect"); }
 }
 
-export function GoLive({ wfId }: { wfId: string }) {
+/** `outside`: shown on a page of its own, not over the editor. */
+export function GoLive({ wfId, outside = false }: { wfId: string; outside?: boolean }) {
+  const t = useT();
   const canBuild = useCan("builder");
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -55,25 +61,27 @@ export function GoLive({ wfId }: { wfId: string }) {
       useEditor.getState().dispatch("commands" in edit ? edit.commands : [edit]); // undo takes it back, like any change
       await useEditor.getState().flush();
       void qc.invalidateQueries({ queryKey: goLiveKey(wfId) });
-    } else if (f.to) openTarget(f.to, navigate);
+    } else if (f.to) openTarget(f.to, navigate, outside ? `/workflows/${wfId}` : undefined);
   };
   const data = list.data;
   const left = data ? data.checks.filter((c) => c.status === "todo" || c.status === "warn") : [];
   return (
-    <details className="go-live" data-testid="go-live" open={!data || !data.ready}>
+    <details className="go-live" data-testid="go-live" open={!data || left.length > 0}>
       <summary>
-        <b>Go live</b>{" "}
-        {data && (data.ready
-          ? <span className="ok-text small" data-testid="go-live-ready">Ready: it does its job on its own</span>
-          : <span className="muted small" data-testid="go-live-left">{data.done} of {data.total} done · {left.length} left</span>)}
-        {list.isPending && <span className="muted small" role="status">Checking…</span>}
+        <b>{t("goLive.title")}</b>{" "}
+        {data && (!data.ready
+          ? <span className="muted small" data-testid="go-live-left">{t("goLive.left", { done: data.done, total: data.total, left: left.length })}</span>
+          : left.length > 0
+            ? <span className="warn-text small" data-testid="go-live-look">{t("goLive.readyLook", { n: left.length })}</span>
+            : <span className="ok-text small" data-testid="go-live-ready">{t("goLive.ready")}</span>)}
+        {list.isPending && <span className="muted small" role="status">{t("goLive.checking")}</span>}
       </summary>
-      {list.isError && <p className="error-text small" role="alert">Could not check: {(list.error as Error).message}</p>}
+      {list.isError && <p className="error-text small" role="alert">{t("goLive.failed", { why: (list.error as Error).message })}</p>}
       {data && (
         <ul className="go-live-checks">
           {data.checks.map((c) => (
             <li key={c.id} className={`go-live-${c.status}`} data-testid={`go-live-${c.id}`}>
-              <span className="go-live-mark" aria-label={MARK[c.status]?.word ?? c.status}>{MARK[c.status]?.icon ?? "?"}</span>
+              <span className="go-live-mark" aria-label={MARK[c.status] ? t(MARK[c.status].word) : c.status}>{MARK[c.status]?.icon ?? "?"}</span>
               <div className="stack">
                 <b className="small">{c.title}</b>
                 <span className="muted small">{c.why}</span>
@@ -81,17 +89,17 @@ export function GoLive({ wfId }: { wfId: string }) {
               {c.fix && c.status !== "ok" && (
                 <button type="button" className={`small${c.fix.kind === "action" ? " primary" : ""}`}
                   disabled={(c.fix.kind !== "open" && !canBuild) || act.isPending} data-testid={`go-live-fix-${c.id}`}
-                  title={c.fix.kind !== "open" && !canBuild ? "needs a builder" : undefined}
+                  title={c.fix.kind !== "open" && !canBuild ? t("common.needsBuilder") : undefined}
                   onClick={() => void fix(c, c.fix!)}>{c.fix.label}</button>
               )}
             </li>
           ))}
         </ul>
       )}
-      {act.error && <p className="error-text small" role="alert">Could not do it: {(act.error as Error).message}</p>}
+      {act.error && <p className="error-text small" role="alert">{t("goLive.fixFailed", { why: (act.error as Error).message })}</p>}
       {data && (
         <button type="button" className="link small" onClick={() => void list.refetch()} disabled={list.isFetching}>
-          {list.isFetching ? "Checking…" : "Check again"}</button>
+          {list.isFetching ? t("goLive.checking") : t("goLive.again")}</button>
       )}
     </details>
   );

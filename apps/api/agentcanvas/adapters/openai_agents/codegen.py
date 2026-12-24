@@ -26,7 +26,7 @@ SDK_VERSION = "0.24.0"
 RUNTIME_IMPORT = "from agentcanvas.adapters.openai_agents import runtime as rt"
 # steps that act: every framework's flow hands them to its host, which runs one shared implementation
 # (adapters/langchain/actions.py) on the server and in exports
-ACTION_STEPS = ("action.http", "action.email", "action.message", "action.add_row")
+ACTION_STEPS = ("action.http", "action.email", "action.message", "action.add_row", "action.read_rows")
 STEP_TYPES = {
     "core.set", "core.router", "core.join", "core.approval", "core.human_input", "core.script", "core.llm",
     "core.agent", "knowledge.search", "core.decide", *ACTION_STEPS,

@@ -3,19 +3,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { DeploymentOut, ShareOut } from "../api/generated";
+import { rich, t, useT } from "../i18n";
 import { embedSnippet } from "../share/share";
 import { confirmDialog } from "../ui/dialog";
 
 async function copy(text: string, done: (msg: string) => void) {
   try {
     await navigator.clipboard.writeText(text);
-    done("Copied.");
+    done(t("common.copied"));
   } catch {
-    done("Could not copy: select the text and copy it yourself.");
+    done(t("common.copyFailed"));
   }
 }
 
 export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
+  const t = useT();
   const qc = useQueryClient();
   const key = ["share", deployment.id];
   const share = useQuery({ queryKey: key, queryFn: () => apiFetch<ShareOut>(`/deployments/${deployment.id}/share`) });
@@ -58,13 +60,13 @@ export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
     onSuccess: (out, body) => {
       qc.setQueryData(key, out);
       if ("title" in body) seed(out);
-      setNote("Saved.");
+      setNote(t("shareLink.saved"));
     },
     onError: () => { void qc.invalidateQueries({ queryKey: key }); },
   });
   const regenerate = useMutation({
     mutationFn: () => apiFetch<ShareOut>(`/deployments/${deployment.id}/share/regenerate`, { method: "POST" }),
-    onSuccess: (out) => { qc.setQueryData(key, out); setNote("New link made. The old link no longer works."); },
+    onSuccess: (out) => { qc.setQueryData(key, out); setNote(t("shareLink.newMade")); },
   });
   const id = `share-${deployment.id}`;
   const data = share.data;
@@ -72,10 +74,9 @@ export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
   const error = (share.error ?? save.error ?? regenerate.error) as Error | null;
   return (
     <details className="connect share-box small" data-testid={`share-${deployment.environment}`}>
-      <summary>Share as an app or a chat widget</summary>
+      <summary>{t("shareLink.title")}</summary>
       <p>
-        Turn sharing on to get a link to a chat page anyone can use, no account needed, and a snippet that puts a
-        chat button on your website. Anyone who has the link can use it (and your usage limits), so share it with care.
+        {t("shareLink.intro")}
       </p>
       {error && <p className="error-text" role="alert">{error.message}</p>}
       {data && (
@@ -83,81 +84,80 @@ export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
           <label className="row gap share-toggle">
             <input type="checkbox" checked={data.enabled} disabled={save.isPending} data-testid="share-enabled"
                    onChange={(e) => save.mutate({ enabled: e.target.checked })} />
-            Anyone with the link can chat with this deployment
+            {t("shareLink.enable")}
           </label>
           <label className="row gap share-toggle">
             <input type="checkbox" checked={Boolean(data.voice)} disabled={save.isPending} data-testid="share-voice"
                    onChange={(e) => save.mutate({ voice: e.target.checked })} />
-            Visitors may speak their messages and hear the answers read aloud
+            {t("shareLink.voice")}
           </label>
           {data.voice && (
             <p className="muted small" data-testid="share-voice-note">
-              Uses the visitor's browser: speaking works in Chrome, Edge and Safari (not Firefox), and those browsers may
-              send the recording to their maker's speech service to turn it into text. Reading aloud works in every
-              current browser, on the device.
+              {t("shareLink.voiceNote")}
             </p>
           )}
-          <label htmlFor={`${id}-title`}>Title</label>
+          <label htmlFor={`${id}-title`}>{t("shareLink.pageTitle")}</label>
           <input id={`${id}-title`} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
-          <label htmlFor={`${id}-greeting`}>Greeting</label>
-          <textarea id={`${id}-greeting`} value={greeting} maxLength={2000} placeholder="Hi! Ask me anything about…"
+          <label htmlFor={`${id}-greeting`}>{t("shareLink.greeting")}</label>
+          <textarea id={`${id}-greeting`} value={greeting} maxLength={2000} placeholder={t("shareLink.greetingPlaceholder")}
                     onChange={(e) => setGreeting(e.target.value)} />
-          <label htmlFor={`${id}-suggestions`}>Suggested questions (one per line, up to 6)</label>
+          <label htmlFor={`${id}-suggestions`}>{t("shareLink.suggestions")}</label>
           <textarea id={`${id}-suggestions`} value={suggestions} onChange={(e) => setSuggestions(e.target.value)} />
-          <label htmlFor={`${id}-sites`}>Sites that may show the chat widget (one per line)</label>
-          <textarea id={`${id}-sites`} value={sites} placeholder="https://www.example.com" data-testid="share-sites"
+          <label htmlFor={`${id}-sites`}>{t("shareLink.sites")}</label>
+          <textarea id={`${id}-sites`} value={sites} data-testid="share-sites"
+                    placeholder="https://www.example.com" // i18n-ignore: an example address
                     onChange={(e) => setSites(e.target.value)} />
-          <label htmlFor={`${id}-ai-notice`}>AI notice</label>
+          <label htmlFor={`${id}-ai-notice`}>{t("shareLink.notice")}</label>
           <input id={`${id}-ai-notice`} value={aiNotice} maxLength={200} data-testid="share-ai-notice"
                  aria-describedby={`${id}-ai-notice-help`} aria-invalid={!aiNotice.trim() || undefined}
                  onChange={(e) => setAiNotice(e.target.value)} />
           <p id={`${id}-ai-notice-help`} className={aiNotice.trim() ? "muted" : "error-text"}>
             {aiNotice.trim()
-              ? "Always shown on the chat page and in the widget, so visitors know they are chatting with an AI. Reword it, for example in your visitors' language."
-              : "The AI notice cannot be empty: visitors must be told they are chatting with an AI."}
+              ? t("shareLink.noticeHelp")
+              : t("shareLink.noticeEmpty")}
           </p>
           <p className="muted">
             {data.frame_origins.length === 0
-              ? "No sites listed: any website can put your chat page in a frame. List yours to stop others from doing it."
-              : "Only these sites (and this app) can show the chat page in a frame. The link itself still works for anyone."}
-            {" "}Use https://example.com, or https://*.example.com for all its subdomains.
+              ? t("shareLink.anySite")
+              : t("shareLink.theseSites")}
+            {" "}{t("shareLink.siteFormat", { site: "https://example.com", subdomains: "https://*.example.com" })}
           </p>
           {data.inputs.length > 1 && (
             <>
-              <label htmlFor={`${id}-input`}>Messages go to</label>
+              <label htmlFor={`${id}-input`}>{t("shareLink.goTo")}</label>
               <select id={`${id}-input`} value={data.input_field ?? ""} disabled={save.isPending}
                       onChange={(e) => save.mutate({ input_field: e.target.value })}>
                 {/* "" lets the server pick, and keeps picking if a later version renames the inputs */}
-                <option value="">Picked from the workflow's inputs</option>
+                <option value="">{t("shareLink.picked")}</option>
                 {data.inputs.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
             </>
           )}
           <p className="muted" data-testid="share-input">
             {data.input.field
-              ? <>Messages go to the input <code className="inline">{data.input.field}</code>{data.input.chat ? " (as a chat message)" : ""}.</>
-              : "This workflow has no text input, so the chat page cannot send it messages."}
+              ? rich("shareLink.input", { field: <code className="inline">{data.input.field}</code>, chat: data.input.chat ? "yes" : "no" })
+              : t("shareLink.noInput")}
           </p>
           <div className="row gap">
             <button type="button" className="small" disabled={save.isPending || !aiNotice.trim()} onClick={() => save.mutate({
               title, greeting, suggestions: suggestions.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6),
               frame_origins: sites.split("\n").map((s) => s.trim()).filter(Boolean), ai_notice: aiNotice.trim(),
-            })}>Save</button>
+            })}>{t("common.save")}</button>
           </div>
           {data.enabled && data.token && (
             <>
-              <p id={`${id}-link`} className="connect-label">Link</p>
+              <p id={`${id}-link`} className="connect-label">{t("shareLink.link")}</p>
               <code className="mono" aria-labelledby={`${id}-link`} data-testid="share-link">{url}</code>
               <div className="row gap">
-                <button type="button" className="small" onClick={() => void copy(url, setNote)}>Copy link</button>
-                <a className="small" href={url} target="_blank" rel="noopener noreferrer">Open the page</a>
+                <button type="button" className="small" onClick={() => void copy(url, setNote)}>{t("shareLink.copyLink")}</button>
+                <a className="small" href={url} target="_blank" rel="noopener noreferrer">{t("shareLink.open")}</a>
                 <button type="button" className="small" disabled={regenerate.isPending} onClick={async () => {
-                  if (await confirmDialog({ title: "Make a new link?", body: "The current link and its conversations stop working.", confirm: "Make a new link", danger: true })) regenerate.mutate();
-                }}>New link</button>
+                  if (await confirmDialog({ title: t("shareLink.newTitle"), body: t("shareLink.newBody"), confirm: t("shareLink.newConfirm"), danger: true })) regenerate.mutate();
+                }}>{t("shareLink.new")}</button>
               </div>
-              <p id={`${id}-embed`} className="connect-label">Chat widget: paste before &lt;/body&gt; on your site</p>
+              <p id={`${id}-embed`} className="connect-label">{t("shareLink.embed", { tag: "</body>" })}</p>
               <pre className="json small" aria-labelledby={`${id}-embed`} data-testid="share-embed">{embedSnippet(location.origin, data.token)}</pre>
-              <button type="button" className="small" onClick={() => void copy(embedSnippet(location.origin, data.token ?? ""), setNote)}>Copy snippet</button>
+              <button type="button" className="small" onClick={() => void copy(embedSnippet(location.origin, data.token ?? ""), setNote)}>{t("shareLink.copySnippet")}</button>
             </>
           )}
           {note && <p className="muted" role="status">{note}</p>}

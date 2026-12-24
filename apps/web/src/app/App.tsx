@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
-import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider } from "react-router";
+import { createBrowserRouter, createRoutesFromElements, Link, Navigate, Outlet, Route, RouterProvider, useLocation } from "react-router";
 import { DialogHost } from "../ui/dialog";
 import { GlobalErrors } from "../ui/GlobalErrors";
 import { shouldRetry } from "../api/retry";
@@ -14,6 +14,7 @@ import { ShortcutKey } from "./ShortcutKey";
 const EditorPage = lazy(() => import("../editor/EditorPage").then((m) => ({ default: m.EditorPage })));
 const EventsPage = lazy(() => import("../events/EventsPage").then((m) => ({ default: m.EventsPage })));
 const InboxPage = lazy(() => import("../inbox/InboxPage").then((m) => ({ default: m.InboxPage })));
+const WaitingPage = lazy(() => import("../inbox/WaitingPage").then((m) => ({ default: m.WaitingPage })));
 const MemoryPage = lazy(() => import("../memory/MemoryPage").then((m) => ({ default: m.MemoryPage })));
 const TablesPage = lazy(() => import("../tables/TablesPage").then((m) => ({ default: m.TablesPage })));
 const KnowledgePage = lazy(() => import("../knowledge/KnowledgePage").then((m) => ({ default: m.KnowledgePage })));
@@ -26,12 +27,14 @@ const SettingsPage = lazy(() => import("../settings/SettingsPage").then((m) => (
 const OAuthCallback = lazy(() => import("../settings/OAuthCallback").then((m) => ({ default: m.OAuthCallback })));
 const SharePage = lazy(() => import("../share/SharePage").then((m) => ({ default: m.SharePage })));
 const FormPage = lazy(() => import("../forms/FormPage").then((m) => ({ default: m.FormPage })));
+const FormStatusPage = lazy(() => import("../forms/FormStatusPage").then((m) => ({ default: m.FormStatusPage })));
 const RunSummaryPage = lazy(() => import("../summary/RunSummaryPage").then((m) => ({ default: m.RunSummaryPage })));
 const ApprovalLinkPage = lazy(() => import("../inbox/ApprovalLinkPage").then((m) => ({ default: m.ApprovalLinkPage })));
 const PlaygroundPage = lazy(() => import("../playground/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
 const LivePage = lazy(() => import("../live/LivePage").then((m) => ({ default: m.LivePage })));
 const AppsPage = lazy(() => import("../apps/AppsPage").then((m) => ({ default: m.AppsPage })));
 const AppPage = lazy(() => import("../apps/AppPage").then((m) => ({ default: m.AppPage })));
+const GoLivePage = lazy(() => import("../release/GoLivePage").then((m) => ({ default: m.GoLivePage })));
 const WorkspacePage = lazy(() => import("../workspace/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
 // the operator console (OPS-7b): only operators see its link; the API refuses everyone else
 const OperatorPage = lazy(() => import("../operator/OperatorPage").then((m) => ({ default: m.OperatorPage })));
@@ -49,6 +52,13 @@ function NotFound() {
 /** Home: the workflows, or for someone who only runs apps (the `user` role, HELP-6) the Apps gallery. */
 function Home() {
   return runOnly() ? <Navigate to="/apps" replace /> : <HomePage />;
+}
+
+/** The Inbox. A notice's link leads here for everyone it was sent to: someone who only runs apps gets the page with
+ * what waits for them instead. */
+function InboxOrWaiting() {
+  const { search } = useLocation();
+  return runOnly() ? <Navigate to={`/waiting${search}`} replace /> : <InboxPage />;
 }
 
 /** What every signed-in page sits in: the "?" key, the page's error boundary and the loading fallback. */
@@ -74,6 +84,7 @@ const routes = createRoutesFromElements(
       <Route path="/apps" element={<AppsPage />} />
       <Route path="/apps/:id" element={<AppPage />} />
       <Route path="/workflows/:id/evaluation" element={<EvaluationPage />} />
+      <Route path="/workflows/:id/go-live" element={<GoLivePage />} />
       <Route path="/evaluation" element={<EvaluationIndex />} />
       <Route path="/workflows/:id/workspace" element={<WorkspacePage />} />
       <Route path="/settings/:section?" element={<SettingsPage />} />
@@ -81,7 +92,8 @@ const routes = createRoutesFromElements(
       <Route path="/playground" element={<PlaygroundPage />} />
       <Route path="/runs" element={<RunsPage />} />
       <Route path="/live" element={<LivePage />} />
-      <Route path="/inbox" element={<InboxPage />} />
+      <Route path="/inbox" element={<InboxOrWaiting />} />
+      <Route path="/waiting" element={<WaitingPage />} />
       <Route path="/memory" element={<MemoryPage />} />
       <Route path="/knowledge" element={<KnowledgePage />} />
       <Route path="/wizards/:key?" element={<WizardsPage />} />
@@ -117,6 +129,15 @@ export function App() {
       <>
         <GlobalErrors />
         <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><SharePage /></Suspense>
+      </>
+    );
+  }
+  // what became of a sent form (/f/status#<token>): the visitor's own page, public like the form
+  if (/^\/f\/status\/?$/.test(location.pathname)) {
+    return (
+      <>
+        <GlobalErrors />
+        <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><FormStatusPage /></Suspense>
       </>
     );
   }

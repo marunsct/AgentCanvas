@@ -8,9 +8,12 @@ interface Asked { field: string; values: Record<string, string>; search: string 
 const asks: Asked[] = [];
 let answer: (a: Asked) => Record<string, unknown> = () => ({});
 let admin = false;
+const SLACK = { id: "slack", title: "Slack", org: { enabled: true }, connection: { service: "active", you: null } as { service: string | null; you: string | null } };
+let app = SLACK;
 vi.mock("../api/session", () => ({ useCanOrg: () => admin }));
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init: { json: Asked }) => {
+    if (path === "/connectors") return { enabled: true, ask: [], connectors: [app] };
     asks.push(init.json);
     expect(path).toMatch(/^\/connectors\/[a-z_]+\/options\/[a-z_]+$/);
     return { options: [], cursor: null, needs: [], account: "you", problem: null, ...answer(init.json) };
@@ -20,7 +23,7 @@ vi.mock("../api/client", () => ({
 const { fromAddress, OptionPicker } = await import("./OptionPicker");
 const { withId } = await import("../inspector/ConnectorFields");
 
-afterEach(() => { cleanup(); asks.length = 0; admin = false; });
+afterEach(() => { cleanup(); asks.length = 0; admin = false; app = SLACK; });
 
 const option = (id: string, label: string, more = {}) => ({ id, label, detail: null, folder: false, pickable: true, sets: {}, ...more });
 const show = async (props: Record<string, unknown> = {}) => {
@@ -85,6 +88,29 @@ describe("choosing what is inside an app (FIX-10)", () => {
     cleanup(); admin = true;
     await show();
     expect((await screen.findByRole("link", { name: "Open Settings › Connectors." })).getAttribute("href")).toBe("/settings/connectors");
+  });
+
+  it("before the app is connected, says at once that a link or an id can be pasted (P5)", async () => {
+    const closed = (props: Record<string, unknown> = {}) => render(
+      <MemoryRouter><QueryClientProvider client={new QueryClient()}>
+        <OptionPicker connector="slack" owner="post_message" field="channel" picking={{ title: "a channel", address: "/archives/(C[0-9]+)" }}
+          values={{}} onPick={vi.fn()} identity="auto" {...props} />
+      </QueryClientProvider></MemoryRouter>,
+    );
+    app = { ...SLACK, connection: { service: null, you: null } };
+    closed();
+    expect((await screen.findByTestId("picker-paste")).textContent).toContain("Paste its link into the field for now, or type its ID");
+    cleanup();
+    closed({ picking: { title: "a channel" } }); // its links hold no id: only the id is offered
+    expect((await screen.findByTestId("picker-paste")).textContent).toContain("Type its ID");
+    cleanup();
+    app = { ...SLACK, connection: { service: null, you: "active" } }; // the person's own account can list them
+    closed();
+    await act(async () => {});
+    expect(screen.queryByTestId("picker-paste")).toBeNull();
+    cleanup();
+    closed({ identity: "service" }); // but not where only the organisation's is used
+    expect(await screen.findByTestId("picker-paste")).toBeTruthy();
   });
 
   it("shows no button where the id comes from an earlier step", () => {
