@@ -65,8 +65,12 @@ async def test_keys_belong_to_their_caller(app, api_client):
     """Another deployment's key holders using the same key start their own run: keys never cross callers."""
     (dep_a, key_a), (dep_b, key_b) = await published(api_client), await published(api_client)
     body = {"input": {"who": "Ada"}}
-    a = await api_client.post(f"/v1/deployments/{dep_a}/runs/wait", json=body, headers={**key_a, "Idempotency-Key": "x"})
-    b = await api_client.post(f"/v1/deployments/{dep_b}/runs/wait", json=body, headers={**key_b, "Idempotency-Key": "x"})
+    a = await api_client.post(
+        f"/v1/deployments/{dep_a}/runs/wait", json=body, headers={**key_a, "Idempotency-Key": "x"}
+    )
+    b = await api_client.post(
+        f"/v1/deployments/{dep_b}/runs/wait", json=body, headers={**key_b, "Idempotency-Key": "x"}
+    )
     assert a.status_code == b.status_code == 200 and "idempotency-replayed" not in b.headers
     assert a.json()["run_id"] != b.json()["run_id"]
 
@@ -110,9 +114,13 @@ async def test_a_webhook_delivery_with_a_key_starts_one_run(app, api_client):
     wf = await make_greeter(api_client)
     hook = (await api_client.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}})).json()
     body = json.dumps({"who": "Ada"}).encode()
-    first = await api_client.post(hook["url"], content=body, headers={**signed(hook["secret"], body), "Idempotency-Key": "h"})
+    first = await api_client.post(
+        hook["url"], content=body, headers={**signed(hook["secret"], body), "Idempotency-Key": "h"}
+    )
     # a sender retrying signs again (a new timestamp): the same key and body answer the first run
-    again = await api_client.post(hook["url"], content=body, headers={**signed(hook["secret"], body), "Idempotency-Key": "h"})
+    again = await api_client.post(
+        hook["url"], content=body, headers={**signed(hook["secret"], body), "Idempotency-Key": "h"}
+    )
     assert first.status_code == again.status_code == 202, first.text
     assert again.headers["idempotency-replayed"] == "true" and again.json()["run_id"] == first.json()["run_id"]
     unsigned = await api_client.post(hook["url"], content=body, headers={"Idempotency-Key": "h"})
