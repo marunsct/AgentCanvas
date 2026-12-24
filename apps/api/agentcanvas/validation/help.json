@@ -406,6 +406,11 @@
   },
   "run_errors": [
     {
+      "pattern": "your organisation's safety rule",
+      "what": "One of your organisation's guards found a problem (personal data, prompt injection, harmful content, or what an outside checking service flagged) and stopped it: the run's start, its answer, a step that sends, or a tool's answer. Guards apply to every run they cover, whatever the workflow says. When a guard's checking service cannot answer, it stops the text too, unless the guard lets it through.",
+      "fix": "The message names the guard and what it found (never the text). Change what the run is given or what the workflow writes, or ask an admin to look at the guard in Settings › Safety, where Try checks a sample text."
+    },
+    {
       "pattern": "refused by your organisation's polic",
       "what": "Your organisation has a policy that refuses runs of a workflow like this one, or that uses a model or connector it has not approved. The run did not start.",
       "fix": "The message names the policy and what breaks it; the editor's Problems dock shows the same. Change the workflow to follow it, or ask an admin (Settings \u203a Policies) to change the policy or set it to warn."
