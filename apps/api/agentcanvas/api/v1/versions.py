@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters import framework_adapter
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session, if_match
 from agentcanvas.api.v1.runs import _context
 from agentcanvas.api.v1.workflows import WorkflowOut, _out, service
@@ -103,12 +104,21 @@ async def create_version(
 @router.get("/workflows/{wf_id}/versions", response_model=list[VersionOut])
 async def list_versions(
     wf_id: str,
+    request: Request,
+    response: Response,
     limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: every version)"),
-    before: str | None = Query(None, description="the id of the last version of the previous page"),
+    cursor: str | None = paging.cursor_query(),
+    before: str | None = Query(
+        None, deprecated=True, description="the id of the last version of the previous page: use `cursor`"
+    ),
     session: AsyncSession = Depends(get_session),
 ) -> list[VersionOut]:
-    """The workflow's versions, newest first; a page at a time with `limit` and `before`."""
-    return [_version(v) for v in await VersionService(session).list(wf_id, limit, before)]
+    """The workflow's versions, newest first; a page at a time with `limit` and `cursor` (the next page's cursor:
+    `X-Next-Cursor`, `Link`)."""
+    found = await VersionService(session).list(wf_id, limit + 1 if limit else None, cursor or before)
+    rows, next_cursor = paging.page(found, limit, lambda v: v.id)
+    paging.next_link(request, response, next_cursor)
+    return [_version(v) for v in rows]
 
 
 @router.get("/workflows/{wf_id}/versions/{ref}", response_model=VersionDetail)
@@ -343,8 +353,18 @@ def _case(c: TestCase) -> TestCaseOut:
 
 
 @router.get("/workflows/{wf_id}/test-cases", response_model=list[TestCaseOut])
-async def list_test_cases(wf_id: str, session: AsyncSession = Depends(get_session)) -> list[TestCaseOut]:
-    return [_case(c) for c in await TestCaseService(session).list(wf_id)]
+async def list_test_cases(
+    wf_id: str,
+    request: Request,
+    response: Response,
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: all of them)"),
+    cursor: str | None = paging.cursor_query(),
+    session: AsyncSession = Depends(get_session),
+) -> list[TestCaseOut]:
+    """The workflow's test cases; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`)."""
+    found, next_cursor = paging.window(await TestCaseService(session).list(wf_id), limit, cursor, lambda c: c.id)
+    paging.next_link(request, response, next_cursor)
+    return [_case(c) for c in found]
 
 
 @router.post("/workflows/{wf_id}/test-cases", response_model=TestCaseOut, status_code=201)

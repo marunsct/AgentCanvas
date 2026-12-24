@@ -14,10 +14,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, own_permissions, project_access, refuse_token
 from agentcanvas.db.models import PersonalToken
@@ -112,10 +113,19 @@ async def _projects(request: Request, session: AsyncSession, user: CurrentUser, 
 
 @router.get("/me/tokens", response_model=list[TokenOut])
 async def my_tokens(
-    user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+    request: Request,
+    response: Response,
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: every token)"),
+    cursor: str | None = paging.cursor_query(),
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> list[TokenOut]:
-    """Your API tokens in this organisation, newest first (revoked ones too, marked)."""
-    return [_out(t, e) for t, e in await TokenService(session).list(user.org_id, user.id)]
+    """Your API tokens in this organisation, newest first (revoked ones too, marked); a page at a time with `limit`
+    and `cursor` (`X-Next-Cursor`, `Link`)."""
+    found = await TokenService(session).list(user.org_id, user.id)
+    rows, next_cursor = paging.window(found, limit, cursor, lambda te: te[0].id)
+    paging.next_link(request, response, next_cursor)
+    return [_out(t, e) for t, e in rows]
 
 
 @router.post("/me/tokens", response_model=TokenCreated, status_code=201)
@@ -158,10 +168,18 @@ async def revoke_my_token(
 
 @router.get("/org/tokens", response_model=list[TokenOut])
 async def org_tokens(
-    user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+    request: Request,
+    response: Response,
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: every token)"),
+    cursor: str | None = paging.cursor_query(),
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> list[TokenOut]:
-    """Every member's API tokens in this organisation (admins)."""
-    return [_out(t, e) for t, e in await TokenService(session).list(user.org_id)]
+    """Every member's API tokens in this organisation (admins); a page at a time with `limit` and `cursor`
+    (`X-Next-Cursor`, `Link`)."""
+    rows, next_cursor = paging.window(await TokenService(session).list(user.org_id), limit, cursor, lambda te: te[0].id)
+    paging.next_link(request, response, next_cursor)
+    return [_out(t, e) for t, e in rows]
 
 
 @router.delete("/org/tokens/{token_id}", status_code=204)

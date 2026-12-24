@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, create_model
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, refuse_token
 from agentcanvas.db import rls
@@ -174,15 +175,21 @@ def _utc(value: datetime) -> datetime:
 @router.get("/orgs", response_model=list[OrgSummary])
 async def operator_list_orgs(
     request: Request,
+    response: Response,
     q: str | None = Query(None, max_length=200, description="part of a name or id"),
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    cursor: str | None = paging.cursor_query(),
+    offset: int = Query(0, ge=0, deprecated=True, description="organisations to skip: use `cursor`"),
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(operator_only),
 ) -> list[dict[str, Any]]:
-    """Every organisation on this server, oldest first."""
+    """Every organisation on this server, oldest first, a page at a time (the next page's cursor: `X-Next-Cursor`,
+    `Link`)."""
+    start = paging.int_cursor(cursor)
+    start = offset if start is None else start
     async with _widened(session):
-        found = await operator.list_orgs(session, q, limit, offset)
+        found, more = paging.page(await operator.list_orgs(session, q, limit + 1, start), limit, lambda _: "")
+    paging.next_link(request, response, str(start + limit) if more is not None else None)
     await operator.record(request.app.state.db, user.org_id, user.id, "operator_list_orgs", "organisations",
                           {"q": q, "count": len(found)}, _ip(request))  # fmt: skip
     return found
