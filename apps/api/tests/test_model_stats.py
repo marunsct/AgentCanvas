@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -225,7 +225,7 @@ async def test_shadow_runs_are_not_counted(app):
 
 async def test_old_rows_are_deleted(app):
     async with app.state.db.sessionmaker() as s:
-        old = date.today() - timedelta(days=model_stats.KEEP_DAYS + 1)
+        old = datetime.now(UTC).date() - timedelta(days=model_stats.KEEP_DAYS + 1)
         await model_stats.record(s, DEV_ORG, old, {BIG: [1, 1, 1]})
         await s.commit()
     live = SimpleNamespace(run_id="run_x", origin="api", project_id="prj_default", model_calls={MINI: [1, 1, 5]})

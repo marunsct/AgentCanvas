@@ -281,3 +281,20 @@ def test_an_environments_own_secret_values_are_masked_in_log_lines(monkeypatch):
     monkeypatch.setattr(projects, "CURRENT", registry)
     out = hide_secret_values(None, "info", {"event": "called with sk-staging-only"})
     assert "sk-staging-only" not in out["event"], out
+
+
+def test_a_logger_already_used_follows_a_new_logging_configuration():
+    """Loggers are cached on first use with the processors of that moment: after a second `configure_logging` (another
+    app in the process) they went on with the old ones, and `capture_logs` saw nothing of what they logged."""
+    from structlog.testing import capture_logs
+
+    from agentcanvas.log import configure_logging, get_logger
+
+    log = get_logger("used")
+    configure_logging()
+    log = log.bind()  # what the first call of a cached logger keeps
+    log.warning("before")
+    configure_logging()
+    with capture_logs() as logs:
+        log.warning("after")
+    assert [e["event"] for e in logs] == ["after"]

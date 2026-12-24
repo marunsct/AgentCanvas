@@ -43,6 +43,11 @@ class RedactPaths(logging.Filter):
         return True
 
 
+# one list for the life of the process, changed in place: a logger that has logged keeps the list it first saw
+# (`cache_logger_on_first_use`), so with a new list per call it would go on logging as configured before
+_PROCESSORS: list[structlog.types.Processor] = []
+
+
 def configure_logging(json: bool = False, level: int = logging.INFO) -> None:
     from agentcanvas.observability import add_trace_ids
 
@@ -61,8 +66,9 @@ def configure_logging(json: bool = False, level: int = logging.INFO) -> None:
         processors.append(structlog.processors.format_exc_info)
     processors.append(hide_secret_values)
     processors.append(structlog.processors.JSONRenderer() if json else structlog.dev.ConsoleRenderer())
+    _PROCESSORS[:] = processors
     structlog.configure(
-        processors=processors,
+        processors=_PROCESSORS,
         wrapper_class=structlog.make_filtering_bound_logger(level),
         cache_logger_on_first_use=True,
     )
