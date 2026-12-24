@@ -297,3 +297,46 @@ async def test_the_api_role_is_created_on_an_empty_database_before_a_restore(cap
             await conn.execute(text(f"DROP DATABASE {empty}"))
             await conn.execute(text(f"DROP ROLE IF EXISTS {APP_ROLE}"))
         await engine.dispose()
+
+
+@pytest.mark.skipif(not (os.getenv("TEST_DATABASE_URL") or "").startswith("postgres"), reason="roles need Postgres")
+def test_two_deployments_on_one_server_make_the_role_at_the_same_moment():
+    """Roles belong to the whole server: the second one's CREATE ROLE failed on the first one's, and with it the
+    migration step."""
+    import threading
+
+    import psycopg
+
+    from agentcanvas.db.app_role import ensure
+
+    url = make_url(os.environ["TEST_DATABASE_URL"]).set(drivername="postgresql").render_as_string(False)
+    role = f"agentcanvas_race_{os.getpid()}"
+    failed: list[BaseException] = []
+
+    def second() -> None:
+        try:
+            ensure(url, role, role)
+        except BaseException as exc:
+            failed.append(exc)
+
+    with psycopg.connect(url, autocommit=True) as watch:
+        try:
+            with psycopg.connect(url) as first:
+                first.execute(f"CREATE ROLE {role} LOGIN")  # made, not committed: the other does not see it yet
+                other = threading.Thread(target=second)
+                other.start()
+                for _ in range(200):
+                    waits = watch.execute(
+                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE %s",
+                        (f'CREATE ROLE "{role}"%',),
+                    ).fetchone()
+                    if waits and waits[0]:
+                        break
+                    other.join(0.05)
+                else:
+                    raise AssertionError("the second one never waited for the first")
+            other.join(30)
+            assert not failed and not other.is_alive(), failed
+        finally:
+            watch.execute(f"DROP OWNED BY {role}")
+            watch.execute(f"DROP ROLE {role}")

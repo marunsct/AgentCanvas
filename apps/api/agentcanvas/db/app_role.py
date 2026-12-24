@@ -19,8 +19,10 @@ of that role: without it an owner that is no superuser (a managed Postgres's) co
 from __future__ import annotations
 
 import os
+import random
 import re
 import sys
+import time
 from typing import Any, LiteralString, cast
 
 from agentcanvas.db.rls import ALL_TENANTS
@@ -33,6 +35,7 @@ NO_DEFAULT = (
 )
 
 
+TRIES = 10  # when another deployment on the same Postgres server changes the role at the same moment
 ATTRIBUTES = ("SUPERUSER", "BYPASSRLS", "CREATEDB", "CREATEROLE")  # what the API's role never has
 
 
@@ -82,6 +85,21 @@ NOT_MIGRATED = (
 
 
 def ensure(url: str, role: str, password: str) -> None:
+    """Make the role, or bring it up to date. Roles belong to the whole Postgres server: two deployments on one server
+    may do this at the same moment, and the one that comes second starts again (every statement may run twice)."""
+    import psycopg
+
+    for left in reversed(range(TRIES)):
+        try:
+            return _ensure(url, role, password)
+        except (psycopg.errors.UniqueViolation, psycopg.errors.DuplicateObject, psycopg.errors.InternalError_) as exc:
+            clash = not isinstance(exc, psycopg.errors.InternalError_) or "concurrently updated" in str(exc)
+            if not clash or not left:
+                raise
+            time.sleep(random.uniform(0.05, 0.3))
+
+
+def _ensure(url: str, role: str, password: str) -> None:
     import psycopg
     from psycopg import sql
 
