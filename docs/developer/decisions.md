@@ -17,6 +17,22 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### Live check: a conversation that began as a test stays one until someone starts it anew
+`thread.preview` keeps how a conversation began (a saved test, an experiment, a dry run, a shadow run). An answer in the
+Inbox, a Wait step's time and a hand-over take it over, so they only show what would be sent; a new message does what its
+sender asks for. Why: the first run promised "nothing is sent", and the person approving cannot know how it was started.
+A dry run paused before the upgrade is not known as one (nothing kept it); a paused test is, by its run's origin.
+Reverse: `runtime/previews.py`.
+
+### Live check: the tests a publish runs withdraw their questions
+A check's own runs that stop at a person's step end there; a test a person starts still waits in the Inbox, since that is
+how the wizard's sample shows the approval. Reverse: `unattended` in `services/testcases.py`.
+
+### Live check: outbound addresses are tried in turn, each checked
+Up to four addresses, two seconds each, and every one passes the private-address check before it is tried; a name with
+any refused address is still refused whole. Why: the first address alone is often an IPv6 one nothing listens on.
+Reverse: `security/addresses.py`.
+
 ### Integration: migrations rechained at merge, generated files regenerated after every merge
 Each work package wrote its migration against the branch it started from, so most were rechained at merge (two even
 shared a revision id: AIQ-03's became `f2c8a4d6b1e9`); a test now refuses two migrations with one revision id, and the

@@ -511,6 +511,17 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - After pulling, `make schema` regenerates the OpenAPI document, the API reference and the client libraries; CI fails
   when they are stale.
 
+#### Found while using the finished app in a browser
+- A test or a dry run that stops for an approval stays a test: approving it in the Inbox shows what would be sent and
+  sends nothing. Before, the answer went on as an ordinary run, which really sent (only with the action steps new in
+  this release). The Inbox marks such an item "Test: nothing is sent" (`preview` on `GET /inbox`).
+- The saved tests a publish runs no longer leave an "approve this" in the approvers' Inbox at every publish.
+- A server named by both an IPv6 and an IPv4 address is reached at the one that answers (models, connectors, webhooks,
+  mail and notification targets): only the first was tried, so `host.docker.internal` failed on some Docker versions.
+- The web server passes its port on: without `AGENTCANVAS_PUBLIC_URL`, the addresses on the Live page, of webhooks and in
+  agent cards led nowhere on a port other than 80 or 443.
+- The Go-live list says "published" as soon as it is, and its titles no longer run into their explanations.
+
 ### Licence
 - Production use is now free only for individuals working for themselves and for non-profit or educational
   non-commercial work. Every company, whatever its size, needs a commercial licence for production use; the free
