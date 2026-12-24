@@ -21,6 +21,7 @@ from agentcanvas.adapters.langchain.plan import Plan, PlannedResource, lower
 from agentcanvas.connectors.blocks import writes as connector_writes
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.identity import CURRENT
+from agentcanvas.runtime.identity import GUARDS as GUARDS_OF_RUN
 from agentcanvas.validation.blast import stubbed_in_dry_run
 
 _SPECIAL = {"START": START, "END": END}
@@ -215,6 +216,10 @@ def _per_caller(policy: CachePolicy) -> CachePolicy:
         scope = f"{who.org_id or ''}|{who.user_id or ''}" if who is not None else ""
         if who is not None and who.environment:  # its own service connection to a business app, say (test or live)
             scope += f"|{who.environment}"
+        guards = GUARDS_OF_RUN.get()  # a kept answer passed the tool-result guards as they were: a change asks again
+        stamp = getattr(guards, "stamp", None)
+        if stamp is not None:
+            scope += f"|{stamp('tool_result')}"
         found = inner(*args, **kwargs)
         return scope.encode() + b"\0" + (found if isinstance(found, bytes) else str(found).encode())
 
@@ -257,6 +262,10 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
     if org_guards is not None and hasattr(org_guards, "tool_result"):
         tool_guard = ac.tool_guard_middleware(org_guards.tool_result)
     first = [tool_guard] if tool_guard is not None else []
+
+    async def outside(content: Any) -> Any:
+        """What a step of the flow itself brings in from outside passes the same guards, once."""
+        return await toolguard.from_step(resources, content)
 
     for p in plan.nodes:
         n, cfg = p.node, p.node.config
@@ -397,6 +406,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 prompt=cfg.get("prompt", ""),
                 output=cfg["output"],
                 approve=cfg.get("approve", False),
+                check=outside,
             )
         elif n.type == "agent.a2a":
             fn = interop.a2a_agent_node(
@@ -411,12 +421,14 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 timeout=cfg.get("timeout", 120),
                 resolve=resources.resolve,
                 transport=resources.http_transport,
+                check=outside,
             )
         elif n.type == "connector.action":
             fn = ac.connector_action_node(
                 node_id=n.id, name=n.name, connector=cfg["connector"], action=cfg["action"],
                 arguments=cfg.get("arguments") or {}, identity=cfg.get("identity", "starter"), output=cfg.get("output"),
                 connection=cfg.get("connection"), approve=cfg.get("approve", False), resources=resources,
+                check=outside,
             )  # fmt: skip
         elif n.type == "agent.mcp":
             fn = interop.mcp_agent_node(
@@ -427,6 +439,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 arguments=cfg.get("arguments") or {},
                 output=cfg["output"],
                 approve=cfg.get("approve", False),
+                check=outside,
             )
         else:  # pragma: no cover - the validator rejects unknown types first
             raise ValueError(f"unsupported node type {n.type}")

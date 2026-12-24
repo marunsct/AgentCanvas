@@ -45,6 +45,14 @@ describe("KnowledgePage (W-12)", () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/recrawl", { method: "POST" }));
   });
 
+  it("offers the reranker, the unanswered questions, and a document's metadata once it is open", async () => {
+    renderPage();
+    expect((await screen.findByTestId("kb-rerank")).textContent).toContain("Off");
+    expect(screen.getByTestId("kb-unanswered")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Guide" }));
+    expect(screen.getByRole("button", { name: "Edit metadata" })).toBeTruthy();
+  });
+
   it("renames a knowledge base and sets its description, warning that blocks name it", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Rename…" }));

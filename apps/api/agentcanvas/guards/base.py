@@ -24,7 +24,7 @@ STAGES: tuple[str, ...] = ("input", "output", "tool_result", "retrieval")
 STAGE_NAMES = {
     "input": "what people send in",
     "output": "what the AI sends out (answers, messages, e-mails, web requests)",
-    "tool_result": "what tools and app connectors give an agent",
+    "tool_result": "what tools, app connectors and outside steps bring in",
     "retrieval": "what knowledge searches find",
 }
 BUILTIN = ("pii", "injection", "moderation")

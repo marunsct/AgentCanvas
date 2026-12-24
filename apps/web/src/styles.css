@@ -1086,6 +1086,8 @@ ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 .kb-drop { display: flex; flex-direction: column; gap: 6px; }
 .kb-chunks { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .kb-chunks pre { margin: 2px 0 0; white-space: pre-wrap; font-size: 12px; max-height: 160px; overflow: auto; }
+.kb-meta { white-space: pre-wrap; }
+.kb-rerank { margin: 8px 0; }
 
 /* S31: playground and Push to GitHub */
 .playground-grid { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; gap: 24px; align-items: start; }

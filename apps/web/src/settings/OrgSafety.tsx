@@ -112,8 +112,8 @@ function OrgGuards() {
       <h2>Guards</h2>
       <p className="muted small">
         Safety checks on every run they cover, whatever the workflow says: on what people send in, what the AI sends out
-        (its answers, and what steps e-mail, post or send to web services), what tools give an agent and what knowledge
-        searches find. A guard that stops a run names itself; it never shows the text it checked.
+        (its answers, and what steps e-mail, post or send to web services), what tools give an agent, what steps
+        bring in from apps, web services and other agents, and what knowledge searches find. A guard that stops a run names itself; it never shows the text it checked.
       </p>
       <QueryStatus q={list} what="the organisation's guards" />
       {list.data && list.data.length === 0 && <p className="empty-state">No guards yet: runs are checked only by the safety blocks in their workflows.</p>}

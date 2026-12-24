@@ -1472,12 +1472,14 @@ def connector_tools(*, name: str, config: dict[str, Any], missing_ok: bool = Fal
 def connector_action_node(
     *, node_id: str, name: str, connector: str, action: str, arguments: dict[str, str] | None = None,
     identity: str = "starter", output: str | None = None, approve: bool = False, resources: Any = None,
-    connection: str | None = None,
+    connection: str | None = None, check: Callable[[Any], Awaitable[Any]] | None = None,
 ) -> Callable:  # fmt: skip
     """One action of a business app as a step: its fields rendered from the state, an optional approval card first,
     and the app's answer (an object) saved in `output`. An action that changes something goes through the flow-action
     provider `connector` (actions.py): a test run previews it ({ok, status: "preview", summary, fields}), a retried run
-    does not repeat it ({ok, status: "duplicate", summary}), and it counts, stops and is audited like Send email."""
+    does not repeat it ({ok, status: "duplicate", summary}), and it counts, stops and is audited like Send email.
+    `check`: what a read answered as the flow may read it (the server's organisation guards; a write's answer passes
+    them in its provider)."""
     from agentcanvas.adapters.langchain import actions as acts
     from agentcanvas.connectors import blocks, own
 
@@ -1519,6 +1521,8 @@ def connector_action_node(
                 result = await blocks.run_action(connector, action, args, identity, *which)
             except Exception as exc:
                 raise RuntimeError(f"'{name}': {manifest.title} ({act.title}) failed: {exc}") from exc
+            if check is not None:
+                result = await check(result)
         if not output:
             return {}
         if output == "messages":

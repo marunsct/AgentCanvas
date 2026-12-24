@@ -165,7 +165,7 @@ Add a guard (admins). The next run start on this server checks it.
 | `projects` | array of string |  | the projects it applies to; []: all |
 | `provider` | one of `"pii"`, `"injection"`, `"moderation"`, `"presidio"`, `"bedrock"`, `"azure"`, `"webhook"` | yes | pii, injection or moderation (built in), or an outside service |
 | `settings` | [`GuardSettings`](schemas.md#guardsettings) |  | what a built-in provider looks for |
-| `stage` | one of `"input"`, `"output"`, `"tool_result"`, `"retrieval"` | yes | input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find |
+| `stage` | one of `"input"`, `"output"`, `"tool_result"`, `"retrieval"` | yes | input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find |
 
 | Answer | Meaning | Body |
 |---|---|---|
@@ -229,7 +229,7 @@ Change a guard (admins): the whole of it.
 | `projects` | array of string |  | the projects it applies to; []: all |
 | `provider` | one of `"pii"`, `"injection"`, `"moderation"`, `"presidio"`, `"bedrock"`, `"azure"`, `"webhook"` | yes | pii, injection or moderation (built in), or an outside service |
 | `settings` | [`GuardSettings`](schemas.md#guardsettings) |  | what a built-in provider looks for |
-| `stage` | one of `"input"`, `"output"`, `"tool_result"`, `"retrieval"` | yes | input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find |
+| `stage` | one of `"input"`, `"output"`, `"tool_result"`, `"retrieval"` | yes | input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find |
 
 | Answer | Meaning | Body |
 |---|---|---|

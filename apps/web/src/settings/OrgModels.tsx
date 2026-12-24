@@ -11,6 +11,7 @@ import type {
   ModelMeasureOut, ModelMeasuresOut, OrgModelOut, OrgModelsOut, ReplaceModelOut, RetiringModelOut, RetiringReportOut,
 } from "../api/generated";
 import { useCanOrg } from "../api/session";
+import { useT } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
@@ -339,6 +340,7 @@ export function ModelForm({ draft, setDraft, editing, pending, onSave, onCancel,
 }
 
 function UnpricedSettings({ data, admin, onSaved }: { data: OrgModelsOut; admin: boolean; onSaved: (o: OrgModelsOut) => void }) {
+  const t = useT();
   const [mode, setMode] = useState<Unpriced>(data.settings.unpriced as Unpriced);
   const [price, setPrice] = useState<[string, string]>(
     data.settings.unpriced_price ? [String(data.settings.unpriced_price[0]), String(data.settings.unpriced_price[1])] : ["", ""],
@@ -360,7 +362,7 @@ function UnpricedSettings({ data, admin, onSaved }: { data: OrgModelsOut; admin:
       </p>
       <form className="stack gap" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         <select aria-label="a model without a price" value={mode} disabled={!admin} onChange={(e) => setMode(e.target.value as Unpriced)}>
-          <option value="ignore">Count nothing for it (as before)</option>
+          {data.ignore_allowed !== false && <option value="ignore">Count nothing for it (as before)</option>}
           <option value="price">Charge it a price of its own</option>
           <option value="refuse">Refuse a run under a cost limit that may call it</option>
         </select>
@@ -374,6 +376,7 @@ function UnpricedSettings({ data, admin, onSaved }: { data: OrgModelsOut; admin:
                 onChange={(e) => setPrice([price[0], e.target.value])} /></label>
           </div>
         )}
+        {data.ignore_allowed === false && <p className="muted small">{t("settings.model.counted")}</p>}
         {mode === "refuse" && <p className="muted small">Copilot answers and AI judges with such a model are refused too while a spending cap applies.</p>}
         {admin && <button type="submit" className="primary" disabled={save.isPending}>Save</button>}
         {save.error && <p className="error-text small" role="alert">{(save.error as Error).message}</p>}

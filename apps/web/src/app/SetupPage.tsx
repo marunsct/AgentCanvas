@@ -11,6 +11,7 @@ import { QueryStatus } from "../ui/QueryStatus";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ModelStatus } from "../ui/ModelStatus";
 import { providerHint } from "../inspector/widgets";
+import { ModelReach } from "./ModelReach";
 
 export function SetupPage() {
   const providers = useModelProviders();
@@ -65,7 +66,7 @@ export function SetupPage() {
   const done = (out: SetupOut) => {
     const first = !setup.data?.done;
     qc.setQueryData(["setup", PROJECT_ID], out);
-    for (const key of ["secrets", "model-health", "chat-models", "embedding-models", "copilot-models"]) void qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ["secrets", "model-health", "chat-models", "embedding-models", "copilot-models", "model-reach"]) void qc.invalidateQueries({ queryKey: [key] });
     if (first) { navigate("/"); return; }
     toast(`New workflows use ${out.default_model?.model ?? "no default model"}`);
     if (out.default_model && out.default_model.model !== saved) void offerEverywhere(out.default_model.model);
@@ -74,7 +75,7 @@ export function SetupPage() {
   const offerEverywhere = async (model: string) => {
     if (!(await confirmDialog({
       title: `Use ${model} in every model block?`,
-      body: "Model blocks that follow the project's model use it from now on. Blocks that name a model of their own keep it, unless you switch them too: every model block of every workflow in this project then follows the project's model (each workflow is saved as an edit).",
+      body: "Model blocks that follow the project's model use it from their workflow's next test run; published versions keep the model they were saved with until you publish them again. Blocks that name a model of their own keep it, unless you switch them too: every model block of every workflow in this project then follows the project's model (each workflow is saved as an edit).",
       confirm: "Switch every model block",
     }))) return;
     try {
@@ -108,6 +109,7 @@ export function SetupPage() {
         still choose another model on any Chat model box on the canvas.
       </p>
       {saved && <p data-testid="setup-current">The project's model now: <code>{saved}</code> <ModelStatus health={health.data} /></p>}
+      {saved && <ModelReach />}
       <QueryStatus q={providers} what="model providers" />
       {!can("builder") && <p className="muted">Your role cannot change the project's model.</p>}
       {providers.data && can("builder") && (

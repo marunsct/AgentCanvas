@@ -147,8 +147,8 @@ the panel says so when it opens, and the Copilot does not call the model. A loca
 other requests: the Copilot waits up to 20 minutes for an answer before it says so (5 minutes for a cloud model,
 which is asked once more). Code help and Ask about runs keep to the same limits.
 
-**Blocks that follow the project's model** (Settings › Models) use that model in runs, checks and every export,
-including Agent Spec and a designed agent's code. When the Copilot gives such a block a model of its own, the block
+**Blocks that follow the project's model** (Settings › Models) use that model in the draft's runs, checks and every
+export, including Agent Spec and a designed agent's code; a published version keeps the one it was saved with. When the Copilot gives such a block a model of its own, the block
 stops following the project's model, and the Copilot says so.
 
 ## What it knows

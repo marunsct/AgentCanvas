@@ -111,7 +111,7 @@ project (409 for the last one), and none a legal hold keeps (409). Admins only.
 
 Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
 triggers (next and last run of a schedule, a webhook's address) and last run.
-Reads a definition only of a published version saved before versions kept their workspace files.
+Reads a definition only of a published version saved before versions kept their workspace files and model.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `project_live` (every page: `iter_project_live`), TypeScript `projectLive`

@@ -21,7 +21,7 @@ from agentcanvas.errors import InvalidInput, NotFound, WorkflowHasErrors
 from agentcanvas.evaluation import Score, spec_of
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import adapters, default_registry
-from agentcanvas.services import gates, model_defaults, red_teaming
+from agentcanvas.services import gates, model_defaults, red_teaming, version_model
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.experiments import (
     MAX_CONCURRENCY,
@@ -37,7 +37,7 @@ from agentcanvas.services.red_teaming import CategoryOut, RedTeamSpec
 from agentcanvas.services.simulation import Simulation, is_chat
 from agentcanvas.services.version_code import VersionCode
 from agentcanvas.services.versions import VersionService
-from agentcanvas.services.workflows import WorkflowService
+from agentcanvas.services.workflows import WorkflowService, project_default_model
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 
 router = APIRouter(tags=["experiments"])
@@ -145,6 +145,9 @@ async def _target(
         v = await versions.get(wf_id, t.version)
         wf, version_id, semver = Workflow.model_validate(v.ir), v.id, v.semver
         commit = v.workspace_commit if v.code_pinned else None
+    # the project's model as it is now, kept for the whole experiment: its results are this model's (and a variant may
+    # give a block that follows it another one)
+    wf = version_model.resolved(wf, await project_default_model(session, project_id))
     wf = apply_overrides(wf, t.overrides)
     label = t.label or (f"v{semver}" if semver else "draft") + (" (variant)" if t.overrides else "")
     if t.framework and t.framework != wf.framework:  # convert and compare (S25): the same workflow on another one

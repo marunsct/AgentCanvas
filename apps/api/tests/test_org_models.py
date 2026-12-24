@@ -417,3 +417,22 @@ async def test_the_migration_adds_the_table_and_is_reversible(settings):
 def test_settings_of_a_damaged_value_are_the_defaults():
     assert org_models.settings_of({"model_registry": {"unpriced": "sometimes"}}) == org_models.RegistrySettings()
     assert org_models.settings_of(None).unpriced == "ignore"
+
+
+async def test_the_enterprise_profile_counts_every_model_call(app, api_client, monkeypatch):
+    """Without a price rule of the organisation's a model without a price is refused, and `ignore` cannot be chosen."""
+    from agentcanvas.services import projects
+
+    server = projects.CURRENT.settings
+    monkeypatch.setattr(projects.CURRENT, "settings", server.model_copy(update={"profile": "enterprise"}))
+    page = (await api_client.get("/v1/org/models")).json()
+    assert page["settings"]["unpriced"] == "refuse" and page["ignore_allowed"] is False
+    assert org_models.overlay_of([], None).unpriced == "refuse"
+    r = await api_client.put("/v1/org/models/settings", json={"unpriced": "ignore"})
+    assert r.status_code == 422 and "enterprise profile" in r.json()["detail"]
+    r = await api_client.put("/v1/org/models/settings", json={"unpriced": "price", "unpriced_price": [1, 3]})
+    assert r.status_code == 200 and r.json()["settings"] == {"unpriced": "price", "unpriced_price": [1, 3]}
+    assert org_models.overlay_of([], {"model_registry": r.json()["settings"]}).unpriced == "price"
+    monkeypatch.setattr(projects.CURRENT, "settings", server)  # outside the profile nothing changes
+    assert org_models.overlay_of([], None).unpriced == "ignore"
+    assert (await api_client.get("/v1/org/models")).json()["ignore_allowed"] is True

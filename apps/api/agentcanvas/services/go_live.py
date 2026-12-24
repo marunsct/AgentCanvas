@@ -54,6 +54,7 @@ from agentcanvas.services import (
     org_settings,
     spend_caps,
     version_code,
+    version_model,
 )
 from agentcanvas.services.org_models import usd_budget
 from agentcanvas.services.workflows import PROJECT_MODEL, model_blocks
@@ -486,7 +487,10 @@ async def _deployments(s: AsyncSession, wf_id: str) -> list[Deployment]:
     return list((await s.scalars(q.order_by(Deployment.created_at.desc()))).all())
 
 
-async def _published(s: AsyncSession, row: WorkflowRow, deps: list[Deployment]) -> GoLiveCheck:
+async def _published(
+    s: AsyncSession, row: WorkflowRow, deps: list[Deployment], default: dict[str, Any] | None = None
+) -> GoLiveCheck:
+    """`default`: the project's model."""
     title = "It is published"
     open_ = GoLiveFix(kind="open", label="Publish it", to="publish:api")
     if not deps:
@@ -508,6 +512,19 @@ async def _published(s: AsyncSession, row: WorkflowRow, deps: list[Deployment]) 
             why=f"Published in {where} (v{ver.semver}); the draft has changes since.",
             fix=open_,
         )
+    live_model = await version_model.live_model_of(s, [d.version_id for d in deps])
+    if live_model:
+        unpinned = ", ".join(sorted({d.environment for d in deps if d.version_id in live_model}))
+        also = " and the Workspace's code" if live_code else ""
+        return GoLiveCheck(
+            id="published",
+            title=title,
+            status="warn",
+            why=f"Published in {where}, but {unpinned} follows the project's model{also} as it is now: a change there "
+            "reaches it at once. Its version was made before versions kept them; publish it again to keep what you "
+            "tested.",
+            fix=GoLiveFix(kind="open", label="Publish it again", to="publish:api"),
+        )
     if live_code:
         unpinned = ", ".join(sorted({d.environment for d in deps if d.version_id in live_code}))
         return GoLiveCheck(
@@ -516,6 +533,16 @@ async def _published(s: AsyncSession, row: WorkflowRow, deps: list[Deployment]) 
             status="warn",
             why=f"Published in {where}, but {unpinned} runs the Workspace's code as it is now: an edit there reaches "
             "it at once. Its version was made before versions kept their code; publish it again to pin the code.",
+            fix=GoLiveFix(kind="open", label="Publish it again", to="publish:api"),
+        )
+    kept = version_model.other_model(ver, default)
+    if kept is not None:
+        return GoLiveCheck(
+            id="published",
+            title=title,
+            status="warn",
+            why=f"Published in {where} (v{ver.semver if ver else ''}) with {kept}, the project's model then; the "
+            "project's model has changed since. Publish it again to use the new one.",
             fix=GoLiveFix(kind="open", label="Publish it again", to="publish:api"),
         )
     return GoLiveCheck(id="published", title=title, status="ok", why=f"Published in {where}.")
@@ -693,7 +720,7 @@ async def checklist(
         _ai_notice(doc, diagnostics, reach, where),
         await _spending(s, wf, row, settings),
         await _alerts(s, row.id, settings, email),
-        await _published(s, row, deps),
+        await _published(s, row, deps, default),
     ]
     if where and (shared := _share(where, reach)) is not None:
         checks.append(shared)

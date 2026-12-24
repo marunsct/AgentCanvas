@@ -1095,7 +1095,8 @@ CODE_KINDS = {
     "nodes": "a custom block: a function `(state: dict, cfg: dict) -> dict` decorated with "
     "`@canvas_node(name='acme.my_block', label=..., writes=[...])` from `agentcanvas.sdk`",
     "events": "an event handler: `@on('type', filter=..., dedup_key=...)` from `agentcanvas.sdk` on "
-    "`def handler(event, act)`, which may call `act.start_workflow(name, input=...)`",
+    "`def handler(event, act)`, which may call `act.start_workflow(name, input=..., environment='prod')` "
+    "(without `environment` the draft runs, which release rules refuse)",
 }
 CODE_SYSTEM = """You help a beginner write Python code for AgentCanvas, a visual agent-workflow builder.
 The file is {path}. It is {kind}.

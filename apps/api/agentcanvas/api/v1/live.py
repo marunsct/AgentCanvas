@@ -17,7 +17,7 @@ from agentcanvas.api.urls import api_url
 from agentcanvas.db.models import Deployment, WorkflowVersion
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import live, version_code
+from agentcanvas.services import live, version_code, version_model
 
 router = APIRouter(tags=["projects"])
 ERROR_CHARS = 300  # a last run's error, cut: the run itself has all of it
@@ -59,6 +59,11 @@ class LiveDeploymentOut(BaseModel):
         description="its version was saved before a version kept its workspace files, and it uses some: its runs load "
         "the workspace as it is now; publish the workflow again to pin them",
     )
+    follows_project_model: bool = Field(
+        False,
+        description="its version was saved before a version kept the project's model, and it has blocks that follow "
+        "it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model",
+    )
 
 
 class LiveTriggerOut(BaseModel):
@@ -97,13 +102,14 @@ async def project_live(
 ) -> list[WorkflowLiveOut]:
     """Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
     triggers (next and last run of a schedule, a webhook's address) and last run.
-    Reads a definition only of a published version saved before versions kept their workspace files."""
+    Reads a definition only of a published version saved before versions kept their workspace files and model."""
     await ProjectRepo(session).require(project_id)
     builder = user.can("deployment.manage")  # a share link is a capability: builders hand it out
     out = []
     found = pages.window(await live.project_live(session, project_id), lambda w: w.id)
     drift = await _policy_drift(request, session, user.org_id, project_id, [d for w in found for d in w.deployments])
     live_code = await version_code.live_code_of(session, [d.version_id for w in found for d in w.deployments])
+    live_model = await version_model.live_model_of(session, [d.version_id for w in found for d in w.deployments])
     paths = await _share_paths(request, session, user.org_id, [d for w in found for d in w.deployments], builder)
     for w in found:
         deps = [
@@ -116,6 +122,7 @@ async def project_live(
                 share_path=paths.get(d.id),
                 policy_drift=drift.get(d.id, []),
                 runs_live_code=d.version_id in live_code,
+                follows_project_model=d.version_id in live_model,
             )
             for d in w.deployments
         ]  # fmt: skip

@@ -18,13 +18,15 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.registry import ProviderInfo, default_registry, installed_providers
 from agentcanvas.security import outbound_errors
-from agentcanvas.services import org_models
+from agentcanvas.services import org_models, version_model
 from agentcanvas.services.secrets import SecretService, redact
+from agentcanvas.services.system_record import host
 
 router = APIRouter(prefix="/projects/{project_id}/setup", tags=["setup"])
 COMPATIBLE_KEY = "OPENAI_COMPATIBLE_API_KEY"  # the secret for an OpenAI-compatible API that needs a key
@@ -144,7 +146,8 @@ async def put_setup(
     user: CurrentUser = Depends(current_user),
 ) -> SetupOut:
     """Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-    does not allow (Settings > Models) is refused."""
+    does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
+    next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them)."""
     project = await ProjectRepo(session).require(project_id)
     p = _provider(body.model)
     _, lists = await org_models.load_for_project(session, project_id)
@@ -157,6 +160,9 @@ async def put_setup(
         await SecretService(session, request.app.state.keyring).put(project_id, name, key, user.id)
         await request.app.state.secrets.refresh(project_id)  # runs here see it right away, other instances soon
     project = await ProjectRepo(session).require(project_id, lock=True)  # the secret's commit ended the last read
+    before = (project.settings or {}).get("default_model") or {}
+    note(request, model=dm.model, server=host(dm.base_url), previous_model=before.get("model"),
+         previous_server=host(before.get("base_url")), key_set=bool(key and name))  # fmt: skip
     project.settings = {
         **(project.settings or {}),
         "default_model": dm.model_dump(exclude_none=True),
@@ -164,6 +170,15 @@ async def put_setup(
     }
     await session.commit()
     return await get_setup(project_id, request, session)
+
+
+@router.get("/reach", response_model=version_model.ModelReach)
+async def model_reach(project_id: str, session: AsyncSession = Depends(get_session)) -> version_model.ModelReach:
+    """What a change of the project's model reaches: how many drafts follow it, and the live deployments with blocks
+    that did, with the model each version kept (`current` false: publish the workflow again to use the project's
+    model as it is now)."""
+    await ProjectRepo(session).require(project_id)
+    return await version_model.reach(session, project_id)
 
 
 @router.post("/skip", response_model=SetupOut)

@@ -204,6 +204,12 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   Connectors is **Business connectors** and My connections is **My app sign-ins**; their addresses are unchanged.
 - Choosing a Google Sheet from a list needs a new permission: connect Google Sheets again to get it. Connections made
   before keep working with typed ids.
+- A version saved from now on keeps the project's model it was saved with, so changing that model reaches published
+  workflows only once they are published again. Versions published before keep following the project's model and are
+  marked. Publishing an unchanged draft that follows it makes a new version, its earlier gate and red-team results no
+  longer count, and a changed address of a local model server needs publishing again.
+- New or changed event handlers name the environment they start where new triggers must.
+- In the enterprise profile a model without a price is refused under a USD limit unless a price rule is set.
 - An API token or service account limited to environments can change only what those environments run: secrets, variables,
   connections, triggers and keys of another environment, and settings of the whole project or organisation, answer 403.
   A pipeline that relied on more needs a wider token.
@@ -413,6 +419,11 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   days, and goes stale when its model or instructions change.
 - A rule can hold back high-risk releases whose record is incomplete. Drift is measured by when a run happened, so
   scoring old runs neither opens nor closes alerts.
+- Settings › AI models shows which live workflows a change of the project's model reaches, and the change is audited.
+- Guarded streams no longer send what a pause asks in their notes; organisation guards check pauses, and what connector,
+  MCP, A2A, workspace-code agent and web request steps bring into a flow.
+- Rollout rules for cost and time (`max_cost_increase`, `max_latency_increase`), off by default.
+- The Knowledge page sets the reranker and document metadata and lists questions that found no answer.
 
 #### Connectors and knowledge
 - Business connectors: declarative manifests run by one pinned, host-restricted executor, with a conformance kit every

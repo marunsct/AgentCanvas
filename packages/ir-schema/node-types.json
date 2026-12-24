@@ -1033,7 +1033,7 @@
           "type": "boolean",
           "title": "Use the project's model",
           "format": "hidden",
-          "description": "Follow the project's model (Settings \u203a Models): runs, checks and exports use it as it is then, and Model keeps a copy. Choose another model to stop following it"
+          "description": "Follow the project's model (Settings \u203a Models): the draft's runs, checks and exports use it as it is then, a saved version keeps it, and Model holds a copy. Choose another model to stop following it"
         },
         "temperature": {
           "type": "number",

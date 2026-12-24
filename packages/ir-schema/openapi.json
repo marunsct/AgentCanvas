@@ -1907,6 +1907,18 @@
             "title": "Guard Blocked",
             "type": "integer"
           },
+          "mean_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "mean cost of a successful run, in USD",
+            "title": "Mean Cost Usd"
+          },
           "mean_score": {
             "anyOf": [
               {
@@ -1918,6 +1930,18 @@
             ],
             "title": "Mean Score"
           },
+          "mean_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "mean time of a successful run from its start to its end, in seconds",
+            "title": "Mean Seconds"
+          },
           "runs": {
             "description": "finished runs (success or error)",
             "title": "Runs",
@@ -1926,6 +1950,12 @@
           "scored": {
             "description": "online scores",
             "title": "Scored",
+            "type": "integer"
+          },
+          "succeeded": {
+            "default": 0,
+            "description": "finished runs without an error: what cost and time are taken from",
+            "title": "Succeeded",
             "type": "integer"
           }
         },
@@ -7246,6 +7276,12 @@
             "title": "Environment",
             "type": "string"
           },
+          "follows_project_model": {
+            "default": false,
+            "description": "its version was saved before a version kept the project's model, and it has blocks that follow it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model",
+            "title": "Follows Project Model",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -7350,6 +7386,12 @@
           "environment": {
             "title": "Environment",
             "type": "string"
+          },
+          "follows_project_model": {
+            "default": false,
+            "description": "the version was saved before a version kept the project's model, and it has blocks that follow it: its runs use the project's model as it is now",
+            "title": "Follows Project Model",
+            "type": "boolean"
           },
           "from_environment": {
             "anyOf": [
@@ -16369,6 +16411,12 @@
             "title": "Environment",
             "type": "string"
           },
+          "follows_project_model": {
+            "default": false,
+            "description": "its version was saved before a version kept the project's model, and it has blocks that follow it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model",
+            "title": "Follows Project Model",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -17711,6 +17759,65 @@
         "title": "ModelDefaultsOut",
         "type": "object"
       },
+      "ModelFollower": {
+        "description": "One live deployment whose version has blocks that were made to follow the project's model.",
+        "properties": {
+          "current": {
+            "description": "it runs the project's model as it is now",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "follows": {
+            "description": "its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again",
+            "title": "Follows",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model its version kept; none: it follows the project's model",
+            "title": "Model"
+          },
+          "semver": {
+            "title": "Semver",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "workflow_name",
+          "deployment_id",
+          "environment",
+          "semver",
+          "model",
+          "follows",
+          "current"
+        ],
+        "title": "ModelFollower",
+        "type": "object"
+      },
       "ModelHealth": {
         "properties": {
           "base_url": {
@@ -18132,6 +18239,42 @@
           "provider"
         ],
         "title": "ModelOption",
+        "type": "object"
+      },
+      "ModelReach": {
+        "properties": {
+          "deployments": {
+            "description": "live deployments with blocks made to follow the project's model",
+            "items": {
+              "$ref": "#/components/schemas/ModelFollower"
+            },
+            "title": "Deployments",
+            "type": "array"
+          },
+          "drafts": {
+            "description": "workflows whose draft follows the project's model: a change reaches their next run",
+            "title": "Drafts",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the project's model now",
+            "title": "Model"
+          }
+        },
+        "required": [
+          "model",
+          "drafts",
+          "deployments"
+        ],
+        "title": "ModelReach",
         "type": "object"
       },
       "ModelTestIn": {
@@ -20672,7 +20815,7 @@
             "description": "what a built-in provider looks for"
           },
           "stage": {
-            "description": "input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find",
+            "description": "input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find",
             "enum": [
               "input",
               "output",
@@ -20805,7 +20948,7 @@
             "description": "what a built-in provider looks for"
           },
           "stage": {
-            "description": "input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find",
+            "description": "input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find",
             "enum": [
               "input",
               "output",
@@ -21765,6 +21908,12 @@
         "properties": {
           "approval": {
             "$ref": "#/components/schemas/ModelApprovalOut"
+          },
+          "ignore_allowed": {
+            "default": true,
+            "description": "false: this server lets no call of a model without a price go uncounted (enterprise profile)",
+            "title": "Ignore Allowed",
+            "type": "boolean"
           },
           "models": {
             "items": {
@@ -28189,6 +28338,20 @@
             "description": "canary: move on to the next step after this long when healthy (not past the last; null: by hand)",
             "title": "Advance After Minutes"
           },
+          "max_cost_increase": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "roll back when a successful run's mean cost is this share above live's (0.5: half as much again), with `min_runs` of them on each side (null: off)",
+            "title": "Max Cost Increase"
+          },
           "max_error_rate_increase": {
             "anyOf": [
               {
@@ -28218,6 +28381,20 @@
             "default": 0.05,
             "description": "roll back when the share of runs a guard stopped is this much above live's (null: off)",
             "title": "Max Guard Block Rate Increase"
+          },
+          "max_latency_increase": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "roll back when a successful run takes this share longer than live's on average (1: twice as long), with `min_runs` of them on each side (null: off)",
+            "title": "Max Latency Increase"
           },
           "max_score_drop": {
             "anyOf": [
@@ -38775,6 +38952,24 @@
             "title": "Message",
             "type": "string"
           },
+          "model_pinned": {
+            "default": false,
+            "description": "its blocks that follow the project's model keep the one it had when the version was saved; false for versions saved before that existed: such blocks use the project's model as it is now, until the workflow is published again",
+            "title": "Model Pinned",
+            "type": "boolean"
+          },
+          "project_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model those blocks kept; none: no block of it followed the project's model",
+            "title": "Project Model"
+          },
           "semver": {
             "title": "Semver",
             "type": "string"
@@ -38924,6 +39119,24 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "model_pinned": {
+            "default": false,
+            "description": "its blocks that follow the project's model keep the one it had when the version was saved; false for versions saved before that existed: such blocks use the project's model as it is now, until the workflow is published again",
+            "title": "Model Pinned",
+            "type": "boolean"
+          },
+          "project_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model those blocks kept; none: no block of it followed the project's model",
+            "title": "Project Model"
           },
           "semver": {
             "title": "Semver",
@@ -73389,7 +73602,7 @@
     },
     "/v1/projects/{project_id}/live": {
       "get": {
-        "description": "Every workflow of the project, newest change first, with its deployments (version, addresses, share link),\ntriggers (next and last run of a schedule, a webhook's address) and last run.\nReads a definition only of a published version saved before versions kept their workspace files.",
+        "description": "Every workflow of the project, newest change first, with its deployments (version, addresses, share link),\ntriggers (next and last run of a schedule, a webhook's address) and last run.\nReads a definition only of a published version saved before versions kept their workspace files and model.",
         "operationId": "project_live_v1_projects__project_id__live_get",
         "parameters": [
           {
@@ -77664,7 +77877,7 @@
         ]
       },
       "put": {
-        "description": "Save the default model (and its key as a project secret) and mark setup as done. A model the organisation\ndoes not allow (Settings > Models) is refused.",
+        "description": "Save the default model (and its key as a project secret) and mark setup as done. A model the organisation\ndoes not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their\nnext run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).",
         "operationId": "put_setup_v1_projects__project_id__setup_put",
         "parameters": [
           {
@@ -77743,6 +77956,82 @@
           }
         ],
         "summary": "Put Setup",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/setup/reach": {
+      "get": {
+        "description": "What a change of the project's model reaches: how many drafts follow it, and the live deployments with blocks\nthat did, with the model each version kept (`current` false: publish the workflow again to use the project's\nmodel as it is now).",
+        "operationId": "model_reach_v1_projects__project_id__setup_reach_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelReach"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Model Reach",
         "tags": [
           "setup"
         ]
@@ -93780,7 +94069,7 @@
     },
     "/v1/workflows/{wf_id}/versions/{ref}/restore": {
       "post": {
-        "description": "Replace the draft by a version (an ordinary edit: the version itself never changes).",
+        "description": "Replace the draft by a version (an ordinary edit: the version itself never changes). Blocks that followed the\nproject's model in the draft it was saved from follow it again.",
         "operationId": "restore_version_v1_workflows__wf_id__versions__ref__restore_post",
         "parameters": [
           {

@@ -16,7 +16,7 @@ from test_roles import act_as
 
 from agentcanvas.api.deps import current_user
 from agentcanvas.db.models import AiIncident, AuditLog, Deployment, Run
-from agentcanvas.services.rollout import ArmStats, RolloutRules, _breach
+from agentcanvas.services.rollout import ArmStats, RolloutRules, _breach, _waiting
 
 
 @pytest.fixture
@@ -267,6 +267,66 @@ def test_the_rules_compare_the_candidate_with_live():
     assert "online score" in (_breach(rules, arm(100, scored=50, mean=0.9), arm(20, scored=10, mean=0.7)) or "")
     off = RolloutRules(max_error_rate_increase=None, max_guard_block_rate_increase=None, max_score_drop=None)
     assert _breach(off, arm(100), arm(20, 20, 20, 20, 0.0)) is None
+
+
+def test_cost_and_time_rules_compare_a_successful_runs_mean():
+    def arm(ok: int, cost: float | None, seconds: float | None) -> ArmStats:
+        return ArmStats(runs=ok, errors=0, error_rate=0, guard_blocked=0, guard_block_rate=0, scored=0, mean_score=None,
+                        succeeded=ok, mean_cost_usd=cost, mean_seconds=seconds)  # fmt: skip
+
+    assert _breach(RolloutRules(), arm(50, 0.01, 1), arm(50, 9, 900)) is None  # both rules are off unless asked for
+    rules = RolloutRules(max_cost_increase=0.5, max_latency_increase=1)
+    live = arm(50, 0.01, 2.0)
+    assert _breach(rules, live, arm(20, 0.015, 4.0)) is None  # just as much as is allowed
+    assert _breach(rules, live, arm(20, 0.02, 2.0)) == "a run costs $0.0200 against live's $0.0100 (allowed 50% more)"
+    assert _breach(rules, live, arm(20, 0.01, 4.5)) == "a run takes 4.5 s against live's 2.0 s (allowed 100% more)"
+    assert _breach(rules, live, arm(19, 1, 60)) is None and _breach(rules, arm(19, 0.01, 2), arm(20, 1, 60)) is None
+    assert _waiting(rules, arm(3, 0.01, 2), arm(20, 0, 1), False) == "3 of 20 successful runs of the live version"
+    assert _waiting(RolloutRules(), arm(3, 0.01, 2), arm(20, 0, 1), False) is None
+
+
+async def test_the_controller_rolls_back_a_candidate_that_costs_more_or_takes_longer(app, api_client):
+    from datetime import timedelta
+    from decimal import Decimal
+
+    _, dep, key, v2 = await _two_versions(api_client)
+    for rule, word in (("max_cost_increase", "a run costs $0.0400"), ("max_latency_increase", "a run takes 40.0 s")):
+        ro = await _start(api_client, dep["id"], version=v2, steps=[50], rules={"min_runs": 2, rule: 1})
+        counts, i = {"Hello": 0, "Hey": 0}, 0
+        while min(counts.values()) < 2:
+            counts[(await _ask(api_client, dep["id"], key, user_id=f"{rule}{i}"))[0]] += 1
+            i += 1
+        async with app.state.db.sessionmaker() as s:
+            for run in (await s.scalars(select(Run))).all():
+                times = 4 if run.workflow_version_id == v2 else 1
+                run.cost_usd, run.ended_at = Decimal("0.01") * times, run.started_at + timedelta(seconds=10 * times)
+            await s.commit()
+        cmp = (await api_client.get(f"/v1/deployments/{dep['id']}/rollout")).json()["comparison"]
+        assert (cmp["live"]["mean_cost_usd"], cmp["candidate"]["mean_seconds"]) == (0.01, 40.0)
+        assert await app.state.rollouts.tick() == [f"{ro['id']}:rolled_back"]
+        got = (await api_client.get(f"/v1/deployments/{dep['id']}/rollout")).json()
+        assert word in got["reason"] and "(allowed 100% more)" in got["reason"]
+
+
+async def test_mcp_and_a2a_callers_get_the_candidate_like_api_callers(app, api_client):
+    from test_protocols import rpc
+
+    _, dep, key, v2 = await _two_versions(api_client)
+    await _start(api_client, dep["id"], version=v2, steps=[100])
+    url, auth = f"/v1/deployments/{dep['id']}", bearer(key)
+    tool = (await api_client.post(f"{url}/mcp", json=rpc("tools/list"), headers=auth)).json()["result"]["tools"][0]
+    call = rpc("tools/call", {"name": tool["name"], "arguments": {"who": "Ada"}})
+    assert "Hey Ada" in (await api_client.post(f"{url}/mcp", json=call, headers=auth)).text
+    message = {
+        "role": "user",
+        "messageId": "m1",
+        "kind": "message",
+        "parts": [{"kind": "data", "data": {"who": "Ada"}}],
+    }
+    sent = await api_client.post(f"{url}/a2a", json=rpc("message/send", {"message": message}), headers=auth)
+    assert "Hey Ada" in sent.text, sent.text
+    async with app.state.db.sessionmaker() as s:
+        assert set((await s.scalars(select(Run.workflow_version_id))).all()) == {v2}
 
 
 def test_online_alert_rules_are_judged_on_the_candidates_own_scores():

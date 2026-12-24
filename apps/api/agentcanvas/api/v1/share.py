@@ -450,7 +450,10 @@ def _visitor_events(
             return f"data: {json.dumps(ev, default=str)}\n\n"
 
         yield sse({"type": "RUN_STARTED", "runId": h.run_id, "threadId": h.thread_id})
-        async for ev in runner.subscribe(h.run_id):
+        events = streaming.public_events(
+            runner.subscribe(h.run_id), guarded=streaming.guarded(wf, h), checked=streaming.output_guarded(h)
+        )
+        async for ev in events:
             kind = ev.get("type")
             if (
                 kind == "TEXT_MESSAGE_CONTENT"

@@ -51,15 +51,22 @@ changes the draft; what is live changes when you publish or promote. This holds 
 trigger, app, form, embed, batch, canary, shadow, experiment or test of a version) and in every framework and sandbox.
 A paused conversation goes on with the code it began with, also after a newer version went live.
 
+**So is the project's model.** A block that follows the project's model (**Settings › Models**) names, in a version,
+the model and address the project had when the version was saved. Its runs, tests, gate, experiments and exports all
+use that one. Changing the project's model changes drafts at their next run, and nothing that is published; publishing
+again takes the new model through the checks and approvals of the environment. A model your organisation withdraws is
+refused at the run whatever a version holds. An evaluation or red-team run counts for a release gate only when it ran
+with the model being released.
+
 What a version does not freeze: secrets, variables and connections (they are the environment's), the organisation's
 policies and approved packages, and event handlers, which belong to the project.
 
 - **Files a version can hold.** Everything the workspace's git history holds. A file that `.gitignore` names, a
   symbolic link and a nested repository are not part of a version. A pinned run cannot write into its workspace files.
-- **Versions saved before this existed are not pinned.** They keep running the workspace as it is now, as before.
-  **Live**, the environment's **History** and the [Go-live list](#the-go-live-checklist) say so when such a version
-  uses workspace code; publish the workflow again to pin it. Promoting or rolling back to such a version does not pin
-  it.
+- **Versions saved before this existed are not pinned.** They keep running the workspace, and following the project's
+  model, as they are now, as before. **Live**, the environment's **History** and the
+  [Go-live list](#the-go-live-checklist) say so when such a version uses workspace code or follows the project's
+  model; publish the workflow again to pin both. Promoting or rolling back to such a version does not pin it.
 - **When the files are gone.** If a version's commit is no longer in the workspace's history (it was rewritten, or the
   workspace was restored from an older backup than the database), its runs are refused with *Workspace code missing*
   (HTTP 409) and the audit log gets a `run_code_missing` entry; the live files are never used in its place. Publish the
@@ -192,7 +199,7 @@ keeps serving the rest, so stopping a rollout needs no rollback.
 a saved version that is not live there, **Canary** (with its steps, e.g. `5, 25, 50, 100`) or **Shadow** (with the
 share of runs to mirror), and the rules below (an empty box turns that rule off), then **Start rollout**. While it
 runs, the panel shows the candidate against the live version (finished runs, error rate, runs stopped by a guard,
-mean online score) and whether a rule is broken, every 15 seconds. **Move to N %** goes to the next step; at the last
+mean online score, mean cost and time of a run) and whether a rule is broken, every 15 seconds. **Move to N %** goes to the next step; at the last
 step (and for a shadow rollout) **Complete: release vX** asks first, then releases it. **Stop rollout** stops it, with
 a reason. A rollout waiting for approval links to its release request in the Inbox, which says what approving it
 starts (the mode, the steps or share, and the rules) rather than that the version goes live. Below, **Before** lists
@@ -215,7 +222,8 @@ completes. A request that is rejected, withdrawn or expires cancels the rollout.
 
 **Rules.** Every 30 seconds a server compares the candidate's runs since the rollout began with the live version's
 (from a week before it began): the error rate, the share of runs an organisation guard or safety block stopped, and
-the online evaluators' mean score ([Production](evaluation.md#production-online-evaluation)). Once the candidate has
+the online evaluators' mean score ([Production](evaluation.md#production-online-evaluation)), and what a successful
+run costs and how long it takes on average. Once the candidate has
 `min_runs` finished runs (default 20), it is **rolled back on its own** when:
 
 | Rule | Default |
@@ -223,6 +231,8 @@ the online evaluators' mean score ([Production](evaluation.md#production-online-
 | `max_error_rate_increase`: its error rate is this much above live's | 0.05 (5 points) |
 | `max_guard_block_rate_increase`: guards stop this much more of its runs | 0.05 |
 | `max_score_drop`: its mean online score is this much lower, with `min_scores` (10) on each side | 0.1 |
+| `max_cost_increase`: a successful run costs this share more on average (`0.5`: half as much again), with `min_runs` on each side | off |
+| `max_latency_increase`: a successful run takes this share longer on average, from its start to its end (`1`: twice as long), with `min_runs` on each side | off |
 | `abort_on_eval_alert` (canary): the candidate's own scores break an online evaluator's alert rules: below its floor while live is not, or further below live than it allows | on |
 
 Only the candidate's own runs and scores count against it: a drift alert of the environment, which sees both versions
@@ -230,6 +240,10 @@ together, does not roll it back. The comparison shows the 95% interval of each r
 is too little data, for example *4 of 10 online scores of the candidate*. A canary does not move on by itself while it
 waits for something; you can still move it on. The rules compare the rates themselves, so ask for enough runs: no
 failure in 20 runs is still compatible with 1 in 6 failing.
+
+A model without a price costs nothing as far as the cost rule can tell: give it one first ([Models without a
+price](models.md#models-without-a-price)). In a shadow rollout the candidate's tools that change things are not called,
+so its runs may look faster than they will be.
 
 Set a rule to `null` to turn it off. A rollback by a rule is in the audit log (`rollout_rolled_back`), sends the
 `rollout.rolled_back` event, and for a high-risk system drafts an AI incident. With `advance_after_minutes`, a healthy
@@ -434,7 +448,7 @@ was generated by AI ([EU AI Act](security.md#eu-ai-act)).
 | `POST /v1/deployments/{id}/runs` | Start a run and answer at once (`202`, `"status": "running"`); read the result later. |
 | `GET /v1/deployments/{id}/runs/{run_id}` | A run's status, and once it ended its `output`, `interrupts` or `error`. |
 | `POST /v1/deployments/{id}/runs/{run_id}/cancel` | Stop a run: `{"cancelled": true, "pending": false}`, or `"pending": true` when it runs on another server, which stops it within a few seconds. |
-| `POST /v1/deployments/{id}/runs/stream` | Run and receive Server-Sent Events as it goes. When a safety block in the workflow or an [organisation guard](accounts.md#organisation-guards) on answers covers the run, the stream carries the steps (without their data) and the checked result at the end, never text written before the checks. |
+| `POST /v1/deployments/{id}/runs/stream` | Run and receive Server-Sent Events as it goes. When a safety block in the workflow or an [organisation guard](accounts.md#organisation-guards) on answers covers the run, the stream carries the steps (without their data) and the checked result at the end, never text written before the checks. At a pause it names the pause, and what it asks comes with the last event; `output` is empty there unless an organisation guard checked it. An error says what failed without quoting the run's text. |
 | `POST /v1/deployments/{id}/threads/{thread_id}/resume` | Answer a pause: body `{"value": true}`, plus `interrupt_id` naming the pause. You may leave the id out while only one pause waits; with several waiting the call is refused with `409` and the waiting ids in `pending` ([Several pauses at once](run-and-debug.md#several-pauses-at-once)). A step that names who decides it answers `403` unless it lets the caller answer too ([Who may decide](run-and-debug.md#who-may-decide)); it waits in the Inbox instead. The MCP `answer` tool and an A2A reply are refused the same way, and the paused run's MCP result or A2A task says that a person decides it in AgentCanvas instead of asking the caller to answer. |
 | `POST /v1/deployments/{id}/ag-ui` | Run for an AG-UI front end (CopilotKit and others): an AG-UI `RunAgentInput` in, AG-UI events out. See [Connect a CopilotKit-style front end](#connect-a-copilotkit-style-front-end-ag-ui). |
 | `POST /v1/deployments/{id}/runs/{run_id}/feedback` | Send `{"rating": "up" \| "down", "comment": "…"}`. |
@@ -859,6 +873,10 @@ draft** (`draft_triggers`; the server's `AGENTCANVAS_DRAFT_TRIGGERS` is the leas
 | `unless_rules` (the default) | allowed, unless the project has release rules | run |
 | `no_new` | refused | run |
 | `never` | refused | start nothing, and say why; event handlers too |
+
+An event handler's `start_workflow` follows the same table. A handler that started drafts before the rule was there goes
+on until its file is changed; a new or changed one names an environment, or the event ends with an error that says why.
+Handlers are not in the list above: look for `start_workflow` in `events/`.
 
 An organisation policy for the environment `draft` covers the runs of drafts ([Policies](accounts.md#policies)). For
 starting workflows from your own domain events, see [Events](workspace.md#events).

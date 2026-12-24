@@ -22,7 +22,8 @@ organisation's policies (services/policy_gate.py), and is part of the same run-s
 - **tool_result**: what a tool or app connector gives an agent, whatever framework the agent is in: LangGraph agents
   and their subagents through a middleware (`ToolResults`), agents designed for another framework where the server
   runs their tools for them (adapters/toolguard.py). Block gives the agent a refusal instead; redact hides what was
-  found.
+  found. Also what a flow's own steps bring in: a business app's, an MCP server's or a web address's answer, a remote
+  agent's, an agent's in workspace code (`toolguard.from_step`, `services/actions.py` `received`), each once.
 - **retrieval**: the passages a knowledge search finds (services/projects.py). Block leaves a passage out.
 
 What is checked in each is every text there is (services/guard_text.py). A guard whose provider cannot answer blocks,
@@ -387,6 +388,10 @@ class RunGuards:
         mine = [g for g in self.guards if g.stage == stage]
         return next((g for g in mine if g.action == "redact"), mine[0])
 
+    def stamp(self, stage: str) -> str:
+        """The stage's guards as they are set now, in short; "" without any."""
+        return self._key(stage, "").hex() if self.has(stage) else ""
+
     def _key(self, stage: str, text: str) -> bytes:
         """What a result is remembered under: the text, the stage, and the guards as they are set now."""
         if stage not in self._set:
@@ -414,10 +419,13 @@ class RunGuards:
     async def check_finished(self, event: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """A RUN_FINISHED event as it may leave: its output checked by the output guards (redacted), or a
         RUN_ERROR `guard_blocked` when one blocks; and the `ac.guard` events to publish before it."""
-        if not self.has("output") or event.get("output") is None:
+        asks = event.get("interrupts")
+        if not self.has("output") or (event.get("output") is None and not asks):
             return event, []
         start = len(self.decisions)
-        output, got = await self.check_value("output", event["output"])
+        output, got = event.get("output"), Checked("")
+        if output is not None:  # a pause may have written nothing yet: what it asks is checked all the same
+            output, got = await self.check_value("output", output)
         notes = self.events(start)
         if got.blocked is not None:
             message = (
@@ -428,7 +436,6 @@ class RunGuards:
                 if k in event:
                     error[k] = event[k]
             return error, notes
-        asks = event.get("interrupts")
         if isinstance(asks, list) and asks:  # a paused run: what it shows whoever is asked leaves the server too
             shown, got = await self.check_value(
                 "output", [i.get("payload") if isinstance(i, dict) else None for i in asks], where="meta", earlier=True
@@ -438,7 +445,7 @@ class RunGuards:
             else:  # it could not be checked at all
                 asks = [{**i, "payload": {}} if isinstance(i, dict) else i for i in asks]
             event, notes = {**event, "interrupts": asks}, self.events(start)
-        return ({**event, "output": output} if output is not event["output"] else event), notes
+        return ({**event, "output": output} if output is not event.get("output") else event), notes
 
 
 async def screen_text(rg: RunGuards | None, stage: str, value: Any) -> tuple[Any, Checked]:

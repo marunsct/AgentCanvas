@@ -81,8 +81,8 @@ class Actions:
         self, workflow: str, *, input: dict[str, Any] | None = None, thread_id: str | None = None,
         environment: str | None = None,
     ) -> None:  # fmt: skip
-        """Start a run. `environment` runs what that environment serves; without it the draft runs, past release
-        rules, which an organisation may forbid."""
+        """Start a run. `environment` runs what that environment serves; without it the draft runs, which is
+        refused where the project has release rules or the organisation forbids it."""
         action: dict[str, Any] = {
             "action": "start_workflow", "workflow": workflow, "input": input or {}, "thread_id": thread_id,
         }  # fmt: skip

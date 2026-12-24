@@ -15,6 +15,8 @@ from test_publish import make_greeter, set_greeting
 
 from agentcanvas.db.models import Trigger
 
+P = "/v1/projects/prj_default"
+
 CRON = {"kind": "cron", "config": {"schedule": "* * * * *", "input": {"who": "Ada"}}}
 
 
@@ -176,6 +178,70 @@ async def test_an_event_handler_names_the_environment_it_starts(app, api_client)
     with pytest.raises(Exception, match="lets no trigger run a draft"):
         await said(act)
     assert await said({**act, "environment": "prod"}) == "Hello Ada"
+
+
+HANDLER = """from agentcanvas.sdk import on
+
+@on("lead.created")
+def greet(event, act):
+    act.start_workflow("Greeter", input={{"who": event.data["name"]}}{more})
+"""
+
+
+async def _handler(api, name: str = "leads", more: str = "") -> None:
+    r = await api.put(f"{P}/files/events/{name}.py", json={"content": HANDLER.format(more=more)})
+    assert r.status_code == 200, r.text
+
+
+async def _event(app, api) -> dict[str, list[str]]:
+    """{handler: what its run said, or the error} for one event."""
+    out: dict[str, list[str]] = {}
+    r = (await api.post(f"{P}/events", json={"type": "lead.created", "data": {"name": "Ada"}})).json()
+    for h in r["handlers"]:
+        for rid in h["runs"]:
+            await asyncio.wait_for(app.state.runner.handles[rid].done.wait(), 10)
+        out[h["handler"].split(":")[0]] = [await _said(app, api, rid) for rid in h["runs"]] or [h["error"]]
+    return out
+
+
+@pytest.mark.parametrize("why", ["rule", "no_new"])
+async def test_a_new_handler_names_an_environment_where_a_new_trigger_must(app, api_client, why):
+    wf = await make_greeter(api_client)
+    await _publish(api_client, wf)
+    await set_greeting(api_client, wf, "Unreviewed")
+    await _handler(api_client, "old")
+    assert await _event(app, api_client) == {"events.old": ["Unreviewed Ada"]}  # nothing asks for an environment
+    if why == "rule":
+        await _rule(api_client, required_approvals=1)
+    else:
+        await api_client.put("/v1/org/settings", json={"limits": {"draft_triggers": "no_new"}})
+    await _handler(api_client, "new")
+    said = await _event(app, api_client)
+    assert said["events.old"] == ["Unreviewed Ada"]  # as a trigger from before the rule
+    assert (
+        "names the environment it runs here" in said["events.new"][0] and 'environment="prod"' in said["events.new"][0]
+    )
+    await _handler(api_client, "new", ', environment="prod"')
+    await _handler(api_client, "old", " ")  # changed: it counts as new
+    said = await _event(app, api_client)
+    assert said["events.new"] == ["Hello Ada"] and "names the environment" in said["events.old"][0]
+
+
+async def test_the_handlers_of_a_project_from_before_go_on(app, api_client):
+    from agentcanvas.db.models import Project
+
+    wf = await make_greeter(api_client)
+    await _publish(api_client, wf)
+    await _handler(api_client, "old")
+    await _rule(api_client, required_approvals=1)
+    async with app.state.db.sessionmaker() as s:  # as the migration leaves a project that was there
+        (await s.get(Project, "prj_default")).draft_handlers = None
+        await s.commit()
+    app.state.events._noted.clear()
+    assert await _event(app, api_client) == {"events.old": ["Hello Ada"]}
+    await _handler(api_client, "new")
+    said = await _event(app, api_client)
+    assert said["events.old"] == ["Hello Ada"] and "names the environment" in said["events.new"][0]
 
 
 async def test_the_list_is_the_organisations_own(app, api_client, org_b):  # noqa: F811

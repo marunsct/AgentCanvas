@@ -15,7 +15,10 @@ import {
 } from "./knowledge";
 import { confirmDialog } from "../ui/dialog";
 import { PageHeader } from "../ui/PageHeader";
+import { DocumentMeta } from "./DocumentMeta";
+import { Reranker } from "./Reranker";
 import { Sources } from "./Sources";
+import { Unanswered } from "./Unanswered";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** A long upload that ran out of time may still finish on the server: say so, and that trying again is safe. */
@@ -240,6 +243,8 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
         </details>
       )}
 
+      <Reranker kb={kb} base={base} builder={builder} onChange={done} />
+      <Unanswered kbId={kb.id} base={base} builder={builder} />
       <Recrawl kb={kb} base={base} builder={builder} onChange={done} />
       <Sources kbId={kb.id} builder={builder} onChange={done} />
 
@@ -248,7 +253,7 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
         <thead><tr><th>Document</th><th>From</th><th>Chunks</th><th /></tr></thead>
         <tbody>
           {docs.data?.map((d) => (
-            <DocumentRow key={d.id} doc={d} base={base} open={open === d.id} builder={builder}
+            <DocumentRow key={d.id} doc={d} base={base} open={open === d.id} builder={builder} onChange={done}
               onToggle={() => setOpen(open === d.id ? null : d.id)} onRemove={async () => {
                 if (await confirmDialog({ title: `Remove ${d.name}?`, body: "Its passages are taken out of the search index.", confirm: "Remove", danger: true })) remove.mutate(d.id);
               }} />
@@ -333,8 +338,8 @@ function hostOf(url: string): string | null {
   }
 }
 
-function DocumentRow({ doc, base, open, builder, onToggle, onRemove }: {
-  doc: DocumentOut; base: string; open: boolean; builder: boolean; onToggle: () => void; onRemove: () => void;
+function DocumentRow({ doc, base, open, builder, onChange, onToggle, onRemove }: {
+  doc: DocumentOut; base: string; open: boolean; builder: boolean; onChange: () => void; onToggle: () => void; onRemove: () => void;
 }) {
   const chunks = useQuery({
     queryKey: ["knowledge", "chunks", doc.id],
@@ -356,6 +361,7 @@ function DocumentRow({ doc, base, open, builder, onToggle, onRemove }: {
       </tr>
       {open && (
         <tr><td colSpan={4}>
+          <DocumentMeta doc={doc} base={base} builder={builder} onChange={onChange} />
           <QueryStatus q={chunks} what="chunks" />
           <ol className="kb-chunks" data-testid="kb-chunks">
             {chunks.data?.map((c) => (

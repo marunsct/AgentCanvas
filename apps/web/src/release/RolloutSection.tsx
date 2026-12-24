@@ -97,6 +97,8 @@ function Stats({ live, candidate, liveSemver, candidateSemver }: { live: ArmStat
     ["Error rate", (a) => `${pct(a.error_rate)} (${a.errors})${between(a.error_interval)}`],
     ["Stopped by a guard", (a) => `${pct(a.guard_block_rate)} (${a.guard_blocked})${between(a.guard_block_interval)}`],
     ["Mean online score", (a) => (a.mean_score == null ? "–" : `${a.mean_score.toFixed(2)} (${a.scored} scores)`)],
+    [t("rollout.cost"), (a) => (a.mean_cost_usd == null ? "–" : `$${a.mean_cost_usd.toFixed(4)}`)],
+    [t("rollout.time"), (a) => (a.mean_seconds == null ? "–" : `${a.mean_seconds.toFixed(1)} s`)],
   ];
   return (
     <table className="table" data-testid="rollout-stats">
@@ -254,6 +256,8 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
         {rule("error_points", "Error rate up (points)", "Its error rate is this many percentage points above live's")}
         {rule("guard_points", "Guard stops up (points)", "Guards stop this many percentage points more of its runs")}
         {rule("score_drop", "Score drop", "Its mean online score (0 to 1) is this much below live's", "0.01")}
+        {rule("cost_more", t("rollout.costUp"), t("rollout.costUpHow"))}
+        {rule("time_more", t("rollout.timeUp"), t("rollout.timeUpHow"))}
         {mode === "canary" && (
           <label><input type="checkbox" checked={rules.abort_on_eval_alert}
             onChange={(e) => setRules((r) => ({ ...r, abort_on_eval_alert: e.target.checked }))} /> {t("rollout.ownAlert")}</label>

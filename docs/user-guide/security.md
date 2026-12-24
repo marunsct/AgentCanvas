@@ -350,12 +350,16 @@ is and what it must be. Without the profile (the default) nothing changes.
 | Sensitive reads in the audit log | `AGENTCANVAS_AUDIT_READS` is `sensitive` or `all` | `sensitive` |
 | Run content encrypted at rest | `AGENTCANVAS_ENCRYPT_RUN_CONTENT` is `true` | `true` |
 | Keys of your own | `AGENTCANVAS_SECRET_KEY` of 32 characters or more, not the development one, and a master key in `AGENTCANVAS_KMS_KEY` | refused |
-| Run data that goes | `AGENTCANVAS_RETENTION_DAYS` and `AGENTCANVAS_APPROVAL_EXPIRY_DAYS` from 1 to 180; `AGENTCANVAS_AUDIT_RETENTION_DAYS` not shorter than the conversations' (or 0, for ever) | 90, 90 and 400 days |
+| Run data that goes | `AGENTCANVAS_RETENTION_DAYS` and `AGENTCANVAS_APPROVAL_EXPIRY_DAYS` from 1 to 180; `AGENTCANVAS_AUDIT_RETENTION_DAYS` not shorter than the conversations' (or 0, for ever). Conversations of a system marked high risk are kept 183 days whatever these say ([The retention floor](ai-act.md#the-retention-floor)) | 90, 90 and 400 days |
 | Postgres that keeps organisations apart | `DATABASE_URL` (and `AGENTCANVAS_DATABASE_READ_URL`, `AGENTCANVAS_PERSISTENCE_URL` when set) name Postgres. The role in `DATABASE_URL` is not a superuser, has no `BYPASSRLS`, does not own the tables, and row-level security is on for every one of them ([Database isolation](deploy.md#database-isolation)) | refused |
 | Migrations by the owner | `AGENTCANVAS_AUTO_MIGRATE` is `false`: the server's role could not migrate | `false` |
 | Code outside the API process | `AGENTCANVAS_SCRIPT_EXECUTION` is `remote`, `docker` or `langsmith`; `AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS` is off; `AGENTCANVAS_SANDBOX_MCP` is on when `AGENTCANVAS_ALLOW_LOCAL_MCP` is | refused (the sandbox); off (the others) |
 | No private addresses | `AGENTCANVAS_EGRESS_ALLOW_PRIVATE`, `AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE` and `AGENTCANVAS_NOTIFY_ALLOW_PRIVATE` are `false` | `false` |
 | https | `AGENTCANVAS_PUBLIC_URL` is the `https://` address people use | refused |
+
+The profile also counts every model call. Where an organisation gave [models without a
+price](models.md#models-without-a-price) no price of their own, a run under a cost limit that may call one is refused;
+**Count nothing for it** cannot be chosen.
 
 A setting you set is never changed: a weaker value stops the start. The column on the right says what a setting you
 left alone becomes; those marked *refused* need something only you have.
@@ -372,6 +376,8 @@ left alone becomes; those marked *refused* need something only you have.
    so that secrets stay readable under the new master key.
 4. Run content written before stays as it was until `python -m agentcanvas.security.run_content seal` encrypts it.
 5. Business connectors at private addresses stop working, and everyone signs in once more.
+6. Give models of your own a price (0 counts) in **Settings › Models**, or runs under a cost limit that use them are
+   refused.
 
 **Settings › Server** shows the profile and whether it holds. The profile does not cover everything: what only you can
 decide or check (multi-factor sign-in, forwarding the audit log, token lifetimes, spending caps, your cluster) is in

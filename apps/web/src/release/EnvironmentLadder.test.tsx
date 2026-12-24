@@ -70,4 +70,8 @@ it("names the workspace files a promotion changes, and marks versions whose code
   expect(vi.mocked(confirmDialog)).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.stringContaining("1 workspace file changes: tools/crm.py.") }));
   await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "History" })[0]); });
   expect(await screen.findByText("code not pinned")).toBeTruthy();
+  cleanup(); // one sentence, whatever is not pinned
+  show([{ ...STAGING, id: "dep_p", environment: "prod", runs_live_code: true, follows_project_model: true }, { ...STAGING, follows_project_model: true }]);
+  expect(screen.getByTestId("unpinned-prod").textContent).toContain("code and the project's model as they are now");
+  expect(screen.getByTestId("unpinned-staging").textContent).toContain("follows the project's model as it is now");
 });

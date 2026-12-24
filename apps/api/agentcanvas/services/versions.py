@@ -16,10 +16,12 @@ from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.diff import WorkflowDiff, diff_workflows
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import outbound
+from agentcanvas.services import outbound, version_model
+from agentcanvas.services.workflows import project_default_model
 
 Bump = Literal["major", "minor", "patch"]
 FIRST = "1.0.0"
+AS_NOW: Any = object()  # `create`: the project's model as it is now
 # a version as lists show it: without the workflow document and layout it snapshots
 LIGHT_VERSION = (defer(WorkflowVersion.ir), defer(WorkflowVersion.layout))
 
@@ -79,13 +81,20 @@ class VersionService:
         workspace_commit: str | None = None,
         created_by: str | None = None,
         reuse_unchanged: bool = False,
+        project_model: Any = AS_NOW,
     ) -> tuple[WorkflowVersion, bool]:
         """Snapshot the draft. Returns (version, created); an unchanged draft is refused (or reused when asked).
-        Two snapshots at once both compute the next semver: the loser reads the winner's and tries once more."""
+        Two snapshots at once both compute the next semver: the loser reads the winner's and tries once more.
+        Blocks that follow the project's model keep it (services/version_model.py): `project_model` is the one a
+        publish tested and gated the draft with, else the project's as it is now."""
         for attempt in range(2):
             row = await self.workflows.require(wf_id)
             latest = await self.latest(wf_id)
+            default = await project_default_model(self.s, row.project_id) if project_model is AS_NOW else project_model
+            ir, kept = version_model.pin(row.draft_ir, default)
             same = latest is not None and latest.ir_hash == row.ir_hash and latest.workspace_commit == workspace_commit
+            if latest is not None and (latest.project_model or None) != kept:
+                same = False  # another project model, or a version from before versions kept it
             # a version from before code was pinned is not the same: saved again, the new one keeps its code
             if latest is not None and same and (latest.code_pinned or workspace_commit is None):
                 if reuse_unchanged:
@@ -97,9 +106,11 @@ class VersionService:
                 id=new_id("ver"),
                 workflow_id=wf_id,
                 semver=next_semver(latest.semver if latest else None, bump),
-                ir=row.draft_ir,
+                ir=ir,
                 layout=row.layout or {},
-                ir_hash=row.ir_hash,
+                ir_hash=row.ir_hash,  # the draft's, so what is live is compared with the draft without reading either
+                model_pinned=True,
+                project_model=kept,
                 workspace_commit=workspace_commit,
                 code_pinned=workspace_commit is not None,
                 message=message,
@@ -161,8 +172,16 @@ class VersionService:
             return Workflow.model_validate(row.draft_ir)
         return Workflow.model_validate((await self.get(wf_id, ref)).ir)
 
+    async def as_saved(self, wf_id: str, ref: str) -> Workflow:
+        """`workflow_at`, the draft as a version saved now would keep it (with the project's model)."""
+        wf = await self.workflow_at(wf_id, ref)
+        if ref != "draft":
+            return wf
+        row = await self.workflows.require(wf_id)
+        return version_model.resolved(wf, await project_default_model(self.s, row.project_id))
+
     async def diff(self, wf_id: str, a: str, b: str) -> WorkflowDiff:
-        return diff_workflows(await self.workflow_at(wf_id, a), await self.workflow_at(wf_id, b))
+        return diff_workflows(await self.as_saved(wf_id, a), await self.as_saved(wf_id, b))
 
 
 def _utc(d: datetime) -> datetime:

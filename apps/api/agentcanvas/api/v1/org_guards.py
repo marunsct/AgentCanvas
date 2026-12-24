@@ -304,7 +304,7 @@ class OrgGuardIn(BaseModel):
     description: str = Field("", max_length=500)
     stage: Stage = Field(
         description="input: what people send in; output: what the AI sends out (its answers, and what steps send); "
-        "tool_result: what tools give an agent; retrieval: what knowledge searches find"
+        "tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find"
     )
     provider: Provider = Field(description="pii, injection or moderation (built in), or an outside service")
     connection_id: str | None = Field(None, description="an outside provider's guard connection")

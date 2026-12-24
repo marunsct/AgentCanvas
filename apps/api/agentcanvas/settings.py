@@ -18,9 +18,9 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "staging", "prod"] = "dev"  # staging and prod refuse development defaults
     # enterprise = the server refuses to start unless its security settings are strict, and lists every one that is not
     # (production, sign-in with cookie sessions, sensitive reads audited, run content encrypted under a master key,
-    # conversations kept 180 days at most, Postgres with a role held by row-level security, workspace code in a sandbox,
-    # public addresses only, https). Settings left unset take the strict value where one needs nothing from outside
-    # (docs/user-guide/security.md, "The enterprise profile"). Empty: no profile
+    # conversations kept 180 days at most (a high-risk system's 183), Postgres with a role held by row-level security,
+    # workspace code in a sandbox, public addresses only, https). Settings left unset take the strict value where one
+    # needs nothing from outside (docs/user-guide/security.md, "The enterprise profile"). Empty: no profile
     profile: Literal["", "enterprise"] = ""
     # hosted = a multi-tenant service: blocks that reach the server or private networks are refused
     edition: Literal["dev", "hosted"] = "dev"

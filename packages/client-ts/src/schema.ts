@@ -408,11 +408,17 @@ export interface ArmStats {
   guard_block_rate: number | null;
   /** runs a guard or safety block stopped */
   guard_blocked: number;
+  /** mean cost of a successful run, in USD */
+  mean_cost_usd?: number | null;
   mean_score: number | null;
+  /** mean time of a successful run from its start to its end, in seconds */
+  mean_seconds?: number | null;
   /** finished runs (success or error) */
   runs: number;
   /** online scores */
   scored: number;
+  /** finished runs without an error: what cost and time are taken from */
+  succeeded?: number;
 }
 
 /**
@@ -1531,6 +1537,8 @@ export interface DeploymentOut {
   created_at: string;
   endpoint: string;
   environment: string;
+  /** its version was saved before a version kept the project's model, and it has blocks that follow it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model */
+  follows_project_model?: boolean;
   id: string;
   key_prefix: string | null;
   /** people may also sign in to its endpoints and API with OAuth */
@@ -1552,6 +1560,8 @@ export interface DeploymentReleaseOut {
   current: boolean;
   deployment_id: string;
   environment: string;
+  /** the version was saved before a version kept the project's model, and it has blocks that follow it: its runs use the project's model as it is now */
+  follows_project_model?: boolean;
   from_environment: string | null;
   id: string;
   message: string;
@@ -3371,6 +3381,8 @@ export interface LiveDeploymentOut {
   /** the draft differs from the published version */
   draft_changed: boolean;
   environment: string;
+  /** its version was saved before a version kept the project's model, and it has blocks that follow it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model */
+  follows_project_model?: boolean;
   id: string;
   /** the deployment as an MCP server (Streamable HTTP) */
   mcp_url: string;
@@ -3662,6 +3674,21 @@ export interface ModelDefaultsOut {
   resolved: Resolved[];
 }
 
+/** One live deployment whose version has blocks that were made to follow the project's model. */
+export interface ModelFollower {
+  /** it runs the project's model as it is now */
+  current: boolean;
+  deployment_id: string;
+  environment: string;
+  /** its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again */
+  follows: boolean;
+  /** the model its version kept; none: it follows the project's model */
+  model: string | null;
+  semver: string;
+  workflow_id: string;
+  workflow_name: string;
+}
+
 export interface ModelHealth {
   /** the server asked (local and OpenAI-compatible models) */
   base_url?: string | null;
@@ -3738,6 +3765,15 @@ export interface ModelOption {
   local?: boolean;
   /** the provider's name, e.g. LM Studio (local) */
   provider: string;
+}
+
+export interface ModelReach {
+  /** live deployments with blocks made to follow the project's model */
+  deployments: ModelFollower[];
+  /** workflows whose draft follows the project's model: a change reaches their next run */
+  drafts: number;
+  /** the project's model now */
+  model: string | null;
 }
 
 export interface ModelTestIn {
@@ -4217,7 +4253,7 @@ export interface OrgGuardIn {
   provider: "pii" | "injection" | "moderation" | "presidio" | "bedrock" | "azure" | "webhook";
   /** what a built-in provider looks for */
   settings?: GuardSettings;
-  /** input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find */
+  /** input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find */
   stage: "input" | "output" | "tool_result" | "retrieval";
 }
 
@@ -4244,7 +4280,7 @@ export interface OrgGuardOut {
   provider_label: string;
   /** what a built-in provider looks for */
   settings?: GuardSettings;
-  /** input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find */
+  /** input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find */
   stage: "input" | "output" | "tool_result" | "retrieval";
   updated_at: string;
 }
@@ -4392,6 +4428,8 @@ export interface OrgModelOut {
 
 export interface OrgModelsOut {
   approval: ModelApprovalOut;
+  /** false: this server lets no call of a model without a price go uncounted (enterprise profile) */
+  ignore_allowed?: boolean;
   models: OrgModelOut[];
   settings: RegistrySettings;
 }
@@ -5748,10 +5786,14 @@ export interface RolloutRules {
   abort_on_eval_alert?: boolean;
   /** canary: move on to the next step after this long when healthy (not past the last; null: by hand) */
   advance_after_minutes?: number | null;
+  /** roll back when a successful run's mean cost is this share above live's (0.5: half as much again), with `min_runs` of them on each side (null: off) */
+  max_cost_increase?: number | null;
   /** roll back when the candidate's error rate is this much above live's (null: off) */
   max_error_rate_increase?: number | null;
   /** roll back when the share of runs a guard stopped is this much above live's (null: off) */
   max_guard_block_rate_increase?: number | null;
+  /** roll back when a successful run takes this share longer than live's on average (1: twice as long), with `min_runs` of them on each side (null: off) */
+  max_latency_increase?: number | null;
   /** roll back when the online evaluators' mean is this much below live's (null: off) */
   max_score_drop?: number | null;
   /** finished candidate runs before any rule is judged */
@@ -7794,6 +7836,10 @@ export interface VersionDetail {
   ir_hash: string;
   layout: { [key: string]: unknown };
   message: string;
+  /** its blocks that follow the project's model keep the one it had when the version was saved; false for versions saved before that existed: such blocks use the project's model as it is now, until the workflow is published again */
+  model_pinned?: boolean;
+  /** the model those blocks kept; none: no block of it followed the project's model */
+  project_model?: string | null;
   semver: string;
   workspace_commit: string | null;
 }
@@ -7823,6 +7869,10 @@ export interface VersionOut {
   id: string;
   ir_hash: string;
   message: string;
+  /** its blocks that follow the project's model keep the one it had when the version was saved; false for versions saved before that existed: such blocks use the project's model as it is now, until the workflow is published again */
+  model_pinned?: boolean;
+  /** the model those blocks kept; none: no block of it followed the project's model */
+  project_model?: string | null;
   semver: string;
   workspace_commit: string | null;
 }

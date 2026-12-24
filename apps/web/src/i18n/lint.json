@@ -6,6 +6,9 @@
     "app/wizards/",
     "apps/",
     "inbox/",
+    "knowledge/DocumentMeta.tsx",
+    "knowledge/Reranker.tsx",
+    "knowledge/Unanswered.tsx",
     "release/ApprovalSection.tsx",
     "release/CodeChanges.tsx",
     "release/CopyText.tsx",
@@ -31,5 +34,5 @@
     "alt", "anyway", "aria-description", "aria-label", "aria-valuetext", "body", "confirm", "description", "label",
     "placeholder", "submitLabel", "text", "title", "what"
   ],
-  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "notify.", "result.", "share.", "summary.", "time.", "voice.", "wizard.", "settings.", "connection.", "input.", "release.request.", "release.code.", "release.unpinned.", "status."]
+  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "knowledge.", "notify.", "result.", "share.", "summary.", "time.", "voice.", "wizard.", "settings.", "connection.", "input.", "release.request.", "release.code.", "release.unpinned.", "status."]
 }

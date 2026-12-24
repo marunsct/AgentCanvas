@@ -62,6 +62,7 @@ from agentcanvas.services import (
     releases,
     rollout,
     version_code,
+    version_model,
 )
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentService
@@ -72,7 +73,7 @@ from agentcanvas.services.run_results import ResultRepo, RunResult, from_handle
 from agentcanvas.services.share import visitor_hash
 from agentcanvas.services.testcases import TestCaseService
 from agentcanvas.services.versions import VersionService
-from agentcanvas.services.workflows import WorkflowService
+from agentcanvas.services.workflows import WorkflowService, project_default_model
 from agentcanvas.settings import Settings
 
 router = APIRouter(tags=["deployments"])
@@ -107,6 +108,11 @@ class DeploymentOut(BaseModel):
         False,
         description="its version was saved before a version kept its workspace files, and it uses some: its runs load "
         "the workspace as it is now; publish the workflow again to pin them",
+    )
+    follows_project_model: bool = Field(
+        False,
+        description="its version was saved before a version kept the project's model, and it has blocks that follow "
+        "it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model",
     )
 
 
@@ -160,6 +166,7 @@ def _dep(d: Deployment, v: WorkflowVersion, key_prefix: str | None) -> Deploymen
         id=d.id, environment=d.environment, version_id=v.id, semver=v.semver, key_prefix=key_prefix,
         active=d.active, created_at=d.created_at, endpoint=f"/v1/deployments/{d.id}/runs/wait",
         tool_drift=d.tool_drift, oauth=d.oauth is not None, runs_live_code=version_code.runs_live_code(v),
+        follows_project_model=version_model.runs_live_model(v),
     )  # fmt: skip
 
 
@@ -266,7 +273,9 @@ async def publish(
     view, synced = await sync_draft(svc, session, wf_id)
     if synced:
         note(request, prompts_synced=synced)
-    wf = view.workflow
+    # and blocks that follow the project's model get the one it has now, which the version keeps
+    project_model = await project_default_model(session, project_id)
+    wf = version_model.resolved(view.workflow, project_model)
     commit = await workspace_commit(request, session, wf_id)
     evaluated = view.row.ir_hash
     checked = await releases.check(
@@ -286,7 +295,7 @@ async def publish(
     checks = checked.checks
     version, _ = await VersionService(session).create(
         wf_id, message=body.message or f"published to {body.environment}", workspace_commit=commit,
-        created_by=user.id, reuse_unchanged=True,
+        created_by=user.id, reuse_unchanged=True, project_model=project_model,
     )  # fmt: skip
     if rule.needs_approval:
         req = await rel.request(
@@ -887,7 +896,9 @@ async def api_run_stream(
     h = await _start(request, session, dep_id, body, authorization)
     # a safety check covers the answer: what is written before it is checked does not leave (AIQ-02b)
     guarded = h.workflow is not None and streaming.guarded(h.workflow, h)
-    events = streaming.public_events(request.app.state.runner.subscribe(h.run_id), guarded=guarded)
+    events = streaming.public_events(
+        request.app.state.runner.subscribe(h.run_id), guarded=guarded, checked=streaming.output_guarded(h)
+    )
     return StreamingResponse(
         _sse(marked(events)),
         media_type="text/event-stream",

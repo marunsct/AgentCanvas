@@ -348,8 +348,10 @@ async def route_run(
     app: Any, session: Any, wf: Workflow, project_id: str, scored_run: str | None = None
 ) -> tuple[Workflow, list[dict[str, Any]]]:
     """`route` for a run starting in `project_id` on the running app: the project's keys, registry and policies. The
-    blocks that follow the project's model get the project's model as it is now, first. `scored_run`: the id of a
-    deployment's run, whose scores count for its models: a few of those try a model scored too little."""
+    blocks that follow the project's model get the project's model as it is now, first: a draft's, and those of a
+    version saved before versions kept the model (services/version_model.py); a later version has none.
+    `scored_run`: the id of a deployment's run, whose scores count for its models: a few of those try a model scored
+    too little."""
     from agentcanvas.services.workflows import follows_project_model, project_default_model, with_project_model
 
     if follows_project_model(wf.model_dump(mode="json")):

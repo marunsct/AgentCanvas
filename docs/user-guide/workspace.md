@@ -330,8 +330,9 @@ def qualify(event, act):
 ```
 
 `start_workflow` runs the workflow's draft, past release gates and approvals, unless it names an environment:
-`act.start_workflow("Lead qualification", input={...}, environment="prod")` runs what `prod` serves. An organisation can
-refuse drafts here ([What a trigger runs](publish.md#what-a-trigger-runs)).
+`act.start_workflow("Lead qualification", input={...}, environment="prod")` runs what `prod` serves. Where the
+project has release rules, or the organisation lets no new trigger run a draft, a new or changed handler must name one
+([What a trigger runs](publish.md#what-a-trigger-runs)); the event log says so when it does not.
 
 Handlers only *describe* actions (`act.start_workflow`, `act.resume`, `act.emit`); the platform performs them, so
 handler code never holds credentials. Steps can emit events during a run with `agentcanvas.sdk.emit(type, data)`.

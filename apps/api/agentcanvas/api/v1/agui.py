@@ -336,8 +336,13 @@ async def api_ag_ui(
         answer=lambda out: answer_text(out, shape), ask=lambda i: _interrupt(i, wf), warnings=warnings,
     )  # fmt: skip
 
+    # a guarded run's events first lose what no check has seen: a pause's fields, data a step streams, error texts
+    events = streaming.public_events(
+        runner.subscribe(h.run_id), guarded=streaming.guarded(wf, h), checked=streaming.output_guarded(h)
+    )
+
     async def frames() -> AsyncIterator[str]:
-        async for ev in marked(runner.subscribe(h.run_id)):
+        async for ev in marked(events):
             for out in tr.feed(ev):
                 yield agui.encode(out)
         if not tr.ended:  # the run left this server's memory without its last event (it should not)

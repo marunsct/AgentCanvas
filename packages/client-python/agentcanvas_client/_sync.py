@@ -2824,6 +2824,15 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/model-providers", timeout=timeout)
 
+    def model_reach(self, project_id: str, *, timeout: float | None = None) -> m.ModelReach:
+        r"""Model Reach (`GET /v1/projects/{project_id}/setup/reach`).
+
+        What a change of the project's model reaches: how many drafts follow it, and the live deployments with blocks
+        that did, with the model each version kept (`current` false: publish the workflow again to use the project's
+        model as it is now).
+        """
+        return self._request("GET", "/v1/projects/{project_id}/setup/reach", path={"project_id": project_id}, timeout=timeout)
+
     def models(self, *, timeout: float | None = None) -> list[m.ModelInfo]:
         r"""Models (`GET /v1/models`)."""
         return self._request("GET", "/v1/models", timeout=timeout)
@@ -3122,7 +3131,7 @@ class SyncOperations(SyncBase):
 
         Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
         triggers (next and last run of a schedule, a webhook's address) and last run.
-        Reads a definition only of a published version saved before versions kept their workspace files.
+        Reads a definition only of a published version saved before versions kept their workspace files and model.
         """
         return self._request("GET", "/v1/projects/{project_id}/live", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 
@@ -3409,7 +3418,8 @@ class SyncOperations(SyncBase):
         r"""Put Setup (`PUT /v1/projects/{project_id}/setup`).
 
         Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-        does not allow (Settings > Models) is refused.
+        does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
+        next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).
         """
         return self._request("PUT", "/v1/projects/{project_id}/setup", path={"project_id": project_id}, json=body, timeout=timeout)
 
@@ -3625,7 +3635,8 @@ class SyncOperations(SyncBase):
     def restore_version(self, wf_id: str, ref: str, *, if_match: str | None = None, timeout: float | None = None) -> m.WorkflowOut:
         r"""Restore Version (`POST /v1/workflows/{wf_id}/versions/{ref}/restore`).
 
-        Replace the draft by a version (an ordinary edit: the version itself never changes).
+        Replace the draft by a version (an ordinary edit: the version itself never changes). Blocks that followed the
+        project's model in the draft it was saved from follow it again.
         """
         return self._request("POST", "/v1/workflows/{wf_id}/versions/{ref}/restore", path={"wf_id": wf_id, "ref": ref}, headers={"If-Match": if_match}, timeout=timeout)
 

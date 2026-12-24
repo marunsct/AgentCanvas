@@ -191,19 +191,22 @@ project searches it the same way the server does.
 
 ### Filter by metadata
 
-Give a document metadata (`PATCH /v1/knowledge/{id}/documents/{document}` with `{"meta": {"team": "sales", "year":
-2026, "tags": ["policy", "travel"]}}`): names with text, numbers, true/false or lists of them, up to 8 KB. A search's
+Give a document metadata: on the **Knowledge** page click the document's name, then **Edit metadata**, and write one
+field a line, such as `team: sales` or `tags: policy, travel` (commas make a list; put text that holds a comma in
+double quotes). Through the API, use `PATCH /v1/knowledge/{id}/documents/{document}` with `{"meta": {"team": "sales", "year":
+2026, "tags": ["policy", "travel"]}}`: names with text, numbers, true/false or lists of them, up to 8 KB. A search's
 filter then keeps only the documents that have every field it names set to one of its values (a list in the
 document matches when any of its items does), and scores the passages among those. A document without metadata
 never passes a filter. In the block, each text value is a template, so `{{ state.region }}` searches the region the
-run is about; a value that comes out empty does not filter. The search page takes the same `filter`.
+run is about; a value that comes out empty does not filter. `POST /v1/knowledge/{id}/search` takes the same `filter`.
 
 A filter narrows what is searched for a better answer. It is not access control: anyone who can edit the workflow
 can change it.
 
 ### Rerank
 
-A knowledge base can name a **reranker** (`PATCH /v1/knowledge/{id}` with `rerank`). A reranked search finds more
+A knowledge base can name a **reranker**: **Reranker › Change reranker…** on its page, or `PATCH /v1/knowledge/{id}`
+with `rerank`. A reranked search finds more
 candidates (four times *At most*, between 20 and 50), and the reranker picks the best ones and puts them in its
 order; the citation numbers follow that order. Two kinds:
 
@@ -231,7 +234,8 @@ service is billed by its provider: AgentCanvas does not know its price and count
 ### Unanswered questions
 
 When a Search knowledge step in a run finds nothing (no passage above its minimum score), the question is noted.
-`GET /v1/knowledge/{id}/unanswered` lists the questions of the last 30 days (`days`, up to 365), the most asked
+Open **Unanswered questions** on the knowledge base's page to see them, and **Clear the list** once you have added what
+was missing. Through the API, `GET /v1/knowledge/{id}/unanswered` lists the questions of the last 30 days (`days`, up to 365), the most asked
 first, with how many runs asked and the latest one: what to add to the knowledge base. Questions from test runs
 (experiments, test cases) are left out. The notes are deleted with their run; `DELETE` on the same address clears
 them, for example after adding the missing documents. Set a minimum score on the block for this to mean something:

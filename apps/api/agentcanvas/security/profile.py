@@ -23,7 +23,9 @@ if TYPE_CHECKING:
     from agentcanvas.settings import Settings
 
 ENTERPRISE = "enterprise"
-MAX_RETENTION_DAYS = 180  # the longest a server in the profile keeps conversations (their runs, events, checkpoints)
+# the longest a server in the profile may be set to keep conversations (their runs, events, checkpoints). Those of a
+# system marked high risk stay 183 days all the same: the AI Act's floor (services/incidents.py `HIGH_RISK_DAYS`)
+MAX_RETENTION_DAYS = 180
 PRODUCTION = ("staging", "prod")  # what security/auth.py treats as production: both refuse the same defaults
 SANDBOXES = ("remote", "docker", "langsmith")
 SIGN_IN = {"auth_mode", "session_mode", "oidc_issuer", "oidc_client_secret", "saml", "matura_client_secret"}
@@ -179,7 +181,8 @@ async def check_database(settings: Settings, engine: Any) -> None:
 
 def conversation_days(settings: Settings, own: int | None, default: int | None = None) -> int:
     """The days an organisation's conversations are kept (0 = for ever): its own number, else the server's. In the
-    profile the server's is the most: an organisation may keep them for less, not longer."""
+    profile the server's is the most: an organisation may keep them for less, not longer. A high-risk system's are kept
+    183 days whatever this says (services/retention.py)."""
     server = settings.retention_days if default is None else default
     if own is None:
         return server

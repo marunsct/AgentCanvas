@@ -17,6 +17,12 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### LAST-Q: the model is part of a version
+The concrete model is written into the version's own document at save; versions from before are marked, not rewritten, as
+with workspace code. With only a safety block (no organisation guard), the end of a streamed run still carries what a
+pause asks, because the caller has to answer it. The cost and time rules of a rollout compare the mean of successful runs
+and are off by default. Reverse: `model_pinned` on the version, `services/rollout.py`.
+
 ### LAST-D: a repeated create gives back its secret, limits are part of who calls
 The kept answer of a creating call is replayed even when it shows a secret once, as a lost answer is when the caller needs
 it: encrypted with the organisation's key for 24 hours, only to the same caller with the same request, and audited as
