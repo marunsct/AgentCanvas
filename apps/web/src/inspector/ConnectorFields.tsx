@@ -14,9 +14,18 @@ import type { IRNode, IRResource } from "../ir/model";
 import {
   actionsOf, BUSINESS_KEY, businessKey, connectApp, fieldsOf, statusText, useBusinessConnector, useBusinessConnectors, type Status,
 } from "../settings/businessConnectors";
+import { fromAddress, OptionPicker, type Values } from "../settings/OptionPicker";
+
+/** A list field with one more id: the field holds JSON, of texts or of {"id": …} as the action takes them. Pure. */
+export function withId(list: string, id: string, ofIds: boolean): string {
+  let items: unknown[] = [];
+  try { const was: unknown = JSON.parse(list || "[]"); if (Array.isArray(was)) items = was; } catch { /* not a list yet */ }
+  const item = ofIds ? { id } : id;
+  return JSON.stringify(items.some((x) => JSON.stringify(x) === JSON.stringify(item)) ? items : [...items, item]);
+}
 
 /** What the form passes its pickers: the block's chosen app and action. */
-export interface ConnectorContext { connector?: string; action?: string }
+export interface ConnectorContext { connector?: string; action?: string; identity?: string }
 const context = (props: { registry: { formContext?: unknown } }): ConnectorContext =>
   ((props.registry.formContext ?? {}) as ConnectorContext);
 
@@ -97,15 +106,24 @@ const NONE: string[] = [];
 /** The action's fields (the step): one input each, required ones first, with the data fields to insert. */
 export function ConnectorArgsField(props: FieldProps) {
   const { formData, onChange, disabled, readonly, schema, fieldPathId } = props;
-  const { connector, action } = context(props);
+  const { connector, action, identity } = context(props);
   const app = useBusinessConnector(connector);
   const channels = useChannels();
   const values = (formData && typeof formData === "object" ? formData : {}) as Record<string, string>;
-  const fields = fieldsOf(actionsOf(app.data).find((a) => a.name === action));
+  const chosen = actionsOf(app.data).find((a) => a.name === action);
+  const fields = fieldsOf(chosen);
+  const picking = chosen?.picking ?? {};
   const [focus, setFocus] = useState<string | null>(null);
   const set = (name: string, v: string) => {
     const next = { ...values };
     if (v === "") delete next[name]; else next[name] = v;
+    onChange(next, fieldPathId.path);
+  };
+  // what was picked, with the fields it fills in (a workbook's drive) and those chosen on the way to it, if the action has them
+  const picked = (f: { name: string; type: string; ofIds?: boolean }, patch: Values) => {
+    const next = { ...values };
+    for (const [name, v] of Object.entries(patch)) if (fields.some((x) => x.name === name)) next[name] = v;
+    if (f.type === "array") next[f.name] = withId(values[f.name] ?? "", patch[f.name], Boolean(f.ofIds));
     onChange(next, fieldPathId.path);
   };
   const extra = Object.keys(values).filter((k) => app.data && !fields.some((f) => f.name === k));
@@ -116,14 +134,21 @@ export function ConnectorArgsField(props: FieldProps) {
       {fields.map((f) => {
         const id = `${fieldPathId.$id}_${f.name}`;
         return (
-          <label key={f.name} htmlFor={id}>
+          <div key={f.name} className="connector-arg">
+          <label htmlFor={id}>
             {f.title}{f.required ? " *" : ""}
             <input id={id} value={values[f.name] ?? ""} disabled={disabled || readonly} spellCheck={false}
               placeholder={f.type === "string" ? "" : f.type === "array" ? '["a", "b"] or {{ state.list }}' : `${f.type} or {{ state.field }}`}
               className={f.required && !values[f.name] ? "invalid" : ""} onFocus={() => setFocus(f.name)}
-              onChange={(e) => set(f.name, e.target.value)} />
+              onChange={(e) => set(f.name, fromAddress(e.target.value, picking[f.name]))} />
             {f.description && <small className="muted">{f.description}</small>}
+            {picking[f.name]?.typed && <small className="muted">{picking[f.name].typed}.</small>}
           </label>
+          {connector && action && picking[f.name] && (
+            <OptionPicker connector={connector} owner={action} field={f.name} picking={picking[f.name]} values={values}
+              identity={identity} disabled={disabled || readonly} onPick={(patch) => picked(f, patch)} />
+          )}
+          </div>
         );
       })}
       {focus && channels.length > 0 && !(disabled || readonly) && (
