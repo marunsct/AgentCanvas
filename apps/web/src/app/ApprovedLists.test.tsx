@@ -37,6 +37,24 @@ describe("Settings › Policies › Approved models and connectors", () => {
     });
   });
 
+  it("keeps the Python packages list only when the server installs approved packages", async () => {
+    apiFetch.mockResolvedValue({ ...SAVED, python_packages: ["requests"], packages_mode: "allowlist" });
+    renderIt();
+    const packages = (await screen.findByRole("textbox", { name: "approved python packages" })) as HTMLTextAreaElement;
+    expect(packages.value).toBe("requests");
+    fireEvent.change(packages, { target: { value: "requests\nNumPy==2.1.0" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save lists" })); });
+    expect(apiFetch).toHaveBeenLastCalledWith("/org/run-policy", {
+      method: "PUT",
+      json: { models: ["anthropic:*"], connectors: [], mode: "block", python_packages: ["requests", "numpy==2.1.0"] },
+    });
+    cleanup();
+    apiFetch.mockResolvedValue({ ...SAVED, python_packages: [], packages_mode: "off" });
+    renderIt();
+    await screen.findByRole("textbox", { name: "approved models" });
+    expect(screen.queryByRole("textbox", { name: "approved python packages" })).toBeNull();
+  });
+
   it("is read-only for members who are not admins", async () => {
     admin.is = false;
     apiFetch.mockResolvedValue(SAVED);
