@@ -465,9 +465,15 @@ async def run_events(
     session: AsyncSession = Depends(get_session),
     r: Runner = Depends(runner),
 ) -> Response:
-    """Follow a run's events. The replica running a run keeps them, and requests are spread over the replicas: on
-    another one this answers 404 with the conversation to read instead (`GET /v1/threads/{id}`)."""
-    if run_id not in r.handles and run_id not in r.remote:  # a 404 now, not a 200 stream that fails once it started
+    """Follow a run's events, live, from after `after`. The server running a run keeps them; with the shared run
+    event stream (AGENTCANVAS_RUN_EVENTS=shared, or a worker tier) every server streams every run, and a run that
+    ended is followed for AGENTCANVAS_RUN_EVENTS_KEEP_S. Without it, on another server this answers 404 with the
+    conversation to read instead (`GET /v1/threads/{id}`)."""
+    local = run_id in r.handles or run_id in r.remote
+    # from the shared stream: read with the request's session, which sees the caller's organisation's runs only
+    if not local and r.stream is not None and await r.stream.has(session, run_id, r.share_events):
+        return StreamingResponse(_sse(r.subscribe(run_id, after)), media_type="text/event-stream", headers=SSE_HEADERS)
+    if not local:  # a 404 now, not a 200 stream that fails once it started
         row = (await session.execute(select(Run.status, Run.thread_id).where(Run.id == run_id))).first()
         if row is not None and row.status == "running":
             raise NotFound(

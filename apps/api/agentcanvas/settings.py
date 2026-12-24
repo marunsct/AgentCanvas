@@ -390,11 +390,24 @@ class Settings(BaseSettings):
     # how often a worker looks for runs to take when no notice reached it (Postgres LISTEN/NOTIFY wakes it at once;
     # a connection pooler in transaction mode drops those notices), in seconds
     dispatch_poll_s: float = Field(default=2.0, gt=0)
+    # where a run's events are kept for streaming (docs/user-guide/operations.md, "Streaming a run from any server"):
+    # local = in the memory of the server that runs it, as before (a request for its events on another server gets a
+    # 404 that names its conversation); shared = also in the database for a moment, written in small batches as they
+    # happen, so any server streams any run live (several replicas behind a load balancer). Servers whose
+    # AGENTCANVAS_ROLE is api or worker always share
+    run_events: Literal["local", "shared"] = "local"
+    # how long a run's shared events are kept after it ended, in seconds (its own row keeps what lasts)
+    run_events_keep_s: float = Field(default=600.0, ge=0)
 
     @property
     def run_role(self) -> Literal["all", "api", "worker"]:
         """The role this server takes: `role`, except with SQLite (one server, nothing to hand runs to)."""
         return "all" if self.database_url.startswith("sqlite") else self.role
+
+    @property
+    def shares_run_events(self) -> bool:
+        """This server writes its runs' events to the shared stream (runtime/event_stream.py)."""
+        return self.run_events == "shared" or self.run_role != "all"
 
     @property
     def isolates_workspace_code(self) -> bool:
