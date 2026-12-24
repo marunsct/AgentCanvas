@@ -59,6 +59,7 @@ LATER = [
     MIGRATIONS / "20261224_6bbe3f2dcc45_custom_roles.py",
     MIGRATIONS / "20261224_7d3a9c5e2b14_org_guards.py",
     MIGRATIONS / "20261225_e8b2d4f6a1c3_environment_values.py",
+    MIGRATIONS / "20261226_b7c4e9f2a5d8_knowledge_sources.py",
 ]  # tables added after it, each with its own policy
 
 
