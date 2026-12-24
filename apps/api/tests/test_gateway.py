@@ -109,6 +109,8 @@ async def test_usage_is_counted_once_for_the_model_that_answered():
     await gateway(Down(), Counting()).ainvoke("hi", config={"callbacks": [usage]})
     records = usage.drain()
     spent = [r for r in records if r["input_tokens"]]
+    took = spent[0].pop("latency_ms")  # how long the call took (AIQ-06b: routing by speed)
+    assert isinstance(took, int) and took >= 0
     assert spent == [{"canvas_node_id": None, "model": "test:m1", "input_tokens": 10, "output_tokens": 5}]
     notes = [r for r in records if not r["input_tokens"]]
     assert notes[0]["failed"][0]["model"] == "test:m0" and notes[0]["cached"] is False

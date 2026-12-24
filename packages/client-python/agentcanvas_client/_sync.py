@@ -2607,6 +2607,15 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/org/guards/options")
 
+    def org_model_stats(self) -> m.ModelMeasuresOut:
+        r"""Org Model Stats (`GET /v1/org/models/stats`).
+
+        What the organisation measured of each model lately: how many calls its runs made and how long they took,
+        and how its deployment runs were rated. A model block whose 'Pick by' is fastest or best_quality compares
+        these.
+        """
+        return self._request("GET", "/v1/org/models/stats")
+
     def org_queue(self) -> m.RunQueueOut:
         r"""Org Queue (`GET /v1/org/queue`).
 
@@ -3131,6 +3140,15 @@ class SyncOperations(SyncBase):
         r"""Replace Policy (`PUT /v1/org/policies/{policy_id}`)."""
         return self._request("PUT", "/v1/org/policies/{policy_id}", path={"policy_id": policy_id}, json=body)
 
+    def replace_retiring_model(self, body: m.ReplaceModelIn) -> m.ReplaceModelOut:
+        r"""Replace Retiring Model (`POST /v1/org/models/retiring/replace`).
+
+        Replace a retiring model in the drafts of the organisation's workflows (admins): as their model, a backup
+        model or one to pick from. Each draft is saved as an edit; what is published changes when it is published
+        again. Blocks that follow their project's model are left alone.
+        """
+        return self._request("POST", "/v1/org/models/retiring/replace", json=body)
+
     def replace_user(self, user_id: str) -> Any:
         r"""Replace User (`PUT /scim/v2/Users/{user_id}`)."""
         return self._request("PUT", "/scim/v2/Users/{user_id}", path={"user_id": user_id})
@@ -3156,6 +3174,14 @@ class SyncOperations(SyncBase):
         Answers its server-sent events as they come (use it in a `with`).
         """
         return self._stream("POST", "/v1/threads/{thread_id}/resume", path={"thread_id": thread_id}, json=body)
+
+    def retiring_models_report(self) -> m.RetiringReportOut:
+        r"""Retiring Models Report (`GET /v1/org/models/retiring`).
+
+        Which workflows of every project use a model that retires (admins): their drafts, their published versions,
+        and the projects whose model it is; soonest first.
+        """
+        return self._request("GET", "/v1/org/models/retiring")
 
     def revoke_app_summary_link(self, app_id: str, app_run_id: str, link_id: str) -> None:
         r"""Revoke App Summary Link (`DELETE /v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}`).

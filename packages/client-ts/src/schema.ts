@@ -3234,6 +3234,32 @@ export interface ModelInfoOut {
   problem?: string | null;
 }
 
+export interface ModelMeasureOut {
+  /** model calls runs made in the last 14 days */
+  calls: number;
+  /** what a block that picks by it compares: fastest, best_quality */
+  compared: string[];
+  /** the average timed call, in milliseconds */
+  latency_ms: number | null;
+  model: string;
+  /** the share of those scores that passed */
+  pass_rate: number | null;
+  /** scores of deployment runs it answered, last 30 days */
+  scores: number;
+  /** of those calls, the ones whose duration is known (LangGraph runs time them) */
+  timed: number;
+}
+
+export interface ModelMeasuresOut {
+  latency_days: number;
+  /** timed calls before a model's speed is compared */
+  min_calls: number;
+  /** scores before a model's rating is compared */
+  min_scores: number;
+  models: ModelMeasureOut[];
+  quality_days: number;
+}
+
 export interface ModelOption {
   /** provider:model, or 'builtin' for the built-in embedding */
   id: string;
@@ -4736,6 +4762,27 @@ export interface ReplaceIR {
   ir: { [key: string]: unknown };
 }
 
+export interface ReplaceModelIn {
+  /** the retiring model */
+  model: string;
+  /** the model to use instead; default: the one the registry names */
+  replacement?: string | null;
+  /** only these workflows; default: every workflow whose draft uses it */
+  workflow_ids?: string[] | null;
+}
+
+export interface ReplaceModelOut {
+  /** model blocks changed */
+  blocks: number;
+  /** blocks left as they are: they follow their project's model */
+  following: number;
+  model: string;
+  replacement: string;
+  skipped: ReplaceSkippedOut[];
+  /** drafts changed, each saved as an edit (a new draft version) */
+  workflows: number;
+}
+
 export interface ReplaceNode {
   node: Node;
   op?: "ReplaceNode";
@@ -4749,6 +4796,11 @@ export interface ReplaceResource {
 export interface ReplaceSettings {
   op?: "ReplaceSettings";
   settings: { [key: string]: unknown };
+}
+
+export interface ReplaceSkippedOut {
+  reason: string;
+  workflow_id: string;
 }
 
 export interface RerankSpec {
@@ -4806,6 +4858,43 @@ export interface ResumeRequest {
   pins?: { [key: string]: { [key: string]: unknown } } | null;
   stream?: boolean;
   value?: unknown;
+}
+
+export interface RetiringModelOut {
+  label: string;
+  model: string;
+  /** projects whose model it is */
+  projects: RetiringProjectOut[];
+  /** the model to move to (the organisation's, else the catalogue's) */
+  replacement: string | null;
+  /** its retirement day has come: calls to it fail */
+  retired: boolean;
+  retires: string;
+  workflows: RetiringUseOut[];
+}
+
+export interface RetiringProjectOut {
+  name: string;
+  project_id: string;
+}
+
+export interface RetiringReportOut {
+  models: RetiringModelOut[];
+  /** workflows that use a retiring model (draft or published) */
+  workflows: number;
+}
+
+export interface RetiringUseOut {
+  /** the model blocks of the draft that use it (and how: backup, to pick from) */
+  blocks: string[];
+  /** deployments whose published version uses it: publish again */
+  environments: string[];
+  /** a block uses it as the project's model: change the project's model, not the workflow */
+  follows_project_model: boolean;
+  project_id: string;
+  project_name: string;
+  workflow_id: string;
+  workflow_name: string;
 }
 
 export interface RetryPolicySpec {

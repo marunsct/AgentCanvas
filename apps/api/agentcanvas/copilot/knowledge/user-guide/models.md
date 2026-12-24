@@ -181,6 +181,17 @@ OpenAI Agents SDK, CrewAI and Google ADK) and for every step and agent the block
   them if it was listed). The run's events carry the choice (`ac.route`: the model chosen and why each other
   candidate was not), and the draft keeps both settings. The editor warns about a model listed twice, a local one
   or one with no price (W024). Exported projects always use the model at the top.
+- **Pick by** (with the list above): how a run picks from it.
+  - **cheapest** (the default): the lowest price, as described above.
+  - **fastest**: the shortest average call your organisation's runs measured in the last 14 days. Every run counts
+    its model calls and how long they took (LangGraph workflows time each call; other frameworks count calls only).
+  - **best_quality**: the highest share of passing scores in the last 30 days: online evaluators, people's thumbs up
+    or down and annotation reviews of your deployments' runs. A score counts for every model that answered the run.
+  A model measured too little to compare (fewer than 10 timed calls, or 10 scores) comes after the measured ones,
+  and those go by price; so a new block picks the cheapest until there is something to compare. Ready and allowed
+  still come first: a fast model without a key here is never picked. A rollout's shadow runs are not counted. The
+  `ac.route` event says how it picked and shows each candidate's measures. The editor warns when **Pick by** is
+  fastest or best_quality and the list is empty (W024).
 - **Reuse answers for (s):** an identical request (same messages, tools and settings) within that many seconds gets
   the stored answer without calling the provider, at no cost. Good for steps whose answer should not change, such as
   classifying or extracting; leave it empty for creative writing. Cached answers are kept in the database, per
@@ -247,6 +258,31 @@ approved or blocked.
 `GET /v1/org/models` lists the registry; `PUT /v1/org/models` saves one entry (the whole entry: what it leaves out
 keeps the catalogue's value); `DELETE /v1/org/models/{org_model_id}` removes one. Changes reach runs on the server you
 saved on at once, and on the others within a few seconds.
+
+The **Measured** column shows what your organisation's runs measured of each model: the average call over the last
+14 days, and the share of passing scores over the last 30 days. A block that picks the fastest or the best rated of
+its models compares these (see **Pick by** above). `GET /v1/org/models/stats` returns them, with how many calls and
+scores each figure rests on.
+
+### Retiring models
+
+**Retiring models** (admins) lists every model that retires (the catalogue's day, or the one you set with **Stop
+using it on**) and is still in use, soonest first:
+
+- the workflows whose draft uses it: as a block's model, a backup model, or one to pick from;
+- the workflows whose **published** version still uses it, by environment: replacing it in the draft changes what is
+  live only once you publish again;
+- the projects whose model it is: blocks that follow the project's model change when you change the project's model
+  in its **Settings › Models**.
+
+**Replace with** puts the replacement (the one you named with **Move to**) in place of the retiring model in every
+draft that uses it, each saved as an edit (a new draft version, which you can undo from the version history). A
+replacement from another provider uses that provider's own key and address, like a backup model: the block's own key
+and address are dropped. Blocks that follow their project's model are left alone. The replacement must be allowed by
+your organisation and not retired itself.
+
+`GET /v1/org/models/retiring` returns the report; `POST /v1/org/models/retiring/replace` with `model` (and optionally
+`replacement` and `workflow_ids`) replaces it. Both are for admins, since the report names workflows of every project.
 
 ### Approving and blocking models
 

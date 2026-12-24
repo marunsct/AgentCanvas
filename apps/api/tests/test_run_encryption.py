@@ -273,6 +273,7 @@ EXEMPT: dict[str, str] = {
     # configuration and counts, no run content
     "gallery_item.meta": "a shared pack's name, version, author and file list (COMP-10)",
     "gallery_item.data": "a shared pack: a workflow, its code and one dataset, like exports and datasets (COMP-10)",
+    "run.models": "the model ids that answered a run, so its scores count for them (AIQ-06b)",
     "deployment_rollout.steps": "a rollout's percentages (AIQ-03)",
     "deployment_rollout.rules": "a rollout's rollback thresholds (AIQ-03)",
     "deployment_rollout.stats": "error and guard-block rates and mean scores of a rollout's runs, no content (AIQ-03)",

@@ -3249,6 +3249,32 @@ class ModelInfoOut(TypedDict):
     problem: NotRequired[str | None]
 
 
+class ModelMeasureOut(TypedDict):
+    #: model calls runs made in the last 14 days
+    calls: int
+    #: what a block that picks by it compares: fastest, best_quality
+    compared: list[str]
+    #: the average timed call, in milliseconds
+    latency_ms: float | None
+    model: str
+    #: the share of those scores that passed
+    pass_rate: float | None
+    #: scores of deployment runs it answered, last 30 days
+    scores: int
+    #: of those calls, the ones whose duration is known (LangGraph runs time them)
+    timed: int
+
+
+class ModelMeasuresOut(TypedDict):
+    latency_days: int
+    #: timed calls before a model's speed is compared
+    min_calls: int
+    #: scores before a model's rating is compared
+    min_scores: int
+    models: 'list[ModelMeasureOut]'
+    quality_days: int
+
+
 class ModelOption(TypedDict):
     #: provider:model, or 'builtin' for the built-in embedding
     id: str
@@ -4764,6 +4790,27 @@ class ReplaceIR(TypedDict):
     ir: dict[str, Any]
 
 
+class ReplaceModelIn(TypedDict):
+    #: the retiring model
+    model: str
+    #: the model to use instead; default: the one the registry names
+    replacement: NotRequired[str | None]
+    #: only these workflows; default: every workflow whose draft uses it
+    workflow_ids: NotRequired[list[str] | None]
+
+
+class ReplaceModelOut(TypedDict):
+    #: model blocks changed
+    blocks: int
+    #: blocks left as they are: they follow their project's model
+    following: int
+    model: str
+    replacement: str
+    skipped: 'list[ReplaceSkippedOut]'
+    #: drafts changed, each saved as an edit (a new draft version)
+    workflows: int
+
+
 class ReplaceNode(TypedDict):
     node: 'Node'
     op: NotRequired[Literal["ReplaceNode"]]
@@ -4777,6 +4824,11 @@ class ReplaceResource(TypedDict):
 class ReplaceSettings(TypedDict):
     op: NotRequired[Literal["ReplaceSettings"]]
     settings: dict[str, Any]
+
+
+class ReplaceSkippedOut(TypedDict):
+    reason: str
+    workflow_id: str
 
 
 class RerankSpec(TypedDict):
@@ -4835,6 +4887,43 @@ class ResumeRequest(TypedDict):
     pins: NotRequired[dict[str, dict[str, Any]] | None]
     stream: NotRequired[bool]
     value: NotRequired[Any]
+
+
+class RetiringModelOut(TypedDict):
+    label: str
+    model: str
+    #: projects whose model it is
+    projects: 'list[RetiringProjectOut]'
+    #: the model to move to (the organisation's, else the catalogue's)
+    replacement: str | None
+    #: its retirement day has come: calls to it fail
+    retired: bool
+    retires: str
+    workflows: 'list[RetiringUseOut]'
+
+
+class RetiringProjectOut(TypedDict):
+    name: str
+    project_id: str
+
+
+class RetiringReportOut(TypedDict):
+    models: 'list[RetiringModelOut]'
+    #: workflows that use a retiring model (draft or published)
+    workflows: int
+
+
+class RetiringUseOut(TypedDict):
+    #: the model blocks of the draft that use it (and how: backup, to pick from)
+    blocks: list[str]
+    #: deployments whose published version uses it: publish again
+    environments: list[str]
+    #: a block uses it as the project's model: change the project's model, not the workflow
+    follows_project_model: bool
+    project_id: str
+    project_name: str
+    workflow_id: str
+    workflow_name: str
 
 
 class RetryPolicySpec(TypedDict):
@@ -7403,6 +7492,8 @@ __all__ = [
     "ModelHealth",
     "ModelInfo",
     "ModelInfoOut",
+    "ModelMeasureOut",
+    "ModelMeasuresOut",
     "ModelOption",
     "ModelTestIn",
     "ModelUse",
@@ -7519,15 +7610,22 @@ __all__ = [
     "RemoveResource",
     "RenameNode",
     "ReplaceIR",
+    "ReplaceModelIn",
+    "ReplaceModelOut",
     "ReplaceNode",
     "ReplaceResource",
     "ReplaceSettings",
+    "ReplaceSkippedOut",
     "RerankSpec",
     "Resolved",
     "Resource",
     "ResultItem",
     "ResumeEntry",
     "ResumeRequest",
+    "RetiringModelOut",
+    "RetiringProjectOut",
+    "RetiringReportOut",
+    "RetiringUseOut",
     "RetryPolicySpec",
     "RoleChange",
     "RoleIn",

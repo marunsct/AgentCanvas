@@ -590,11 +590,12 @@ def required_role(method: str, path: str) -> str:
     """The weakest role allowed `method` on the route template `path` (with or without the /v1 prefix)."""
     path = path.removeprefix("/v1")
     # the log, spending, everyone's tokens, service accounts, the SCIM token, where notifications and event webhooks
-    # go, which runs a guard stopped, the organisation's deletion and its export, legal holds: admins only
+    # go, which runs a guard stopped, the organisation's deletion and its export, legal holds, every project's
+    # workflows that use a retiring model: admins only
     if path.startswith((
         "/org/audit", "/org/spending", "/org/tokens", "/org/service-accounts", "/org/scim", "/org/notifications",
         "/org/deletion", "/org/export", "/org/webhooks", "/org/guards/events", "/org/rotation",
-        "/org/legal-holds", "/server/",
+        "/org/legal-holds", "/org/models/retiring", "/server/",
     )):  # fmt: skip
         return "admin"
     if path.startswith("/org/") and path.endswith("/export"):  # someone else's data (E-7)

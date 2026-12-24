@@ -83,6 +83,7 @@ from agentcanvas.services.knowledge import CrawlJob, Searcher, knowledge_embedde
 from agentcanvas.services.knowledge_sync import SyncJob
 from agentcanvas.services.mail_in import MailPoller
 from agentcanvas.services.matura import MaturaFeed
+from agentcanvas.services.model_stats import ModelStats
 from agentcanvas.services.notifier import NotifierJob
 from agentcanvas.services.offboarding import OffboardingJob
 from agentcanvas.services.online import OnlineScorer
@@ -409,6 +410,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.policy_gate.models = app.state.org_models.of_org
             runner.org_models = app.state.org_models  # AI judges' models: approved, priced as the organisation says
             runner.start_checks.append(app.state.org_models)
+            # AIQ-06b: each run's model calls are counted (how many, how long), for blocks that pick the fastest or
+            # the best rated of their models
+            app.state.model_stats = ModelStats(
+                db, app.state.org_models.org_of, ttl=0 if settings.env == "test" else 300.0
+            )
+            runner.finish_hooks.append(app.state.model_stats.on_run_finished)
             # AIQ-02b: the organisation's guards, in the same run-start check (environments as the policy gate reads
             # them): input before the run is saved, output before its last event, tools and knowledge on the way
             app.state.org_guards = OrgGuards(

@@ -414,11 +414,20 @@ def backup_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
 
 @rule
 def cheapest_of_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
-    """W024: a model block's `cheapest_of` list (G-8) only chooses among models a run can use and compare."""
+    """W024: a model block's `cheapest_of` list (G-8) only chooses among models a run can use and compare; its
+    `route_by` (AIQ-06b) needs that list."""
     for r in ctx.wf.resources:
         if r.type != "model.chat":
             continue
         listed = r.config.get("cheapest_of")
+        if r.config.get("route_by") in ("fastest", "best_quality") and not (isinstance(listed, list) and listed):
+            yield warning(
+                "W024",
+                f"'{r.name}' picks by {r.config['route_by']}, but lists no models to pick from",
+                hint="add models to its 'Use the cheapest of' list, or set 'Pick by' back to cheapest",
+                node_id=r.id,
+                path="config.route_by",
+            )
         if not isinstance(listed, list):
             continue
         seen: set[str] = set()
