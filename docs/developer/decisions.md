@@ -17,6 +17,12 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### CI findings on PR 160: what the restore, the demo and two tests now assume
+A restore leaves out `SET transaction_timeout` (in the script's first lines only) for servers before Postgres 17, instead
+of asking for a client of the server's version. In demo mode CrewAI guardrails pass, as no model judges them. The sandbox
+sweep's test checks the promise (never a clean report while code runs on), not one outcome; the route crawl asks a
+refused URL once. Reverse: `ops/restore-database.sh`, `demo_mocks` in `adapters/deploykit.py`.
+
 ### Scan findings on PR 160: change the code, else say why on the spot
 Code is changed where that makes it plainly safe. A semgrep false positive is marked on its line with the rule and the
 reason, a made-up test key by its fingerprint in `.gitleaksignore` (a squash or rebase would change those: merge PR 160

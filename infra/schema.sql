@@ -6941,7 +6941,6 @@ ALTER TABLE public.model_spend ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.model_stat ENABLE ROW LEVEL SECURITY;
-
 --
 -- Name: oauth_client; Type: ROW SECURITY; Schema: public; Owner: -
 --

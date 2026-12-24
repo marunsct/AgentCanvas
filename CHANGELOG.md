@@ -503,6 +503,10 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   the message catalogue (docs/developer/i18n.md).
 
 #### Fixed
+- An exported CrewAI crew with a guardrail runs in `DEMO_MODE`, and an export's example input is the workflow's own sample
+  input, with a valid address for e-mail steps. Export again to get both.
+- A backup restores when the Postgres client is newer than the server. The framework badge counts a block once.
+- Security updates: pypdf 7.4.2, wcmatch 13.0.2, bracex 3.4.
 - Text made to be slow no longer stalls the server: the checks for personal data and prompt injection (one held it for
   14 seconds on 20,000 characters), red-team scoring, and a `requirements.txt` line in an export.
 - The personal-data check finds e-mail addresses that directly follow non-Latin letters.
