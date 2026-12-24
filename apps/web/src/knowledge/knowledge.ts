@@ -89,9 +89,18 @@ export function latestFailure(attempts: Attempt[]): unknown {
   return failed[0]?.error ?? null;
 }
 
+/** Where a SharePoint browse id points: a site (its id has commas), a document library, or a folder in one
+ * (`<library id>~<folder id>`, as the connector gives folders). */
+export function sharePointPlace(id: string): { site: true } | { site: false; drive_id: string; folder_id?: string } {
+  if (id.includes(",")) return { site: true };
+  const [drive_id, folder_id] = id.split("~");
+  return folder_id ? { site: false, drive_id, folder_id } : { site: false, drive_id };
+}
+
 /** What a knowledge source is, in words. */
 export function sourceKind(connector: string): string {
-  return connector === "s3" ? "S3 bucket" : connector === "google_drive" ? "Google Drive" : connector;
+  const kinds: Record<string, string> = { s3: "S3 bucket", google_drive: "Google Drive", sharepoint: "SharePoint" };
+  return kinds[connector] ?? connector;
 }
 
 interface Synced {

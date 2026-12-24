@@ -8,9 +8,16 @@ const last = { at: "2026-12-24T09:00:00Z", added: 3, updated: 0, removed: 1, unc
   failed: [{ name: "archive.zip", error: "larger than 20 MB: not fetched" }] };
 const sources = [{ id: "s1", kb_id: "kb1", connector: "google_drive", name: "Team", config: { folder_id: "top" }, every_hours: 24,
   documents: 5, running: false, last, synced_at: "2026-12-24T09:00:00Z", created_at: "" }];
+const SITE = "contoso.sharepoint.com,2c712604-1370-44e7-a1f5-426573fda80a,2d2244c3-251a-49ea-93a8-39e1c3a060fe";
 const apiFetch = vi.fn(async (path: string, init?: { method?: string }): Promise<unknown> => {
   if (path === "/knowledge/kb1/sources" && !init?.method) return sources;
   if (path.startsWith("/connectors/google_drive/browse")) return path.includes("path=f1") ? [] : [{ id: "f1", name: "Policies" }];
+  if (path.startsWith("/connectors/sharepoint/browse")) {
+    const where = decodeURIComponent(path.split("path=")[1] ?? "");
+    if (!where) return [{ id: SITE, name: "HR" }];
+    if (where === SITE) return [{ id: "b!lib", name: "Documents" }];
+    return where === "b!lib" ? [{ id: "b!lib~01POL", name: "Policies" }] : [];
+  }
   if (path.endsWith("/secrets")) return [{ name: "S3_KEY" }, { name: "S3_SECRET" }];
   if (path.endsWith("/sync")) return last;
   return { id: "s9" };
@@ -76,6 +83,36 @@ describe("Knowledge sources (COMP-6)", () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources", { method: "POST", json: {
       connector: "s3", config: { bucket: "docs-bucket", region: "us-east-1", prefix: "handbook/", path_style: false,
         access_key_id: { $secret: "S3_KEY" }, secret_access_key: { $secret: "S3_SECRET" } } } }));
+  });
+
+  it("lets an admin pick a SharePoint site, then a library, then a folder in it, and follows it (COMP-7)", async () => {
+    renderSources();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a SharePoint library…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "HR" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(`/connectors/sharepoint/browse?path=${encodeURIComponent(SITE)}`));
+    expect(screen.getByRole("button", { name: "Open a library to follow it" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Documents" }));
+    expect((await screen.findByRole("button", { name: "Follow Documents" })).hasAttribute("disabled")).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Policies" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Follow Documents › Policies" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources", { method: "POST",
+      json: { connector: "sharepoint", name: "Documents › Policies", config: { drive_id: "b!lib", folder_id: "01POL" } } }));
+  });
+
+  it("follows a pasted library id, and tells a builder an admin adds a library", async () => {
+    renderSources();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a SharePoint library…" }));
+    fireEvent.change(screen.getByLabelText("library id"), { target: { value: "b!pasted" } });
+    fireEvent.click(screen.getByRole("button", { name: "Follow b!pasted" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources",
+      { method: "POST", json: { connector: "sharepoint", name: "b!pasted", config: { drive_id: "b!pasted" } } }));
+    cleanup();
+    apiFetch.mockClear();
+    admin = false;
+    renderSources();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a SharePoint library…" }));
+    expect(screen.getByRole("status").textContent).toContain("an admin adds it");
+    expect(apiFetch.mock.calls.some(([p]) => String(p).includes("/browse"))).toBe(false);
   });
 
   it("shows nothing to a viewer when the knowledge base follows no source", async () => {

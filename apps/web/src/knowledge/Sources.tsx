@@ -1,4 +1,5 @@
-/** Knowledge sources (COMP-6): the Google Drive folders and S3 bucket prefixes a knowledge base keeps in step with.
+/** Knowledge sources (COMP-6, COMP-7): the Google Drive folders, SharePoint libraries and S3 bucket prefixes a knowledge
+ * base keeps in step with.
  * A sync adds new files, replaces changed ones and removes deleted ones; it runs on a schedule or by hand. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -8,7 +9,7 @@ import type { FolderOut, SourceOut, SyncResult } from "../api/generated";
 import { useSecretNames } from "../api/queries";
 import { canOrg } from "../api/session";
 import { confirmDialog } from "../ui/dialog";
-import { RECRAWL_CHOICES, sourceKind, syncSummary } from "./knowledge";
+import { RECRAWL_CHOICES, sharePointPlace, sourceKind, syncSummary } from "./knowledge";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -16,7 +17,7 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
   const qc = useQueryClient();
   const base = `/knowledge/${kbId}/sources`;
   const sources = useQuery({ queryKey: ["knowledge", "sources", kbId], queryFn: () => apiFetch<SourceOut[]>(base) });
-  const [adding, setAdding] = useState<"google_drive" | "s3" | null>(null);
+  const [adding, setAdding] = useState<"google_drive" | "sharepoint" | "s3" | null>(null);
   const done = () => { void qc.invalidateQueries({ queryKey: ["knowledge", "sources", kbId] }); onChange(); };
   const create = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch<SourceOut>(base, { method: "POST", json: body }),
@@ -92,10 +93,12 @@ export function Sources({ kbId, builder, onChange }: { kbId: string; builder: bo
       {builder && adding === null && (
         <div className="row gap">
           <button type="button" onClick={() => setAdding("google_drive")}>Add a Google Drive folder…</button>
+          <button type="button" onClick={() => setAdding("sharepoint")}>Add a SharePoint library…</button>
           <button type="button" onClick={() => setAdding("s3")}>Add an S3 bucket…</button>
         </div>
       )}
       {adding === "google_drive" && <DriveForm saving={create.isPending} onAdd={(body) => create.mutate(body)} onCancel={() => setAdding(null)} />}
+      {adding === "sharepoint" && <SharePointForm saving={create.isPending} onAdd={(body) => create.mutate(body)} onCancel={() => setAdding(null)} />}
       {adding === "s3" && <S3Form saving={create.isPending} onAdd={(body) => create.mutate(body)} onCancel={() => setAdding(null)} />}
     </section>
   );
@@ -150,6 +153,66 @@ function DriveForm({ saving, onAdd, onCancel }: { saving: boolean; onAdd: (body:
         <button type="button" className="primary" disabled={!id || saving}
           onClick={() => onAdd({ connector: "google_drive", name, config: { folder_id: id } })}>
           {here || pasted.trim() ? `Follow ${name}` : "Follow My Drive"}
+        </button>
+        <button type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/** Pick a document library of the organisation's SharePoint service connection (a site, then one of its libraries,
+ * then optionally a folder), or paste a library's id. */
+function SharePointForm({ saving, onAdd, onCancel }: { saving: boolean; onAdd: (body: Record<string, unknown>) => void; onCancel: () => void }) {
+  const admin = canOrg("admin");
+  const [trail, setTrail] = useState<FolderOut[]>([]); // the site, library and folders opened, from the top down
+  const [pasted, setPasted] = useState("");
+  const here = trail.at(-1) ?? null;
+  const entries = useQuery({
+    queryKey: ["connector-browse", "sharepoint", here?.id ?? ""],
+    queryFn: () => apiFetch<FolderOut[]>(`/connectors/sharepoint/browse${here ? `?path=${encodeURIComponent(here.id)}` : ""}`),
+    enabled: admin,
+  });
+  if (!admin) {
+    return (
+      <p className="callout" role="status">
+        A SharePoint library is read with the organisation's service connection, so an admin adds it.{" "}
+        <button type="button" onClick={onCancel}>Close</button>
+      </p>
+    );
+  }
+  const place = pasted.trim() ? sharePointPlace(pasted.trim()) : here ? sharePointPlace(here.id) : null;
+  const config = place && !place.site ? (place.folder_id ? { drive_id: place.drive_id, folder_id: place.folder_id } : { drive_id: place.drive_id }) : null;
+  const name = pasted.trim() || trail.filter((t) => !sharePointPlace(t.id).site).map((t) => t.name).join(" › ");
+  const level = !here ? "Sites" : sharePointPlace(here.id).site ? "Document libraries" : "Folders";
+  return (
+    <div className="column gap kb-source-form" aria-label="SharePoint library">
+      <span className="small muted">
+        Files are read with the organisation's SharePoint and OneDrive service connection
+        (<Link to="/settings/connectors">Settings › Connectors</Link>): Word, PDF, text, Markdown, CSV, HTML and JSON,
+        in the whole library or in one folder and the folders inside it.
+      </span>
+      <div className="row gap wrap small">
+        <button type="button" className="link" onClick={() => setTrail([])}>Sites</button>
+        {trail.map((f, i) => (
+          <span key={f.id}>› <button type="button" className="link" onClick={() => setTrail(trail.slice(0, i + 1))}>{f.name}</button></span>
+        ))}
+      </div>
+      <span className="small muted">{level}</span>
+      {entries.isError && <p className="error-box" role="alert">{errorText(entries.error)}</p>}
+      <ul className="kb-folders" data-testid="kb-sharepoint">
+        {entries.data?.map((f) => (
+          <li key={f.id}><button type="button" className="link" onClick={() => setTrail([...trail, f])}>{f.name}</button></li>
+        ))}
+        {entries.data?.length === 0 && <li className="muted small">Nothing inside.</li>}
+      </ul>
+      <label className="row gap small">
+        <span>Or a library id</span>
+        <input aria-label="library id" placeholder="b!… (List document libraries gives it)" value={pasted} onChange={(e) => setPasted(e.target.value)} />
+      </label>
+      <div className="row gap">
+        <button type="button" className="primary" disabled={!config || saving}
+          onClick={() => config && onAdd({ connector: "sharepoint", name, config })}>
+          {config ? `Follow ${name}` : "Open a library to follow it"}
         </button>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
