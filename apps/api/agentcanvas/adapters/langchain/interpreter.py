@@ -217,8 +217,9 @@ def _per_caller(policy: CachePolicy) -> CachePolicy:
         if who is not None and who.environment:  # its own service connection to a business app, say (test or live)
             scope += f"|{who.environment}"
         guards = GUARDS_OF_RUN.get()  # a kept answer passed the tool-result guards as they were: a change asks again
-        if guards is not None and hasattr(guards, "stamp"):
-            scope += f"|{guards.stamp('tool_result')}"
+        stamp = getattr(guards, "stamp", None)
+        if stamp is not None:
+            scope += f"|{stamp('tool_result')}"
         found = inner(*args, **kwargs)
         return scope.encode() + b"\0" + (found if isinstance(found, bytes) else str(found).encode())
 

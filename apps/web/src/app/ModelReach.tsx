@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
-import type { ModelReach as Reach, ModelUse } from "../api/generated";
+import type { ModelReach as Reach, ModelFollower } from "../api/generated";
 import { PROJECT_ID } from "../api/queries";
 import { rich, useT } from "../i18n";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -34,6 +34,6 @@ export function ModelReach() {
   );
 }
 
-const names = (d: ModelUse) => ({
+const names = (d: ModelFollower) => ({
   workflow: <Link to={`/workflows/${d.workflow_id}?publish=api`}>{d.workflow_name}</Link>, environment: d.environment, version: d.semver,
 });

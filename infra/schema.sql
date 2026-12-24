@@ -1844,7 +1844,8 @@ CREATE TABLE public.project (
     settings jsonb DEFAULT '{}'::jsonb NOT NULL,
     secrets_version integer DEFAULT 0 NOT NULL,
     workspace_id character varying,
-    workspace_head character varying(64)
+    workspace_head character varying(64),
+    draft_handlers jsonb
 );
 
 ALTER TABLE ONLY public.project FORCE ROW LEVEL SECURITY;
@@ -2503,7 +2504,9 @@ CREATE TABLE public.workflow_version (
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     copilot_changes jsonb DEFAULT '[]'::jsonb NOT NULL,
-    code_pinned boolean DEFAULT false NOT NULL
+    code_pinned boolean DEFAULT false NOT NULL,
+    model_pinned boolean DEFAULT false NOT NULL,
+    project_model jsonb
 );
 
 ALTER TABLE ONLY public.workflow_version FORCE ROW LEVEL SECURITY;
@@ -6245,6 +6248,7 @@ CREATE POLICY agentcanvas_tenant ON public.experiment_result USING (((current_se
 --
 -- Name: gallery_item agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
+
 CREATE POLICY agentcanvas_tenant ON public.gallery_item USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --

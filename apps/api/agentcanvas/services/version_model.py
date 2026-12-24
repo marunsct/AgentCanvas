@@ -122,7 +122,7 @@ async def live_model_of(s: AsyncSession, version_ids: Iterable[str]) -> set[str]
 
 
 # --------------------------------------------------------------------------- what a change of the model reaches ----
-class ModelUse(BaseModel):
+class ModelFollower(BaseModel):
     """One live deployment whose version has blocks that were made to follow the project's model."""
 
     workflow_id: str
@@ -143,7 +143,9 @@ class ModelReach(BaseModel):
     drafts: int = Field(
         description="workflows whose draft follows the project's model: a change reaches their next run"
     )
-    deployments: list[ModelUse] = Field(description="live deployments with blocks made to follow the project's model")
+    deployments: list[ModelFollower] = Field(
+        description="live deployments with blocks made to follow the project's model"
+    )
 
 
 def _same(kept: dict[str, Any] | None, default: dict[str, Any] | None) -> bool:
@@ -186,7 +188,7 @@ async def reach(s: AsyncSession, project_id: str) -> ModelReach:
         follows = version_id in live
         if not kept and not follows:
             continue  # its blocks name their own models
-        out.append(ModelUse(
+        out.append(ModelFollower(
             workflow_id=wf_id, workflow_name=name, deployment_id=dep_id, environment=environment, semver=semver,
             model=None if follows else model_kept(kept), follows=follows,
             current=follows or default is None or _same(kept, default),
