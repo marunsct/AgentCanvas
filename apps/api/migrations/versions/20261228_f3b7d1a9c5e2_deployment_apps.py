@@ -43,9 +43,7 @@ def upgrade() -> None:
     now = sa.text("CURRENT_TIMESTAMP")
     op.create_table(
         TABLE,
-        sa.Column(
-            "deployment_id", sa.String(), sa.ForeignKey("deployment.id", ondelete="CASCADE"), primary_key=True
-        ),
+        sa.Column("deployment_id", sa.String(), sa.ForeignKey("deployment.id", ondelete="CASCADE"), primary_key=True),
         sa.Column("enabled", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("title", sa.Text(), server_default=sa.text("''"), nullable=False),
         sa.Column("description", sa.Text(), server_default=sa.text("''"), nullable=False),
