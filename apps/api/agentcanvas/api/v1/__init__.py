@@ -46,6 +46,7 @@ from agentcanvas.api.v1 import (
     projects,
     protocols,
     releases,
+    roles,
     run_notify,
     runs,
     secrets,
@@ -66,6 +67,7 @@ signed_in = APIRouter(dependencies=[Depends(current_user), Depends(role_policy),
 signed_in.include_router(auth.router)
 signed_in.include_router(catalog.router)
 signed_in.include_router(org.router)
+signed_in.include_router(roles.router)
 signed_in.include_router(notifications.router)
 signed_in.include_router(org_webhooks.router)
 signed_in.include_router(org.org_router)

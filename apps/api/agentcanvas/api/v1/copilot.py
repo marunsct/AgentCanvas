@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api.deps import RANK, CurrentUser, current_user, get_session, get_settings_dep, if_match
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.model_choices import ModelOption, ready_chat_models
 from agentcanvas.api.v1.runs import _context as run_context
 from agentcanvas.api.v1.workflows import CommandResult
@@ -295,7 +295,7 @@ async def send_message(
     user: CurrentUser = Depends(current_user),
 ) -> StreamingResponse:
     """Ask the Copilot (`ask`: questions only, any role) or have it build (`build`: builders) — an SSE stream."""
-    if body.mode == "build" and RANK.get(user.role, -1) < RANK["builder"]:
+    if body.mode == "build" and not user.can("workflow.edit"):
         raise Forbidden("only builders can have the Copilot change workflows; use Ask mode for questions")
     leased: list[str] = []
     try:
@@ -1082,7 +1082,7 @@ async def code_help(
 ) -> CodeHelpOut:
     """Copilot help in the code editor (S17): write code from a description, explain it, or fix it. The answer is a
     proposal the editor shows as a diff; nothing is written to the workspace here."""
-    if body.action != "explain" and RANK.get(user.role, -1) < RANK["builder"]:
+    if body.action != "explain" and not user.can("code.edit"):
         raise Forbidden("only builders can have the Copilot write code; Explain works for every role")
     svc = _service(request, session, settings)
     view = await svc.get(wf_id)

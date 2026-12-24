@@ -67,6 +67,10 @@ class MeOut(BaseModel):
     email: str
     org_id: str
     role: str
+    custom_role: str | None = Field(None, description="a custom or ready-made role on top of `role` (SEC-4)")
+    permissions: list[str] = Field(
+        default_factory=list, description="what you may do in the organisation (a project may give you more)"
+    )
     memberships: dict[str, str]
     org_names: dict[str, str] = {}  # organisation id -> name, for each membership
     # Matura mode: this organisation's page in Matura's customer portal (members, roles, SSO, security settings)
@@ -106,6 +110,7 @@ async def me(
     row = await session.get(AppUser, user.id)
     return MeOut(
         id=user.id, email=user.email, org_id=user.org_id, role=user.role, memberships=user.memberships,
+        custom_role=user.custom_role, permissions=sorted(user.permissions or ()),
         org_names={i: n for i, n in rows.all()}, portal_url=portal,
         preferences=Preferences.model_validate((row.preferences if row else None) or {}),
     )  # fmt: skip

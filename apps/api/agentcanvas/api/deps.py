@@ -19,6 +19,7 @@ from agentcanvas.db.repositories import DEV_ORG, DEV_USER, ScopeRepo, UserRepo
 from agentcanvas.db.session import Database
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, PreconditionRequired, Unauthorized
 from agentcanvas.log import get_logger
+from agentcanvas.security import permissions
 from agentcanvas.security.auth import Authenticator, identity_of
 from agentcanvas.services import (
     auth_cache,
@@ -27,6 +28,7 @@ from agentcanvas.services import (
     networks,
     offboarding,
     org_settings,
+    roles,
     sessions,
     sso_groups,
     tokens,
@@ -71,10 +73,22 @@ class CurrentUser:
     member_role: str = ""  # the membership's own role, before an API token lowers it
     token_role: str | None = None  # an API token's own role: the most it may do in any project
     session_id: str | None = None  # signed in with a web session cookie (`services/sessions.py`)
+    # the membership's custom or ready-made role on top of `member_role` (SEC-4, `security/permissions.py`)
+    custom_role: str | None = None
+    # what this request may do, where it acts (the project it names, else the organisation): set by `role_policy`
+    permissions: frozenset[str] | None = field(default=None, repr=False)
+    # what the caller may do in the project(s) the request names, set by `org_scope`
+    project_permissions: frozenset[str] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         self.org_role = self.org_role or self.role
         self.member_role = self.member_role or self.memberships.get(self.org_id) or self.role
+
+    def can(self, permission: str) -> bool:
+        """Whether this request may do what `permission` covers, where it acts (before `role_policy` ran: what the
+        built-in role allows)."""
+        found = self.permissions if self.permissions is not None else permissions.builtin(self.role)
+        return permission in found
 
 
 def _authenticator(request: Request) -> Authenticator:
@@ -188,6 +202,7 @@ async def _caller(
             id=caller.user_id, org_id=caller.org_id, role=caller.role, email=caller.email,
             memberships={caller.org_id: caller.role}, token_id=caller.token_id,
             member_role=caller.member_role or caller.role, token_role=caller.token_role or None,
+            custom_role=caller.custom_role,
         )  # fmt: skip
     if settings.auth_mode == "dev":
         return CurrentUser(id=DEV_USER, org_id=DEV_ORG, role="admin", memberships={DEV_ORG: "admin"})
@@ -313,7 +328,7 @@ async def _provisioned(
         await repo.used(uid, org_id)  # choosing another organisation makes it the default
     return CurrentUser(
         id=uid, org_id=org_id, role=memberships[org_id], email=user_email, memberships=memberships,
-        claims=identity.claims,
+        claims=identity.claims, custom_role=await repo.custom_role(uid, org_id),
     )  # fmt: skip
 
 
@@ -344,17 +359,45 @@ async def project_access(request: Request, session: AsyncSession, user: CurrentU
     found = getattr(request.state, "project_access", None)
     if found is None:
         cache = auth_cache.of(request.app.state)
-        key = (user.org_id, user.id, user.member_role, user.token_role)
+        key = (user.org_id, user.id, user.member_role, user.token_role, user.custom_role)
         found = cache.get("access", key)
         if found is None:
             read_at = cache.generation
             own, _ = await org_state(request, session, user.org_id)
             found = await project_access_.load(
-                session, user.org_id, user.id, user.member_role, user.token_role, private=project_access_.private(own)
-            )
+                session, user.org_id, user.id, user.member_role, user.token_role, private=project_access_.private(own),
+                custom_role=user.custom_role, defs=await org_roles(request, session, user.org_id),
+            )  # fmt: skip
             cache.put("access", key, found, read_at)
         request.state.project_access = found
     return found
+
+
+async def org_roles(request: Request, session: AsyncSession, org_id: str) -> dict[str, permissions.RoleDef]:
+    """The organisation's custom roles (SEC-4), kept for a few seconds like the rest (`services/auth_cache.py`)."""
+    cache = auth_cache.of(request.app.state)
+    found = cache.get("roles", org_id)
+    if found is None:
+        read_at = cache.generation
+        found = await roles.definitions(session, org_id)
+        cache.put("roles", org_id, found, read_at)
+    return found
+
+
+async def own_permissions(request: Request, session: AsyncSession, user: CurrentUser) -> tuple[frozenset[str], str]:
+    """What the caller's role in the organisation has (a custom role's permissions, SEC-4; an API token made with a
+    lower role, no more than that role's), and the built-in base it ranks as: the most they may hand out to anyone."""
+    defs = await org_roles(request, session, user.org_id) if roles.is_custom(user.custom_role) else None
+    perms = permissions.of(user.member_role, user.custom_role, defs)
+    return project_access_.capped(perms, user.member_role, user.token_role), user.org_role
+
+
+async def org_permissions(request: Request, session: AsyncSession, user: CurrentUser) -> frozenset[str]:
+    """What the caller may do in the organisation itself: `own_permissions`, without publishing for those who build
+    when the organisation separates the two (`security/permissions.separated`)."""
+    perms, base = await own_permissions(request, session, user)
+    own, _ = await org_state(request, session, user.org_id)
+    return permissions.separated(perms, base, roles.separate_publish(own))
 
 
 async def org_scope(
@@ -369,7 +412,8 @@ async def org_scope(
     """
     named = {**request.query_params, **request.path_params}
     repo = ScopeRepo(session)
-    roles: list[str] = []
+    found: list[str] = []
+    perms: frozenset[str] | None = None
     for param, kind in SCOPED_PARAMS.items():
         rid = named.get(param)
         if not rid:
@@ -377,18 +421,25 @@ async def org_scope(
         owner = await repo.owner(kind, rid)
         if owner is None or owner[0] != user.org_id:
             raise NotFound(f"{kind} '{rid}' not found")
-        role = (await project_access(request, session, user)).role_in(owner[1])
+        access = await project_access(request, session, user)
+        role = access.role_in(owner[1])
         if role is None:
             raise NotFound(f"{kind} '{rid}' not found")
-        roles.append(role)
-    if roles:
-        user.role = project_access_.lowest(roles)
+        found.append(role)
+        here = access.permissions_in(owner[1]) or frozenset()
+        perms = here if perms is None else perms & here
+    if found:
+        user.role = project_access_.lowest(found)
+        own, _ = await org_state(request, session, user.org_id)
+        user.project_permissions = permissions.separated(perms or frozenset(), user.role, roles.separate_publish(own))
 
 
-# Roles (M7-T3), weakest first. viewer: read only. reviewer: read and answer inbox items. builder: build, run,
-# publish. admin: everything, including members.
-ROLES = ("viewer", "reviewer", "builder", "admin")
-RANK = {r: i for i, r in enumerate(ROLES)}
+# Roles (M7-T3, SEC-4), weakest first. user: runs the apps shared with them. viewer: read only. reviewer: read and
+# answer inbox items. builder: build, run, publish. admin: everything, including members. What each may do is a set of
+# permissions (`security/permissions.py`); the tables below say the weakest built-in role each request needs, and
+# every permission's level matches them (tests/test_permissions.py)
+ROLES = permissions.ROLES
+RANK = permissions.RANK
 # requests that need something other than the default (reads: viewer; any other method: builder)
 ROLE_EXCEPTIONS = {
     ("POST", "/workflows/{wf_id}/validate"): "viewer",  # read-only checks
@@ -397,22 +448,22 @@ ROLE_EXCEPTIONS = {
     ("POST", "/threads/{thread_id}/resume"): "reviewer",
     ("POST", "/annotation-queues/{aq_id}/items"): "reviewer",  # reviewers add runs by hand and review them (S13)
     ("POST", "/annotation-items/{item_id}/annotations"): "reviewer",
-    ("POST", "/me/invitations/{org_id}/accept"): "viewer",  # anyone answers their own invitations
-    ("DELETE", "/me/invitations/{org_id}"): "viewer",
-    ("PUT", "/me/preferences"): "viewer",  # anyone keeps their own preferences
-    ("POST", "/me/tokens"): "viewer",  # anyone makes API tokens for themselves, with at most their own role
-    ("DELETE", "/me/tokens/{token_id}"): "viewer",  # and revokes them
-    ("DELETE", "/me/sessions"): "viewer",  # anyone signs themselves out everywhere
-    ("DELETE", "/me/sessions/{session_id}"): "viewer",  # and ends one of their own web sessions
+    ("POST", "/me/invitations/{org_id}/accept"): "user",  # anyone answers their own invitations
+    ("DELETE", "/me/invitations/{org_id}"): "user",
+    ("PUT", "/me/preferences"): "user",  # anyone keeps their own preferences
+    ("POST", "/me/tokens"): "user",  # anyone makes API tokens for themselves, with at most their own role
+    ("DELETE", "/me/tokens/{token_id}"): "user",  # and revokes them
+    ("DELETE", "/me/sessions"): "user",  # anyone signs themselves out everywhere
+    ("DELETE", "/me/sessions/{session_id}"): "user",  # and ends one of their own web sessions
     # anyone connects their own app connector (a reviewer resumes a run with their own connection); the endpoints
     # check ownership, keep the service identity for admins and refuse API tokens for the sign-in (G-7)
-    ("POST", "/connections/authorize"): "viewer",
-    ("POST", "/connections/callback"): "viewer",
-    ("DELETE", "/connections/{connection_id}"): "viewer",
+    ("POST", "/connections/authorize"): "user",
+    ("POST", "/connections/callback"): "user",
+    ("DELETE", "/connections/{connection_id}"): "user",
     # business connectors likewise: connect your own (OAuth or a key) and test it; the service identity is admins'
-    ("POST", "/connectors/{connector_id}/authorize"): "viewer",
-    ("PUT", "/connectors/{connector_id}/credentials"): "viewer",
-    ("POST", "/connectors/{connector_id}/test"): "viewer",
+    ("POST", "/connectors/{connector_id}/authorize"): "user",
+    ("PUT", "/connectors/{connector_id}/credentials"): "user",
+    ("POST", "/connectors/{connector_id}/test"): "user",
     ("PUT", "/org/connectors/{connector_id}"): "admin",  # which connectors the organisation uses, and its OAuth apps
     ("POST", "/workflows/{wf_id}/copilot/messages"): "viewer",  # Ask mode for everyone; Build checks for builder
     ("POST", "/workflows/{wf_id}/copilot/stop"): "viewer",  # stop your own answer, in either mode
@@ -456,6 +507,8 @@ def required_role(method: str, path: str) -> str:
         return "admin"
     if path.startswith("/org/") and path.endswith("/export"):  # someone else's data (E-7)
         return "admin"
+    if path in ("/me", "/apps") or path.startswith(("/me/", "/apps/")):  # your own account, the apps shared with you
+        return "user"
     if path.startswith("/org/"):
         return "viewer" if method == "GET" else "admin"
     if (method, path) in ROLE_EXCEPTIONS:
@@ -475,23 +528,35 @@ ORG_ROLE_ROUTES = {
 
 
 async def role_policy(
-    request: Request, user: CurrentUser = Depends(current_user), _scope: None = Depends(org_scope)
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    _scope: None = Depends(org_scope),
+    session: AsyncSession = Depends(get_session),
 ) -> None:
-    """Every signed-in route needs the role its method and path call for (403 otherwise): the caller's role in the
-    project the request names (after `org_scope`), else in the organisation."""
+    """Every signed-in route needs the permission its method and path call for (403 otherwise,
+    `security/permissions.required`): what the caller's role allows in the project the request names (after
+    `org_scope`), else in the organisation. The built-in roles allow exactly what `required_role` says."""
     request.state.user = user  # the audit log's actor (M7-T4)
     route = request.scope.get("route")
     path = getattr(route, "path", request.url.path).removeprefix("/v1")
-    needed = required_role(request.method, path)
+    needed = permissions.required(request.method, path)
     org_level = (
         path in ("/org", "/me")
         or path.startswith(("/org/", "/server/", "/me/"))
         or (request.method, path) in ORG_ROLE_ROUTES
     )
-    role = user.org_role if org_level else user.role
-    if RANK.get(role, -1) < RANK[needed]:
-        where = "" if role == user.org_role else " in this project"
-        raise Forbidden(f"your role '{role}'{where} cannot do this; it needs '{needed}' or above")
+    in_project = not org_level and user.project_permissions is not None
+    perms = user.project_permissions if in_project else await org_permissions(request, session, user)
+    user.permissions = perms
+    if needed is None or needed in (perms or frozenset()):
+        return
+    role = user.role if in_project else user.org_role
+    name = user.custom_role if user.custom_role and role == user.org_role else role  # a project's own role: its base
+    where = " in this project" if in_project else ""
+    level = permissions.level(needed)
+    if RANK.get(role, -1) >= RANK[level]:  # the role's rank would do: a custom role or the organisation took it away
+        raise Forbidden(f"your role '{name}'{where} cannot do this: it needs the permission '{needed}'")
+    raise Forbidden(f"your role '{name}'{where} cannot do this; it needs '{level}' or above ('{needed}')")
 
 
 def refuse_token(user: CurrentUser, what: str) -> None:

@@ -31,6 +31,7 @@ from agentcanvas.api.v1.workflows import service
 from agentcanvas.db.models import Organization, Project, ReleaseRequest, WorkflowRow, WorkflowVersion
 from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ir.models import Workflow
+from agentcanvas.security import permissions
 from agentcanvas.services import releases
 from agentcanvas.services.deployments import DeploymentService
 from agentcanvas.services.releases import ReleaseRequestOut, ReleaseRule, ReleaseService
@@ -291,9 +292,17 @@ async def list_release_requests(
     )
     people = {r.requested_by or "" for r, *_ in found} | {str(a.get("user_id")) for r, *_ in found for a in r.approvals}
     known = await releases.emails(session, people)
-    return [
-        await releases.request_out(session, r, w, v, user.id, access.role_in(p.id), p, known) for r, w, p, v in found
-    ]
+    out = []
+    for r, w, p, v in found:
+        role = access.role_in(p.id)
+        approves = granted(role, access.permissions_in(p.id))
+        out.append(await releases.request_out(session, r, w, v, user.id, role, p, known, approves=approves))
+    return out
+
+
+def granted(role: str | None, perms: frozenset[str] | None) -> bool:
+    """A custom role that approves releases beyond its base role (SEC-4): it counts as one of the approvers."""
+    return bool(role) and "deployment.approve" in (perms or frozenset()) - permissions.builtin(role or "")
 
 
 async def _view(session: AsyncSession, req: ReleaseRequest, user: CurrentUser) -> ReleaseRequestOut:
@@ -302,7 +311,9 @@ async def _view(session: AsyncSession, req: ReleaseRequest, user: CurrentUser) -
     if wf is None or version is None:
         raise NotFound(f"release request '{req.id}' not found")
     project = await session.get(Project, wf.project_id)
-    return await releases.request_out(session, req, wf, version, user.id, user.role, project)
+    return await releases.request_out(
+        session, req, wf, version, user.id, user.role, project, approves=granted(user.role, user.permissions)
+    )
 
 
 @router.get("/release-requests/{req_id}", response_model=ReleaseRequestOut)
@@ -335,7 +346,9 @@ async def approve_release(
             wf=Workflow.model_validate(version.ir), environment=req.environment, quick=True,
         )  # fmt: skip
 
-    req, dep, key = await rel.approve(req_id, user.id, user.role, (body or DecisionIn()).comment, recheck)
+    req, dep, key = await rel.approve(
+        req_id, user.id, user.role, (body or DecisionIn()).comment, recheck, granted(user.role, user.permissions)
+    )
     version = await session.get(WorkflowVersion, req.version_id)
     assert version is not None
     note(request, environment=req.environment, version=version.semver, workflow=req.workflow_id,
@@ -358,7 +371,9 @@ async def reject_release(
     user: CurrentUser = Depends(current_user),
 ) -> ReleaseRequestOut:
     """Turn a release down (its approvers): it does not go live."""
-    req = await ReleaseService(session).reject(req_id, user.id, user.role, (body or DecisionIn()).comment)
+    req = await ReleaseService(session).reject(
+        req_id, user.id, user.role, (body or DecisionIn()).comment, granted(user.role, user.permissions)
+    )
     note(request, environment=req.environment, workflow=req.workflow_id)
     return await _view(session, req, user)
 

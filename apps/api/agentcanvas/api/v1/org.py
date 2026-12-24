@@ -15,7 +15,16 @@ from sqlalchemy import null, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note, record_read
-from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session, members_here, refuse_token
+from agentcanvas.api.deps import (
+    CurrentUser,
+    attachment,
+    current_user,
+    get_session,
+    members_here,
+    org_roles,
+    own_permissions,
+    refuse_token,
+)
 from agentcanvas.db import rls
 from agentcanvas.db.models import Membership, Organization, Project, SpendCapAlert
 from agentcanvas.db.repositories import AuditRepo, MemberRepo, PolicyRepo
@@ -29,6 +38,7 @@ from agentcanvas.services import (
     offboarding,
     org_settings,
     project_access,
+    roles,
     scim,
     sessions,
     tokens,
@@ -42,14 +52,16 @@ from agentcanvas.validation.policies import check_policy
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/org", tags=["organisation"])
-Role = Literal["admin", "builder", "reviewer", "viewer"]
+Role = Literal["admin", "builder", "reviewer", "viewer", "user"]
+RoleKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=40)]
 
 
 class MemberOut(BaseModel):
     user_id: str
     email: str
     display_name: str | None
-    role: Role
+    role: Role = Field(description="the built-in role (a custom role's base)")
+    custom_role: str | None = Field(None, description="a custom or ready-made role on top of `role` (SEC-4)")
     invited: bool = Field(description="has not signed in yet")
     accepted: bool = Field(True, description="false: belongs to another organisation and has not accepted yet")
     deactivated: bool = Field(False, description="suspended by the identity provider over SCIM (G-13)")
@@ -57,22 +69,38 @@ class MemberOut(BaseModel):
 
 class MemberIn(BaseModel):
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+$", max_length=320)
-    role: Role
+    role: RoleKey = Field(description="a built-in role, a ready-made one (auditor, publisher) or the organisation's")
 
 
-def _out(u, role: str, accepted: bool = True, deactivated: bool = False) -> MemberOut:
+def _out(u, role: str, accepted: bool = True, deactivated: bool = False, custom_role: str | None = None) -> MemberOut:
     """Profile details (the name from their identity provider) only once they joined (S11)."""
     return MemberOut(
         user_id=u.id, email=u.email, display_name=u.display_name if accepted else None,
         role=role, invited=u.oidc_subject.startswith("pending:"), accepted=accepted, deactivated=deactivated,  # type: ignore[arg-type]
+        custom_role=custom_role,
     )  # fmt: skip
 
 
 @router.get("/members", response_model=list[MemberOut])
 async def list_members(
-    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
 ) -> list[MemberOut]:
-    return [_out(u, m.role, m.accepted, m.suspended) for u, m in await MemberRepo(session).list(user.org_id)]
+    defs = await org_roles(request, session, user.org_id)
+    return [
+        _out(u, m.role, m.accepted, m.suspended, roles.current(m.role, m.custom_role, defs).key)
+        for u, m in await MemberRepo(session).list(user.org_id)
+    ]
+
+
+async def _within(request: Request, session: AsyncSession, user: CurrentUser, user_id: str, what: str) -> None:
+    """Nobody acts on a member whose role can do more than theirs (SEC-4): an admin is only changed, removed or
+    signed out by someone with every permission they have."""
+    m = await session.get(Membership, (user.org_id, user_id))
+    if m is None:
+        return
+    have, base = await own_permissions(request, session, user)
+    theirs = roles.current(m.role, m.custom_role, await org_roles(request, session, user.org_id))
+    roles.check_within(have, base, theirs, what)
 
 
 @router.put("/members", response_model=MemberOut, dependencies=[Depends(members_here)])
@@ -85,17 +113,27 @@ async def set_member(
     """Invite someone by email or change their role. Invitations take effect at their first verified sign-in."""
     refuse_token(user, "invite people or change roles")
     repo = MemberRepo(session)
-    u, role = await repo.set_role(user.org_id, body.email, body.role)
-    note(request, target=f"user_id={u.id}", email=u.email, role=role)
+    wanted = await roles.resolve(session, user.org_id, body.role)
+    have, base = await own_permissions(request, session, user)
+    roles.check_within(have, base, wanted, "give")
+    existing = next((v for v, _ in await repo.list(user.org_id) if v.email.lower() == body.email.strip().lower()), None)
+    if existing is not None:
+        await _within(request, session, user, existing.id, "change the role of a member with")
+    u, role = await repo.set_role(user.org_id, body.email, wanted.base, custom_role=wanted.key)
+    note(request, target=f"user_id={u.id}", email=u.email, role=role, custom_role=wanted.key)
     accepted = next(m.accepted for v, m in await repo.list(user.org_id) if v.id == u.id)
-    return _out(u, role, accepted)
+    return _out(u, role, accepted, custom_role=wanted.key)
 
 
 @router.delete("/members/{user_id}", status_code=204, dependencies=[Depends(members_here)])
 async def remove_member(
-    user_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    user_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> Response:
     refuse_token(user, "remove members")
+    await _within(request, session, user, user_id, "remove a member with")
     await MemberRepo(session).remove(user.org_id, user_id)
     return Response(status_code=204)
 
@@ -116,6 +154,7 @@ async def sign_out_member(
     also removed or blocked at the identity provider. Their API tokens are not affected (Settings > API tokens)."""
     if await session.get(Membership, (user.org_id, user_id)) is None:
         raise NotFound(f"member '{user_id}' not found")
+    await _within(request, session, user, user_id, "sign out a member with")
     ended = await sessions.end_everywhere(session, user_id, "admin")
     note(request, sessions=ended)
     return MemberSignedOut(sessions=ended)
@@ -744,7 +783,9 @@ class OrgSettings(BaseModel):
     sso_groups: GroupMapping | None = Field(
         None, description="OIDC groups claim -> roles, applied at sign-in; null: roles are set by hand"
     )
-    security: OrgSecurity | None = Field(None, description="the IP allow-list and required multi-factor sign-in")
+    security: OrgSecurity | None = Field(
+        None, description="the IP allow-list, required multi-factor sign-in, private projects, separation of duties"
+    )
 
 
 DEFAULT_ENVIRONMENTS = ["dev", "staging", "prod"]
@@ -768,6 +809,10 @@ class OrgSecurity(BaseModel):
         None, description="each project is seen only by organisation admins and its own members (people and SCIM "
         "groups added in its settings); false: every member sees every project",
     )  # fmt: skip
+    separate_publish: bool | None = Field(
+        None, description="separation of duties: whoever may build in a project may not publish there; a publisher "
+        "or an admin releases what builders made",
+    )  # fmt: skip
 
 
 class OrgSecurityOut(BaseModel):
@@ -778,6 +823,7 @@ class OrgSecurityOut(BaseModel):
     mfa_available: bool = Field(description="people sign in through an identity provider, so MFA can be required")
     your_sign_in_is_mfa: bool = Field(description="this request's sign-in counts as multi-factor on this server")
     private_projects: bool = Field(description="projects are seen only by organisation admins and their members")
+    separate_publish: bool = Field(False, description="whoever may build in a project may not publish there")
 
 
 class OrgLimitsOut(BaseModel):
@@ -828,6 +874,7 @@ async def _settings_out(session: AsyncSession, request: Request, user: CurrentUs
             mfa_available=server.auth_mode != "dev",
             your_sign_in_is_mfa=user.claims is not None and mfa.is_mfa(server, user.claims),
             private_projects=project_access.private(org.settings),
+            separate_publish=roles.separate_publish(org.settings),
         ),
     )  # fmt: skip
 
@@ -907,6 +954,12 @@ async def put_org_settings(
             refuse_token(user, "open every project to every member")
         rest = {k: v for k, v in (org.settings or {}).items() if k != project_access.KEY}
         org.settings = {**rest, project_access.KEY: True} if on else rest or None
+    if body.security is not None and "separate_publish" in body.security.model_fields_set:
+        on = bool(body.security.separate_publish)
+        if not on and roles.separate_publish(org.settings):
+            refuse_token(user, "let builders publish again")
+        rest = {k: v for k, v in (org.settings or {}).items() if k != roles.SEPARATE_PUBLISH}
+        org.settings = {**rest, roles.SEPARATE_PUBLISH: True} if on else rest or None
     if "sso_groups" in body.model_fields_set:
         if request.app.state.settings.auth_mode != "oidc":
             raise Conflict("groups map to roles only when people sign in with OpenID Connect (AUTH_MODE=oidc)")
