@@ -206,6 +206,8 @@ describe("an address that names an organisation (?matura_tenant=)", () => {
 describe("a sign-in server that is down", () => {
   it("says that the sign-in server does not answer, and keeps any other error", async () => {
     const cfg: AuthConfig = { mode: "oidc", issuer: "https://idp.test:6002/realms/a", client_id: "web" };
+    idp.stored = null;
+    sessionStorage.clear();
     try {
       idp.down = new TypeError("Failed to fetch");
       await expect(initAuth(cfg)).rejects.toThrow("The sign-in server (idp.test:6002) does not answer");
