@@ -529,6 +529,20 @@ def sec_local_connectors(settings: Settings, environ: Mapping[str, str]) -> Chec
     )  # fmt: skip
 
 
+def sec_connector_addresses(settings: Settings, environ: Mapping[str, str]) -> Check:
+    from agentcanvas.connectors import public_only
+
+    if not settings.connectors_enabled:
+        return Check("connector addresses", "skip", "business connectors are off (AGENTCANVAS_CONNECTORS_ENABLED)")
+    if public_only(settings):
+        return Check("connector addresses", "ok", "business connectors reach public addresses only")
+    return Check(
+        "connector addresses", "warn",
+        "an organisation's admin can make a connector to an address on this server's private network: "
+        "AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE=false",
+    )  # fmt: skip
+
+
 def sec_spending_caps(settings: Settings, environ: Mapping[str, str]) -> Check:
     if settings.max_cost_usd_day or settings.max_cost_usd_month:
         return Check("spending caps", "ok", "every organisation has a server-wide spending cap")
@@ -543,7 +557,7 @@ SECURITY_CHECKS = (
     sec_environment, sec_identity, sec_multi_factor, sec_sessions, sec_master_key, sec_checkpoints, sec_run_content,
     sec_workspace_code, sec_sandbox_network, sec_row_level_security, sec_audit_forwarding, sec_audit_checkpoints,
     sec_audit_reads, sec_audit_retention, sec_four_eyes, sec_token_lifetime, sec_rotation_reminders, sec_https,
-    sec_network_lists, sec_local_connectors, sec_spending_caps,
+    sec_network_lists, sec_local_connectors, sec_connector_addresses, sec_spending_caps,
 )  # fmt: skip
 
 

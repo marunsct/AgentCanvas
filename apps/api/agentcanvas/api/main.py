@@ -286,13 +286,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             content_refresh = asyncio.create_task(run_content.refresher(content_stop), name="run_content:refresh")
             hosted = settings.edition == "hosted"
             app.state.oauth = oauth.Connections(
-                app.state.keyring, settings.public_url or next(iter(settings.cors_origins), ""), public_only=hosted
+                app.state.keyring,
+                settings.public_url or next(iter(settings.cors_origins), ""),
+                public_only=hosted,
+                connectors_public_only=connectors.public_only(settings),
             )  # sign-ins to app connectors (G-7); with no address for the web app, a sign-in says so when it starts
-            app.state.oauth_tokens = oauth.ConnectionTokens(db, app.state.keyring, public_only=hosted)
+            app.state.oauth_tokens = oauth.ConnectionTokens(
+                db, app.state.keyring, public_only=hosted, connectors_public_only=connectors.public_only(settings)
+            )
             oauth.install(app.state.oauth_tokens)
             connectors.install(
                 connectors.Runtime(
-                    db, app.state.keyring, app.state.oauth_tokens, public_only=hosted,
+                    db, app.state.keyring, app.state.oauth_tokens, public_only=connectors.public_only(settings),
                     timeout=settings.connector_http_timeout_s, enabled=settings.connectors_enabled,
                 )
             )  # fmt: skip

@@ -280,6 +280,11 @@ class Settings(BaseSettings):
     # connector call on this server; each organisation's admin still switches on each connector it uses
     connectors_enabled: bool = True
     connector_http_timeout_s: float = Field(default=20, gt=0, le=300)  # one request to a connector's provider
+    # false: business connectors reach public addresses only: every request of one, its sign-in's token calls, and the
+    # OpenAPI document an organisation makes its own connector from. Set it on a server with several organisations: an
+    # organisation's admin chooses the address of its own connectors. Link-local and cloud metadata addresses never;
+    # the hosted edition is always public only
+    connector_allow_private: bool = True
     # app triggers (a new e-mail, row, issue or deal in a connected app): how often each is polled, in seconds (at least
     # 30: one replica polls it each round); 0 = app triggers are not polled
     app_trigger_interval_s: float = Field(default=60, ge=0)

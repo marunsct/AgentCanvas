@@ -428,8 +428,8 @@ class FromOpenAPIOut(BaseModel):
 
 
 async def _fetch_document(request: Request, url: str) -> str:
-    """The document at `url`, through the connectors' pinned client (public addresses only on the hosted edition;
-    never a cloud metadata address), without following redirects, up to the size limit."""
+    """The document at `url`, through the connectors' pinned client (public addresses only on the hosted edition or
+    where the operator says so; never a cloud metadata address), without following redirects, up to the size limit."""
     from urllib.parse import urlsplit
 
     from agentcanvas.connectors import executor
@@ -438,10 +438,10 @@ async def _fetch_document(request: Request, url: str) -> str:
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
         raise InvalidInput("the document's address must be an https address")
     settings = request.app.state.settings
-    hosted = settings.edition == "hosted"
+    public_only = connectors.public_only(settings)
     body = bytearray()
     try:
-        async with executor.client_factory(hosted, settings.connector_http_timeout_s) as client:
+        async with executor.client_factory(public_only, settings.connector_http_timeout_s) as client:
             async with client.stream("GET", url, headers={"Accept": "application/json, application/yaml, */*"}) as r:
                 if r.status_code != 200:
                     raise InvalidInput(f"{parts.hostname} answered {r.status_code} for the document")
