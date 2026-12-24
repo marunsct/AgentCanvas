@@ -67,9 +67,10 @@ class FlowActions(acts.LocalActions):
             if not self.swept:  # the lock: copies of the service that start together make the table once
                 await self._sql(
                     "SELECT pg_advisory_xact_lock(7203141); CREATE TABLE IF NOT EXISTS agentcanvas_actions "
-                    "(key text PRIMARY KEY, claimed_at timestamptz NOT NULL DEFAULT now()); "
-                    f"DELETE FROM agentcanvas_actions WHERE claimed_at < now() - interval '{KEEP_DAYS} days'"
+                    "(key text PRIMARY KEY, claimed_at timestamptz NOT NULL DEFAULT now())"
                 )
+                old = "DELETE FROM agentcanvas_actions WHERE claimed_at < now() - make_interval(days => %s)"
+                await self._sql(old, KEEP_DAYS)
                 self.swept = True
             sql = "INSERT INTO agentcanvas_actions (key) VALUES (%s) ON CONFLICT DO NOTHING RETURNING key"
             return bool(await self._sql(sql, key))

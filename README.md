@@ -52,7 +52,7 @@ tested against stand-ins for those services, not against live accounts. Try the 
 [tell us](https://github.com/marunsct/AgentCanvas/issues) what you find. How it sets beside n8n, Dify, Copilot Studio
 and LangSmith: [How AgentCanvas compares](docs/user-guide/compare.md).
 
-Not sure where to start? Describe what you want and the **AI Copilot** builds the workflow, or pick one of 39
+Not sure where to start? Describe what you want and the **AI Copilot** builds the workflow, or pick one of 41
 [templates](docs/user-guide/templates.md).
 
 ## Quick start with Docker

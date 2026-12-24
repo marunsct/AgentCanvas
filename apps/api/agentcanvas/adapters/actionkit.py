@@ -9,6 +9,7 @@ checks. A LangGraph export has the whole module anyway.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import re
 from pathlib import Path
@@ -43,10 +44,8 @@ def acting(wf: Workflow) -> list[Node]:
     out = [n for n in wf.nodes if acts.is_action(n.type) and not n.disabled]
     for n in wf.nodes:
         if n.type == "core.subgraph":
-            try:
+            with contextlib.suppress(Exception):  # an invalid subgraph cannot be exported anyway
                 out += acting(wf.subworkflow(n))
-            except Exception:  # noqa: BLE001 - an invalid subgraph cannot be exported anyway
-                continue
     return out
 
 
