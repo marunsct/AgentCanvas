@@ -420,7 +420,8 @@ jobs:
           curl -sf -X POST "$AGENTCANVAS_URL/v1/projects/prj_default/workflows" -H 'Content-Type: application/json' \
             -d '{"name": "Support triage", "template": "ticket_triage"}' > /dev/null
           token=$(curl -sf -X POST "$AGENTCANVAS_URL/v1/me/tokens" -H 'Content-Type: application/json' -d '{"name": "ci"}' | jq -r .token)
-          echo "::add-mask::$token"
+          # a token of the throwaway API started above; masked all the same
+          echo "::add-mask::$token"  # nosemgrep: unsafe-add-mask-workflow-command
           echo "AGENTCANVAS_TOKEN=$token" >> "$GITHUB_ENV"
       - uses: ./.github/actions/agentcanvas  # installs the command line from this checkout
         with: { command: pull project, token: "${{ env.AGENTCANVAS_TOKEN }}" }

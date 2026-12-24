@@ -1351,7 +1351,7 @@ class KnowledgeService:
     # ------------------------------------------------------------------- samples ----
     async def sample(self, project_id: str, name: str = "handbook", user_id: str | None = None) -> KnowledgeBase:
         """The sample knowledge base: 22 policy pages of a made-up company, with a retrieval eval set."""
-        folder = SAMPLES / name
+        folder = SAMPLES / "handbook"  # the only one: never a path made from `name`
         if name != "handbook" or not folder.is_dir():
             raise InvalidInput(f"no sample knowledge base named '{name}'; try 'handbook'")
         kb = await self.create(

@@ -15,8 +15,20 @@ mock_provider "azurerm" {
       location = "westeurope"
     }
   }
+  # resource ids as Azure writes them: the provider parses them when one resource names another
+  mock_resource "azurerm_postgresql_flexible_server" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000004/resourceGroups/acme-prod/providers/Microsoft.DBforPostgreSQL/flexibleServers/test-agentcanvas-a1b2c3"
+    }
+  }
+  mock_resource "azurerm_key_vault" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000004/resourceGroups/acme-prod/providers/Microsoft.KeyVault/vaults/test-ac-a1b2c3"
+    }
+  }
   mock_resource "azurerm_user_assigned_identity" {
     defaults = {
+      id           = "/subscriptions/00000000-0000-0000-0000-000000000004/resourceGroups/acme-prod/providers/Microsoft.ManagedIdentity/userAssignedIdentities/test-agentcanvas-api"
       client_id    = "00000000-0000-0000-0000-000000000005"
       principal_id = "00000000-0000-0000-0000-000000000006"
     }

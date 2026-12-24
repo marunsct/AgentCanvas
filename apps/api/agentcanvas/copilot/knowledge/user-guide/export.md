@@ -48,7 +48,7 @@ How the service differs by framework:
 
 A flow of another framework starts afresh on each run: a thread is one run and its pauses, and a new run on a thread
 that waits for an answer is refused until `/resume` answers it. Its `DEMO_MODE` scripts one reply per model block
-(a value the step's schema accepts when the step has a typed answer), and `make doctor ARGS=--live` calls each model
+(a value the step's schema accepts when the step has a typed answer; a pass when a CrewAI task's guardrail asks), and `make doctor ARGS=--live` calls each model
 block's OpenAI-compatible address. A Mastra export keeps its doctor, smoke and settings in `kit/`.
 
 ## Take one AI agent to Claude Managed Agents

@@ -55,7 +55,7 @@ async def across_replicas(root: Path, db: Any = None) -> AsyncIterator[None]:
         from sqlalchemy import text
 
         async with db.engine.begin() as c:  # released when the transaction ends, however it ends
-            await c.execute(text(f"SET LOCAL lock_timeout = '{int(WAIT_S * 1000)}ms'"))
+            await c.execute(text("SELECT set_config('lock_timeout', :wait, true)"), {"wait": f"{int(WAIT_S * 1000)}ms"})
             try:
                 await c.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": advisory_key(root)})
             except Exception as exc:  # the wait timed out (another replica holds it), or the database failed

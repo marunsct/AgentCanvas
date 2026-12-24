@@ -1,7 +1,25 @@
 # terraform test with mocked providers: nothing reaches AWS or a cluster, no credentials are needed
 # (scripts/terraform-check.sh, ci.yml `terraform`).
 
-mock_provider "aws" {}
+# ARNs as AWS writes them: the provider checks their form when one resource names another
+mock_provider "aws" {
+  mock_resource "aws_kms_key" {
+    defaults = {
+      arn    = "arn:aws:kms:eu-west-1:123456789012:key/00000000-0000-0000-0000-000000000001"
+      key_id = "00000000-0000-0000-0000-000000000001"
+    }
+  }
+  mock_resource "aws_s3_bucket" {
+    defaults = {
+      arn = "arn:aws:s3:::test-agentcanvas-mock"
+    }
+  }
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::123456789012:role/test-agentcanvas-api"
+    }
+  }
+}
 mock_provider "kubernetes" {}
 mock_provider "helm" {}
 mock_provider "random" {}
@@ -73,7 +91,7 @@ run "the_bucket_is_private_versioned_and_tls_only" {
 }
 
 run "only_the_release_service_account_takes_the_role" {
-  command = plan
+  command = apply # the policy names the bucket and the keys, whose ARNs a plan does not know yet
 
   assert {
     condition = jsondecode(aws_iam_role.api.assume_role_policy).Statement[0].Condition.StringEquals == {

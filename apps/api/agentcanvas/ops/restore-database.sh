@@ -5,7 +5,8 @@
 #
 #   PGOPTIONS='-c agentcanvas.all_tenants=on' [WAIT_S=180] restore-database.sh <file.dump> <connection string>
 #
-# Run it as the database's owner. Needs psql and pg_restore, at least as new as the pg_dump that made the file.
+# Run it as the database's owner. Needs psql and pg_restore, at least as new as the pg_dump that made the file; they may
+# be newer than the server.
 # WAIT_S: wait this long for the other sessions (the API's and the workers') to end, and give up when one is left;
 # not set: do not look.
 set -eu
@@ -37,6 +38,13 @@ grep -v ' EXTENSION ' "$toc.all" > "$toc"
 extension=""
 if grep -q ' EXTENSION - vector ' "$toc.all"; then extension='CREATE EXTENSION IF NOT EXISTS vector;'; fi
 rm -f "$toc.all"
+
+# A pg_restore from Postgres 17 on begins its script with a setting that an older server refuses, and with it the whole
+# restore. Only the script's first lines are looked at (up to client_encoding), never the data.
+known=""
+if [ "$(psql -X "$url" -tAc 'SHOW server_version_num')" -lt 170000 ]; then
+  known='1,/^SET client_encoding/{/^SET transaction_timeout = 0;$/d;}'
+fi
 
 # The schema is emptied first. pg_restore --clean drops only what the backup holds, so a table that a later release's
 # migration added would stay: it refers to a table to be dropped (the restore fails), or the migration meets it again
@@ -80,7 +88,7 @@ SQL
     printf '%s\n' "$extension"
     pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --use-list="$toc" -f - "$dump" \
       && printf '\\echo the whole backup is restored\n'
-  } | psql -X -v ON_ERROR_STOP=1 -tA --dbname="$url" | tail -n 1
+  } | sed "$known" | psql -X -v ON_ERROR_STOP=1 -tA --dbname="$url" | tail -n 1
 ) || true
 if [ "$done_" != "the whole backup is restored" ]; then
   echo "the restore failed: the database is as it was" >&2

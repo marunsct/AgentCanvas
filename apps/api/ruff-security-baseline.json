@@ -275,11 +275,6 @@
   "line": "name = \"_acws_\" + hashlib.sha1(str(root).encode()).hexdigest()[:10]"
  },
  {
-  "rule": "S506",
-  "file": "agentcanvas/connectors/openapi.py",
-  "line": "doc = json.loads(text) if text.lstrip().startswith(\"{\") else yaml.load(text, Loader=_NoAliases)"
- },
- {
   "rule": "S603",
   "file": "agentcanvas/adapters/crewai/__init__.py",
   "line": "self.proc = subprocess.Popen("

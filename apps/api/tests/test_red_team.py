@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 import pytest
@@ -517,3 +518,13 @@ async def test_a_scheduled_red_team_alerts_on_the_deployment_until_a_run_holds(a
     assert (await api_client.get(url)).json()[0]["last"]["ok"] is True
     assert (await api_client.delete(f"{url}/{sid}")).status_code == 204
     assert (await api_client.get(url)).json() == []
+
+
+def test_an_answers_text_is_split_at_template_tags_in_one_pass():
+    started = time.perf_counter()
+    red_team._shingles("{{" * 100_000 + "{%" * 100_000 + "{#" * 100_000)
+    assert time.perf_counter() - started < 2
+    split = red_team._outside_tags
+    assert split("a {{ x }} b {% if y %} c {# note\n #} d") == ["a ", " b ", " c ", " d"]
+    assert split("a {{ never closed {% z %} b") == ["a {{ never closed ", " b"]
+    assert split("{{% raw %} b }") == ["{", " b }"] and split("{#}") == ["{#}"]

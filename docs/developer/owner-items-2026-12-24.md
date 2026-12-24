@@ -30,6 +30,23 @@ current.
 
 - [ ] Check that the package names on PyPI and npm are free before publishing (not checked here).
 
+- [ ] Merge PR 160 with a merge commit: a squash or rebase brings ten false secret-scan findings back.
+- [ ] Dismiss these CodeQL alerts of PR 160 (Security > Code scanning), each checked in the code:
+
+| Alert | Why it is safe |
+|---|---|
+| `services/knowledge.py` full request forgery | only public addresses, connected to by the checked IP, and each redirect is checked again |
+| `api/v1/setup.py` and `api/v1/connectors.py`, request forgery | asking a chosen server is the feature; the address is checked when connecting, no redirects |
+| `storage/blob.py` partial request forgery | the operator sets host and bucket; the project id is only an encoded query value |
+| `security/token_hash.py` weak hash | the values are the server's own 24-byte random ones |
+| `services/teams.py` weak hash | a cache key in memory, never stored |
+| `protocols.py` weak hash | the ETag of a public document |
+| `sandbox/deps.py` file mode (2) | takes the right to write away; other users read public packages only |
+| `sandbox/service.py` (2) and `api/v1/runs.py`, error shown | the caller's own code or condition, with secrets hidden |
+| `ui/Markdown.tsx` DOM text as HTML | only http(s), mailto, `#` and same-site links |
+| `canvas/layout.worker.ts` origin | a dedicated worker: only its own page can post to it |
+| `adapters/langchain/codegen.py` and the build guide's (1 and 3), templates | they write Python or are tutorial code, not HTML |
+
 ## Editions, licence and sales
 
 - [ ] Decide the editions. Until then the page says "not offered yet", "not published yet" and "ask through a GitHub

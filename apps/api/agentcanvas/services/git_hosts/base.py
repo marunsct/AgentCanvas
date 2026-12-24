@@ -160,7 +160,9 @@ def normalise_host(provider: str, host: str, *, public_only: bool) -> str:
 
 
 def blob_sha(data: bytes) -> str:
-    """The Git object id of a file holding `data` (what GitLab and Azure DevOps list for each file)."""
+    """The Git object id of a file holding `data` (what GitLab and Azure DevOps list for each file).
+    Git defines it as SHA-1: it names a file to compare, and protects nothing."""
+    # nosemgrep: insecure-hash-algorithm-sha1
     return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
 
 

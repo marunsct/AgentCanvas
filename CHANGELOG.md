@@ -560,6 +560,13 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - The support-inbox wizard no longer insists on an order number, and a workflow's internal flags are no longer inputs in
   wizard workflows.
 - A version that no environment had released could be promoted by its id where direct publishing is off.
+- An exported CrewAI crew with a guardrail runs in `DEMO_MODE`, and an export's example input is the workflow's own sample
+  input, with a valid address for e-mail steps. Export again to get both.
+- A backup restores when the Postgres client is newer than the server. The framework badge counts a block once.
+- Security updates: pypdf 7.4.2, wcmatch 13.0.2, bracex 3.4.
+- Text made to be slow no longer stalls the server: the checks for personal data and prompt injection (one held it for
+  14 seconds on 20,000 characters), red-team scoring, and a `requirements.txt` line in an export.
+- The personal-data check finds e-mail addresses that directly follow non-Latin letters.
 - A deployment's `runs/stream` no longer streams text written before a safety block checked it.
 - A hand-over restart keeps an answer that covered several pauses at once; a stream's follower waits for a run a
   hand-over is still saving instead of ending in between.

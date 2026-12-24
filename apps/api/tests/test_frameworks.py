@@ -183,6 +183,18 @@ def test_portability_rules(monkeypatch):
     assert "n_ai" in [b["id"] for b in fits[1]["emulated"]]
 
 
+def test_a_block_two_rules_stop_is_counted_once(monkeypatch):
+    """Echo runs no agents, and none designed for another framework: the editor's badge said two blocks for one."""
+    monkeypatch.setenv("AGENTCANVAS_ADAPTERS", "langchain,echo")
+    wf = Workflow.model_validate({
+        "id": "wf_p", "name": "p", "state": {"channels": [{"name": "messages", "reducer": "add_messages"}]},
+        "nodes": [{"id": "n_a", "type": "core.agent", "name": "assistant", "engine": "openai_agents", "config": {}}],
+        "edges": [],
+    })  # fmt: skip
+    echo = next(p for p in portability(wf) if p["adapter"] == "echo")
+    assert [b["id"] for b in echo["blockers"]] == ["n_a"]
+
+
 def test_the_portability_claim_is_what_switching_framework_gives_for_every_template():
     """A1: it counted block types only, so `mixed_team` (agents designed for the OpenAI Agents SDK and CrewAI) was
     claimed to run on every framework and failed with P001 on every switch but LangGraph."""

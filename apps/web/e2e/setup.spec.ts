@@ -25,6 +25,8 @@ test("first-run setup picks any provider's model and templates use it", async ({
   await expect(page.getByTestId("default-model")).toContainText("ollama:qwen3");
   await fromTemplate(page, "chat_assistant");
   await page.getByTestId("node-chat_model").click();
-  await expect(page.locator("input[id$='_model']")).toHaveValue("ollama:qwen3");
+  // the template's model block follows the project's model
+  await expect(page.getByRole("combobox", { name: "model", exact: true }).locator("option:checked")).toHaveText("The project's model (ollama:qwen3)");
+  await expect(page.getByTestId("model-follows")).toBeVisible();
   await expect(page.getByTestId("model-provider-hint")).toContainText("Ollama");
 });

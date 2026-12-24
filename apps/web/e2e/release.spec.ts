@@ -39,7 +39,7 @@ test("saved test case turns red after an edit; the diff shows the edited step", 
   await page.getByRole("tab", { name: "Test cases" }).click();
   await page.getByRole("button", { name: "▶ Run tests" }).click();
   await expect(page.getByTestId("test-summary")).toHaveText("0 passed · 1 failed");
-  await expect(page.getByTestId("case-greets Ada")).toContainText("channel 'out'");
+  await expect(page.getByTestId("case-greets Ada")).toContainText("data field 'out': expected 'Hi Ada', got 'Bye Ada'");
 
   await page.getByRole("tab", { name: "Versions" }).click();
   await page.getByTestId("version-1.0.0").getByRole("button", { name: "Compare" }).click();
@@ -102,6 +102,10 @@ test("add a webhook and a cron trigger", async ({ page }) => {
   const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name: `Triggers ${Date.now()}` } })).json();
   await page.goto(`/workflows/${wf.id}`);
   await openPublish(page, "Triggers & schedules");
+  await page.getByRole("button", { name: "+ Webhook" }).click();
+  // by default the address itself is the secret; code of your own signs its calls with a secret instead
+  await expect(page.getByTestId("webhook-secret")).toContainText(/Secret address .*\/api\/v1\/hooks\/trg_\w+\/hk_/);
+  await page.getByLabel("how the sender proves it is them").selectOption("agentcanvas");
   await page.getByRole("button", { name: "+ Webhook" }).click();
   await expect(page.getByTestId("webhook-secret")).toContainText("whsec_");
   await page.getByLabel("cron schedule").fill("*/5 * * * *");

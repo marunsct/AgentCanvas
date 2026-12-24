@@ -429,3 +429,30 @@ def test_the_smoke_input_uses_what_a_channel_says_about_its_values():
         "limit": 5,
         "note": "An example a free note",
     }
+
+
+def test_the_smoke_input_takes_the_sample_input_and_gives_an_email_step_an_address():
+    """An e-mail step refuses "An example customer": the service's own tests and `make smoke` failed on every
+    workflow that sends to a field of its input."""
+    from agentcanvas.adapters import deploykit
+    from agentcanvas.ir.models import Workflow
+
+    data = {
+        "id": "wf_x", "name": "X",
+        "state": {"channels": [
+            {"name": "customer", "io": "in", "description": "Who to answer"},
+            {"name": "subject", "io": "in", "description": "subject"},
+            {"name": "sent", "io": "out"},
+        ]},
+        "nodes": [{"id": "n_send", "type": "action.email", "name": "send",
+                   "config": {"to": "{{ state.customer }}", "subject": "Re: {{ state.subject }}", "body": "Hi"}}],
+        "edges": [],
+    }  # fmt: skip
+    example = deploykit._example(Workflow.model_validate(data), [])
+    assert example == {"customer": deploykit.EXAMPLE_ADDRESS, "subject": "An example subject"}
+    sample = {"customer": "ana@example.com", "sent": "not an input"}
+    for metadata in ({"sample_input": sample}, {"gallery": {"sample_input": sample}}):  # a workflow's, a template's
+        wf = Workflow.model_validate({**data, "metadata": metadata})
+        assert deploykit._example(wf, []) == {"customer": "ana@example.com", "subject": "An example subject"}
+        saved = [{"input": {"customer": "case@example.com"}}]
+        assert deploykit._example(wf, saved) == saved[0]["input"]  # a saved test case still comes first

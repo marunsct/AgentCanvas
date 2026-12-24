@@ -14,7 +14,7 @@ test("a Langflow export opens and runs on the canvas", async ({ page }) => {
   await expect(page.getByTestId("node-open_ai")).toBeVisible();
   await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("chat message").fill("What can I build?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("node-open_ai")).toHaveClass(/status-ok/, { timeout: 30_000 });
 });
 
@@ -35,7 +35,7 @@ test("the playground chats with a model and becomes a workflow", async ({ page }
   await page.locator("#pg-model").selectOption({ index: 1 });
   await page.getByLabel("Instructions").fill("Answer in one sentence.");
   await page.getByLabel("Your message").fill("Hello there");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("pg-log").locator(".bubble.ai")).toHaveCount(1);
   await page.getByLabel("Workflow name").fill(`Playground ${Date.now()}`);
   await page.getByTestId("pg-make").click();

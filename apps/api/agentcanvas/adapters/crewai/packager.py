@@ -199,14 +199,19 @@ class NoArgs(BaseModel):
 
 class ScriptedLLM(BaseLLM):
     """Scripted replies, as the canvas's mock mode gives them: the n-th answer of a conversation is reply n (the last
-    one repeats). A reply is text, or {{"content": ...}}."""
+    one repeats). A reply is text, or {{"content": ...}}; with a "guardrail" beside the content (DEMO_MODE), that is the
+    answer when a task's guardrail asks this model for its verdict."""
 
     replies: list[Any] = []
 
     def call(self, messages: Any, *args: Any, **kwargs: Any) -> str:
         turns = 0 if isinstance(messages, str) else sum(1 for m in messages if m.get("role") == "assistant")
         reply = (self.replies or [""])[min(turns, len(self.replies or [""]) - 1)]
-        return str(reply.get("content", "")) if isinstance(reply, dict) else str(reply)
+        if not isinstance(reply, dict):
+            return str(reply)
+        if "guardrail" in reply and getattr(kwargs.get("response_model"), "__name__", "") == "LLMGuardrailResult":
+            return str(reply["guardrail"])
+        return str(reply.get("content", ""))
 
     async def acall(self, messages: Any, *args: Any, **kwargs: Any) -> str:
         return self.call(messages, *args, **kwargs)

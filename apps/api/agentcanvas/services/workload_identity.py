@@ -186,7 +186,8 @@ async def verify(token: str, rules: list[dict[str, Any]], *, public_only: bool) 
     """The rule that trusts `token`, and its verified claims (401, always with the same answer, when none does)."""
     try:
         header = jwt.get_unverified_header(token)
-        issuer = jwt.decode(token, options={"verify_signature": False}).get("iss")
+        # read only to find whose keys to check with; the claims used are the verified ones of `jwt.decode` below
+        issuer = jwt.decode(token, options={"verify_signature": False}).get("iss")  # nosemgrep: unverified-jwt-decode
     except jwt.PyJWTError:
         raise Unauthorized(REFUSED) from None
     candidates = [r for r in rules if isinstance(issuer, str) and r.get("issuer") == issuer]

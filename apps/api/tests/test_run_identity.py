@@ -35,5 +35,7 @@ async def test_the_runner_tells_connectors_who_the_run_acts_for(app, api_client,
     )
     assert r.status_code == 200, r.text
     assert seen[-1] and seen[-1].run_id != first.run_id
-    nobody = RunIdentity("org_default", None, service_ok=True, project_id="prj_default", environment="prod")
+    nobody = RunIdentity(
+        "org_default", None, service_ok=True, unattended=True, project_id="prj_default", environment="prod"
+    )
     assert replace(seen[-1], run_id=None) == nobody and len(seen) == 2

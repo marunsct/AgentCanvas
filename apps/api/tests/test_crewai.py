@@ -452,3 +452,40 @@ def test_export_is_a_crewai_project(tmp_path):
     last = json.loads(second.stdout.splitlines()[-1])
     assert last["outcome"] == "success" and last["output"]["ok"] is True, second.stdout + second.stderr
     assert not (tmp_path / "runs" / "t9.json").exists()
+
+
+def test_demo_mode_answers_a_tasks_guardrail(tmp_path):
+    """The kit's DEMO_MODE replies run the editorial crew to its approval: the guardrail's check asks the task's own
+    model for a verdict, which one canned text could never give (the exported service failed every demo run)."""
+    import io
+    import subprocess
+    import zipfile
+
+    from agentcanvas.adapters.deploykit import DEMO_REPLY
+
+    wf = Workflow.model_validate(json.loads((TEMPLATES / "editorial_crew.ir.json").read_text()))
+    _, data = create_adapter("crewai").package(wf, target="local", version="1.0.0")
+    zipfile.ZipFile(io.BytesIO(data)).extractall(tmp_path)
+    (project,) = tmp_path.iterdir()
+    mocks = json.loads(next(project.glob("src/*/kit.json")).read_text())["demo_mocks"]
+    (reply,) = mocks["model"]
+    assert reply["content"] == DEMO_REPLY and json.loads(reply["guardrail"]) == {"valid": True, "feedback": None}
+    python = crewai_adapter.crewai_python()
+    if python is None:
+        return
+
+    def run(mocks: dict[str, Any]) -> dict[str, Any]:
+        script = json.dumps({"input": {"topic": "Heat pumps", "audience": "homeowners"}, "mocks": mocks})
+        code = "import sys; sys.path.insert(0, 'src'); from editorial_crew.__main__ import main; main(sys.argv[1])"
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "RUNS_DIR": str(tmp_path / "runs")}
+        done = subprocess.run([python, "-c", code, script], cwd=project, env=env, capture_output=True, text=True,
+                              timeout=120, check=False)  # fmt: skip
+        assert done.stdout, done.stderr
+        return json.loads(done.stdout.splitlines()[-1])
+
+    last = run(mocks)
+    assert last.get("outcome") == "interrupt" and last["interrupts"][0]["kind"] == "approval", last
+    assert last["output"]["draft"] == last["output"]["article"] == DEMO_REPLY
+    refused = {"content": DEMO_REPLY, "guardrail": json.dumps({"valid": False, "feedback": "no headline"})}
+    last = run({"model": [refused]})  # the check itself still runs, and still stops the step
+    assert last["type"] == "RUN_ERROR" and "no headline" in last["message"], last

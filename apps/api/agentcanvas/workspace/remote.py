@@ -121,7 +121,12 @@ class WorkspaceSync:
         self._seen: dict[str, tuple[float, str | None]] = {}  # project -> (when read, published commit)
 
     def root(self, project_id: str) -> Path:
-        return (self.dir / project_id).resolve()
+        """The project's folder, directly inside the workspaces folder (ValueError for an id that leads elsewhere)."""
+        base = os.path.abspath(self.dir)
+        path = os.path.normpath(os.path.join(base, project_id))
+        if not path.startswith(os.path.join(base, "")) or os.path.basename(path) != project_id:
+            raise ValueError(f"invalid project id {project_id[:80]!r}")
+        return Path(path).resolve()
 
     async def published(self, project_id: str) -> str | None:
         from agentcanvas.db.models import Project
