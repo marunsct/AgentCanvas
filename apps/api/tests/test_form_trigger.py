@@ -13,10 +13,14 @@ from sqlalchemy import select
 from test_publish import make_greeter
 from test_ratelimit import limits  # noqa: F401 - fixture
 from test_roles import as_role  # noqa: F401 - fixture
+from test_runs_v1 import linear, make
 
 from agentcanvas.db.models import StoredFile, Trigger
+from agentcanvas.ir.models import Workflow
 from agentcanvas.log import redact_path
 from agentcanvas.security.token_hash import hash_token
+from agentcanvas.services.apps import form_input
+from agentcanvas.services.batch_runs import Sheet, inputs
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(32))
 
@@ -152,3 +156,30 @@ def test_a_forms_link_never_reaches_the_logs():
     assert redact_path("GET /f/fm_secret HTTP/1.1") == "GET /f/*** HTTP/1.1"
     assert redact_path("POST /v1/forms/fm_secret HTTP/1.1") == "POST /v1/forms/*** HTTP/1.1"
     assert redact_path("GET /f/other") == "GET /f/other"  # only a form's token
+
+
+def _asks(*extra: dict) -> dict:
+    """A workflow whose text reads fields a person may leave empty."""
+    text = "{{ state.who }} asks, cost: {{ state.cost }}, tags: {{ state.tags }}"
+    ir = linear({"id": "n_s", "type": "core.set", "name": "s", "config": {"values": {"out": text}}})
+    fields = [{"name": "who"}, {"name": "cost", "io": "in"}, {"name": "tags", "type": {"type": "array"}}]
+    return ir | {"state": {"channels": [*fields, {"name": "out", "io": "out"}, *extra]}}
+
+
+async def test_a_field_left_empty_does_not_fail_the_run(app, api_client):
+    """The approvals wizard's form has an optional cost: without it the visitor was thanked and the run failed."""
+    wf = await make(api_client, _asks({"name": "size", "default": "small"}))
+    trig = await _form(api_client, wf, fields=["who", "cost", "tags", "size"])
+    sent = await api_client.post(f"/v1/forms/{trig['secret']}", json={"values": {"who": "Ada", "cost": ""}})
+    assert sent.status_code == 202
+    values = await _last_run(app, api_client, trig["id"])
+    assert values["out"] == "Ada asks, cost: , tags: []"
+    assert values.get("size") in (None, "small")  # a field with a default is left to it
+
+
+def test_a_form_apps_and_a_bulk_rows_empty_field_is_sent_as_empty():
+    wf = Workflow.model_validate({"id": "wf_x", **_asks({"name": "notes"})})
+    assert form_input(wf, {"who": "Ada"}) == {"who": "Ada", "cost": "", "tags": []}  # not notes: no block reads it
+    sheet = Sheet(columns=["who", "cost", "notes"], rows=[{"who": "Ada", "cost": "", "notes": ""}])
+    rows = inputs(wf, sheet, {"who": "who", "cost": "cost", "notes": "notes"})
+    assert rows == [{"who": "Ada", "cost": ""}]

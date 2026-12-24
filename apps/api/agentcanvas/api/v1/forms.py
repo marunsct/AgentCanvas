@@ -111,7 +111,9 @@ async def submit_form(
     if body.website.strip():  # a robot filled in what people never see: answered, not run
         log.info("form.honeypot", trigger=trig.id)
         return FormSent(message=cfg.success_message)
-    payload = forms.submission(forms.fields(wf, trig.config), body.values)
+    asked = forms.fields(wf, trig.config)
+    names = {f["name"] for f in asked}
+    payload = forms.left_empty([c for c in wf.state.channels if c.name in names], forms.submission(asked, body.values))
     try:
         h = await request.app.state.runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
     except RunsHeld as exc:  # an admin holds new runs: the visitor is told to come back (SEC-10)
