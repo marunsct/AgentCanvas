@@ -126,6 +126,14 @@ describe("outcome wizards (HELP-8)", () => {
     expect(await screen.findByTestId("editor")).toBeTruthy(); // the workflow, with the Go-live checklist open
   });
 
+  it("says a folder's link can be pasted while its app is not connected (P5)", async () => {
+    renderAt("/wizards/folder_digest");
+    expect((await screen.findByTestId("picker-paste")).textContent).toBe(
+      "Google Drive is not connected yet, so there is no list to choose from. Paste its link into the field for now, or type its ID: you can change it later.");
+    fireEvent.change(screen.getByLabelText(/Or type its folder ID/), { target: { value: "https://drive.google.com/drive/folders/F42?usp=x" } });
+    expect((screen.getByLabelText(/Or type its folder ID/) as HTMLInputElement).value).toBe("F42");
+  });
+
   it("adds a missing connection of the kind the question wants, in place", async () => {
     renderAt("/wizards/support_inbox");
     await screen.findByLabelText("Which mailbox?");
