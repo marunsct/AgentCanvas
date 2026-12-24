@@ -296,6 +296,8 @@ placing and releasing are in the audit log. While a hold is on:
 - erasing a held member or end user, or anyone in a held organisation, is refused (409, `legal-hold`); erasing
   someone else keeps what a hold covers and says how many conversations and files it kept (`held`);
 - deleting a held conversation, workflow or project (or one inside a held scope) is refused (409), and so is deleting
+  held long-term memories in the memory inspector (`DELETE /v1/memory/namespaces` and `/v1/memory/items`: a namespace,
+  or a prefix over one, that names a held member or end user, or any memory in a held organisation), and deleting
   the organisation while any hold is on. A hold can be placed during a deletion's grace period: the deletion then
   waits, the organisation staying suspended, until the last hold is released.
 
