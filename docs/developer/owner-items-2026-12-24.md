@@ -19,7 +19,7 @@ current.
   [Releases](../user-guide/releases.md)
 - [ ] Fill the support policy's **OWNER:** placeholders: minor-release cadence, the LTS line and its length, source
   escrow, commercial support contacts and hours. [Support policy](../user-guide/support-policy.md)
-- [ ] Confirm the API's versioning and deprecation commitments: new enum values count as additive; a `Sunset` date is
+- [x] Confirmed by the owner on 2026-12-24: the API's versioning and deprecation commitments: new enum values count as additive; a `Sunset` date is
   no earlier than the release after the one that deprecates; a deprecated item stops working only in a new major
   release. [API › Versioning and deprecation](../user-guide/api.md#versioning-and-deprecation)
 - [ ] Decide whether to publish the client libraries to PyPI and npm (they ship only inside the release for now; the

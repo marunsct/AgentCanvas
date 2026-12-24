@@ -369,6 +369,9 @@ files only, one copy; demo replies never come from test cases; flow-service pack
 is generated into `docs/user-guide/api-reference/` and committed (no third-party script, searchable, drift-checked,
 outside the Copilot's knowledge); each endpoint's sign-in comes from `permissions.required()`, and routes without a
 bearer token must be in `OWN_SIGN_IN`. Reverse: `adapters/deploykit.py`; `scripts/gen_api_reference.py`.
+The API's deprecation policy (`docs/user-guide/api.md`) was drafted here and **confirmed by the owner on 2026-12-24**: new
+enum values are additive, a `Sunset` date is no earlier than the release after the deprecating one, and a deprecated
+item stops working only in a new major release.
 
 ### HELP-1a, HELP-1b: actions send at most once; the webhook address is the secret
 A live action's send-once key is conversation, step and LangGraph task id; when its fate is unknown it is not retried
