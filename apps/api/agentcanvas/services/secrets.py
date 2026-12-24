@@ -271,6 +271,8 @@ class SecretCache:
         async with self.db.sessionmaker() as s:
             rows = (await s.execute(select(Project.id, Project.secrets_version))).all()
             versions: dict[str, int] = {project_id: version for project_id, version in rows}
+            for gone in [p for p in self.ref_due if p not in versions]:  # a deleted project's references
+                del self.ref_due[gone]
             stale = [p for p, v in versions.items() if self.versions.get(p) != v or self._due(p)]
             if not stale:
                 return
