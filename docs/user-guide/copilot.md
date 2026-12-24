@@ -34,6 +34,11 @@ a memory space.
   where it stopped. **New chat** keeps the current one there.
 - **■ Stop** ends an answer while it is being written: the Copilot stops on the server straight away, so it spends no
   more tokens; what was said so far is kept and marked "stopped".
+- You can type your next message while the Copilot answers. It is sent when you press Enter after the answer ends.
+- When a model call fails, the Copilot says what kind of failure it was (the key was refused, a rate limit, the
+  model's server cannot be reached) with a reference such as `(reference 3f9a1c2e)`. The provider's own message is
+  not shown, because it can hold parts of a key or a private server's address; your administrator finds it in the
+  server log under that reference (`model.call_failed`). The playground, code help and Ask about runs do the same.
 - On a longer build the Copilot keeps a short **Plan** (a to-do list, "2 of 5 done") under its answer, so you see
   where it is.
 - A proposal lists each change with a tick box: untick what you do not want (unticking a step unticks the wires to
@@ -130,9 +135,16 @@ in the code editor) is refused with a message saying which cap was reached.
 
 **Context size of a local model** is how many tokens your local server takes at once (llama.cpp's `-c`, LM Studio's
 context length). The Copilot fits what it sends into it: with a small one (32,000, the default for a model it does
-not know) it sends a shorter product guide and less of a long conversation, and looks up details with its tools. A
-local server can also be busy with other requests: the Copilot waits up to 20 minutes for an answer before it says
-so.
+not know) it sends a shorter product guide and less of a long conversation, and looks up details with its tools. An
+Ollama server is asked for that context size with each request (Ollama otherwise uses a few thousand tokens and
+silently drops the rest). A context of 16,000 tokens or less is too small for the Copilot's instructions and tools:
+the panel says so when it opens, and the Copilot does not call the model. A local server can also be busy with
+other requests: the Copilot waits up to 20 minutes for an answer before it says so (5 minutes for a cloud model,
+which is asked once more). Code help and Ask about runs keep to the same limits.
+
+**Blocks that follow the project's model** (Settings › Models) use that model in runs, checks and every export,
+including Agent Spec and a designed agent's code. When the Copilot gives such a block a model of its own, the block
+stops following the project's model, and the Copilot says so.
 
 ## What it knows
 
