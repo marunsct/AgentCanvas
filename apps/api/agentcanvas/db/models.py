@@ -2144,6 +2144,7 @@ class OrgPolicy(Base):
     # what it does when a run starts (services/policy_gate.py): off (the editor and publishing only), warn (the run
     # goes on and notes the breach) or block (the run is refused). Policies from before the gate warn
     runtime: Mapped[str] = mapped_column(Text, server_default=text("'block'"), default="block")
+    runtime_since: Mapped[datetime] = _now()  # when `runtime` was last changed (an upgrade's own change included)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = _now()
 
@@ -2519,12 +2520,14 @@ class AuthSession(Base):
 
 class SamlReplay(Base):
     """A SAML assertion that signed someone in (`auth_mode = saml`, security/saml.py), kept until its time limits have
-    passed so the same assertion cannot sign in twice. Only a hash of the provider and the assertion's id: no
+    passed so the same assertion cannot sign in twice; and, likewise, a workload's identity token that was traded for
+    a service account's (services/workload_identity.py). Only a hash of the issuer and the statement's id: no
     organisation data, so no tenant policy (like `rate_window`). The retention job deletes expired rows."""
 
     __tablename__ = "saml_replay"
     __table_args__ = (Index("saml_replay_expires_idx", "expires_at"),)
-    id: Mapped[str] = mapped_column(Text, primary_key=True)  # SHA-256 of the issuer and the assertion's ID
+    # SHA-256 of the issuer and the assertion's ID (a token's jti)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
 
 

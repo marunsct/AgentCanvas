@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { OrgSettingsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
+import { t } from "../i18n";
 import { toast } from "../ui/dialog";
 
 type Value = number | boolean | string | string[] | null;
@@ -32,6 +33,7 @@ export const ROWS: { key: string; label: string; env: string; unit?: string; kin
   { key: "mcp_registry", label: "MCP registry browser", env: "AGENTCANVAS_MCP_REGISTRY", kind: "level" },
   { key: "audit_reads", label: "Reads in the audit log", env: "AGENTCANVAS_AUDIT_READS", kind: "atleast" },
   { key: "draft_triggers", label: "Triggers that run a draft", env: "AGENTCANVAS_DRAFT_TRIGGERS", kind: "atleast" },
+  { key: "approval_links", get label() { return t("limits.approvalLinks"); }, env: "AGENTCANVAS_APPROVAL_LINKS", kind: "atleast" },
   // SEC-8: the organisation may switch it on, never off when the server has it on
   { key: "encrypt_run_content", label: "Encrypt run content", env: "AGENTCANVAS_ENCRYPT_RUN_CONTENT", kind: "on" },
   { key: "complete_high_risk_records", label: "High-risk releases need a complete record", env: "AGENTCANVAS_COMPLETE_HIGH_RISK_RECORDS", kind: "on" },
@@ -59,6 +61,12 @@ const LEVELS: Record<string, { value: string; label: string }[]> = {
     { value: "never", label: "none, those there are stop too" },
   ],
   // public pages, approval and result messages, and the app for people who chose none (HELP-12)
+  // from the loosest, likewise (AGENTCANVAS_APPROVAL_LINKS)
+  approval_links: [
+    { value: "decide", get label() { return t("limits.approvalLinks.decide"); } },
+    { value: "open", get label() { return t("limits.approvalLinks.open"); } },
+    { value: "off", get label() { return t("limits.approvalLinks.off"); } },
+  ],
   default_locale: [
     { value: "en", label: "English" },
     { value: "de", label: "Deutsch" },
@@ -105,7 +113,7 @@ export function OrgLimits() {
         The server's value (set by its operator) applies unless this organisation sets its own. An organisation can
         switch local MCP servers or approving your own runs off but not on, lower a rate limit, the longest API
         token lifetime, how long a sign-in lasts or the actions a run may make but not raise them, keep its audit log
-        longer but not shorter than the server does, record more reads in it but not fewer, be stricter about triggers that run a draft but not looser, send e-mail to some of the
+        longer but not shorter than the server does, record more reads in it but not fewer, be stricter about triggers that run a draft and approval links in messages but not looser, send e-mail to some of the
         server's domains only, narrow the MCP registry browser (to approved connectors, or off) but not widen it,
         encrypt its runs' content with its own data key or refuse high-risk releases with an incomplete record when the
         server does not already, and choose its language.

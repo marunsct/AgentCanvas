@@ -204,6 +204,11 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   Connectors is **Business connectors** and My connections is **My app sign-ins**; their addresses are unchanged.
 - Choosing a Google Sheet from a list needs a new permission: connect Google Sheets again to get it. Connections made
   before keep working with typed ids.
+- **The enterprise profile asks for more**: a second factor at sign-in, an audit destination outside the database, and
+  sessions that end (`SESSION_MAX_HOURS`, 1 to 168). A server already in the profile does not start until they are set: run
+  `python -m agentcanvas.doctor` first. Links in approval messages open the Inbox there instead of deciding.
+- A workload's identity token is traded for an access token once. GitLab and Bitbucket jobs with several commands need
+  this version of the command line, or `AGENTCANVAS_WORKLOAD_TOKENS_ONCE=false`.
 - Someone who only runs apps (the `user` role) and is named on a step, or is in a group named on it, can now decide it, on
   the new page **Waiting for me** and through links and buttons in messages. Viewers still cannot.
 - The morning report wizard asks for your data instead of `days` and `audience`; a call that still sends those is refused.
@@ -297,6 +302,13 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   it.
 - Changing a mail connection's server, or adding a host to a web API key, needs the password or key entered again: a
   stored one never follows its connection to another server.
+- `AGENTCANVAS_APPROVAL_LINKS` (`decide`, `open` or `off`): links in approval messages can open the Inbox, where the person
+  signs in, or be left out. An organisation can be stricter than the server; links already sent follow.
+- The limit on trading workload tokens counts the caller's network, and an account only after its token is verified.
+- A SAML session ends when the provider says so, and signed provider metadata can be required
+  (`AGENTCANVAS_SAML_IDP_METADATA_CERT`).
+- A policy that only warns shows since when and what blocking would refuse now, with one click to block.
+- CI runs the database tests under the restricted database role the enterprise profile requires.
 
 #### Operations
 - A separate worker tier: with `AGENTCANVAS_ROLE=api` servers check and save the runs they start and workers

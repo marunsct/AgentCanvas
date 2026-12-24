@@ -20,7 +20,8 @@ The 9 endpoints of this area, as the server of this release describes them. What
 
 Trade a workload's own identity token (GitHub Actions' OIDC token, a Kubernetes service account's) for a
 one-hour token of a service account that trusts it. No sign-in: the identity token is the credential. Every
-exchange is in the organisation's audit log, with the token's issuer and subject.
+exchange is in the organisation's audit log, with the token's issuer and subject. An identity token is traded
+once: ask the platform for a new one for the next exchange.
 
 - **Sign-in:** the workload's own identity token, in the body
 - **Clients:** Python `token_exchange`, TypeScript `tokenExchange`

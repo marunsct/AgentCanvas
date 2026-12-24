@@ -353,7 +353,7 @@ class RetentionJob:
 
         async with self.db.sessionmaker() as s:
             ended = await sessions.purge(s, now)
-            await saml_replay.purge(s, now)  # SAML assertions past their time limits (they are refused anyway)
+            await saml_replay.purge(s, now)  # SAML assertions and identity tokens that ended (refused anyway)
             return ended
 
     async def expire_trigger_samples(self, now: datetime) -> int:

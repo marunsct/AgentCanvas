@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, own_permissions, refuse_token
+from agentcanvas.api.public import client_network
 from agentcanvas.db.models import AuditLog, Organization, PersonalToken, ServiceAccount
 from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import Forbidden, InvalidInput
@@ -331,19 +332,23 @@ async def token_exchange(
 ) -> TokenExchangeOut:
     """Trade a workload's own identity token (GitHub Actions' OIDC token, a Kubernetes service account's) for a
     one-hour token of a service account that trusts it. No sign-in: the identity token is the credential. Every
-    exchange is in the organisation's audit log, with the token's issuer and subject."""
+    exchange is in the organisation's audit log, with the token's issuer and subject. An identity token is traded
+    once: ask the platform for a new one for the next exchange."""
     settings = request.app.state.settings
     limiter = getattr(request.app.state, "ratelimit", None)
-    if limiter is not None:
-        await limiter.hit((f"token-exchange:{body.service_account_id}", sa.EXCHANGES_PER_MINUTE))
+    if limiter is not None:  # by where the caller is, not by what it says: naming other accounts gives no new budget
+        await limiter.hit((f"token-exchange-client:{client_network(request)}", sa.EXCHANGE_TRIES_PER_MINUTE))
 
     async def admit(org_id: str) -> None:  # the token it makes is refused outside them too
         own = await session.scalar(select(Organization.settings).where(Organization.id == org_id))
         networks.check(request, org_id, own, "workload identity")
+        if limiter is not None:  # only what the account's own workloads ask: a stranger cannot use its budget up
+            await limiter.hit((f"token-exchange:{body.service_account_id}", sa.EXCHANGES_PER_MINUTE))
 
     account, token, value, verified = await sa.ServiceAccountService(session).exchange(
         body.service_account_id, body.subject_token, public_only=settings.edition == "hosted", admit=admit,
         scopes=body.scopes, project_ids=body.project_ids, environments=body.environments,
+        once=settings.workload_tokens_once,
     )  # fmt: skip
     await AuditRepo(session).add(
         AuditLog(

@@ -6,11 +6,11 @@ without a price is ignored, charged a fallback price, or refused under a USD lim
 from __future__ import annotations
 
 import ast
-import asyncio
 from pathlib import Path
 from typing import Any
 
 import pytest
+from owner import migrate, owner_url
 from sqlalchemy import func, select
 from test_budget_replicas import CALLS, Slow, _chain
 from test_durable_state import _events, _workflow
@@ -397,21 +397,21 @@ async def test_the_migration_adds_the_table_and_is_reversible(settings):
     from sqlalchemy import inspect
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    from agentcanvas.db.session import async_url, run_alembic
+    from agentcanvas.db.session import async_url
 
     async def tables() -> set[str]:
         async with engine.connect() as c:
             return await c.run_sync(lambda sync: set(inspect(sync).get_table_names()))
 
-    await asyncio.to_thread(run_alembic, settings.database_url, "upgrade", "head")
-    engine = create_async_engine(async_url(settings.database_url))
+    await migrate(settings, "upgrade", "head")
+    engine = create_async_engine(async_url(owner_url(settings)))
     try:
         assert "org_model" in await tables()
-        await asyncio.to_thread(run_alembic, settings.database_url, "downgrade", "c3d8f0a4e6b1")
+        await migrate(settings, "downgrade", "c3d8f0a4e6b1")
         assert "org_model" not in await tables()
     finally:
         await engine.dispose()
-        await asyncio.to_thread(run_alembic, settings.database_url, "upgrade", "head")
+        await migrate(settings, "upgrade", "head")
 
 
 def test_settings_of_a_damaged_value_are_the_defaults():

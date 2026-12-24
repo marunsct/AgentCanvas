@@ -20,6 +20,9 @@ Results are kept per (rules revision, workflow content, environment, workspace c
 it uses), so a published version called
 many times is checked once per server until a policy or list changes; the rules are read at most every `ttl` seconds.
 A run handed over from a stopped server is not checked again: it was admitted when it started.
+
+Policies from before this gate warn since the upgrade that brought it, and nothing makes them block but an admin.
+`preview` tells them what that would change: the drafts and live deployments whose next run each would refuse.
 """
 
 from __future__ import annotations
@@ -33,10 +36,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import literal, select
 
 from agentcanvas.connectors import own
-from agentcanvas.db.models import Deployment, Organization, OrgPolicy
+from agentcanvas.db.models import Deployment, Organization, OrgPolicy, Project, WorkflowRow, WorkflowVersion
 from agentcanvas.errors import WorkflowHasErrors
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Workflow
@@ -51,6 +55,8 @@ log = get_logger(__name__)
 
 EVENT = "ac.policy"
 CACHE_SIZE = 1024
+PREVIEW_MOST = 1000  # the most drafts, and the most deployments, a preview reads
+PAGE = 50  # workflow documents in memory at a time
 MODELS, CONNECTORS = "Approved models", "Approved connectors"
 
 
@@ -80,6 +86,25 @@ class Rules:
     @property
     def empty(self) -> bool:
         return not self.policies and self.lists.empty
+
+
+@dataclass(frozen=True)
+class WouldRefuse:
+    """A draft or a deployment whose next run a policy would refuse if it blocked."""
+
+    workflow_id: str
+    workflow_name: str
+    project_id: str
+    project_name: str
+    environment: str | None  # None: the draft
+    message: str  # the first thing that breaks the policy
+
+
+@dataclass
+class Preview:
+    refused: dict[str, list[WouldRefuse]]  # policy id -> what it would refuse
+    checked: int = 0  # drafts and deployments
+    complete: bool = True  # False: there are more than PREVIEW_MOST of a kind, or some could not be read
 
 
 def evaluate(wf: Workflow, rules: Rules, registry: Any, environment: str) -> list[Breach]:
@@ -196,16 +221,80 @@ class PolicyGate:
         if key in self._results:
             self._results.move_to_end(key)
             return self._results[key]
+        found = evaluate(wf, rules, await self._registry(rules, project_id), environment)
+        self._results[key] = found
+        while len(self._results) > CACHE_SIZE:
+            self._results.popitem(last=False)
+        return found
+
+    async def preview(self, org_id: str) -> Preview:
+        """What each policy that only warns would refuse if it blocked, as drafts, live deployments and policies are
+        now. Nothing is changed, and nothing kept: a run start checks for itself."""
+        async with self.db.sessionmaker() as s:
+            rows = (await s.scalars(select(OrgPolicy).where(
+                OrgPolicy.org_id == org_id, OrgPolicy.enabled, OrgPolicy.runtime == "warn"
+            ))).all()  # fmt: skip
+        policies = [
+            Policy.model_validate(r, from_attributes=True).model_copy(update={"runtime": "block"}) for r in rows
+        ]
+        out = Preview({p.id: [] for p in policies})
+        if not policies:
+            return out
+        models = (await self.models(org_id))[0] if self.models is not None else None
+        rules = Rules("", policies, AllowLists(), models)
+        registries: dict[str, Any] = {}
+        for live in (True, False):
+            after, read = "", 0
+            while page := await self._preview_page(org_id, live, after):
+                for _, wf_id, name, project_id, project, environment, ir in page:
+                    try:
+                        wf = Workflow.model_validate(ir)
+                    except ValidationError:
+                        out.complete = False
+                        continue
+                    if project_id not in registries:
+                        registries[project_id] = await self._registry(rules, project_id)
+                    async with self.db.sessionmaker() as s:
+                        mine = await own.load(s, org_id, wf)
+                    with own.using(mine):
+                        found = evaluate(wf, rules, registries[project_id], environment)
+                    out.checked += 1
+                    first = {b.policy_id: b.message for b in reversed(found) if b.mode == "block" and b.policy_id}
+                    for policy_id, message in first.items():
+                        at = WouldRefuse(wf_id, name, project_id, project, environment or None, message)
+                        out.refused[policy_id].append(at)
+                after, read = page[-1][0], read + len(page)
+                if read >= PREVIEW_MOST:
+                    out.complete = out.complete and not await self._preview_page(org_id, live, after, 1)
+                    break
+        return out
+
+    async def _preview_page(self, org_id: str, live: bool, after: str, limit: int | None = None) -> list[Any]:
+        """(key, workflow id, name, project id, project name, environment, document) of the deployments that are on
+        (`live`), or of the drafts, after `after`."""
+        key = Deployment.id if live else WorkflowRow.id
+        about = (WorkflowRow.id, WorkflowRow.name, Project.id, Project.name)
+        if live:
+            q = (
+                select(key, *about, Deployment.environment, WorkflowVersion.ir)
+                .join(WorkflowRow, WorkflowRow.id == Deployment.workflow_id)
+                .join(WorkflowVersion, WorkflowVersion.id == Deployment.version_id)
+                .where(Deployment.active)
+            )
+        else:
+            q = select(key, *about, literal(""), WorkflowRow.draft_ir)
+        q = q.join(Project, Project.id == WorkflowRow.project_id).where(Project.org_id == org_id, key > after)
+        async with self.db.sessionmaker() as s:
+            return list((await s.execute(q.order_by(key).limit(limit or PAGE))).all())
+
+    async def _registry(self, rules: Rules, project_id: str | None) -> Any:
+        """What a project's workflows are read with: its custom steps, and the organisation's models."""
         registry = None
         if self.registry is not None and project_id is not None:
             registry = await asyncio.to_thread(self.registry, project_id)
         if rules.models is not None and rules.models.models:
             registry = rules.models.registry(registry)
-        found = evaluate(wf, rules, registry, environment)
-        self._results[key] = found
-        while len(self._results) > CACHE_SIZE:
-            self._results.popitem(last=False)
-        return found
+        return registry
 
     async def __call__(self, start: Any) -> list[dict[str, Any]]:
         if start.handed_over and not getattr(start, "readmitted", False):  # admitted when it started

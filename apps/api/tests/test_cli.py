@@ -410,6 +410,38 @@ def test_a_ci_job_trades_its_identity_token_for_a_service_account_token():
     assert code == 2 and "id-token: write" in err
 
 
+def test_the_commands_of_one_job_share_what_its_identity_token_was_traded_for(tmp_path):
+    """The server trades an identity token once: a GitLab job hands the same one to each of its commands."""
+    trades: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/auth/token-exchange":
+            given = json.loads(request.content)["subject_token"]
+            if given in trades:
+                detail = "this identity token was traded already"
+                return httpx.Response(401, json={"title": "Unauthorized", "detail": detail, "status": 401})
+            trades.append(given)
+            traded = {"access_token": f"acs_{given}", "expires_in": 3600, "expires_at": "x", "token_id": "tok_1"}
+            return httpx.Response(200, json={**traded, "org_id": "org_1", "token_type": "Bearer"})
+        assert request.headers["authorization"] == f"Bearer acs_{trades[-1]}"
+        return httpx.Response(200, json={"id": "usr_sa", "email": "sa@x", "org_id": "org_1", "role": "builder",
+                                         "memberships": {}})  # fmt: skip
+
+    cli = scripted(handler)
+    job = {"AGENTCANVAS_SERVICE_ACCOUNT": "sa_ci", "AGENTCANVAS_CONFIG": str(tmp_path / "ac" / "config.json")}
+    for _ in range(3):
+        code, _, err = cli.run("whoami", **job, AGENTCANVAS_ID_TOKEN="job-1")
+        assert code == 0, err
+    assert trades == ["job-1"]
+    kept = tmp_path / "ac" / "traded.json"
+    assert kept.stat().st_mode & 0o777 == 0o600 and '"job-1"' not in kept.read_text()  # never the identity token
+    assert cli.run("whoami", **job, AGENTCANVAS_ID_TOKEN="job-2")[0] == 0  # another job's
+    assert trades == ["job-1", "job-2"]
+    kept.write_text(json.dumps({**json.loads(kept.read_text()), "ends": time.time() + 30}))  # about to end
+    code, _, err = cli.run("whoami", **job, AGENTCANVAS_ID_TOKEN="job-2")
+    assert code == 3 and "traded already" in err
+
+
 async def test_saved_prompts_are_pulled_and_pushed_as_files(api_client, cli, tmp_path):
     """AIQ-10: a project's saved prompts are files under prompts/, which push brings back with new versions."""
     made = await api_client.post(f"/v1/projects/{P}/prompts", json={"name": "greet", "text": "Hello {{ state.who }}"})

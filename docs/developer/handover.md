@@ -140,7 +140,8 @@ browser build is not installed set `PW_CHROMIUM_PATH` to another Chromium; if po
 set `E2E_API_PORT`; if the dev server runs out of file watchers set `E2E_PROD=1` (the production build, as in CI).
 
 `.github/workflows/ci.yml` jobs: `lint` (ruff, pyright, import contract, schema drift; `e2e` and `export` wait for
-it), `api` (pytest on Postgres+pgvector, four xdist workers with a database each: `tests/worker_db.py`), `web`
+it), `api` (pytest on Postgres+pgvector, four xdist workers with a database each: `tests/worker_db.py`), `api-app-role` (the
+database tests again as the API's own database role, which owns no table: `scripts/test-app-role.sh`), `web`
 (generated-type drift, typecheck, vitest, build), `e2e` (Playwright on the prod build under the strict CSP via
 `vite preview`, one retry), `docs` (MkDocs build), `connectors` (gallery smoke, S15), `audit` (`scripts/audit-deps.sh`: the API, each framework environment's lock, Mastra, the web app),
 `export` (S19: every template to every target, deploy files linted, each export's own tests, Docker Compose and

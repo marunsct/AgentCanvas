@@ -518,8 +518,7 @@ async def _decide(
     if task.status != "pending":
         raise Refusal(f"This was already {task.status}.")
     own = await s.scalar(select(Organization.settings).where(Organization.id == b.org_id))
-    strong = settings.auth_mode == "matura" or settings.oidc_required_acr or settings.oidc_required_amr
-    if strong or mfa.org_requires(own):
+    if settings.auth_mode == "matura" or mfa.server_requires(settings) or mfa.org_requires(own):
         raise Refusal(f"Your organisation decides approvals after a multi-factor sign-in: {inbox}")
     email = await identify(ct)
     uid = await s.scalar(select(AppUser.id).where(func.lower(AppUser.email) == email).limit(1))

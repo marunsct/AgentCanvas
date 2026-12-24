@@ -4,6 +4,7 @@ nothing changes. The database's role is checked on Postgres (TEST_DATABASE_URL).
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from datetime import UTC, datetime, timedelta
@@ -36,6 +37,7 @@ COMPLETE: dict[str, Any] = {
     "oidc_client_id": "agentcanvas", "oidc_client_secret": "s" * 32, "public_url": "https://canvas.example.com",
     "database_url": "postgresql://app:hunter2-secret@db:5432/agentcanvas",
     "script_execution": "remote", "sandbox_url": "http://sandbox:8090", "sandbox_token": "t" * 32,
+    "oidc_required_amr": ["mfa"], "audit_syslog_address": "tls://siem.example.com:6514",
 }  # fmt: skip
 
 WEAKER: list[tuple[str, dict[str, Any]]] = [
@@ -43,7 +45,12 @@ WEAKER: list[tuple[str, dict[str, Any]]] = [
     ("AGENTCANVAS_AUTH_MODE", {"auth_mode": "dev"}),
     ("AGENTCANVAS_AUTH_MODE", {"auth_mode": "matura"}),
     ("AGENTCANVAS_SESSION_MODE", {"session_mode": "token"}),
+    ("AGENTCANVAS_APPROVAL_LINKS", {"approval_links": "decide"}),
+    ("AGENTCANVAS_WORKLOAD_TOKENS_ONCE", {"workload_tokens_once": False}),
     ("AGENTCANVAS_AUDIT_READS", {"audit_reads": "off"}),
+    ("AGENTCANVAS_OIDC_REQUIRED_AMR", {"oidc_required_amr": ["mfa", "pwd"]}),
+    ("AGENTCANVAS_SESSION_MAX_HOURS", {"session_max_hours": 0}),
+    ("AGENTCANVAS_SESSION_MAX_HOURS", {"session_max_hours": 169}),
     ("AGENTCANVAS_ENCRYPT_RUN_CONTENT", {"encrypt_run_content": False}),
     ("AGENTCANVAS_SECRET_KEY", {"secret_key": "dev-only-change-me"}),
     ("AGENTCANVAS_SECRET_KEY", {"secret_key": "short"}),
@@ -70,7 +77,8 @@ MISSING = [
     ("AGENTCANVAS_OIDC_CLIENT_SECRET", "oidc_client_secret"), ("AGENTCANVAS_SECRET_KEY", "secret_key"),
     ("AGENTCANVAS_KMS_KEY", "kms_key"), ("DATABASE_URL", "database_url"),
     ("AGENTCANVAS_SCRIPT_EXECUTION", "script_execution"), ("AGENTCANVAS_SANDBOX_TOKEN", "sandbox_token"),
-    ("AGENTCANVAS_PUBLIC_URL", "public_url"),
+    ("AGENTCANVAS_PUBLIC_URL", "public_url"), ("AGENTCANVAS_OIDC_REQUIRED_AMR", "oidc_required_amr"),
+    ("AGENTCANVAS_AUDIT_SYSLOG_ADDRESS", "audit_syslog_address"),
 ]  # fmt: skip
 
 
@@ -98,19 +106,39 @@ def test_a_complete_configuration_starts_and_what_was_left_unset_is_strict(role)
     assert create_app(settings).state.settings is settings
     assert settings.env == "prod" and settings.session_mode == "cookie" and settings.audit_reads == "sensitive"
     assert settings.encrypt_run_content and not settings.connector_allow_private and not settings.auto_migrate
+    assert settings.approval_links == "open"
     assert settings.retention_days == 90 and settings.audit_retention_days == 400
     assert settings.run_role == role
 
 
 def test_stricter_or_other_allowed_values_are_kept():
-    chosen = {"env": "staging", "audit_reads": "all", "retention_days": 30, "audit_retention_days": 0,
+    chosen = {"env": "staging", "approval_links": "off", "audit_reads": "all", "retention_days": 30,
+              "audit_retention_days": 0,
               "script_execution": "docker", "allow_local_mcp": True, "sandbox_mcp": True}  # fmt: skip
     settings = Settings(**COMPLETE | chosen)
     create_app(settings)
     assert {k: getattr(settings, k) for k in chosen} == chosen
     create_app(Settings(**COMPLETE, retention_days=180, audit_retention_days=180))
     saml = {k: v for k, v in COMPLETE.items() if not k.startswith("oidc_")}
-    create_app(Settings(**saml | {"auth_mode": "saml", "saml_idp_metadata_url": "https://login.example.com/metadata"}))
+    saml |= {"auth_mode": "saml", "saml_idp_metadata_url": "https://login.example.com/metadata"}
+    create_app(Settings(**saml, identity_provider_mfa=True))
+    classes = "urn:oasis:names:tc:SAML:2.0:ac:classes:"
+    create_app(Settings(**saml, oidc_required_acr=[classes + "MobileTwoFactorContract"]))
+    (line,) = refusal(**saml)
+    assert "AGENTCANVAS_IDENTITY_PROVIDER_MFA" in line
+    (line,) = refusal(**saml, oidc_required_acr=[classes + "PasswordProtectedTransport"], identity_provider_mfa=True)
+    assert "a password alone" in line  # what the sign-in must show says otherwise than the statement
+
+
+@pytest.mark.parametrize("other", [
+    {"audit_sink_url": "https://siem.example.com/in", "audit_sink_secret": "x" * 32},
+    {"audit_splunk_hec_url": "https://splunk.example.com", "audit_splunk_hec_token": "x"},
+    {"audit_s3_bucket": "audit"}, {"audit_datadog_api_key": "x"},
+])  # fmt: skip
+def test_any_audit_destination_outside_the_database_will_do(other):
+    assert (
+        profile.problems(Settings(**{k: v for k, v in COMPLETE.items() if k != "audit_syslog_address"} | other)) == []
+    )
 
 
 @pytest.mark.parametrize(("name", "update"), WEAKER, ids=[f"{n}-{i}" for i, (n, _) in enumerate(WEAKER)])
@@ -130,7 +158,8 @@ def test_a_missing_value_only_the_operator_knows_is_refused(name, setting):
 def test_a_worker_refuses_to_start_too(monkeypatch):
     """A worker is the same application with AGENTCANVAS_ROLE=worker, its settings read from the environment."""
     for key, value in COMPLETE.items():
-        monkeypatch.setenv("DATABASE_URL" if key == "database_url" else f"AGENTCANVAS_{key.upper()}", value)
+        shown = value if isinstance(value, str) else json.dumps(value)
+        monkeypatch.setenv("DATABASE_URL" if key == "database_url" else f"AGENTCANVAS_{key.upper()}", shown)
     monkeypatch.setenv("AGENTCANVAS_ROLE", "worker")
     create_app(Settings())
     monkeypatch.setenv("AGENTCANVAS_AUDIT_READS", "off")

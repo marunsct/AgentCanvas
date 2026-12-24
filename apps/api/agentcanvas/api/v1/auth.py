@@ -340,12 +340,12 @@ async def auth_callback(
 
 async def complete_sign_in(
     request: Request, session: AsyncSession, claims: dict[str, Any], *, method: str, idp_sid: str | None,
-    return_to: str, stepped_up: bool = False,
+    return_to: str, stepped_up: bool = False, ends: datetime | None = None,
 ) -> Response:  # fmt: skip
     """Finish a web sign-in whose `claims` were verified (OIDC here, SAML in `api/v1/saml.py`): the server's
     multi-factor rule, the person provisioned as for a bearer token (groups, invitations, the admin bootstrap), a
-    session started (`sessions.issue`), the sign-in audited in their organisation, the cookies set, and back to
-    `return_to`."""
+    session started (`sessions.issue`; `ends`: when the provider ends it, if it says so), the sign-in audited in their
+    organisation, the cookies set, and back to `return_to`."""
     settings: Settings = request.app.state.settings
     if not stepped_up and not mfa.meets(claims, settings.oidc_required_acr, settings.oidc_required_amr):
         # ask the provider once for a fresh, stronger sign-in; asked already, `check_server` says why instead of a loop
@@ -356,7 +356,7 @@ async def complete_sign_in(
     user = await web_sign_in(request, session, identity_for(settings, method, claims))
     issued = await sessions.issue(
         session, settings, user_id=user.id, method=method, claims=claims, idp_sid=idp_sid,
-        ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent"),
+        ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent"), ends=ends,
     )  # fmt: skip
     detail = {"method": method, "session": issued.row.id, "acr": claims.get("acr"), "amr": claims.get("amr")}
     await _audit_person(request, user.id, "sign_in", detail, org_id=user.org_id)

@@ -3902,6 +3902,16 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Preview Blocking Policies (`GET /v1/org/policies/blocking-preview`).
+   *
+   * What each policy that only warns at run start would refuse if it blocked, as the organisation's drafts and live
+   * deployments are now (admins). Nothing changes: setting `runtime` to `block` is up to an admin.
+   */
+  previewBlockingPolicies(options: CallOptions = {}): Promise<S.PolicyPreviewOut> {
+    return this.request("GET", "/v1/org/policies/blocking-preview", { ...options });
+  }
+
+  /**
    * Probe Mcp Server (`POST /v1/mcp-registry/probe`).
    *
    * How a remote MCP server signs in, asked of the server itself: none, each person signs in (OAuth: whether
@@ -5414,7 +5424,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Trade a workload's own identity token (GitHub Actions' OIDC token, a Kubernetes service account's) for a
    * one-hour token of a service account that trusts it. No sign-in: the identity token is the credential. Every
-   * exchange is in the organisation's audit log, with the token's issuer and subject.
+   * exchange is in the organisation's audit log, with the token's issuer and subject. An identity token is traded
+   * once: ask the platform for a new one for the next exchange.
    */
   tokenExchange(body: S.TokenExchangeIn, options: CallOptions = {}): Promise<S.TokenExchangeOut> {
     return this.request("POST", "/v1/auth/token-exchange", { ...options, body, bodyKind: "json" });

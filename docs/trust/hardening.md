@@ -13,8 +13,8 @@ item, and names the setting that closes each gap. `ERROR` lines (a combination t
 database it cannot reach) make it exit 1; `WARN` lines are the gaps below. Keep its output with your change record:
 it is evidence of how the server was configured on that day.
 
-`AGENTCANVAS_PROFILE=enterprise` makes H1, H2, H4, H10, H12, H13, H15, H17, H18, H19, H22 and H25 conditions of
-starting: the server refuses to start while one is not met
+`AGENTCANVAS_PROFILE=enterprise` makes H1, H2, H3, H4, H10, H12, H13, H15, H17, H18, H19, H22, H23, H25 and H32
+conditions of starting: the server refuses to start while one is not met
 ([The enterprise profile](../user-guide/security.md#the-enterprise-profile)). The others stay yours to set.
 
 The **doctor** column names the line of `--security` that checks an item; items with none are yours to check, and
@@ -27,7 +27,7 @@ say how. Settings are environment variables ([Server settings](../user-guide/ser
 |---|---|---|---|
 | H1 | The server runs as production | `AGENTCANVAS_ENV=prod` (or `staging`): development defaults (sign-in `dev`, the default `AGENTCANVAS_SECRET_KEY`, workspace code in the API's process) are then refused at start | `environment` |
 | H2 | People sign in through your identity provider | `AGENTCANVAS_AUTH_MODE=oidc` or `saml` ([Sign-in](../user-guide/deploy.md#sign-in)) | `identity` |
-| H3 | Every sign-in shows a second factor | `AGENTCANVAS_OIDC_REQUIRED_AMR` (for example `["mfa"]`) or `AGENTCANVAS_OIDC_REQUIRED_ACR`; otherwise each organisation can require it of its members ([Multi-factor sign-in](../user-guide/accounts.md#multi-factor-sign-in)) | `multi-factor` |
+| H3 | Every sign-in shows a second factor | `AGENTCANVAS_OIDC_REQUIRED_AMR` (for example `["mfa"]`) or `AGENTCANVAS_OIDC_REQUIRED_ACR`. For a provider that enforces it without saying so, state it with `AGENTCANVAS_IDENTITY_PROVIDER_MFA=true` and keep the provider's policy as evidence. Otherwise each organisation can require it of its members ([Multi-factor sign-in](../user-guide/accounts.md#multi-factor-sign-in)) | `multi-factor` |
 | H4 | The browser holds no identity-provider token; sessions end | `AGENTCANVAS_SESSION_MODE=cookie` with `AGENTCANVAS_SESSION_IDLE_MINUTES` and `AGENTCANVAS_SESSION_MAX_HOURS` above 0 ([Cookie sessions](../user-guide/deploy.md#cookie-sessions)) | `sessions` |
 | H5 | API tokens expire | `AGENTCANVAS_MAX_TOKEN_DAYS` (an organisation may set less) ([API tokens](../user-guide/accounts.md#api-tokens)) | `token lifetime` |
 | H6 | Nobody approves their own run's request | `AGENTCANVAS_APPROVE_OWN_RUNS=false` (or per organisation); and separation of duties per organisation ([Separation of duties](../user-guide/accounts.md#separation-of-duties)) | `four eyes` |
@@ -76,6 +76,12 @@ say how. Settings are environment variables ([Server settings](../user-guide/ser
 | H29 | Backups run, and a restore was rehearsed | `python -m agentcanvas.ops.backup` on a schedule (Helm `backup.enabled`), keys stored apart; rehearse with `python -m agentcanvas.ops.restore check` ([Rehearse it](../user-guide/disaster-recovery.md#rehearse-it)) | none |
 | H30 | The server's secrets are in a Secret, not in values | Helm `secrets.existingSecret`, and `secrets.migrateExistingSecret` so the API pods never see the database owner's password | none |
 | H31 | Reports about your installation reach your security team | `SECURITY_CONTACT` and `SECURITY_POLICY` on the web container ([Reporting a vulnerability](../user-guide/security.md#reporting-a-vulnerability)) | none |
+
+## Decisions
+
+| # | Item | How | doctor |
+|---|---|---|---|
+| H32 | No approval is decided by whoever holds a message | `AGENTCANVAS_APPROVAL_LINKS=open` (every approval link opens the Inbox, behind the sign-in) or `off` ([Approval notifications](../user-guide/settings.md#approval-notifications)) | `approval links` |
 
 After a change of settings, run `python -m agentcanvas.doctor --security` again. `helm test` runs the ordinary
 preflight (`python -m agentcanvas.doctor`) after every install and upgrade (Helm `tests.doctor.enabled`).

@@ -12,15 +12,22 @@ algorithms) by a key the issuer publishes, issuer, audience, expiry and not-befo
 and key set are fetched over https only, through the pinned-address client (`adapters/langchain/pinned.py`: never
 the cloud metadata address; on the hosted edition, public addresses only), without redirects, at most
 `MAX_DOCUMENT_BYTES`, and kept `KEYS_TTL_S` seconds per issuer.
+
+A token is traded once (`AGENTCANVAS_WORKLOAD_TOKENS_ONCE`): whoever finds it later, in a job's log say, gets nothing
+for it. `replay_key` (its issuer and `jti`, or a hash of the token when it has none) is kept in the database until the
+token ends, so it holds across servers and restarts, and a token that would end later than `MAX_LIFE_S` from now is
+refused, so what is kept stays bounded.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -38,6 +45,7 @@ KEYS_TTL_S = 300.0  # an issuer's key set is fetched again after this
 REFETCH_AFTER_S = 30.0  # a token signed with a key not yet seen fetches the set again, at most this often
 MAX_DOCUMENT_BYTES = 512 * 1024
 LEEWAY_S = 60
+MAX_LIFE_S = 7 * 86400  # an identity token ends within this: platforms' last minutes to a day
 MAX_FEDERATIONS = 10
 MAX_CLAIMS = 10
 MAX_WILDCARDS = 4  # each * is a `.*`: a few keep matching linear enough on any subject
@@ -176,10 +184,24 @@ keys = IssuerKeys()
 class Verified:
     rule: dict[str, Any]
     claims: dict[str, Any]
+    replay_key: str  # what makes it this token, hashed (services/saml_replay.py)
+
+    @property
+    def ends(self) -> datetime:
+        """From when on the token is refused for its age."""
+        return datetime.fromtimestamp(int(self.claims["exp"]) + LEEWAY_S + 1, UTC)
 
     @property
     def subject(self) -> str:
         return str(self.claims.get("sub", ""))
+
+
+def replay_key(token: str, claims: Mapping[str, Any]) -> str:
+    """A hash of what makes a verified token itself: its issuer and `jti`, else what was signed (never the signature:
+    one text can have several valid ones)."""
+    jti = claims.get("jti")
+    own = f"jti\0{jti}" if isinstance(jti, str) and jti else f"token\0{token.rpartition('.')[0]}"
+    return hashlib.sha256(f"workload\0{claims['iss']}\0{own}".encode()).hexdigest()
 
 
 async def verify(token: str, rules: list[dict[str, Any]], *, public_only: bool) -> Verified:
@@ -207,5 +229,7 @@ async def verify(token: str, rules: list[dict[str, Any]], *, public_only: bool) 
         except jwt.PyJWTError:
             raise Unauthorized(REFUSED) from None
         if _claims_match(rule, claims):
-            return Verified(rule, claims)
+            if int(claims["exp"]) > time.time() + MAX_LIFE_S:
+                raise Unauthorized(f"this identity token lasts too long: at most {MAX_LIFE_S // 86400} days")
+            return Verified(rule, claims, replay_key(token, claims))
     raise Unauthorized(REFUSED)

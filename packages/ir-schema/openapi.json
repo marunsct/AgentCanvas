@@ -16314,6 +16314,7 @@
         "type": "object"
       },
       "LinkOut": {
+        "description": "What the page a link opens needs. A link that decides says what it decides, to the person it was sent to; one\nthat only opens the Inbox (`sign_in`) names the item's address there: what it is about is shown after signing in.",
         "properties": {
           "action": {
             "description": "approve or deny",
@@ -16333,8 +16334,15 @@
             "title": "Decided At"
           },
           "deciders": {
-            "title": "Deciders",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deciders"
           },
           "expires_at": {
             "description": "when the link stops working",
@@ -16351,8 +16359,16 @@
             "type": "string"
           },
           "kind": {
-            "title": "Kind",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "approval or tool_approval; null when `sign_in`, as the next ones",
+            "title": "Kind"
           },
           "locale": {
             "default": "en",
@@ -16361,8 +16377,15 @@
             "type": "string"
           },
           "project_name": {
-            "title": "Project Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
           },
           "recipient": {
             "anyOf": [
@@ -16373,7 +16396,7 @@
                 "type": "null"
               }
             ],
-            "description": "the e-mail address the link was sent to; null: a channel",
+            "description": "the e-mail address the link was sent to",
             "title": "Recipient"
           },
           "sign_in": {
@@ -16382,13 +16405,27 @@
             "type": "boolean"
           },
           "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "the item's: pending, decided, expired or cancelled",
-            "title": "Status",
-            "type": "string"
+            "title": "Status"
           },
           "step": {
-            "title": "Step",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
           },
           "why_sign_in": {
             "anyOf": [
@@ -16402,20 +16439,20 @@
             "title": "Why Sign In"
           },
           "workflow_name": {
-            "title": "Workflow Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Name"
           }
         },
         "required": [
           "interrupt_id",
           "action",
-          "kind",
-          "status",
-          "workflow_name",
-          "project_name",
-          "step",
-          "deciders",
-          "recipient",
           "expires_at",
           "sign_in",
           "inbox_path"
@@ -19075,6 +19112,17 @@
             "title": "Actions",
             "type": "boolean"
           },
+          "approval_links": {
+            "default": "decide",
+            "description": "what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open the Inbox; off = messages carry none",
+            "enum": [
+              "decide",
+              "open",
+              "off"
+            ],
+            "title": "Approval Links",
+            "type": "string"
+          },
           "digest": {
             "default": false,
             "description": "each project's weekly run digest also goes to these channels",
@@ -19139,6 +19187,17 @@
             "description": "approval messages carry Approve and Deny links: e-mails, bound to each person; Slack and the webhook, links that open the item in the Inbox",
             "title": "Actions",
             "type": "boolean"
+          },
+          "approval_links": {
+            "default": "decide",
+            "description": "what those links may do (the server's AGENTCANVAS_APPROVAL_LINKS, or the organisation's stricter limit): decide = one in an e-mail decides without a sign-in, for whoever holds the message; open = all open the Inbox; off = messages carry none",
+            "enum": [
+              "decide",
+              "open",
+              "off"
+            ],
+            "title": "Approval Links",
+            "type": "string"
           },
           "digest": {
             "default": false,
@@ -21132,6 +21191,23 @@
             "description": "false: no local MCP servers, even if the server allows",
             "title": "Allow Local Mcp"
           },
+          "approval_links": {
+            "anyOf": [
+              {
+                "enum": [
+                  "decide",
+                  "open",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the Approve and Deny links in approval messages do (those already sent too): decide = one e-mailed to a person decides as them without a sign-in, so whoever holds the message can press it; open = every link opens the item in the Inbox, behind the sign-in; off = messages carry none; not looser than the server's",
+            "title": "Approval Links"
+          },
           "approve_own_runs": {
             "anyOf": [
               {
@@ -23120,6 +23196,34 @@
         "title": "PinnedTool",
         "type": "object"
       },
+      "PolicyBlockingOut": {
+        "properties": {
+          "policy_id": {
+            "title": "Policy Id",
+            "type": "string"
+          },
+          "refuses": {
+            "description": "the first of them, live deployments before drafts",
+            "items": {
+              "$ref": "#/components/schemas/PolicyRefusalOut"
+            },
+            "title": "Refuses",
+            "type": "array"
+          },
+          "total": {
+            "description": "how many drafts and live deployments it would refuse",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "policy_id",
+          "total",
+          "refuses"
+        ],
+        "title": "PolicyBlockingOut",
+        "type": "object"
+      },
       "PolicyDriftOut": {
         "properties": {
           "message": {
@@ -23314,6 +23418,12 @@
             "title": "Runtime",
             "type": "string"
           },
+          "runtime_since": {
+            "description": "when `runtime` was last changed, by an admin or an upgrade",
+            "format": "date-time",
+            "title": "Runtime Since",
+            "type": "string"
+          },
           "scope": {
             "default": "node",
             "description": "what each check is about: every step, every resource, or the workflow once",
@@ -23346,9 +23456,86 @@
           "enabled",
           "runtime",
           "id",
-          "created_at"
+          "created_at",
+          "runtime_since"
         ],
         "title": "PolicyOut",
+        "type": "object"
+      },
+      "PolicyPreviewOut": {
+        "properties": {
+          "checked": {
+            "description": "drafts and live deployments looked at",
+            "title": "Checked",
+            "type": "integer"
+          },
+          "complete": {
+            "description": "false: the organisation has more, or some could not be read",
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "policies": {
+            "description": "every enabled policy that only warns at run start",
+            "items": {
+              "$ref": "#/components/schemas/PolicyBlockingOut"
+            },
+            "title": "Policies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked",
+          "complete",
+          "policies"
+        ],
+        "title": "PolicyPreviewOut",
+        "type": "object"
+      },
+      "PolicyRefusalOut": {
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the live deployment's environment; null: runs of the draft",
+            "title": "Environment"
+          },
+          "message": {
+            "description": "the first thing that breaks the policy",
+            "title": "Message",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "workflow_name",
+          "project_id",
+          "project_name",
+          "environment",
+          "message"
+        ],
+        "title": "PolicyRefusalOut",
         "type": "object"
       },
       "PollNowOut": {
@@ -44718,7 +44905,7 @@
     },
     "/v1/auth/token-exchange": {
       "post": {
-        "description": "Trade a workload's own identity token (GitHub Actions' OIDC token, a Kubernetes service account's) for a\none-hour token of a service account that trusts it. No sign-in: the identity token is the credential. Every\nexchange is in the organisation's audit log, with the token's issuer and subject.",
+        "description": "Trade a workload's own identity token (GitHub Actions' OIDC token, a Kubernetes service account's) for a\none-hour token of a service account that trusts it. No sign-in: the identity token is the credential. Every\nexchange is in the organisation's audit log, with the token's issuer and subject. An identity token is traded\nonce: ask the platform for a new one for the next exchange.",
         "operationId": "token_exchange_v1_auth_token_exchange_post",
         "requestBody": {
           "content": {
@@ -67340,6 +67527,73 @@
           }
         ],
         "summary": "Create Policy",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/policies/blocking-preview": {
+      "get": {
+        "description": "What each policy that only warns at run start would refuse if it blocked, as the organisation's drafts and live\ndeployments are now (admins). Nothing changes: setting `runtime` to `block` is up to an admin.",
+        "operationId": "preview_blocking_policies_v1_org_policies_blocking_preview_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Blocking Policies",
         "tags": [
           "organisation"
         ]

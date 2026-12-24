@@ -4,8 +4,9 @@ is the capability.
 `POST /v1/approval-links/inspect` says what a link is for and changes nothing: the web app's confirmation page shows
 it before anyone presses a button. `POST /v1/approval-links/decision` decides with a link sent to one person, as that
 person, after the Inbox's own checks; it is audited as `decide_by_link` with them as the actor. Both take the token in
-the body, never the address, so it is not written to access logs. A link posted to a channel, and any link of an
-organisation that requires multi-factor sign-in (or that switched links off), only opens the item in the Inbox.
+the body, never the address, so it is not written to access logs. A link posted to a channel, and any link where the
+server or the organisation lets none decide (`approval_links`, a required multi-factor sign-in, links switched off),
+only opens the item in the Inbox: `inspect` then names the item's address there and nothing else about it.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from agentcanvas.db.models import (
 from agentcanvas.errors import Conflict, Forbidden, NotFound
 from agentcanvas.runtime.runner import Runner
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import approval_links, approvers, mfa, offboarding, project_access, roles
+from agentcanvas.services import approval_links, approvers, offboarding, project_access, roles
 from agentcanvas.settings import Settings
 
 public_router = APIRouter(prefix="/approval-links", tags=["inbox"])
@@ -52,15 +53,20 @@ class LinkDecision(LinkIn):
 
 
 class LinkOut(BaseModel):
+    """What the page a link opens needs. A link that decides says what it decides, to the person it was sent to; one
+    that only opens the Inbox (`sign_in`) names the item's address there: what it is about is shown after signing in."""
+
     interrupt_id: str
     action: str = Field(description="approve or deny")
-    kind: str
-    status: str = Field(description="the item's: pending, decided, expired or cancelled")
-    workflow_name: str
-    project_name: str
-    step: str
-    deciders: str
-    recipient: str | None = Field(description="the e-mail address the link was sent to; null: a channel")
+    kind: str | None = Field(
+        default=None, description="approval or tool_approval; null when `sign_in`, as the next ones"
+    )
+    status: str | None = Field(default=None, description="the item's: pending, decided, expired or cancelled")
+    workflow_name: str | None = None
+    project_name: str | None = None
+    step: str | None = None
+    deciders: str | None = None
+    recipient: str | None = Field(default=None, description="the e-mail address the link was sent to")
     expires_at: datetime = Field(description="when the link stops working")
     decided_at: datetime | None = None
     sign_in: bool = Field(description="the link cannot decide by itself: open the item in the Inbox and sign in")
@@ -104,16 +110,14 @@ async def _resolve(request: Request, session: AsyncSession, settings: Settings, 
     on = await session.scalar(select(OrgNotifier.actions).where(OrgNotifier.org_id == org_id))
     if link.recipient is not None:
         out.email = await session.scalar(select(AppUser.email).where(AppUser.id == link.recipient))
-    if link.recipient is None:
-        out.why = "link.why.channel"
+    if why := approval_links.why_sign_in(settings, own):  # no link of the organisation decides
+        out.why = why
     elif not on:
         out.why = "link.why.inboxOnly"
+    elif link.recipient is None:
+        out.why = "link.why.channel"
     elif out.task.kind not in approval_links.KINDS:
         out.why = "link.why.answer"
-    elif settings.auth_mode == "matura":
-        out.why = "link.why.matura"
-    elif mfa.org_requires(own) or settings.oidc_required_acr or settings.oidc_required_amr:
-        out.why = "link.why.mfa"
     out.why_sign_in = i18n.t(out.why) if out.why else None  # English, as the decision's refusal says it
     return out
 
@@ -135,13 +139,17 @@ async def inspect_approval_link(
     r = await _resolve(request, session, settings, body.token)
     task = r.task
     locale = i18n.resolve(r.choice, request.headers.get("accept-language"))
+    expires, inbox_path = datetime.fromtimestamp(r.link.expires, UTC), f"/inbox?item={task.id}"
+    if r.why is not None:  # whoever holds it learns no more than the link itself says
+        return LinkOut(
+            interrupt_id=task.id, action=r.link.action, expires_at=expires, sign_in=True,
+            why_sign_in=i18n.t(r.why, locale), inbox_path=inbox_path, locale=locale,
+        )  # fmt: skip
     return LinkOut(
         interrupt_id=task.id, action=r.link.action, kind=task.kind, status=task.status, workflow_name=r.wf.name,
         project_name=r.project.name, step=_step(r.wf.draft_ir, task.canvas_node_id),
         deciders=approvers.Approvers.of(task.approvers).summary(task.assignee_role, locale), recipient=r.email,
-        expires_at=datetime.fromtimestamp(r.link.expires, UTC), decided_at=task.decided_at,
-        sign_in=r.why is not None, why_sign_in=i18n.t(r.why, locale) if r.why else None,
-        inbox_path=f"/inbox?item={task.id}", locale=locale,
+        expires_at=expires, decided_at=task.decided_at, sign_in=False, inbox_path=inbox_path, locale=locale,
     )  # fmt: skip
 
 

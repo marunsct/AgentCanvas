@@ -9,6 +9,7 @@ import { canOrg, orgPortalUrl } from "../api/session";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ApprovedLists } from "./ApprovedLists";
 import { DraftTriggers } from "./DraftTriggers";
+import { PolicyBlocking, useBlockingPreview } from "./PolicyBlocking";
 import { rich } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 
@@ -56,6 +57,8 @@ export function PoliciesPage() {
     onSuccess: done,
   });
   const admin = canOrg("admin");
+  const warns = (p: G.PolicyOut) => p.enabled && p.runtime === "warn";
+  const preview = useBlockingPreview(admin && !!policies.data?.some((p) => warns(p) && p.severity === "error"));
   const error = (create.error ?? update.error ?? remove.error) as Error | null;
   const edit = (patch: Partial<PolicyIn>) => setDraft((d) => ({ ...d, ...patch }));
   const portal = orgPortalUrl();
@@ -120,6 +123,9 @@ export function PoliciesPage() {
                 <b>{p.name}</b> <span className="muted small">{p.enabled ? "" : "off · "}{p.severity}{p.environments.length ? ` · ${p.environments.join(", ")}` : ""} · {RUNTIME[p.runtime]}</span>
                 {p.description && <div className="small">{p.description}</div>}
                 <div className="small muted"><code>{p.scope}</code>{p.match !== "true" && <> where <code>{p.match}</code></>}: <code>{p.require}</code></div>
+                {admin && warns(p) && (
+                  <PolicyBlocking policy={p} preview={preview} busy={update.isPending} onBlock={() => update.mutate({ ...p, runtime: "block" })} />
+                )}
               </td>
               <td>
                 {admin
@@ -129,7 +135,7 @@ export function PoliciesPage() {
               </td>
               <td className="row gap">{admin && (<>
                 <button type="button" className="link small" onClick={() => {
-                  const { id: _id, created_at: _at, ...body } = p;
+                  const { id: _id, created_at: _at, runtime_since: _since, ...body } = p;
                   setDraft(body);
                   setEditing(p.id);
                 }}>Edit</button>

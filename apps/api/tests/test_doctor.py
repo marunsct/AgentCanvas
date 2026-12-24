@@ -158,7 +158,7 @@ HARDENED = {
     "database_url": "postgresql://agentcanvas:pw@db:5432/agentcanvas", "audit_syslog_address": "tls://siem:6514",
     "audit_checkpoint_s3_bucket": "audit-checkpoints", "audit_checkpoint_hmac_key": "h" * 32,
     "audit_reads": "sensitive", "approve_own_runs": False, "max_token_days": 90, "rotation_reminder_days": 90,
-    "max_cost_usd_month": 500.0, "connector_allow_private": False,
+    "max_cost_usd_month": 500.0, "connector_allow_private": False, "approval_links": "open",
 }  # fmt: skip
 
 
@@ -180,13 +180,22 @@ def test_the_defaults_are_named_with_the_setting_that_closes_each_gap():
         ("audit checkpoints", "AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET"), ("audit reads", "AGENTCANVAS_AUDIT_READS"),
         ("four eyes", "AGENTCANVAS_APPROVE_OWN_RUNS"), ("token lifetime", "AGENTCANVAS_MAX_TOKEN_DAYS"),
         ("rotation reminders", "AGENTCANVAS_ROTATION_REMINDER_DAYS"), ("https", "AGENTCANVAS_PUBLIC_URL"),
-        ("spending caps", "AGENTCANVAS_MAX_COST_USD_DAY"),
+        ("spending caps", "AGENTCANVAS_MAX_COST_USD_DAY"), ("approval links", "AGENTCANVAS_APPROVAL_LINKS"),
         ("connector addresses", "AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE"),
     ]:  # fmt: skip
         assert named[name][0] == "warn" and setting in named[name][1], (name, named[name])
     assert named["audit retention"] == ("ok", "audit entries are kept 400 days")
     assert named["network allow-lists"][0] == named["local connectors"][0] == "ok"
     assert named["sandbox network"][0] == "skip"
+
+
+def test_a_provider_that_enforces_a_second_factor_silently_is_the_operator_s_word():
+    stated = Settings(**HARDENED | {"oidc_required_amr": [], "identity_provider_mfa": True})
+    status, detail = by_name(doctor.security_checks(stated, {}))["multi-factor"]
+    assert status == "ok" and "the operator states" in detail and "AGENTCANVAS_IDENTITY_PROVIDER_MFA" in detail
+    weak = Settings(**HARDENED | {"oidc_required_amr": ["pwd"], "identity_provider_mfa": True})
+    status, detail = by_name(doctor.security_checks(weak, {}))["multi-factor"]
+    assert status == "warn" and "a password alone" in detail
 
 
 def test_each_security_check_sees_its_own_gap():

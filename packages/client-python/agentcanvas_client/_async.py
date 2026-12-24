@@ -3126,6 +3126,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/apps/{app_id}/batches/preview", path={"app_id": app_id}, files=files, data=data, timeout=timeout)
 
+    async def preview_blocking_policies(self, *, timeout: float | None = None) -> m.PolicyPreviewOut:
+        r"""Preview Blocking Policies (`GET /v1/org/policies/blocking-preview`).
+
+        What each policy that only warns at run start would refuse if it blocked, as the organisation's drafts and live
+        deployments are now (admins). Nothing changes: setting `runtime` to `block` is up to an admin.
+        """
+        return await self._request("GET", "/v1/org/policies/blocking-preview", timeout=timeout)
+
     async def probe_mcp_server(self, body: m.ProbeIn, *, timeout: float | None = None) -> m.ProbeOut:
         r"""Probe Mcp Server (`POST /v1/mcp-registry/probe`).
 
@@ -4345,7 +4353,8 @@ class AsyncOperations(AsyncBase):
 
         Trade a workload's own identity token (GitHub Actions' OIDC token, a Kubernetes service account's) for a
         one-hour token of a service account that trusts it. No sign-in: the identity token is the credential. Every
-        exchange is in the organisation's audit log, with the token's issuer and subject.
+        exchange is in the organisation's audit log, with the token's issuer and subject. An identity token is traded
+        once: ask the platform for a new one for the next exchange.
         """
         return await self._request("POST", "/v1/auth/token-exchange", json=body, timeout=timeout)
 

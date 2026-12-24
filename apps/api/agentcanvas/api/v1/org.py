@@ -787,13 +787,35 @@ class PolicyOut(PolicyIn):
 
     id: str
     created_at: datetime
+    runtime_since: datetime = Field(description="when `runtime` was last changed, by an admin or an upgrade")
+
+
+class PolicyRefusalOut(BaseModel):
+    workflow_id: str
+    workflow_name: str
+    project_id: str
+    project_name: str
+    environment: str | None = Field(description="the live deployment's environment; null: runs of the draft")
+    message: str = Field(description="the first thing that breaks the policy")
+
+
+class PolicyBlockingOut(BaseModel):
+    policy_id: str
+    total: int = Field(description="how many drafts and live deployments it would refuse")
+    refuses: list[PolicyRefusalOut] = Field(description="the first of them, live deployments before drafts")
+
+
+class PolicyPreviewOut(BaseModel):
+    checked: int = Field(description="drafts and live deployments looked at")
+    complete: bool = Field(description="false: the organisation has more, or some could not be read")
+    policies: list[PolicyBlockingOut] = Field(description="every enabled policy that only warns at run start")
 
 
 def _policy(p) -> PolicyOut:
     return PolicyOut(
         id=p.id, name=p.name, description=p.description, scope=p.scope, match=p.match, require=p.require,
         severity=p.severity, environments=p.environments, enabled=p.enabled, runtime=p.runtime,
-        created_at=p.created_at,
+        created_at=p.created_at, runtime_since=p.runtime_since,
     )  # fmt: skip
 
 
@@ -1100,6 +1122,24 @@ async def list_policies(
 ) -> list[PolicyOut]:
     """The organisation's workflow policies, checked by the validator and when publishing."""
     return [_policy(p) for p in pages.window(await PolicyRepo(session).list(user.org_id), lambda p: p.id)]
+
+
+PREVIEW_SHOWN = 20  # refusals listed per policy; `total` counts them all
+
+
+@router.get("/policies/blocking-preview", response_model=PolicyPreviewOut)
+async def preview_blocking_policies(request: Request, user: CurrentUser = Depends(current_user)) -> PolicyPreviewOut:
+    """What each policy that only warns at run start would refuse if it blocked, as the organisation's drafts and live
+    deployments are now (admins). Nothing changes: setting `runtime` to `block` is up to an admin."""
+    found = await request.app.state.policy_gate.preview(user.org_id)
+    return PolicyPreviewOut(
+        checked=found.checked, complete=found.complete,
+        policies=[
+            PolicyBlockingOut(policy_id=policy_id, total=len(refused),
+                              refuses=[PolicyRefusalOut(**vars(r)) for r in refused[:PREVIEW_SHOWN]])
+            for policy_id, refused in found.refused.items()
+        ],
+    )  # fmt: skip
 
 
 @router.post("/policies", response_model=PolicyOut, status_code=201)

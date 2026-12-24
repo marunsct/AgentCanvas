@@ -7,6 +7,7 @@ and its answers are signed with signxml's XMLSigner. Nothing reaches a real prov
 from __future__ import annotations
 
 import base64
+import dataclasses
 import zlib
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -102,11 +103,12 @@ def assertion_xml(
     *, aid: str | None = None, name_id: str = "alice-nameid", fmt: str = PERSISTENT, email: str = "alice@example.com",
     groups: tuple[str, ...] = (), audience: str = SP, recipient: str = ACS, irt: str | None = None, issuer: str = IDP,
     not_before: float = -60, not_after: float = 300, confirm_until: float = 300, acr: str = PASSWORD,
-    session_index: str = "idx-1", name: str = "Alice Example", extra: str = "",
+    session_index: str = "idx-1", name: str = "Alice Example", extra: str = "", session_ends: float | None = None,
 ) -> str:  # fmt: skip
     aid = aid or saml.new_id()
     irt_attr = f' InResponseTo="{irt}"' if irt else ""
     values = "".join(f"<saml:AttributeValue>{g}</saml:AttributeValue>" for g in groups)
+    ends = f' SessionNotOnOrAfter="{_t(session_ends)}"' if session_ends is not None else ""
     return (
         f'<saml:Assertion {NSDECL} ID="{aid}" Version="2.0" IssueInstant="{_t(0)}">'
         f"<saml:Issuer>{issuer}</saml:Issuer>"
@@ -116,7 +118,7 @@ def assertion_xml(
         f'<saml:Conditions NotBefore="{_t(not_before)}" NotOnOrAfter="{_t(not_after)}">'
         f"<saml:AudienceRestriction><saml:Audience>{audience}</saml:Audience></saml:AudienceRestriction>"
         "</saml:Conditions>"
-        f'<saml:AuthnStatement AuthnInstant="{_t(0)}" SessionIndex="{session_index}"><saml:AuthnContext>'
+        f'<saml:AuthnStatement AuthnInstant="{_t(0)}" SessionIndex="{session_index}"{ends}><saml:AuthnContext>'
         f"<saml:AuthnContextClassRef>{acr}</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>"
         "<saml:AttributeStatement>"
         f'<saml:Attribute Name="email"><saml:AttributeValue>{email}</saml:AttributeValue></saml:Attribute>'
@@ -190,6 +192,7 @@ def test_a_signed_response_covers_its_assertion():
         (lambda: response_xml(assertion_xml(not_after=-120)), "it has expired"),
         (lambda: response_xml(assertion_xml(confirm_until=-120)), "expired (subject confirmation)"),
         (lambda: response_xml(assertion_xml(not_before=600)), "not valid yet"),
+        (lambda: response_xml(assertion_xml(session_ends=-120)), "(SessionNotOnOrAfter)"),
         (lambda: response_xml(assertion_xml(issuer="https://evil.example.com")), "another identity provider"),
         (lambda: response_xml(assertion_xml(fmt=saml.TRANSIENT)), "transient"),
         (lambda: response_xml(assertion_xml(), status="urn:oasis:names:tc:SAML:2.0:status:Responder"), "Responder"),
@@ -637,6 +640,120 @@ async def test_metadata_from_an_address_is_kept_and_its_last_copy_used_while_it_
     assert (await client.idp()).entity_id == IDP and calls["n"] == 2
     with pytest.raises(Unavailable, match="cannot reach"):
         await saml.SamlClient(s, transport=httpx.MockTransport(handler)).idp()
+
+
+FEDERATION_KEY, FEDERATION_CERT = _keypair()  # signs the metadata: not the key that signs answers
+
+
+def signed_metadata(
+    xml: str | None = None, key: rsa.RSAPrivateKey = FEDERATION_KEY, cert: x509.Certificate = FEDERATION_CERT,
+    until: float | None = None,
+) -> Any:  # fmt: skip
+    """A metadata document signed as a whole, its signature first in it."""
+    root = etree.fromstring(xml or metadata())
+    root.set("ID", saml.new_id())
+    if until is not None:
+        root.set("validUntil", _t(until))
+    root.insert(0, etree.fromstring(f'<ds:Signature xmlns:ds="{saml.DS}" Id="placeholder"/>'))
+    return XMLSigner(c14n_algorithm=EXC_C14N).sign(root, key=_pem(key), cert=[cert], reference_uri=root.get("ID"))
+
+
+def test_metadata_signed_with_the_configured_certificate_is_read():
+    by = (OTHER_CERT, FEDERATION_CERT)  # two during a rollover
+    idp = saml.read_metadata(etree.tostring(signed_metadata(until=600)), by)
+    assert idp.entity_id == IDP and idp.certs == (IDP_CERT,) and idp.valid_until is not None
+    group = f'<md:EntitiesDescriptor xmlns:md="{saml.MD}">{metadata()}</md:EntitiesDescriptor>'
+    assert saml.read_metadata(etree.tostring(signed_metadata(group)), by).certs == (IDP_CERT,)
+    # without a configured certificate a signature is not looked at, as before
+    assert saml.read_metadata(etree.tostring(signed_metadata(key=OTHER_KEY, cert=OTHER_CERT))).entity_id == IDP
+
+
+def _changed() -> bytes:
+    return etree.tostring(signed_metadata()).replace(SSO_URL.encode(), b"https://evil.example.com/sso")
+
+
+def _wrapped_deeper() -> bytes:
+    """The genuine signed document inside a forged one that carries no signature of its own."""
+    outer = etree.fromstring(
+        f'<md:EntitiesDescriptor xmlns:md="{saml.MD}">{metadata(OTHER_CERT)}</md:EntitiesDescriptor>'
+    )
+    outer.append(signed_metadata())
+    return etree.tostring(outer)
+
+
+@pytest.mark.parametrize(
+    ("make", "why"),
+    [
+        (lambda: metadata().encode(), "is not signed, and"),
+        (lambda: etree.tostring(signed_metadata(key=OTHER_KEY, cert=OTHER_CERT)), "is not signed with"),
+        (_changed, "is not signed with"),
+        (_wrapped_deeper, "is not signed, and"),
+        (lambda: etree.tostring(signed_metadata(until=-60)), "ended on"),
+        (lambda: etree.tostring(sign(assertion_xml(), FEDERATION_KEY, FEDERATION_CERT)), "covers something else"),
+    ],
+)
+def test_metadata_that_is_not_what_the_signer_says_now_is_refused(make, why):
+    with pytest.raises(Unavailable, match=why):
+        saml.read_metadata(make(), (FEDERATION_CERT,))
+
+
+def test_forged_metadata_around_the_signed_one_is_never_read():
+    """Signature wrapping: the forged document carries the genuine signature and hides the genuine document in it. The
+    signature verifies, so what is read must be the genuine document, not the forger's certificate."""
+    genuine = signed_metadata()
+    forged = etree.fromstring(metadata(OTHER_CERT))
+    signature = genuine.find("ds:Signature", saml.NS)
+    forged.insert(0, signature)
+    etree.SubElement(signature, f"{{{saml.DS}}}Object").append(genuine)
+    idp = saml.read_metadata(etree.tostring(forged), (FEDERATION_CERT,))
+    assert idp.certs == (IDP_CERT,)
+
+
+async def test_signed_metadata_is_not_used_past_its_end_even_while_the_provider_is_down(settings, tmp_path):
+    served = {"xml": etree.tostring(signed_metadata(until=600)), "status": 200}
+    s = settings.model_copy(update={
+        "saml_idp_metadata_file": None, "saml_idp_metadata_url": "https://idp.example.com/metadata",
+        "saml_idp_metadata_cert": _pem(FEDERATION_CERT),
+    })  # fmt: skip
+    transport = httpx.MockTransport(lambda r: httpx.Response(served["status"], content=served["xml"]))
+    client = saml.SamlClient(s, transport=transport)
+    first = await client.idp()
+    client._fetched -= saml.METADATA_TTL_S + 1
+    served["xml"] = metadata(OTHER_CERT).encode()  # someone else answers at the address: the signed copy stays
+    assert (await client.idp()).certs == (IDP_CERT,)
+    assert first.valid_until is not None
+    client._idp = dataclasses.replace(first, valid_until=datetime.now(UTC) - timedelta(seconds=1))
+    served["status"] = 503
+    with pytest.raises(Unavailable, match="cannot reach"):
+        await client.idp()
+    pem = tmp_path / "federation.pem"
+    pem.write_text(_pem(OTHER_CERT) + _pem(FEDERATION_CERT))
+    assert saml.metadata_certs(s.model_copy(update={"saml_idp_metadata_cert": f"file:{pem}"}))[1] == FEDERATION_CERT
+    with pytest.raises(RuntimeError, match="AGENTCANVAS_SAML_IDP_METADATA_CERT cannot be read"):
+        saml.check_settings(s.model_copy(update={"saml_idp_metadata_cert": "not a certificate"}))
+
+
+async def test_the_session_ends_when_the_provider_says(app):
+    """SessionNotOnOrAfter: the session here ends then too, never later than the server's own limit."""
+
+    async def expiry(**kw: Any) -> datetime:
+        async with browser(app) as b:
+            assert (await sign_in(b, **kw)).status_code == 302
+            assert (await b.get("/v1/me")).status_code == 200
+        async with app.state.db.sessionmaker() as s:
+            row = (await s.scalars(select(AuthSession).order_by(AuthSession.created_at.desc()).limit(1))).one()
+        return row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
+
+    now, minute = datetime.now(UTC), timedelta(minutes=1)
+    assert abs(await expiry(session_ends=3600) - now - timedelta(hours=1)) < 2 * minute  # and the leeway
+    assert abs(await expiry(session_ends=30 * 86400) - now - timedelta(hours=24)) < minute  # the server's limit
+    assert abs(await expiry() - now - timedelta(hours=24)) < minute
+    async with browser(app) as b:
+        await sign_in(b, session_ends=3600)
+        async with app.state.db.sessionmaker() as s:
+            await s.execute(update(AuthSession).values(expires_at=datetime.now(UTC) - minute))
+            await s.commit()
+        assert (await b.get("/v1/me")).status_code == 401
 
 
 async def test_used_assertions_are_forgotten_once_they_expire(app):

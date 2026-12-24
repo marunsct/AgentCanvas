@@ -621,6 +621,8 @@ class PolicyRepo:
             self.s.add(p)
         else:
             p = await self.require(org_id, policy_id)
+        if p.runtime != data["runtime"]:
+            p.runtime_since = datetime.now(UTC)
         for k in self.FIELDS:
             setattr(p, k, data[k])
         try:

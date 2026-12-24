@@ -17,6 +17,13 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### LAST-S: links that open, tokens used once, and what the server cannot see
+Approval links still decide by default outside the enterprise profile, as before; the profile makes them open the Inbox. A
+workload token is traded once by default, with an opt-out, because one found in a log should be worth nothing. A second
+factor the server cannot see (SAML, some OIDC providers) is the operator's own statement, never inferred, and the doctor
+shows it as such. Encrypted SAML assertions wait for a maintained library: decrypting them by hand risks a padding oracle.
+No policy switches from warning to blocking by itself. Reverse: the settings named in the CHANGELOG.
+
 ### LAST-H: who else may decide, and what a visitor may see
 A person who only runs apps decides only what names them or their group: a role is never enough, and an API token gets
 nothing there. An item that is not theirs is not found, in the same words as one that does not exist. The status link of a

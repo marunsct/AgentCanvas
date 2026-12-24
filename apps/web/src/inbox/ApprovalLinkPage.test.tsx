@@ -57,12 +57,15 @@ describe("the page an Approve or Deny link opens", () => {
   });
 
   it("sends a channel's link to the Inbox, behind sign-in", async () => {
-    fetchMock.mockImplementation(() => answer(200, { ...pending, recipient: null, sign_in: true,
+    fetchMock.mockImplementation(() => answer(200, { interrupt_id: "int_1", action: "approve", expires_at: pending.expires_at,
+      kind: null, status: null, workflow_name: null, project_name: null, step: null, deciders: null, recipient: null,
+      decided_at: null, inbox_path: pending.inbox_path, sign_in: true,
       why_sign_in: "this link was posted to a channel, so whoever decides signs in first" }));
     render(<ApprovalLinkPage />);
     expect((await screen.findByTestId("approve-sign-in")).textContent).toContain("posted to a channel");
     expect(screen.getByRole("link", { name: "Open it in the Inbox" }).getAttribute("href")).toBe("/inbox?item=int_1");
     expect(screen.queryByRole("button")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/null|waiting at the step|Who may decide/); // nothing about the item
   });
 
   it("says when the item was decided already, or the link no longer works", async () => {

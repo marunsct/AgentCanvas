@@ -138,7 +138,7 @@ async def saml_acs(
             return_to, stepped_up = sessions.safe_return(relay_state), False
         return await complete_sign_in(
             request, session, saml.claims_of(settings, assertion), method="saml", idp_sid=assertion.session_index,
-            return_to=return_to, stepped_up=stepped_up,
+            return_to=return_to, stepped_up=stepped_up, ends=assertion.session_ends,
         )  # fmt: skip
     except DomainError as exc:
         log.info("auth.saml_refused", reason=exc.detail)

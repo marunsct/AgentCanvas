@@ -35,6 +35,7 @@ EXIT = {
     UNAVAILABLE: "the server could not be reached, or failed",
 }
 USER_AGENT = {"User-Agent": f"agentcanvas-cli/{__version__}"}
+TRADED_S = 3600.0  # how long a token traded for an identity token lasts (the server's EXCHANGED_TTL)
 TERMINAL_RUN = {"success": OK, "interrupted": OK, "error": FAILED, "cancelled": FAILED}
 
 
@@ -119,24 +120,54 @@ class Ctx:
             return token.strip()
         if account := self.env.get("AGENTCANVAS_SERVICE_ACCOUNT"):
             audience = self.env.get("AGENTCANVAS_AUDIENCE") or config.origin(self.url())
-            try:
-                traded = Client.from_workload_identity(
-                    self.url(),
-                    service_account_id=account,
-                    subject_token=lambda: config.subject_token(self.env, audience, self.transport),
-                    transport=self.transport,
-                    org_id=self.setting("org", "AGENTCANVAS_ORG", "org"),
-                    headers=USER_AGENT,
-                )
-            except ApiError as e:
-                if e.status in (400, 401, 403, 422):
-                    raise NotSignedIn(
-                        f"the server did not trade the identity token for {account}: {e.detail or e.title}"
-                    ) from None
-                raise
-            self._traded = traded
-            return cast(Callable[[], str], traded.token)
+            org = self.setting("org", "AGENTCANVAS_ORG", "org")
+            key = None  # GitHub Actions gives a new identity token each time; one the job was handed is traded once
+            if self.env.get("AGENTCANVAS_ID_TOKEN") or self.env.get("AGENTCANVAS_ID_TOKEN_FILE"):
+                identity = config.subject_token(self.env, audience)
+                key = config.traded_key(self.url(), account, org, identity)
+                if kept := config.load_traded(self.env, key):
+                    return self._kept_or_traded(kept, account, audience, org)
+            return self._trade(account, audience, org, key)
         return self.saved.get("token")
+
+    def _kept_or_traded(
+        self, kept: tuple[str, float], account: str, audience: str, org: str | None
+    ) -> Callable[[], str]:
+        """The token an earlier command of the job traded for, and a new trade once it ends (a long command)."""
+        later: list[Callable[[], str]] = []
+
+        def token() -> str:
+            if not later and time.time() < kept[1] - config.SPARE_S / 2:
+                return kept[0]
+            if not later:
+                later.append(self._trade(account, audience, org, None))
+            return later[0]()
+
+        return token
+
+    def _trade(self, account: str, audience: str, org: str | None, key: str | None) -> Callable[[], str]:
+        """Trade the job's identity token; with `key`, keep the answer for the job's next commands."""
+        asked = time.time()
+        try:
+            traded = Client.from_workload_identity(
+                self.url(),
+                service_account_id=account,
+                subject_token=lambda: config.subject_token(self.env, audience, self.transport),
+                transport=self.transport,
+                org_id=org,
+                headers=USER_AGENT,
+            )
+        except ApiError as e:
+            if e.status in (400, 401, 403, 422):
+                raise NotSignedIn(
+                    f"the server did not trade the identity token for {account}: {e.detail or e.title}"
+                ) from None
+            raise
+        self._traded = traded
+        token = cast(Callable[[], str], traded.token)
+        if key is not None:
+            config.save_traded(self.env, key, token(), asked + TRADED_S)
+        return token
 
     @property
     def api(self) -> Client:

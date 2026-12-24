@@ -199,6 +199,9 @@ reading the file Kubernetes keeps fresh:
 subject_token=lambda: open("/var/run/secrets/agentcanvas/token").read().strip()
 ```
 
+The server trades an identity token once: two clients in one job share one client (or its token), or each asks the
+platform for an identity token of its own.
+
 Any other token that is renewed works the same way: `token` may be a function, asked before each request.
 
 The [command line](cli.md#in-ci-without-a-stored-secret) and the [GitHub Action](ci.md#github-actions) do this by

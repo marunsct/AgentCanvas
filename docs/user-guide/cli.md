@@ -64,7 +64,13 @@ A CI job with its own identity token trades it for a one-hour token of a service
 - **Kubernetes and other CI**: put the token in `AGENTCANVAS_ID_TOKEN`, or name the file that holds it (a projected
   service account token) in `AGENTCANVAS_ID_TOKEN_FILE`.
 
-A token the server does not trust ends the command with exit code 3.
+The server trades an identity token once. The commands of one job therefore share the answer: the first keeps the
+one-hour token in `traded.json` beside the configuration file (`~/.config/agentcanvas`, readable by its owner only),
+and the next use it. On a file system that cannot be written, point `AGENTCANVAS_CONFIG` at a folder that can. GitHub
+Actions gives each command a token of its own, so nothing is kept there. Do not keep that file in a job's cache or
+artifacts. An older command line trades again with every command, which the server refuses: update it.
+
+A token the server does not trust, or has traded already, ends the command with exit code 3.
 
 ## Commands
 

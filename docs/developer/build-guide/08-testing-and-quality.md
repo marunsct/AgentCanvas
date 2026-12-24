@@ -37,7 +37,7 @@ To assert what the model **received** (e.g. PII redaction), subclass `ToolFakeMo
 ## 4. Database tests
 
 - Use a dedicated database (`TEST_DATABASE_URL`) created per CI job; run `alembic upgrade head` in a session-scoped fixture.
-- `TEST_DATABASE_ROLE=<name>` beside it makes the API connect as an ordinary role (`db/app_role.py`, no superuser, no `BYPASSRLS`), so row-level security applies to every test as in production; the owner still migrates and empties the database. Run the files you touched this way when a change reads or writes tenant tables.
+- `TEST_DATABASE_ROLE=<name>` beside it makes the API connect as an ordinary role (`db/app_role.py`, no superuser, no `BYPASSRLS`), so row-level security applies to every test as in production; the owner still migrates and empties the database. CI runs the files of `scripts/test-app-role.sh` this way; run the files you touched so too when a change reads or writes tenant tables. A test that plays someone with the database's own access (editing the audit log, a migration step) does it through `tests/owner.py`.
 - Isolate tests with transactions rolled back at the end, or unique thread/workflow ids per test.
 - LangGraph checkpoint tables are created by `saver.setup()`; call it in the fixture.
 

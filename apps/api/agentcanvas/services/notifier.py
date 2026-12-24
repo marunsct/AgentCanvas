@@ -22,7 +22,8 @@ Inbox; never what the run asks (it can hold personal data). Draft runs a person 
 announced unless their step names who decides them: that person is watching the run. Test and evaluation runs never.
 
 With the organisation's Approve and Deny links on (`OrgNotifier.actions`, services/approval_links.py), an approval's
-e-mail goes to each person on their own, with links bound to them; Slack gets the links as buttons and the webhook as
+e-mail goes to each person on their own, with links bound to them (one e-mail to all of them, with links that open the
+Inbox, where no link may decide without a sign-in); Slack gets the links as buttons and the webhook as
 `actions`, there links that open the item in the Inbox (a channel is not a person).
 
 An announced item still waiting `AGENTCANVAS_APPROVAL_REMINDER_HOURS` before it expires or escalates is announced
@@ -58,6 +59,7 @@ from agentcanvas.db.models import (
     AuditLog,
     InterruptTask,
     Membership,
+    Organization,
     OrgNotifier,
     Project,
     Run,
@@ -118,6 +120,7 @@ class Channels:
     webhook_url: str | None = None
     webhook_secret: str | None = None
     actions: bool = False  # Approve and Deny links
+    decide_by_link: bool = True  # a link e-mailed to a person decides (else every link opens the Inbox)
 
     def enabled(self, smtp: bool, teams: bool = False) -> list[str]:
         """The channels that are on; `teams` for a caller that writes Teams messages (release requests do not)."""
@@ -776,6 +779,10 @@ class NotifierJob:
             channel, attempts = row.channel, row.attempts
             notice = await self.notice(s, row.interrupt_id, row.event)
             channels = await load(s, self.keyring, row.org_id)
+            if channels is not None and channels.actions:  # what its links may do now (AGENTCANVAS_APPROVAL_LINKS)
+                own = await s.scalar(select(Organization.settings).where(Organization.id == row.org_id))
+                channels.actions = approval_links.level(self.settings, own) != approval_links.OFF
+                channels.decide_by_link = approval_links.why_sign_in(self.settings, own) is None
             to: list[tuple[str, str | None]] = []
             if channel == "email":
                 to = await self._recipients(s, row.interrupt_id, row.org_id, channels, row.event)
@@ -834,8 +841,9 @@ class NotifierJob:
         if channel in ("email", PERSONAL):
             if not to:
                 raise DeliveryError("nobody to send it to: no member may decide it")
-            if not actions:  # one message, everyone in Bcc
-                await asyncio.to_thread(self.mailer, self.settings, [e for e, _ in to], n.subject, n.text)
+            if not (actions and channels.decide_by_link):  # one message, everyone in Bcc
+                text = n.body(self.links(n, None)) if actions else n.text
+                await asyncio.to_thread(self.mailer, self.settings, [e for e, _ in to], n.subject, text)
                 return
             # each person their own links (a team address gets the channel's); a failure part way sends them all
             # again on the retry, which is harmless: an item is decided once

@@ -644,6 +644,17 @@ def _syslog_local(host: str) -> bool:
         return False
 
 
+def configured(settings: Any) -> list[str]:
+    """The destinations the settings name, for people; nothing is opened or checked (`destinations_for` does)."""
+    sinks = {
+        "CloudEvents webhook": settings.audit_sink_url, "Splunk": settings.audit_splunk_hec_url,
+        "syslog": settings.audit_syslog_address, "Sentinel": settings.audit_sentinel_endpoint,
+        "Datadog": settings.audit_datadog_api_key, "S3": settings.audit_s3_bucket,
+        "Matura": settings.auth_mode == "matura" and settings.matura_audit_url and settings.matura_webhook_secret,
+    }  # fmt: skip
+    return [name for name, value in sinks.items() if value]
+
+
 def destinations_for(settings: Any) -> list[Destination]:
     """The destinations the settings configure; a half-configured one stops the start with what is missing."""
     out: list[Destination] = []

@@ -18,9 +18,16 @@ What an answer must be to sign anyone in:
   `saml_leeway_s` of clock skew.
 - **Ours**: an answer to a sign-in started here carries that request's ID (`InResponseTo`), signed; one started at the
   provider (no `InResponseTo`) is accepted only with `saml_allow_idp_initiated`.
+- **For as long as the provider says**: a session it ends at a time of its own (`SessionNotOnOrAfter`) ends then here
+  too, if that is sooner than this server's limit.
 - **New**: each assertion signs in once (`saml_replay`, kept until its time limits pass).
 
-Encrypted assertions are not supported (turn encryption off at the provider; the answer travels over https). A
+The provider's metadata holds the certificates everything above rests on. With `saml_idp_metadata_cert` its document
+must be signed with that certificate and within its `validUntil`, and only what the signature covers is read.
+
+Encrypted assertions are not supported (turn encryption off at the provider; the answer travels over https): signxml
+and cryptography have no XML Encryption, and decrypting by hand what a stranger may post, in the CBC mode most
+providers use, invites a padding oracle. A
 transient NameID is refused: it changes at every sign-in, and people are keyed by it (`saml:<NameID>`).
 
 The provider's metadata comes from `saml_idp_metadata_url` (fetched with a timeout, kept an hour, the last good copy
@@ -190,6 +197,7 @@ class IdpMetadata:
     slo_response_url: str | None  # where a LogoutResponse goes on that binding (ResponseLocation, else Location)
     slo_post_url: str | None  # SingleLogoutService, HTTP-POST binding (when it has no redirect one)
     certs: tuple[x509.Certificate, ...]  # signing certificates (two during a rollover)
+    valid_until: datetime | None = None  # a signed document's own end (`validUntil`); None: unsigned, or it names none
 
 
 def _web_url(value: str | None, what: str) -> str | None:
@@ -201,12 +209,43 @@ def _web_url(value: str | None, what: str) -> str | None:
     return url
 
 
-def read_metadata(data: bytes) -> IdpMetadata:
-    """The identity provider in a metadata document (an EntityDescriptor, or an EntitiesDescriptor naming one IdP)."""
+def _signed_metadata(root: etree._Element, certs: tuple[x509.Certificate, ...]) -> etree._Element:
+    """What one of `certs` signed in a metadata document (the signature is the document element's own), and only
+    that: an unsigned copy around or beside it is never read."""
+    kinds = (f"{{{MD}}}EntityDescriptor", f"{{{MD}}}EntitiesDescriptor")
+    if not _has_signature(root):
+        raise Unavailable(
+            "the identity provider's metadata is not signed, and AGENTCANVAS_SAML_IDP_METADATA_CERT is set"
+        )
+    try:
+        signed = _verified(root, certs, "./")
+    except Unauthorized:
+        raise Unavailable(
+            "the identity provider's metadata is not signed with AGENTCANVAS_SAML_IDP_METADATA_CERT (or that "
+            "certificate is out of its validity dates)"
+        ) from None
+    if signed.tag not in kinds:
+        raise Unavailable("the signature of the identity provider's metadata covers something else")
+    return signed
+
+
+def _ends(entity: etree._Element) -> datetime | None:
+    """The earliest `validUntil` that holds for an entity: its own, and those of the documents around it."""
+    ends = [_time(el.get("validUntil")) for el in (entity, *entity.iterancestors())]
+    return min((t for t in ends if t is not None), default=None)
+
+
+def read_metadata(
+    data: bytes, signed_by: tuple[x509.Certificate, ...] = (), now: datetime | None = None
+) -> IdpMetadata:
+    """The identity provider in a metadata document (an EntityDescriptor, or an EntitiesDescriptor naming one IdP).
+    With `signed_by` the document must be signed with one of these certificates and not past its `validUntil`."""
     try:
         root = parse_xml(data)
     except Unauthorized as exc:
         raise Unavailable(f"the identity provider's metadata cannot be read: {exc.detail}") from None
+    if signed_by:
+        root = _signed_metadata(root, signed_by)
     entities = [root] if root.tag == f"{{{MD}}}EntityDescriptor" else root.findall(f".//{{{MD}}}EntityDescriptor")
     idps = [(e, d) for e in entities for d in e.findall("md:IDPSSODescriptor", NS)
             if PROTOCOL in (d.get("protocolSupportEnumeration") or "").split()]  # fmt: skip
@@ -216,6 +255,14 @@ def read_metadata(data: bytes) -> IdpMetadata:
     entity_id = (entity.get("entityID") or "").strip()
     if not entity_id:
         raise Unavailable("the identity provider's metadata has no entityID")
+    until = None
+    if signed_by:
+        try:
+            until = _ends(entity)
+        except Unauthorized:
+            raise Unavailable("the identity provider's metadata has a validUntil that is not a time") from None
+        if until is not None and until <= (now or datetime.now(UTC)):
+            raise Unavailable(f"the identity provider's signed metadata ended on {until:%Y-%m-%d} (validUntil)")
 
     def service(tag: str, binding: str) -> etree._Element | None:
         return next((s for s in idp.findall(f"md:{tag}", NS) if s.get("Binding") == binding), None)
@@ -244,6 +291,7 @@ def read_metadata(data: bytes) -> IdpMetadata:
         else None,
         slo_post_url=_web_url(slo_post.get("Location"), "SingleLogoutService") if slo_post is not None else None,
         certs=tuple(certs),
+        valid_until=until,
     )
 
 
@@ -259,10 +307,12 @@ class SamlClient:
 
     async def idp(self) -> IdpMetadata:
         async with self._lock:
+            if self._idp is not None and self._idp.valid_until and self._idp.valid_until <= datetime.now(UTC):
+                self._idp = None  # its signer's word has ended: not even while a newer one cannot be fetched
             if self._idp is not None and time.monotonic() - self._fetched < METADATA_TTL_S:
                 return self._idp
             try:
-                found = read_metadata(await self._load())
+                found = read_metadata(await self._load(), metadata_certs(self.settings))
             except Unavailable as exc:
                 if self._idp is None:
                     raise
@@ -334,6 +384,13 @@ def sp_cert(settings: Settings) -> x509.Certificate | None:
     return x509.load_pem_x509_certificate(_pem(settings.saml_sp_cert))
 
 
+def metadata_certs(settings: Settings) -> tuple[x509.Certificate, ...]:
+    """The certificates one of which must sign the provider's metadata (`saml_idp_metadata_cert`); () = none asked."""
+    if not settings.saml_idp_metadata_cert:
+        return ()
+    return tuple(x509.load_pem_x509_certificates(_pem(settings.saml_idp_metadata_cert)))
+
+
 def check_settings(settings: Settings) -> None:
     """What `security/auth.check_auth_settings` refuses to start with in SAML mode (RuntimeError)."""
     s = settings
@@ -347,6 +404,10 @@ def check_settings(settings: Settings) -> None:
             "AGENTCANVAS_SAML_IDP_METADATA_URL must be https: the metadata holds the certificates that sign every "
             "sign-in"
         )
+    try:
+        metadata_certs(s)
+    except (ValueError, OSError) as exc:
+        raise RuntimeError(f"AGENTCANVAS_SAML_IDP_METADATA_CERT cannot be read: {exc}") from None
     if s.session_mode != "cookie":
         raise RuntimeError(
             "AGENTCANVAS_AUTH_MODE=saml keeps web sessions on the server: set AGENTCANVAS_SESSION_MODE=cookie"
@@ -466,11 +527,11 @@ def sp_metadata(settings: Settings) -> bytes:
 # --- signatures -------------------------------------------------------------------------------------------------
 
 
-def _verified(root: etree._Element, idp: IdpMetadata, location: str) -> etree._Element:
-    """The element the signature at `location` covers, by one of the provider's certificates (401 when none)."""
+def _verified(root: etree._Element, certs: tuple[x509.Certificate, ...], location: str) -> etree._Element:
+    """The element the signature at `location` covers, by one of `certs` (401 when none)."""
     config = SignatureConfiguration(location=location, expect_references=1)
     expired = False
-    for cert in idp.certs:
+    for cert in certs:
         try:
             signed = XMLVerifier().verify(root, x509_cert=cert, expect_config=config).signed_xml  # type: ignore[union-attr]
         except InvalidCertificate:  # given the certificate, signxml checks only its validity dates
@@ -505,6 +566,7 @@ class Assertion:
     attributes: dict[str, list[str]]
     in_response_to: str | None
     expires_at: datetime  # its latest time limit: the replay cache keeps it until then
+    session_ends: datetime | None = None  # when the provider ends the session (SessionNotOnOrAfter, and the leeway)
 
 
 def check_response(
@@ -529,7 +591,7 @@ def check_response(
     # only what a signature covers is read from here on
     response_signed = _has_signature(root)
     if response_signed:
-        response = _verified(root, idp, "./")
+        response = _verified(root, idp.certs, "./")
         if response.tag != f"{{{SAMLP}}}Response":
             raise _refuse("the Response's signature covers something else")
         assertion = _only(response, "saml:Assertion", "assertions")
@@ -538,7 +600,7 @@ def check_response(
         response = root  # not signed: only its status (above), Destination and Issuer (checked, never trusted)
         if len(root.findall("saml:Assertion", NS)) != 1:
             raise _refuse(f"the message has {len(root.findall('saml:Assertion', NS))} assertions, not one")
-        assertion = _verified(root, idp, f"./{{{SAML}}}Assertion/")
+        assertion = _verified(root, idp.certs, f"./{{{SAML}}}Assertion/")
         if assertion.tag != f"{{{SAML}}}Assertion":
             raise _refuse("the assertion's signature covers something else")
 
@@ -611,11 +673,15 @@ def check_response(
     if not statements:
         raise _refuse("it has no authentication statement")
     authn = statements[0]
+    ends = min((t for t in (_time(a.get("SessionNotOnOrAfter")) for a in statements) if t is not None), default=None)
+    if ends is not None and now >= ends + skew:
+        raise _refuse("the session at the identity provider has ended (SessionNotOnOrAfter)")
     acr = _text(authn.find("saml:AuthnContext/saml:AuthnContextClassRef", NS)) or None
     return Assertion(
         id=assertion_id, issuer=idp.entity_id, name_id=name_id, name_id_format=name_format,
         session_index=(authn.get("SessionIndex") or None), acr=acr, attributes=_attributes(assertion),
         in_response_to=signed_irt, expires_at=max(t for t in (confirmed, until) if t is not None) + skew,
+        session_ends=ends + skew if ends is not None else None,
     )  # fmt: skip
 
 
@@ -722,7 +788,7 @@ def check_logout_post(
     root = parse_xml(xml)
     if not _has_signature(root):
         raise _refuse("the logout request is not signed")
-    signed = _verified(root, idp, "./")
+    signed = _verified(root, idp.certs, "./")
     return _logout_fields(signed, idp, destination=destination, leeway_s=leeway_s, now=now or datetime.now(UTC))
 
 

@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+from owner import migrate, owner_url
 from sqlalchemy import select, text, update
 from test_publish import bearer, make_greeter
 
 from agentcanvas.api.deps import CurrentUser, current_user
 from agentcanvas.db.models import AuditLog, DeploymentKey
-from agentcanvas.db.session import run_alembic
 from agentcanvas.services.deployments import MAX_KEYS, hash_key
 
 
@@ -204,13 +204,14 @@ async def test_the_key_of_the_previous_release_survives_the_upgrade_and_a_downgr
 
     async with started() as api:
         _, dep, key = await _published(api)
-    await asyncio.to_thread(run_alembic, settings.database_url, "downgrade", "1ec6eb9f62ed")
-    engine = create_async_engine(async_url(settings.database_url))
+    await migrate(settings, "downgrade", "1ec6eb9f62ed")
+    engine = create_async_engine(async_url(owner_url(settings)))
     async with engine.begin() as c:
         row = (await c.execute(text("SELECT api_key_hash, key_prefix FROM deployment WHERE id = :d"), {"d": dep})).one()
     await engine.dispose()
     assert tuple(row) == (hash_key(key), key[:10])
-    async with started() as api:  # migrates up again
+    await migrate(settings, "upgrade", "head")
+    async with started() as api:
         assert (await _call(api, dep, key)).status_code == 200
         keys = (await api.get(f"/v1/deployments/{dep}/keys")).json()
         assert [(k["name"], k["prefix"], k["active"]) for k in keys] == [("default", key[:10], True)]

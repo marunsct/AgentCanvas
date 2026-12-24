@@ -17,10 +17,11 @@ class Settings(BaseSettings):
 
     env: Literal["dev", "test", "staging", "prod"] = "dev"  # staging and prod refuse development defaults
     # enterprise = the server refuses to start unless its security settings are strict, and lists every one that is not
-    # (production, sign-in with cookie sessions, sensitive reads audited, run content encrypted under a master key,
-    # conversations kept 180 days at most (a high-risk system's 183), Postgres with a role held by row-level security,
-    # workspace code in a sandbox, public addresses only, https). Settings left unset take the strict value where one
-    # needs nothing from outside (docs/user-guide/security.md, "The enterprise profile"). Empty: no profile
+    # (production, sign-in with a second factor and cookie sessions that end, sensitive reads audited, an audit
+    # destination outside the database, run content encrypted under a master key, conversations kept 180 days at most
+    # (a high-risk system's 183), Postgres with a role held by row-level security, workspace code in a sandbox, public
+    # addresses only, https). Settings left unset take the strict value where one needs nothing from outside
+    # (docs/user-guide/security.md, "The enterprise profile"). Empty: no profile
     profile: Literal["", "enterprise"] = ""
     # hosted = a multi-tenant service: blocks that reach the server or private networks are refused
     edition: Literal["dev", "hosted"] = "dev"
@@ -81,11 +82,19 @@ class Settings(BaseSettings):
     oidc_trust_email: bool = False
     oidc_jwks_cache_s: int = 3600  # how long the provider's signing keys are kept before they are fetched again
     oidc_leeway_s: int = 30  # clock skew tolerated on exp/nbf/iat
+    # a workload's identity token (GitHub Actions, GitLab, Kubernetes) is traded for a service account's token once, so
+    # one found later in a log is worth nothing. false lets it be traded again until it ends, for jobs that send the
+    # same one several times (an older command line); the enterprise profile refuses that
+    workload_tokens_once: bool = True
     # what every sign-in must show about how the person signed in: an `acr` (authentication level, as the identity
     # provider names it, e.g. Keycloak's "2") on this list, or an `amr` (methods, e.g. "mfa", "hwk") on that one. Empty
     # (default): no requirement. A sign-in without it is asked to sign in again at the provider, with these acr_values
     oidc_required_acr: list[str] = []
     oidc_required_amr: list[str] = []
+    # your own statement that the identity provider (OpenID Connect or SAML) asks for a second factor at every sign-in
+    # to this server, for one that enforces it without saying so in `acr` or `amr`. AgentCanvas cannot check it: the
+    # doctor and Settings > Server show it as your statement. Prefer the two lists above where the provider says it
+    identity_provider_mfa: bool = False
     # what counts as multi-factor for an organisation that requires it (Settings > Organisation > Security): an `acr`
     # on the first list or an `amr` on the second. Entra ID, Okta and Auth0 put "mfa" in `amr`; Keycloak needs an
     # acr level configured (and listed here)
@@ -106,6 +115,9 @@ class Settings(BaseSettings):
     # (the copy fetched last stays in use while it cannot be reached), or a file. One of the two
     saml_idp_metadata_url: str | None = None
     saml_idp_metadata_file: str | None = None
+    # optional: the certificate (PEM, or file:<path>; several during a rollover) the metadata document must be signed
+    # with. Set, an unsigned document, one signed otherwise or one past its validUntil is refused
+    saml_idp_metadata_cert: str | None = None
     # this service's entity id at the identity provider; default <public URL>/api/v1/auth/saml/metadata
     saml_sp_entity_id: str | None = None
     # the attribute that holds the person's email; default: email, mail or the Entra ID / ADFS claim, then a NameID
@@ -425,6 +437,12 @@ class Settings(BaseSettings):
     # opening (links for the organisation's own members stay). An organisation may switch it off for itself, never on
     # when the server has it off.
     public_run_summaries: bool = True
+    # what the Approve and Deny links in approval messages do, where an organisation switched them on: decide (one
+    # e-mailed to a person decides as them without a sign-in: whoever holds the message can press it), open (every link
+    # opens the item in the Inbox, where the person signs in) or off (messages carry none). Links already sent follow
+    # it too. The least for every organisation: one may be stricter, not looser. The enterprise profile refuses decide
+    # and takes open when this is unset
+    approval_links: Literal["decide", "open", "off"] = "decide"
     # the mail server approval notifications are sent through: its host (none: e-mail is not offered), port, how the
     # connection is secured ("starttls", port 587; "tls", port 465; "none", only for a relay on a private network) and
     # its sign-in. An organisation's admin switches e-mail on under Settings > Organisation > Notifications

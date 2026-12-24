@@ -299,7 +299,7 @@ async def check_saml(settings: Settings, client: httpx.AsyncClient) -> Check:
             r = await client.get(settings.saml_idp_metadata_url or "")
             r.raise_for_status()
             data = r.content
-        idp = saml.read_metadata(data)
+        idp = saml.read_metadata(data, saml.metadata_certs(settings))
     except Exception as exc:  # noqa: BLE001
         return Check("sign-in", "error", f"the SAML identity provider's metadata: {_short(exc)}")
     now = datetime.now(UTC)
@@ -308,6 +308,7 @@ async def check_saml(settings: Settings, client: httpx.AsyncClient) -> Check:
         return Check("sign-in", "error", f"{idp.entity_id}: no signing certificate is within its validity dates")
     ends = max(c.not_valid_after_utc for c in valid)
     detail = f"{idp.entity_id}: {len(idp.certs)} signing certificate(s), valid until {ends:%Y-%m-%d}"
+    detail += "; the metadata's own signature verifies" if settings.saml_idp_metadata_cert else ""
     if ends - now < timedelta(days=30):
         return Check("sign-in", "warn", detail + ": renew it at the provider soon")
     return Check("sign-in", "ok", detail)
@@ -410,14 +411,28 @@ def sec_identity(settings: Settings, environ: Mapping[str, str]) -> Check:
 
 
 def sec_multi_factor(settings: Settings, environ: Mapping[str, str]) -> Check:
+    from agentcanvas.services import mfa
+
     if settings.auth_mode == "dev":
         return Check("multi-factor", "skip", "no identity provider (AGENTCANVAS_AUTH_MODE=dev)")
+    if weak := mfa.one_factor(settings):
+        return Check(
+            "multi-factor", "warn",
+            f"AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR lists {', '.join(weak)}: a password alone meets the requirement",
+        )  # fmt: skip
     if settings.oidc_required_acr or settings.oidc_required_amr:
         return Check("multi-factor", "ok", "every sign-in must show AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR")
+    if settings.identity_provider_mfa:
+        return Check(
+            "multi-factor", "ok",
+            "the operator states that the identity provider asks for a second factor at every sign-in "
+            "(AGENTCANVAS_IDENTITY_PROVIDER_MFA=true): not checked here, keep the provider's policy as evidence",
+        )  # fmt: skip
     return Check(
         "multi-factor", "warn",
-        "no server-wide requirement (AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR); an organisation may still require a "
-        "second factor of its members",
+        "no server-wide requirement (AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR, or AGENTCANVAS_IDENTITY_PROVIDER_MFA "
+        "for a provider that enforces it without saying so); an organisation may still require a second factor of its "
+        "members",
     )  # fmt: skip
 
 
@@ -496,12 +511,9 @@ def sec_row_level_security(settings: Settings, environ: Mapping[str, str]) -> Ch
 
 
 def sec_audit_forwarding(settings: Settings, environ: Mapping[str, str]) -> Check:
-    sinks = {
-        "CloudEvents webhook": settings.audit_sink_url, "Splunk": settings.audit_splunk_hec_url,
-        "syslog": settings.audit_syslog_address, "Sentinel": settings.audit_sentinel_endpoint,
-        "Datadog": settings.audit_datadog_api_key, "S3": settings.audit_s3_bucket, "Matura": settings.matura_audit_url,
-    }  # fmt: skip
-    named = [name for name, value in sinks.items() if value]
+    from agentcanvas.services import audit_sink
+
+    named = audit_sink.configured(settings)
     if not named:
         return Check(
             "audit forwarding", "warn",
@@ -545,6 +557,17 @@ def sec_four_eyes(settings: Settings, environ: Mapping[str, str]) -> Check:
             "people may approve what their own runs ask (an organisation may forbid it): AGENTCANVAS_APPROVE_OWN_RUNS",
         )  # fmt: skip
     return Check("four eyes", "ok", "nobody approves what a run they started asks")
+
+
+def sec_approval_links(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.approval_links == "decide":
+        return Check(
+            "approval links", "warn",
+            "where an organisation adds approval links to messages, one in an e-mail decides without a sign-in, for "
+            "whoever holds the message: AGENTCANVAS_APPROVAL_LINKS=open",
+        )  # fmt: skip
+    what = "messages carry none" if settings.approval_links == "off" else "they only open the Inbox"
+    return Check("approval links", "ok", f"no approval link decides without a sign-in ({what})")
 
 
 def sec_token_lifetime(settings: Settings, environ: Mapping[str, str]) -> Check:
@@ -617,8 +640,9 @@ def sec_spending_caps(settings: Settings, environ: Mapping[str, str]) -> Check:
 SECURITY_CHECKS = (
     sec_environment, sec_identity, sec_multi_factor, sec_sessions, sec_master_key, sec_checkpoints, sec_run_content,
     sec_workspace_code, sec_sandbox_network, sec_row_level_security, sec_audit_forwarding, sec_audit_checkpoints,
-    sec_audit_reads, sec_audit_retention, sec_four_eyes, sec_token_lifetime, sec_rotation_reminders, sec_https,
-    sec_network_lists, sec_local_connectors, sec_connector_addresses, sec_spending_caps,
+    sec_audit_reads, sec_audit_retention, sec_four_eyes, sec_approval_links, sec_token_lifetime,
+    sec_rotation_reminders, sec_https, sec_network_lists, sec_local_connectors, sec_connector_addresses,
+    sec_spending_caps,
 )  # fmt: skip
 
 
