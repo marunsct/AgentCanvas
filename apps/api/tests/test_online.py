@@ -356,9 +356,12 @@ async def test_backfill_scores_past_runs_once(app, api_client):
     assert await _jobs(app) == []  # nothing scored them when they ran
     oev = (await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json={"evaluator_id": ev["id"]})).json()
     url = f"/v1/deployments/{dep}/scores/backfill"
-    r = await api_client.post(url, json={"days": 1})
+    keyed = {"Idempotency-Key": "backfill-1"}
+    r = await api_client.post(url, json={"days": 1}, headers=keyed)
     assert r.status_code == 202, r.text
     assert r.json() == {"queued": 2, "already": 0, "unmatched": 0, "dropped": 0, "backlog": 2}
+    retry = await api_client.post(url, json={"days": 1}, headers=keyed)  # a lost answer, asked again: the first one
+    assert retry.json() == r.json() and retry.headers.get("Idempotency-Replayed") == "true", retry.text
     assert (await api_client.post(url, json={})).json()["queued"] == 0  # waiting already: not queued twice
     assert {j.source for j in await _jobs(app)} == {"backfill"}
     assert len(await app.state.online.work()) == 2
