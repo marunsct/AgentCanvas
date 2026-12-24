@@ -37,6 +37,10 @@ def calls(monkeypatch) -> list[tuple[str, str, dict, str]]:
     return seen
 
 
+# every GitHub action that changes something: what an agent whose app block names no actions gets
+GITHUB_WRITES = ["comment_on_issue", "create_issue", "create_pull_request", "merge_pull_request", "update_issue"]
+
+
 def agent_wf(app: dict | None = None, agent: dict | None = None, *, wired: bool = True):
     return workflow(
         channels=[MESSAGES],
@@ -94,7 +98,7 @@ def test_an_app_block_plugged_into_nothing_is_a_warning():
 
 def test_a_write_action_nobody_approves_is_a_warning_and_the_agent_s_own_list_counts():
     never = found(agent_wf({"approval": "none"}))
-    assert sorted(m.split("action '")[1].split("'")[0] for m in never["W060"]) == ["comment_on_issue", "create_issue"]
+    assert sorted(m.split("action '")[1].split("'")[0] for m in never["W060"]) == GITHUB_WRITES
     approved = found(agent_wf({"approval": "none", "actions": ["create_issue"]},
                               {"approve_tools": ["github_create_issue"]}))  # fmt: skip
     assert "W060" not in approved and "E033" not in approved  # the connector's tool names are known tools
@@ -103,7 +107,7 @@ def test_a_write_action_nobody_approves_is_a_warning_and_the_agent_s_own_list_co
 
 def test_dry_runs_record_write_actions_and_triggers_name_starter_blocks():
     wf = agent_wf()
-    assert dry_run_tools(wf) == {"github_create_issue", "github_comment_on_issue"}
+    assert dry_run_tools(wf) == {f"github_{name}" for name in GITHUB_WRITES}
     doc = {**step_wf(SLACK_POST).model_dump(mode="json")}
     doc["resources"] = [
         {"id": "g", "type": "connector.app", "name": "github", "config": {"connector": "github", "identity": "service"}}
