@@ -23,7 +23,7 @@ database unless the operator points it at another one (`AGENTCANVAS_PERSISTENCE_
 | Files people attach to runs | the database |
 | Long-term memory, knowledge bases (documents, passages and their embeddings) | the database |
 | Datasets, evaluators, experiments, annotations, Copilot chats, the event log | the database |
-| Project secrets, webhook signing secrets, app-connector sign-ins | the database, encrypted (below) |
+| Project secrets, webhook signing secrets, app-connector sign-ins, connections, share links | the database, encrypted (below) |
 | The audit log | the database |
 | Each project's workspace (its code and `sandbox.json`) | a git repository per project on the workspaces volume |
 
@@ -39,18 +39,44 @@ providers use TLS as you configure them (`sslmode` in `DATABASE_URL`; providers'
 
 **At rest, by AgentCanvas.**
 
-- **Secrets** (project secrets, webhook signing secrets, app-connector sign-ins) are encrypted with a data key of
-  their organisation (Fernet: AES with an HMAC). Each data key is stored only wrapped by a master key kept outside
-  the database: a key file, AWS KMS or Google Cloud KMS (`AGENTCANVAS_KMS_KEY`; without one it is derived from
-  `AGENTCANVAS_SECRET_KEY`), and it can be rotated without
-  downtime ([Rotating the secrets master key](deploy.md#rotating-the-secrets-master-key)). Secret values cannot be
-  read back through the app or the API, and they are masked as `***` in run events, traces and error messages
-  ([Secrets](workspace.md#secrets)).
+- **Secrets** (project secrets, webhook and callback signing secrets, app-connector and business-connector
+  sign-ins, connections for mail, web APIs, Slack and Teams, share links) are encrypted with a data key of their
+  organisation: AES-256-GCM for every value written from this release on (values written before stay readable:
+  Fernet, AES-128 with an HMAC, until they are next saved). Each data key is stored only wrapped by a master key
+  kept outside the database: a key file, AWS KMS, Google Cloud KMS, Azure Key Vault (or Managed HSM) or HashiCorp
+  Vault's Transit engine (`AGENTCANVAS_KMS_KEY`; without one it is derived from `AGENTCANVAS_SECRET_KEY`), and it can
+  be rotated without downtime ([Rotating the secrets master key](deploy.md#rotating-the-secrets-master-key)).
+  Secret values cannot be read back through the app or the API, and they are masked as `***` in run events, traces
+  and error messages ([Secrets](workspace.md#secrets)).
+- **An organisation's own key (BYOK).** An admin can have a key of the organisation's own wrap its data key
+  (Settings › Organisation › Security, or `PUT /v1/org/encryption-key`): an AWS KMS, Google Cloud KMS, Azure Key
+  Vault or Vault Transit key that the server's own credentials may use. The key is tried before it is saved, and
+  nothing is re-encrypted: the data key stays the same, only what wraps it changes. AWS calls carry the
+  organisation's id as encryption context (`agentcanvas:org`) and Google calls as additional authenticated data, so
+  the key's policy can allow this organisation only. **Revoking the server's access to the key makes the
+  organisation's secrets unreadable**: within `AGENTCANVAS_KMS_CACHE_S` (5 minutes by default) every request that
+  needs them answers 503 and runs that need a secret fail, until access is restored. After rotating the key, **Wrap
+  again** (`POST /v1/org/encryption-key/rewrap`) moves the data key to its newest version. The operator chooses which
+  kinds are allowed (`AGENTCANVAS_KMS_ORG_KEYS`); a key file on the server never is.
+- **Cryptography and FIPS 140.** Encryption uses the Python `cryptography` package (OpenSSL): AES-256-GCM with a
+  random 96-bit nonce per value, under a key derived from the data key with HKDF-SHA256; tokens are hashed with
+  SHA-256. These are FIPS-approved algorithms, but the AgentCanvas images do not ship a FIPS 140-validated OpenSSL
+  module. Where validation is required, keep the master key in a FIPS 140-validated KMS or HSM (AWS KMS, Google Cloud
+  KMS, Azure Key Vault Premium or Managed HSM, Vault Enterprise with a validated seal) and build the API image on a
+  base whose OpenSSL runs in FIPS mode.
 - **Conversation checkpoints** (the saved state a paused run continues from) are encrypted with AES when
   `LANGGRAPH_AES_KEY` is set. The production compose file refuses to start without it, and a staging or production
   server without it says so in its log.
-- **Keys and tokens people present** are stored only as hashes: deployment API keys, personal API tokens and the
-  SCIM token. A share link's token is kept as it is, so a builder can copy the link again.
+- **Keys and tokens people present** are stored only as hashes (SHA-256), found by their hash and compared in
+  constant time: deployment API keys, personal API tokens, the SCIM token, web sessions, webhook secret addresses,
+  export download links and share links. A share link's token is also kept encrypted with the organisation's data
+  key, so a builder can copy the link again. The paths that carry such a token (`/s/…`, `/v1/share/…`,
+  `/v1/hooks/…/…`, `/v1/exports/…`) show it as `***` in the API's and the web server's access logs (Referer
+  included), in audit entries and in traces.
+- **Errors from addresses people type.** A **Test** button's failure (a model's address and key) says the error's
+  kind, the HTTP status and a fixed hint, never what the server answered, so an address field cannot be used to read
+  what the API server can reach. Test buttons are rate-limited (10 a minute per person and project) and refused at a
+  spending cap.
 
 **At rest, by you.** Everything else in the database (workflows, run inputs and outputs, memory, knowledge, files)
 and the workspaces volume are not encrypted by AgentCanvas. Use your database's and your disks' encryption (every
