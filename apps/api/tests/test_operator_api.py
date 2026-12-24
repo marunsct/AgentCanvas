@@ -87,6 +87,14 @@ async def test_nobody_but_a_signed_in_operator_reaches_any_operator_route(app, c
     assert (await client.get("/v1/operator/orgs", headers=OLIVIA)).status_code == 200
 
 
+async def test_me_tells_the_web_app_who_is_an_operator(client):
+    """The operator console's link is shown to operators only (OPS-7b): /me says who is one, as the routes judge."""
+    assert (await client.get("/v1/me", headers=OLIVIA)).json()["operator"] is True
+    assert (await client.get("/v1/me", headers=ALICE)).json()["operator"] is False  # an admin is not one
+    made = (await client.post("/v1/me/tokens", headers=OLIVIA, json={"name": "ci", "role": "user"})).json()
+    assert (await client.get("/v1/me", headers=bearer(made["token"]))).json()["operator"] is False  # nor her token
+
+
 async def test_in_dev_mode_the_development_admin_is_an_operator_only_when_listed(tmp_path):
     from agentcanvas.api.main import create_app
 
@@ -97,6 +105,7 @@ async def test_in_dev_mode_the_development_admin_is_an_operator_only_when_listed
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
                 assert (await c.get("/v1/operator/orgs")).status_code == status
+                assert (await c.get("/v1/me")).json()["operator"] is (status == 200)
 
 
 async def test_organisations_are_listed_made_and_read_and_each_call_is_in_their_log(app, client):
