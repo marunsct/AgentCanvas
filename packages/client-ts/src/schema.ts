@@ -3655,6 +3655,21 @@ export interface ModelDefaultsOut {
   resolved: Resolved[];
 }
 
+/** One live deployment whose version has blocks that were made to follow the project's model. */
+export interface ModelFollower {
+  /** it runs the project's model as it is now */
+  current: boolean;
+  deployment_id: string;
+  environment: string;
+  /** its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again */
+  follows: boolean;
+  /** the model its version kept; none: it follows the project's model */
+  model: string | null;
+  semver: string;
+  workflow_id: string;
+  workflow_name: string;
+}
+
 export interface ModelHealth {
   /** the server asked (local and OpenAI-compatible models) */
   base_url?: string | null;
@@ -3735,7 +3750,7 @@ export interface ModelOption {
 
 export interface ModelReach {
   /** live deployments with blocks made to follow the project's model */
-  deployments: ServicesVersionModelModelUse[];
+  deployments: ModelFollower[];
   /** workflows whose draft follows the project's model: a change reaches their next run */
   drafts: number;
   /** the project's model now */
@@ -3747,6 +3762,20 @@ export interface ModelTestIn {
   api_key?: { [key: string]: string } | null;
   base_url?: string | null;
   model: string;
+}
+
+export interface ModelUse {
+  /** the model server's address when the block sets one */
+  address?: string | null;
+  /** the AI model block */
+  block: string;
+  /** provider:model */
+  model: string;
+  provider: string;
+  provider_label: string;
+  role?: "model" | "backup" | "cheapest of" | "project default";
+  /** the steps it is wired to */
+  used_by?: string[];
 }
 
 export interface NamespaceOut {
@@ -6436,35 +6465,6 @@ export interface ServiceConnectionPatch {
   project_ids?: string[] | null;
 }
 
-export interface ServicesSystemRecordModelUse {
-  /** the model server's address when the block sets one */
-  address?: string | null;
-  /** the AI model block */
-  block: string;
-  /** provider:model */
-  model: string;
-  provider: string;
-  provider_label: string;
-  role?: "model" | "backup" | "cheapest of" | "project default";
-  /** the steps it is wired to */
-  used_by?: string[];
-}
-
-/** One live deployment whose version has blocks that were made to follow the project's model. */
-export interface ServicesVersionModelModelUse {
-  /** it runs the project's model as it is now */
-  current: boolean;
-  deployment_id: string;
-  environment: string;
-  /** its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again */
-  follows: boolean;
-  /** the model its version kept; none: it follows the project's model */
-  model: string | null;
-  semver: string;
-  workflow_id: string;
-  workflow_name: string;
-}
-
 export interface SessionOut {
   created_at: string;
   /** the session this request was made with */
@@ -7079,7 +7079,7 @@ export interface SystemRecordOut {
   history: HistoryEntry[];
   /** its AI incidents, newest first */
   incidents?: IncidentBrief[];
-  models: ServicesSystemRecordModelUse[];
+  models: ModelUse[];
   /** reminders, not errors: what an auditor would ask about */
   notes: string[];
   organisation: string;

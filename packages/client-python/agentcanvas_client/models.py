@@ -3670,6 +3670,22 @@ class ModelDefaultsOut(TypedDict):
     resolved: 'list[Resolved]'
 
 
+class ModelFollower(TypedDict):
+    r"""One live deployment whose version has blocks that were made to follow the project's model."""
+
+    #: it runs the project's model as it is now
+    current: bool
+    deployment_id: str
+    environment: str
+    #: its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again
+    follows: bool
+    #: the model its version kept; none: it follows the project's model
+    model: str | None
+    semver: str
+    workflow_id: str
+    workflow_name: str
+
+
 class ModelHealth(TypedDict):
     #: the server asked (local and OpenAI-compatible models)
     base_url: NotRequired[str | None]
@@ -3750,7 +3766,7 @@ class ModelOption(TypedDict):
 
 class ModelReach(TypedDict):
     #: live deployments with blocks made to follow the project's model
-    deployments: 'list[ServicesVersionModelModelUse]'
+    deployments: 'list[ModelFollower]'
     #: workflows whose draft follows the project's model: a change reaches their next run
     drafts: int
     #: the project's model now
@@ -3762,6 +3778,20 @@ class ModelTestIn(TypedDict):
     api_key: NotRequired[dict[str, str] | None]
     base_url: NotRequired[str | None]
     model: str
+
+
+class ModelUse(TypedDict):
+    #: the model server's address when the block sets one
+    address: NotRequired[str | None]
+    #: the AI model block
+    block: str
+    #: provider:model
+    model: str
+    provider: str
+    provider_label: str
+    role: NotRequired[Literal["model", "backup", "cheapest of", "project default"]]
+    #: the steps it is wired to
+    used_by: NotRequired[list[str]]
 
 
 class NamespaceOut(TypedDict):
@@ -6467,36 +6497,6 @@ class ServiceConnectionPatch(TypedDict):
     project_ids: NotRequired[list[str] | None]
 
 
-class ServicesSystemRecordModelUse(TypedDict):
-    #: the model server's address when the block sets one
-    address: NotRequired[str | None]
-    #: the AI model block
-    block: str
-    #: provider:model
-    model: str
-    provider: str
-    provider_label: str
-    role: NotRequired[Literal["model", "backup", "cheapest of", "project default"]]
-    #: the steps it is wired to
-    used_by: NotRequired[list[str]]
-
-
-class ServicesVersionModelModelUse(TypedDict):
-    r"""One live deployment whose version has blocks that were made to follow the project's model."""
-
-    #: it runs the project's model as it is now
-    current: bool
-    deployment_id: str
-    environment: str
-    #: its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again
-    follows: bool
-    #: the model its version kept; none: it follows the project's model
-    model: str | None
-    semver: str
-    workflow_id: str
-    workflow_name: str
-
-
 class SessionOut(TypedDict):
     created_at: str
     #: the session this request was made with
@@ -7111,7 +7111,7 @@ class SystemRecordOut(TypedDict):
     history: 'list[HistoryEntry]'
     #: its AI incidents, newest first
     incidents: NotRequired['list[IncidentBrief]']
-    models: 'list[ServicesSystemRecordModelUse]'
+    models: 'list[ModelUse]'
     #: reminders, not errors: what an auditor would ask about
     notes: list[str]
     organisation: str
@@ -8427,6 +8427,7 @@ __all__ = [
     "ModelApprovalOut",
     "ModelDefaultsIn",
     "ModelDefaultsOut",
+    "ModelFollower",
     "ModelHealth",
     "ModelInfo",
     "ModelInfoOut",
@@ -8435,6 +8436,7 @@ __all__ = [
     "ModelOption",
     "ModelReach",
     "ModelTestIn",
+    "ModelUse",
     "NamespaceOut",
     "NewScript",
     "Node",
@@ -8656,8 +8658,6 @@ __all__ = [
     "ServiceAccountTokenOut",
     "ServiceConnectionOut",
     "ServiceConnectionPatch",
-    "ServicesSystemRecordModelUse",
-    "ServicesVersionModelModelUse",
     "SessionOut",
     "SetChannels",
     "SetContext",

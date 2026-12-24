@@ -17671,6 +17671,65 @@
         "title": "ModelDefaultsOut",
         "type": "object"
       },
+      "ModelFollower": {
+        "description": "One live deployment whose version has blocks that were made to follow the project's model.",
+        "properties": {
+          "current": {
+            "description": "it runs the project's model as it is now",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "follows": {
+            "description": "its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again",
+            "title": "Follows",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model its version kept; none: it follows the project's model",
+            "title": "Model"
+          },
+          "semver": {
+            "title": "Semver",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "workflow_name",
+          "deployment_id",
+          "environment",
+          "semver",
+          "model",
+          "follows",
+          "current"
+        ],
+        "title": "ModelFollower",
+        "type": "object"
+      },
       "ModelHealth": {
         "properties": {
           "base_url": {
@@ -18099,7 +18158,7 @@
           "deployments": {
             "description": "live deployments with blocks made to follow the project's model",
             "items": {
-              "$ref": "#/components/schemas/agentcanvas__services__version_model__ModelUse"
+              "$ref": "#/components/schemas/ModelFollower"
             },
             "title": "Deployments",
             "type": "array"
@@ -18170,6 +18229,67 @@
           "model"
         ],
         "title": "ModelTestIn",
+        "type": "object"
+      },
+      "ModelUse": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model server's address when the block sets one",
+            "title": "Address"
+          },
+          "block": {
+            "description": "the AI model block",
+            "title": "Block",
+            "type": "string"
+          },
+          "model": {
+            "description": "provider:model",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_label": {
+            "title": "Provider Label",
+            "type": "string"
+          },
+          "role": {
+            "default": "model",
+            "enum": [
+              "model",
+              "backup",
+              "cheapest of",
+              "project default"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "used_by": {
+            "description": "the steps it is wired to",
+            "items": {
+              "type": "string"
+            },
+            "title": "Used By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "block",
+          "model",
+          "provider",
+          "provider_label"
+        ],
+        "title": "ModelUse",
         "type": "object"
       },
       "NamespaceOut": {
@@ -34859,7 +34979,7 @@
           },
           "models": {
             "items": {
-              "$ref": "#/components/schemas/agentcanvas__services__system_record__ModelUse"
+              "$ref": "#/components/schemas/ModelUse"
             },
             "title": "Models",
             "type": "array"
@@ -40082,126 +40202,6 @@
           "name"
         ],
         "title": "ToolCall",
-        "type": "object"
-      },
-      "agentcanvas__services__system_record__ModelUse": {
-        "properties": {
-          "address": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the model server's address when the block sets one",
-            "title": "Address"
-          },
-          "block": {
-            "description": "the AI model block",
-            "title": "Block",
-            "type": "string"
-          },
-          "model": {
-            "description": "provider:model",
-            "title": "Model",
-            "type": "string"
-          },
-          "provider": {
-            "title": "Provider",
-            "type": "string"
-          },
-          "provider_label": {
-            "title": "Provider Label",
-            "type": "string"
-          },
-          "role": {
-            "default": "model",
-            "enum": [
-              "model",
-              "backup",
-              "cheapest of",
-              "project default"
-            ],
-            "title": "Role",
-            "type": "string"
-          },
-          "used_by": {
-            "description": "the steps it is wired to",
-            "items": {
-              "type": "string"
-            },
-            "title": "Used By",
-            "type": "array"
-          }
-        },
-        "required": [
-          "block",
-          "model",
-          "provider",
-          "provider_label"
-        ],
-        "title": "ModelUse",
-        "type": "object"
-      },
-      "agentcanvas__services__version_model__ModelUse": {
-        "description": "One live deployment whose version has blocks that were made to follow the project's model.",
-        "properties": {
-          "current": {
-            "description": "it runs the project's model as it is now",
-            "title": "Current",
-            "type": "boolean"
-          },
-          "deployment_id": {
-            "title": "Deployment Id",
-            "type": "string"
-          },
-          "environment": {
-            "title": "Environment",
-            "type": "string"
-          },
-          "follows": {
-            "description": "its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again",
-            "title": "Follows",
-            "type": "boolean"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the model its version kept; none: it follows the project's model",
-            "title": "Model"
-          },
-          "semver": {
-            "title": "Semver",
-            "type": "string"
-          },
-          "workflow_id": {
-            "title": "Workflow Id",
-            "type": "string"
-          },
-          "workflow_name": {
-            "title": "Workflow Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "workflow_id",
-          "workflow_name",
-          "deployment_id",
-          "environment",
-          "semver",
-          "model",
-          "follows",
-          "current"
-        ],
-        "title": "ModelUse",
         "type": "object"
       }
     },

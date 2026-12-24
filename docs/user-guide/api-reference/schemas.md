@@ -3654,6 +3654,21 @@ Leave a purpose out to keep its default; null clears it (the project's model, or
 | `defaults` | object of string | yes | the purposes with a default of their own |
 | `resolved` | array of [`Resolved`](#resolved) | yes | every purpose: its model and where it comes from |
 
+## ModelFollower { #modelfollower }
+
+One live deployment whose version has blocks that were made to follow the project's model.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `current` | boolean | yes | it runs the project's model as it is now |
+| `deployment_id` | string | yes |  |
+| `environment` | string | yes |  |
+| `follows` | boolean | yes | its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again |
+| `model` | string or null | yes | the model its version kept; none: it follows the project's model |
+| `semver` | string | yes |  |
+| `workflow_id` | string | yes |  |
+| `workflow_name` | string | yes |  |
+
 ## ModelHealth { #modelhealth }
 
 | Field | Type | Required | Description |
@@ -3733,7 +3748,7 @@ Leave a purpose out to keep its default; null clears it (the project's model, or
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `deployments` | array of [`ServicesVersionModelModelUse`](#servicesversionmodelmodeluse) | yes | live deployments with blocks made to follow the project's model |
+| `deployments` | array of [`ModelFollower`](#modelfollower) | yes | live deployments with blocks made to follow the project's model |
 | `drafts` | integer | yes | workflows whose draft follows the project's model: a change reaches their next run |
 | `model` | string or null | yes | the project's model now |
 
@@ -3744,6 +3759,18 @@ Leave a purpose out to keep its default; null clears it (the project's model, or
 | `api_key` | object of string or null |  | {"$secret": NAME}: the key the block names |
 | `base_url` | string or null |  |  |
 | `model` | string | yes |  |
+
+## ModelUse { #modeluse }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `address` | string or null |  | the model server's address when the block sets one |
+| `block` | string | yes | the AI model block |
+| `model` | string | yes | provider:model |
+| `provider` | string | yes |  |
+| `provider_label` | string | yes |  |
+| `role` | one of `"model"`, `"backup"`, `"cheapest of"`, `"project default"` |  | Default `"model"`. |
+| `used_by` | array of string |  | the steps it is wired to |
 
 ## NamespaceOut { #namespaceout }
 
@@ -6302,33 +6329,6 @@ Fields left out keep their value; `null` for a limit removes it.
 | `name` | string or null |  |  |
 | `project_ids` | array of string or null |  | only these projects may use it |
 
-## ServicesSystemRecordModelUse { #servicessystemrecordmodeluse }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `address` | string or null |  | the model server's address when the block sets one |
-| `block` | string | yes | the AI model block |
-| `model` | string | yes | provider:model |
-| `provider` | string | yes |  |
-| `provider_label` | string | yes |  |
-| `role` | one of `"model"`, `"backup"`, `"cheapest of"`, `"project default"` |  | Default `"model"`. |
-| `used_by` | array of string |  | the steps it is wired to |
-
-## ServicesVersionModelModelUse { #servicesversionmodelmodeluse }
-
-One live deployment whose version has blocks that were made to follow the project's model.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `current` | boolean | yes | it runs the project's model as it is now |
-| `deployment_id` | string | yes |  |
-| `environment` | string | yes |  |
-| `follows` | boolean | yes | its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again |
-| `model` | string or null | yes | the model its version kept; none: it follows the project's model |
-| `semver` | string | yes |  |
-| `workflow_id` | string | yes |  |
-| `workflow_name` | string | yes |  |
-
 ## SessionOut { #sessionout }
 
 | Field | Type | Required | Description |
@@ -6928,7 +6928,7 @@ Instructions from the system.
 | `guardrails` | array of [`Guardrail`](#guardrail) | yes |  |
 | `history` | array of [`HistoryEntry`](#historyentry) | yes |  |
 | `incidents` | array of [`IncidentBrief`](#incidentbrief) |  | its AI incidents, newest first |
-| `models` | array of [`ServicesSystemRecordModelUse`](#servicessystemrecordmodeluse) | yes |  |
+| `models` | array of [`ModelUse`](#modeluse) | yes |  |
 | `notes` | array of string | yes | reminders, not errors: what an auditor would ask about |
 | `organisation` | string | yes |  |
 | `policies` | array of [`PolicyInForce`](#policyinforce) | yes |  |
