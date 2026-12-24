@@ -47,6 +47,13 @@
         "default": "starter",
         "description": "starter = the person who started the run (their own connection); service = the organisation's service connection, which an admin connects. Schedules, webhooks and deployments need service"
       },
+      "connection": {
+        "type": "string",
+        "title": "Which connection",
+        "format": "connector_connection",
+        "maxLength": 100,
+        "description": "Only when it acts as the service connection: the name of the organisation's connection to use, when it has several (Settings \u203a Connectors). Empty = the default one"
+      },
       "approval": {
         "enum": [
           "writes",

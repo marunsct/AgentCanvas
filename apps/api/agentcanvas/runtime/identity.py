@@ -19,6 +19,13 @@ class RunIdentity:
     # the organisation's service connection may be used although a person started it: a run of a deployment (resumed
     # from the inbox, say) or an admin's own. A builder's draft run may not borrow the admin's connection.
     service_ok: bool = False
+    # the project whose work it is and the environment it runs in: which of the organisation's service connections to a
+    # business app it may use (connectors/named.py). None: no project (only connections every project may use), and
+    # no environment (a draft: only connections that are every environment's)
+    project_id: str | None = None
+    environment: str | None = None
+    # an admin tries this service connection (Settings > Connectors): it is used whatever a block would choose
+    connection_id: str | None = None
     run_id: str | None = field(default=None, compare=False)  # the run itself (its calls to deployments name it)
 
 

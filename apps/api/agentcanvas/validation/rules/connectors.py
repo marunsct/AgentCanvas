@@ -9,7 +9,8 @@ its action needs, and an app block is plugged into something that uses it.
 
 W060 (an agent may take an action that changes something without a person's approval) is checked with the other
 approvals (`rules/agents.py`); W062 (the app is not switched on, or not connected) needs the organisation's set-up and
-is checked by the workflow service.
+is checked by the workflow service, and so are E063 and W063 (the service connection a block names is not one the
+project may use).
 """
 
 from __future__ import annotations

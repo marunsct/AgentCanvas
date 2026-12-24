@@ -313,6 +313,8 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("POST", "/connectors/{connector_id}/test"): None,
     # the folders of the service connection, to pick one a knowledge source follows (the endpoint checks for admins)
     ("GET", "/connectors/{connector_id}/browse"): "knowledge.manage",
+    # the organisation's service connections of an app, with what uses them, across its projects
+    ("GET", "/org/connectors/{connector_id}/connections"): "org.settings",
     # deciding
     ("POST", "/inbox/{interrupt_id}/decision"): "inbox.decide",
     ("POST", "/threads/{thread_id}/resume"): "inbox.decide",

@@ -180,6 +180,8 @@ class WebhookConfig(BaseModel):
         return v
 
     def checked(self) -> WebhookConfig:
+        if self.auth != "preset" or self.preset != preset:
+                raise InvalidInput(f"an instant {self.source.connector} trigger takes auth=preset, preset={preset}")
         if self.auth == "preset":
             try:
                 p = webhook_auth.preset(self.preset or "")
@@ -474,6 +476,7 @@ class TriggerService:
         row = await self.s.get(WorkflowRow, wf_id)
         if row is None:
             raise NotFound(f"workflow '{wf_id}' not found")
+        dep: Deployment | None = None
         if body.deployment_id:
             dep = await self.s.get(Deployment, body.deployment_id)
             if dep is None or dep.workflow_id != wf_id:
@@ -507,7 +510,8 @@ class TriggerService:
 
             if body.secret:
                 raise InvalidInput("an app trigger reads the app with its service connection: leave out `secret`")
-            config = await app_triggers.checked_config(self.s, wf_id, body.config)
+            environment = dep.environment if dep else None
+            config = await app_triggers.checked_config(self.s, wf_id, body.config, environment)
         else:
             try:
                 config = CronConfig.model_validate(body.config).model_dump()
@@ -657,16 +661,20 @@ class TriggerService:
         if trig.kind == "app" and patch.config is not None:
             from agentcanvas.services import app_triggers
 
-            if set(patch.config) - {"params"}:
+            if set(patch.config) - {"params", "connection"}:
                 raise InvalidInput(
-                    "an app trigger keeps its app and event: make another one to change them; send `params`"
+                    "an app trigger keeps its app and event: make another one to change them; send `params` or "
+                    "`connection`"
                 )
-            config = await app_triggers.checked_config(self.s, trig.workflow_id, {**trig.config, **patch.config})
-            if config.get("params") != trig.config.get(
-                "params"
-            ):  # other items: start afresh (the first poll fires nothing)
+            environment = await app_triggers.environment_of(self.s, trig)
+            config = await app_triggers.checked_config(
+                self.s, trig.workflow_id, {**trig.config, **patch.config}, environment
+            )
+            mine = {"params": config["params"], "connection": config.get("connection")}
+            if any(v != trig.config.get(k) for k, v in mine.items()):
+                # other items (or another account's): start afresh (the first poll fires nothing)
                 trig.state, trig.polled_at = None, None
-            trig.config = {**trig.config, "params": config["params"]}
+            trig.config = {k: v for k, v in {**trig.config, **mine}.items() if k != "connection" or v}
             changes = changes - {"config"}
         if trig.kind == "email" and patch.config is not None:
             row = await self.s.get(WorkflowRow, trig.workflow_id)

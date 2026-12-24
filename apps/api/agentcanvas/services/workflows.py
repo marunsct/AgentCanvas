@@ -19,7 +19,6 @@ from agentcanvas.connectors import own
 from agentcanvas.db.models import (
     Connection,
     Deployment,
-    OAuthConnection,
     Organization,
     OrgConnector,
     Project,
@@ -33,7 +32,7 @@ from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.commands import Command, CommandError, apply_batch
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import ModelOverlay, Registry, without_sampling
-from agentcanvas.services import oauth, org_settings
+from agentcanvas.services import org_settings
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.settings import Settings
 from agentcanvas.validation import Diagnostic, allow_lists, validate
@@ -295,7 +294,7 @@ class WorkflowService:
                 javascript=settings.runs_javascript, policies=policies, environment=environment,
                 publishing=environment is not None,
             )  # fmt: skip
-            found += await self._connectors(wf, project_id)
+            found += await self._connectors(wf, project_id, environment)
         if project_id:
             found += allow_lists.check_lists(wf, await self.allow_lists(project_id))
         found += await self._cloud_credentials(
@@ -420,10 +419,14 @@ class WorkflowService:
         rows = await self.repo.s.scalars(select(OrgConnector).where(OrgConnector.org_id == org_id))
         return {r.connector_id: r for r in rows.all()}
 
-    async def _connectors(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
+    async def _connectors(
+        self, wf: Workflow, project_id: str | None, environment: str | None = None
+    ) -> list[Diagnostic]:
         """W062: a business app block whose app this organisation has not switched on, or whose service connection
-        (for schedules, webhooks and deployments) nobody connected: its runs would fail."""
-        from agentcanvas.connectors import auth, blocks
+        (for schedules, webhooks and deployments) nobody connected: its runs would fail. E063: publishing to
+        `environment`, it names a service connection the project may not use there, or names none where there are
+        several and no default (its runs would be refused); W063: the same while editing."""
+        from agentcanvas.connectors import blocks, named
 
         used = [el for el in [*wf.resources, *wf.nodes] if el.type in blocks.TYPES and blocks.manifest_of(
             el.config.get("connector"))]  # fmt: skip
@@ -434,13 +437,9 @@ class WorkflowService:
             return [warning("W062", f"'{el.name}': business apps are switched off on this server", node_id=el.id,
                             hint="an operator sets AGENTCANVAS_CONNECTORS_ENABLED") for el in used]  # fmt: skip
         rows = await self._org_connectors(project_id)
-        service: dict[str, str] = {}
+        service: list[named.Found] = []
         if any(blocks.identity_of(el.config) == "service" for el in used) and rows:
-            org_id = next(iter(rows.values())).org_id
-            found = await self.repo.s.execute(select(OAuthConnection.resource, OAuthConnection.status).where(
-                OAuthConnection.org_id == org_id, OAuthConnection.owner == oauth.SERVICE,
-                OAuthConnection.resource.startswith(auth.PREFIX)))  # fmt: skip
-            service = {auth.connector_of(res) or "": status for res, status in found.all()}
+            service = await named.load(self.repo.s, next(iter(rows.values())).org_id)
         out: list[Diagnostic] = []
         for el in used:
             m = blocks.manifest_of(el.config.get("connector"))
@@ -449,8 +448,20 @@ class WorkflowService:
             if row is None or not row.enabled:
                 out.append(warning("W062", f"'{el.name}': {m.title} is not switched on in this organisation, so its "
                                    "runs fail", node_id=el.id, hint=hint))  # fmt: skip
-            elif blocks.identity_of(el.config) == "service" and service.get(m.id) != "active":
-                said = "needs connecting again" if service.get(m.id) else "is not connected yet"
+            elif blocks.identity_of(el.config) == "service":
+                got = named.choose(
+                    [c for c in service if c.connector == m.id], m.title, blocks.connection_of(el.config),
+                    project_id=project_id, environment=environment, any_environment=environment is None,
+                )  # fmt: skip
+                if isinstance(got, named.Problem) and got.kind != "missing":
+                    at = {"node_id": el.id, "path": "config.connection"}
+                    pick = "pick one of the connections the list offers"
+                    out.append(error("E063", f"'{el.name}': {got.text}", hint=pick, **at) if environment is not None
+                               else warning("W063", f"'{el.name}': {got.text}", hint=pick, **at))  # fmt: skip
+                    continue
+                if isinstance(got, named.Found) and got.status == "active":
+                    continue
+                said = "needs connecting again" if isinstance(got, named.Found) else "is not connected yet"
                 out.append(warning(
                     "W062", f"'{el.name}' acts as the organisation's {m.title} service connection, which {said}",
                     node_id=el.id, hint=hint,

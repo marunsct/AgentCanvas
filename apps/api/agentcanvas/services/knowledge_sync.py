@@ -515,7 +515,7 @@ class KnowledgeSync:
         result = Result()
         lister: Lister | None = None
         try:
-            with connectors.acting_as(org_id, None, service_ok=True):
+            with connectors.acting_as(org_id, None, service_ok=True, project_id=kb.project_id):
                 if connector == S3:
                     transport = self.transport() or s3_transport(self.public_only)
                     lister = S3Lister(s3_config(config), self.kn.secrets(kb.project_id), transport)

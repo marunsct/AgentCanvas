@@ -473,6 +473,7 @@ class StartCheck:
     # a trigger's run that waited in the run queue and is handed over: it never began, so whether its trigger would
     # start it now (holds, policies) is checked again, though it is handed over
     readmitted: bool = False
+    environment: str | None = None  # whose secrets and connections it uses: its deployment's, or the draft run's own
 
 
 class Runner:
@@ -793,6 +794,7 @@ class Runner:
                     sent={k: v for k, v in sent.items() if v},
                     known=tuple(resume.value) if resume is not None and resume.by_id else (),
                     trigger_id=trigger_id, readmitted=handed_over and readmit and trigger_id is not None,
+                    environment=environment,
                 )  # fmt: skip
                 notes = [ev for start_check in self.start_checks for ev in await start_check(check)]
                 notes = [*prompted, *notes]
@@ -1102,7 +1104,7 @@ class Runner:
             check = StartCheck(
                 workflow=wf, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=thread.deployment_id,
                 origin=row.origin or "user", handed_over=True, resume=answer is not None, input=kept.get("input"),
-                trigger_id=d.get("trigger_id") or row.trigger_id,
+                trigger_id=d.get("trigger_id") or row.trigger_id, environment=d.get("environment"),
             )  # fmt: skip
             for start_check in self.start_checks:
                 await start_check(check)
@@ -1444,7 +1446,10 @@ class Runner:
         h.started = True  # from here on a cancel reaches the code below, which always finishes the run
         started = time.perf_counter()
         # app connectors that sign in read it per call (G-7), and A2A and MCP calls name the run (runtime/nesting.py)
-        CURRENT.set(RunIdentity(spec.org_id, spec.user_id, spec.service_connection, run_id=h.run_id))
+        CURRENT.set(RunIdentity(
+            spec.org_id, spec.user_id, spec.service_connection, project_id=h.project_id, environment=spec.environment,
+            run_id=h.run_id,
+        ))  # fmt: skip
         CONTENT_ORG.set(spec.org_id)  # SEC-8: what the run stores is encrypted with its organisation's key
         GUARDS.set(h.guards)  # tool results, knowledge and what steps send pass the organisation's guards there
         own.CURRENT.set(h.own_connectors)  # its blocks find its own organisation's connectors, never another's

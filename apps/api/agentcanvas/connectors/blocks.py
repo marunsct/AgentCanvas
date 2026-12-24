@@ -47,6 +47,12 @@ def identity_of(config: dict[str, Any]) -> str:
     return who if who in IDENTITIES else "starter"
 
 
+def connection_of(config: dict[str, Any]) -> str | None:
+    """The organisation's service connection a block (or app trigger) names; None: the default one."""
+    name = config.get("connection")
+    return name if isinstance(name, str) and name else None
+
+
 def chosen(config: dict[str, Any], manifest: Manifest | None = None) -> list[Action]:
     """The actions a `connector.app` block offers: those it lists (in the manifest's order), or every action."""
     m = manifest or manifest_of(config.get("connector"))
@@ -81,6 +87,7 @@ class ToolSpec:
     effect: str
     identity: str
     needs_approval: bool
+    connection: str | None = None  # the service connection it uses, by name
 
 
 def tool_specs(block: str, config: dict[str, Any], manifest: Manifest | None = None) -> list[ToolSpec]:
@@ -99,6 +106,7 @@ def tool_specs(block: str, config: dict[str, Any], manifest: Manifest | None = N
             effect=a.effect,
             identity=who,
             needs_approval=needs_approval(config, a),
+            connection=connection_of(config),
         )
         for a in chosen(config, m)
     ]
@@ -124,11 +132,15 @@ def approvals(approve_tools: list[str] | None, wired: list[tuple[str, str, dict[
     return out
 
 
-async def run_action(connector: str, action: str, args: dict[str, Any], identity: str = "starter") -> dict[str, Any]:
+async def run_action(
+    connector: str, action: str, args: dict[str, Any], identity: str = "starter", connection: str | None = None
+) -> dict[str, Any]:
     """Run one connector action for whoever the current run acts for (the seam to the connector framework)."""
     from agentcanvas import connectors
 
-    return await connectors.execute(connector, action, args, identity)
+    # named only when the block names one: what stands in for `execute` in tests and extensions need not know of it
+    which: dict[str, Any] = {"connection": connection} if connection else {}
+    return await connectors.execute(connector, action, args, identity, **which)
 
 
 def coerce(schema: dict[str, Any] | None, rendered: dict[str, str]) -> dict[str, Any]:
@@ -180,9 +192,11 @@ class ConnectorAction(acts.ActionProvider):
                                    f"{config.get('action')}'")  # fmt: skip
         args = dict(config.get("args") or {})
         title = act.title[:1].lower() + act.title[1:]
+        name = connection_of(config) if identity_of(config) == "service" else None
+        named = {"connection": name} if name else {}
         return acts.Prepared(
-            params={"connector": m.id, "action": act.name, "args": args, "identity": identity_of(config)},
-            shown=acts.shown({"app": m.title, "action": act.title, "fields": args}),
+            params={"connector": m.id, "action": act.name, "args": args, "identity": identity_of(config), **named},
+            shown=acts.shown({"app": m.title, "action": act.title, "fields": args, **named}),
             summary=f"{title} in {m.title}",
         )
 
@@ -197,7 +211,13 @@ class ConnectorAction(acts.ActionProvider):
 
         p = prepared.params
         try:
-            result = await run_action(p["connector"], p["action"], p["args"], p["identity"])
+            result = await run_action(
+                p["connector"],
+                p["action"],
+                p["args"],
+                p["identity"],
+                *([p["connection"]] if p.get("connection") else []),
+            )
         except ConnectorError as exc:  # the app answered: a refusal (4xx) took nothing; else it is not known
             status = exc.provider_status
             raise acts.ActionError(str(exc), sent=False if status and 400 <= status < 500 else None) from None

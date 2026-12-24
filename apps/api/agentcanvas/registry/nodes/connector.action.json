@@ -53,6 +53,13 @@
         "default": "starter",
         "description": "starter = the person who started the run; service = the organisation's service connection (schedules, webhooks and deployments)"
       },
+      "connection": {
+        "type": "string",
+        "title": "Which connection",
+        "format": "connector_connection",
+        "maxLength": 100,
+        "description": "Only when it acts as the service connection: the name of the organisation's connection to use, when it has several (Settings \u203a Connectors). Empty = the default one"
+      },
       "output": {
         "type": "string",
         "title": "Save the answer in",

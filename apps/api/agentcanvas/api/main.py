@@ -42,6 +42,7 @@ from agentcanvas.api.shutdown import WindDown
 from agentcanvas.api.v1 import router as v1_router
 from agentcanvas.api.v1 import runs as runs_module
 from agentcanvas.api.v1.protocols import well_known as well_known_router
+from agentcanvas.connectors.named import ConnectionGate
 from agentcanvas.db.repositories import DEV_ORG, retire_dev_user, seed_dev
 from agentcanvas.db.rls import bypasses_policies, sees_no_rows
 from agentcanvas.db.session import Database
@@ -424,6 +425,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ttl=0 if settings.env == "test" else 5.0,
             )
             runner.start_checks.append(app.state.policy_gate)
+            # a published workflow names a service connection its project may no longer use: refused, not run without it
+            runner.start_checks.append(ConnectionGate(db))
             # AIQ-06a: each run is priced with its organisation's model registry, and one that may call a model
             # without a price under a USD limit is refused when the organisation says so
             app.state.org_models = OrgModels(db, app.state.spend_caps, ttl=0 if settings.env == "test" else 5.0)

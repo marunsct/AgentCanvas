@@ -174,7 +174,8 @@ CHILD_PARAMS = {
     "path": "a file inside {project_id}'s workspace",
     "policy_id": "PolicyRepo.require filters by the caller's organisation",
     "user_id": "member routes act on the caller's organisation only",
-    "connection_id": "/connections: a connection of the caller's own organisation and, but for admins, own owner",
+    "connection_id": "/connections: a connection of the caller's own organisation and, but for admins, own owner; "
+    "/org/connectors: named.service_row looks it up within the caller's organisation and the connector",
     "group_id": "/scim/v2: ScimService looks groups up within the organisation of the SCIM token",
     "key_id": "DeploymentService.revoke_key looks the key up within {dep_id}",
     "token_id": "TokenService.revoke compares the token's organisation (and, for /me, its owner) with the caller's",

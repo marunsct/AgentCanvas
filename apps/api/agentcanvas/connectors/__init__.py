@@ -23,7 +23,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from sqlalchemy import select
 
-from agentcanvas.connectors import auth, hooks
+from agentcanvas.connectors import auth, hooks, named
 from agentcanvas.connectors.executor import (
     Answer,
     Calls,
@@ -94,9 +94,14 @@ def _runtime() -> Runtime:
 
 
 @contextlib.contextmanager
-def acting_as(org_id: str, user_id: str | None = None, *, service_ok: bool = False) -> Iterator[RunIdentity]:
-    """Act for this organisation (and person) outside a run, as a run would."""
-    ident = RunIdentity(org_id=org_id, user_id=user_id, service_ok=service_ok)
+def acting_as(
+    org_id: str, user_id: str | None = None, *, service_ok: bool = False, project_id: str | None = None,
+    environment: str | None = None, connection_id: str | None = None,
+) -> Iterator[RunIdentity]:  # fmt: skip
+    """Act for this organisation (and person) outside a run, as a run would. `project_id` and `environment`: whose
+    service connections it may use; `connection_id`: this very one (an admin's test)."""
+    ident = RunIdentity(org_id=org_id, user_id=user_id, service_ok=service_ok, project_id=project_id,
+                        environment=environment, connection_id=connection_id)  # fmt: skip
     token = CURRENT.set(ident)
     try:
         yield ident
@@ -149,23 +154,31 @@ async def setup(org_id: str, connector_id: str) -> tuple[Manifest, dict[str, str
     return manifest, check_params(manifest, row.params)
 
 
-async def credential(manifest: Manifest, identity: str) -> Credential:
-    """The secret that signs the connector's calls for whoever the current run acts for."""
+async def credential(manifest: Manifest, identity: str, connection: str | None = None) -> Credential:
+    """The secret that signs the connector's calls for whoever the current run acts for. `connection`: the name of the
+    organisation's service connection to use (none: the default one); a person has one connection, without a name."""
     rt = _runtime()
     resource = auth.resource_for(manifest.id)
     org_id, owner = oauth.owner_for(identity, resource)
-    token = await rt.tokens.access_token(org_id, owner, resource)
+    ident = CURRENT.get()
+    which: str | None = None
     async with rt.db.sessionmaker() as s:
-        meta = await s.scalar(
-            select(OAuthConnection.meta).where(
-                OAuthConnection.org_id == org_id, OAuthConnection.owner == owner, OAuthConnection.resource == resource
-            )
+        if owner == oauth.SERVICE and ident is not None:
+            which = ident.connection_id or (await named.resolve(
+                s, org_id, manifest.id, manifest.title, connection, project_id=ident.project_id,
+                environment=ident.environment,
+            )).id  # fmt: skip
+    token = await rt.tokens.access_token(org_id, owner, resource, connection_id=which)
+    async with rt.db.sessionmaker() as s:
+        q = select(OAuthConnection.meta).where(
+            OAuthConnection.org_id == org_id, OAuthConnection.owner == owner, OAuthConnection.resource == resource
         )
+        meta = await s.scalar(q.where(OAuthConnection.id == which) if which else q)
     values = dict((meta or {}).get("values") or {})
 
     async def renew(rejected: str) -> str:
         try:
-            return await rt.tokens.access_token(org_id, owner, resource, rejected=rejected)
+            return await rt.tokens.access_token(org_id, owner, resource, rejected=rejected, connection_id=which)
         except oauth.ConnectionRequired:
             if isinstance(manifest.auth, OAuth2):
                 raise
@@ -177,9 +190,10 @@ async def credential(manifest: Manifest, identity: str) -> Credential:
 
 async def execute(
     connector_id: str, action: str, args: dict[str, Any] | None = None, identity: str = "starter", *,
-    max_items: int | None = None,
+    max_items: int | None = None, connection: str | None = None,
 ) -> dict[str, Any]:  # fmt: skip
-    """Run one of a connector's actions for whoever the current run acts for; its result, always an object (a list
+    """Run one of a connector's actions for whoever the current run acts for (`connection`: with which of the
+    organisation's service connections, by name); its result, always an object (a list
     comes back as `items`, with `more` when pages were left)."""
     org_id, _ = oauth.whom()
     manifest, params = await setup(org_id, connector_id)
@@ -187,7 +201,7 @@ async def execute(
     if act is None:
         raise NotFound(f"{manifest.title} has no action '{action}'")
     args = check_args(act, args or {})
-    cred = await credential(manifest, identity)
+    cred = await credential(manifest, identity, connection)
     rt = _runtime()
     async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
         return await calls.action(act, args, max_items)
@@ -219,6 +233,7 @@ async def test_connection(connector_id: str, identity: str = "starter") -> dict[
 async def poll(
     connector_id: str, trigger: str, cursor: Any = None, *, inputs: dict[str, Any] | None = None,
     identity: str = "service", max_items: int = 100, seen: list[str] | None = None, primed: bool = False,
+    connection: str | None = None,
 ) -> Polled:  # fmt: skip
     """What is new for a polled trigger since `cursor` (and `seen`, the ids already taken at it). The first poll (no
     cursor, not `primed`) only finds where to start: the caller keeps the place and starts nothing (the app's old
@@ -229,7 +244,7 @@ async def poll(
     if trig is None:
         raise NotFound(f"{manifest.title} has no trigger '{trigger}'")
     inputs = check_args(trig, inputs or {})
-    cred = await credential(manifest, identity)
+    cred = await credential(manifest, identity, connection)
     rt = _runtime()
     async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
         return await calls.poll(trig, inputs, cursor, max_items, seen=seen, primed=primed)
@@ -401,7 +416,7 @@ async def after_connect(row: OAuthConnection) -> None:
     if hook is None:
         return
     params = check_params(manifest, org_row.params if org_row else {}, complete=False)
-    secret = await rt.tokens.access_token(row.org_id, row.owner, row.resource)
+    secret = await rt.tokens.access_token(row.org_id, row.owner, row.resource, connection_id=row.id)
     try:
         async with opened(manifest, params, Credential(manifest.auth.type, secret),
                           public_only=rt.public_only, timeout=rt.timeout) as calls:  # fmt: skip

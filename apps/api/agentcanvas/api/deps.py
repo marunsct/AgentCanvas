@@ -559,6 +559,7 @@ ROLE_EXCEPTIONS = {
     ("POST", "/connectors/{connector_id}/authorize"): "user",
     ("PUT", "/connectors/{connector_id}/credentials"): "user",
     ("POST", "/connectors/{connector_id}/test"): "user",
+    ("GET", "/org/connectors/{connector_id}/connections"): "admin",  # who uses the organisation's app accounts
     ("GET", "/connectors/{connector_id}/browse"): "builder",  # a knowledge source's folder (admins: the endpoint)
     ("PUT", "/org/connectors/{connector_id}"): "admin",  # which connectors the organisation uses, and its OAuth apps
     ("POST", "/org/connectors/from-openapi"): "admin",  # the organisation's own connector, from an OpenAPI document
