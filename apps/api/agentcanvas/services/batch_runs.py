@@ -37,6 +37,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.exc import TimeoutError as NoConnection
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import observability
@@ -581,13 +582,13 @@ class BatchJob:
         return "started"
 
     async def _refused(self, batch: BatchRun, item: BatchItem, exc: Exception) -> str:
-        waits = isinstance(exc, TooManyRequests | RunsHeld | Unavailable)
+        waits = isinstance(exc, TooManyRequests | RunsHeld | Unavailable | NoConnection)
         async with self.db.sessionmaker() as s:
             where = and_(BatchItem.batch_id == batch.id, BatchItem.position == item.position)
             if waits:  # the row goes back, and the batch waits until the limit or the hold allows it
                 await s.execute(update(BatchItem).where(where).values(status="queued", thread_id=None, started_at=None))
                 retry = (exc.extra.get("retry_after") if isinstance(exc, DomainError) else None) or RETRY_S
-                note = None if isinstance(exc, Unavailable) else f"Waiting: {exc}"[:500]
+                note = None if isinstance(exc, Unavailable | NoConnection) else f"Waiting: {exc}"[:500]
                 await s.execute(
                     update(BatchRun)
                     .where(BatchRun.id == batch.id, BatchRun.status == "running")
