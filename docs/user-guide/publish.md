@@ -42,6 +42,12 @@ always pinned to a version. Editing the draft never changes what callers get unt
 does an app connector's server: the version offers only the tools you browsed, as they were then
 ([Published tools are pinned](agents-and-connectors.md#published-tools-are-pinned)).
 
+**Workspace code is not pinned.** A version records the workspace commit it was made with, but its runs load the code
+of Run code steps, custom widgets and Python tools from the project's workspace as it is now. Saving such a file, or
+pinning another version of the organisation library, therefore changes what a deployment does at once, without the
+release rules, gate or approvals. Until that changes, give **Edit code** only to people who may change production, or
+keep the code of a protected environment in a project of its own.
+
 Publishing first runs a checklist, and refuses on a failure:
 
 | Check | Passes when |

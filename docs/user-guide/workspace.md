@@ -15,7 +15,8 @@ Each project has a **workspace**: a git repository of Python code used by its wo
 Click a file to edit it (with lint markers), **New file** to add one. Changes are kept only when you press **Save**
 (or Ctrl/Cmd+S): leaving a file with unsaved changes (opening another file, going to another page, **Back to
 workflow**, the browser's Back, or closing the tab) asks first. Every save is a git commit, and a workflow
-**version** pins the workspace commit it was made with.
+**version** records the workspace commit it was made with. Published workflows run the code as it is now, so saving a
+file a deployment uses changes that deployment at once ([Publish](publish.md#publish)).
 
 If the file changes elsewhere while it is open (a teammate saves it, you accept a Copilot proposal that edits it, or a
 Git pull updates it), the editor shows the new version as long as you have not typed anything. With unsaved changes,
