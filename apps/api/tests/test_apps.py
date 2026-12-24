@@ -293,3 +293,70 @@ async def test_a_share_link_of_a_form_app_shows_the_form(app, api_client):
     # a chat app (or none) keeps the chat page
     await api_client.put(f"/v1/deployments/{dep}/app", json={"mode": "chat"})
     assert (await api_client.get(f"/v1/share/{token}")).json()["mode"] == "chat"
+
+
+def test_the_apps_prefix_holds_only_running_apps(app):
+    """Everything under /v1/apps needs only `apps.use`, which the run-only `user` role has (SEC-4): only running an
+    app and reading one's own runs of it may live there. A new route under it must be one of those."""
+    from agentcanvas.security import permissions
+
+    found = {
+        (method.upper(), path)
+        for path, item in app.openapi()["paths"].items()
+        for method in item
+        if path == "/v1/apps" or path.startswith("/v1/apps/")
+    }
+    assert found == {
+        ("GET", "/v1/apps"),
+        ("GET", "/v1/apps/{app_id}"),
+        ("POST", "/v1/apps/{app_id}/runs/stream"),
+        ("GET", "/v1/apps/{app_id}/runs"),
+        ("GET", "/v1/apps/{app_id}/runs/{app_run_id}"),
+        ("GET", "/v1/apps/{app_id}/runs/{app_run_id}/files/{file_id}"),
+        ("POST", "/v1/apps/{app_id}/threads/{app_thread_id}/resume"),
+        ("POST", "/v1/apps/{app_id}/files"),
+    }
+    assert {permissions.required(m, p) for m, p in found} == {"apps.use"}
+    # the builders' settings are elsewhere, behind the deployment permissions
+    assert permissions.required("PUT", "/v1/deployments/{dep_id}/app") == "deployment.manage"
+    assert permissions.required("GET", "/v1/deployments/{dep_id}/app") == "workspace.read"
+
+
+async def test_files_go_in_and_the_result_files_come_out(app, api_client, as_user):
+    """A person attaches a file (only their own runs of the app may use it) and downloads the files the result of
+    their run shows; no other file."""
+    from test_publish import greeter
+
+    wf = (await api_client.post("/v1/projects/prj_default/workflows", json={"name": "Files"})).json()["id"]
+    ir = greeter(wf, "Hello")
+    ir["state"]["channels"].append({"name": "doc", "type": {"type": "object", "format": "file"}})
+    r = await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir}, headers={"If-Match": "1"})
+    assert r.status_code == 200, r.text
+    dep = await publish(api_client, wf)
+    await app_on(api_client, dep)
+    other = await api_client.post(
+        "/v1/projects/prj_default/uploads", files={"file": ("x.txt", b"theirs", "text/plain")}
+    )
+    assert other.status_code == 201, other.text
+    await _member(app, "usr_u", "u@example.com", "user")
+    await _member(app, "usr_v", "v@example.com", "user")
+    as_user("usr_u", "user")
+    info = (await api_client.get(f"/v1/apps/{dep}")).json()
+    assert info["form"]["attachments"]["field"] == "doc" and "doc" not in [f["name"] for f in info["form"]["fields"]]
+    up = await api_client.post(f"/v1/apps/{dep}/files", files={"file": ("note.txt", b"hello there", "text/plain")})
+    assert up.status_code == 201, up.text
+    fid = up.json()["id"]
+    as_user("usr_v", "user")  # someone else's upload is not theirs to use
+    assert (await run(api_client, dep, input={"who": "V"}, files=[fid])).status_code in (404, 422)
+    as_user("usr_u", "user")
+    done = events((await run(api_client, dep, input={"who": "Ada"}, files=[fid])).text)[-1]
+    assert done["status"] == "success", done
+    [doc] = [i for i in done["result"] if i["field"] == "doc"]
+    assert doc["kind"] == "file" and doc["value"]["id"] == fid
+    got = await api_client.get(f"/v1/apps/{dep}/runs/{done['runId']}/files/{fid}")
+    assert got.status_code == 200 and got.content == b"hello there"
+    assert "attachment" in got.headers["content-disposition"]
+    missing = await api_client.get(f"/v1/apps/{dep}/runs/{done['runId']}/files/{other.json()['id']}")
+    assert missing.status_code == 404
+    as_user("usr_v", "user")
+    assert (await api_client.get(f"/v1/apps/{dep}/runs/{done['runId']}/files/{fid}")).status_code == 404
