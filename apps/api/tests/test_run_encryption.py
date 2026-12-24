@@ -288,6 +288,7 @@ EXEMPT: dict[str, str] = {
     "channel_reply.message": ENCRYPTED + " (the rendered answer, a run's content)",
     "run_notice.message": ENCRYPTED + " (the rendered result, a run's content)",
     "org_notifier.slack_url": ENCRYPTED,
+    "org_notifier.teams_url": ENCRYPTED,
     "org_notifier.webhook_secret": ENCRYPTED,
     "secret.ciphertext": ENCRYPTED,
     "connection.secret_enc": ENCRYPTED,

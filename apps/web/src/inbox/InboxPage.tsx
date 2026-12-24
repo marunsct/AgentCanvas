@@ -141,8 +141,8 @@ export function InboxPage() {
                   {item.project_name}</span>
               )}
               {item.preview && (
-                <span className="badge" data-testid="inbox-preview" title="A test or a dry run: deciding it continues the test, and nothing is sent">
-                  Test: nothing is sent</span>
+                <span className="badge" data-testid="inbox-preview" title={t("inbox.previewWhy")}>
+                  {t("inbox.preview")}</span>
               )}
               <small className="muted">
                 {rich("inbox.at", { step: <b>{item.node_label ?? t("inbox.aStep")}</b>, when: <Ago at={item.created_at} /> })}
