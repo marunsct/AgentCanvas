@@ -164,6 +164,9 @@ async def test_a_suspension_refuses_sign_in_and_runs_until_resumed(app, client):
     assert r.status_code == 200, r.text
     workflow = Workflow.model_validate(r.json()["ir"])
 
+    scim = bearer((await client.post("/v1/org/scim/token", headers=CAROL)).json()["token"])
+    assert (await client.get("/scim/v2/Users", headers=scim)).status_code == 200
+
     r = await client.post(f"/v1/operator/orgs/{org_id}/suspend", headers=OLIVIA, json={"reason": "unpaid invoice"})
     assert r.status_code == 200 and r.json() == {"status": "suspended", "stopped_runs": 0}, r.text
     refused = await client.get("/v1/me", headers=CAROL)
@@ -171,6 +174,7 @@ async def test_a_suspension_refuses_sign_in_and_runs_until_resumed(app, client):
     assert "unpaid invoice" in refused.json()["detail"]
     with pytest.raises(Forbidden):
         await app.state.runner.start(workflow, input={"who": "Ada"})
+    assert (await client.get("/scim/v2/Users", headers=scim)).status_code == 403
     assert (await client.post(f"/v1/operator/orgs/{org_id}/suspend", headers=OLIVIA,
                               json={"reason": "again"})).status_code == 409  # fmt: skip
     detail = (await client.get(f"/v1/operator/orgs/{org_id}", headers=OLIVIA)).json()
