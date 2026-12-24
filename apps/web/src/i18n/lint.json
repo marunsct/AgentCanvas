@@ -6,6 +6,9 @@
     "apps/",
     "forms/",
     "inbox/ApprovalLinkPage.tsx",
+    "inbox/DecisionCard.tsx",
+    "inbox/ValueEditor.tsx",
+    "inbox/ValueView.tsx",
     "share/SharePage.tsx",
     "share/ShareForm.tsx",
     "summary/",
@@ -15,5 +18,5 @@
     "alt", "anyway", "aria-description", "aria-label", "aria-valuetext", "body", "confirm", "description", "label",
     "placeholder", "submitLabel", "text", "title", "what"
   ],
-  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "result.", "share.", "summary.", "time.", "voice."]
+  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "result.", "share.", "summary.", "time.", "voice."]
 }

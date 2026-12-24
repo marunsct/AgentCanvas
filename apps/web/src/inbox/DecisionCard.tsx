@@ -1,10 +1,16 @@
 /** Decision card for a pending interrupt (build-guide/06 §9): tool approval, approval, or input request; a Wait step
- * (kind "timer") only says what it waits for, since nobody decides it. */
+ * (kind "timer") only says what it waits for, since nobody decides it. What is asked is shown to be read
+ * (ValueView); Edit opens it in an editor that keeps its type, and nothing is sent back unless something changed. */
 import Form from "@rjsf/core";
 import { BUTTON_TEMPLATES, withItemDefaults } from "../ui/rjsfTemplates";
 import { validator } from "../ui/validator";
 import { useState } from "react";
+import { msg, useT } from "../i18n";
 import { waitingFor } from "../inspector/wait";
+import { Markdown } from "../ui/Markdown";
+import { ValueEditor } from "./ValueEditor";
+import { ValueView } from "./ValueView";
+import { parseJson, ready, same } from "./value";
 
 export interface PendingInterrupt {
   id: string;
@@ -18,34 +24,28 @@ interface ActionRequest {
   description?: string;
 }
 
-function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
-  try {
-    return { ok: true, value: JSON.parse(text) };
-  } catch {
-    return { ok: false };
-  }
-}
-
 const TITLE: Record<string, string> = {
-  tool_approval: "An agent wants to use a tool",
-  approval: "Approve this to continue",
-  input: "Your answer is needed",
+  tool_approval: msg("inbox.card.toolTitle"),
+  approval: msg("inbox.card.approvalTitle"),
+  input: msg("inbox.card.inputTitle"),
 };
 const HINT: Record<string, string> = {
-  tool_approval: "Approve, edit the arguments, or reject with a reason the agent reads.",
-  approval: "Approve, edit the value, or reject.",
-  input: "The run continues with what you send.",
+  tool_approval: msg("inbox.card.toolHint"),
+  approval: msg("inbox.card.approvalHint"),
+  input: msg("inbox.card.inputHint"),
 };
 
 export function DecisionCard({ intr, onDecide, busy, onStop }: {
   intr: PendingInterrupt; onDecide: (value: unknown) => void; busy?: boolean; onStop?: () => void;
 }) {
+  const t = useT();
   const payload = (intr.payload ?? {}) as Record<string, unknown>;
   if (intr.kind === "timer") return <WaitCard payload={payload} onStop={onStop} busy={busy} />;
+  const needed = intr.kind === "input" ? t("inbox.card.inputNeeded") : t("inbox.card.approvalNeeded");
   return (
-    <div className="interrupt-card" role="group" aria-label={intr.kind === "input" ? "Input needed" : "Approval needed"}>
-      <b>{TITLE[intr.kind] ?? (intr.kind === "input" ? "Input needed" : "Approval needed")}</b>{" "}
-      <small className="muted">{HINT[intr.kind] ?? ""}</small>
+    <div className="interrupt-card" role="group" aria-label={needed}>
+      <b>{TITLE[intr.kind] ? t(TITLE[intr.kind]) : needed}</b>{" "}
+      <small className="muted">{HINT[intr.kind] ? t(HINT[intr.kind]) : ""}</small>
       {intr.kind === "tool_approval"
         ? <ToolApproval requests={(payload.action_requests as ActionRequest[]) ?? []} onDecide={onDecide} busy={busy} />
         : intr.kind === "approval"
@@ -57,86 +57,104 @@ export function DecisionCard({ intr, onDecide, busy, onStop }: {
 
 /** A run paused at a Wait step: it continues on its own; Stop (builders) cancels it. */
 function WaitCard({ payload, onStop, busy }: { payload: Record<string, unknown>; onStop?: () => void; busy?: boolean }) {
+  const t = useT();
   return (
-    <div className="interrupt-card waiting" role="group" aria-label="Waiting">
-      <b>Waiting</b> <small className="muted">Not for a person: the run continues on its own.</small>
-      <p data-testid="wait-for">Waits {waitingFor(payload)}.</p>
-      {onStop && <button type="button" disabled={busy} onClick={onStop}>■ Stop waiting</button>}
+    <div className="interrupt-card waiting" role="group" aria-label={t("inbox.wait.title")}>
+      <b>{t("inbox.wait.title")}</b> <small className="muted">{t("inbox.wait.hint")}</small>
+      <p data-testid="wait-for">{t("inbox.wait.for", { what: waitingFor(payload) })}</p>
+      {onStop && <button type="button" disabled={busy} onClick={onStop}>{t("inbox.wait.stop")}</button>}
     </div>
   );
 }
 
 function ToolApproval({ requests, onDecide, busy }: { requests: ActionRequest[]; onDecide: (v: unknown) => void; busy?: boolean }) {
-  const [drafts, setDrafts] = useState(() => requests.map((r) => JSON.stringify(r.args, null, 2)));
+  const t = useT();
+  const [drafts, setDrafts] = useState<unknown[]>(() => requests.map((r) => r.args));
+  const [editing, setEditing] = useState<ReadonlySet<number>>(new Set());
   const [message, setMessage] = useState("");
-  const edited = requests.map((r, i) => drafts[i] !== JSON.stringify(r.args, null, 2));
-  const parsed = drafts.map(parseJson);
-  const valid = parsed.every((p) => p.ok);
+  const edited = requests.map((r, i) => !same(drafts[i], r.args));
   const approve = () =>
     onDecide({
-      decisions: requests.map((r, i) => {
-        const p = parsed[i];
-        return edited[i] && p.ok ? { type: "edit", edited_action: { name: r.name, args: p.value } } : { type: "approve" };
-      }),
+      decisions: requests.map((r, i) =>
+        (edited[i] ? { type: "edit", edited_action: { name: r.name, args: drafts[i] } } : { type: "approve" })),
     });
   return (
     <>
       {requests.map((r, i) => (
         <div key={i} className="action">
           <code>{r.name}</code>
-          <textarea className={`mono${parsed[i].ok ? "" : " invalid"}`} rows={4} value={drafts[i]} aria-label={`arguments of ${r.name}`}
-            onChange={(e) => setDrafts(drafts.map((d, j) => (j === i ? e.target.value : d)))} />
+          {editing.has(i)
+            ? <ValueEditor original={r.args} label={t("inbox.card.argumentsOf", { tool: r.name })}
+                onChange={(v) => setDrafts((all) => all.map((d, j) => (j === i ? v : d)))} />
+            : (
+              <>
+                <div className="value-view" data-testid="decision-value"><ValueView value={r.args} /></div>
+                <button type="button" className="link small" disabled={busy} aria-label={t("inbox.card.editArguments", { tool: r.name })}
+                  onClick={() => setEditing(new Set([...editing, i]))}>{t("inbox.card.edit")}</button>
+              </>
+            )}
         </div>
       ))}
-      <input aria-label="rejection reason" placeholder="Reason (sent to the agent when rejecting)" value={message} onChange={(e) => setMessage(e.target.value)} />
+      <input aria-label={t("inbox.card.reasonLabel")} placeholder={t("inbox.card.reason")} value={message} onChange={(e) => setMessage(e.target.value)} />
       <div className="row gap">
-        <button type="button" className="primary" disabled={busy || !valid} onClick={approve}>
-          {edited.some(Boolean) ? "Approve with edits" : "Approve"}
+        <button type="button" className="primary" disabled={busy || !drafts.every(ready)} onClick={approve}>
+          {edited.some(Boolean) ? t("inbox.card.approveEdited") : t("inbox.card.approve")}
         </button>
         <button type="button" disabled={busy}
           onClick={() => onDecide({ decisions: requests.map(() => ({ type: "reject", message: message || "Rejected by reviewer" })) })}>
-          Reject
+          {t("inbox.card.reject")}
         </button>
       </div>
     </>
   );
 }
 
-function ValueApproval({ value, onDecide, busy }: { value: unknown; onDecide: (v: unknown) => void; busy?: boolean }) {
-  const initial = JSON.stringify(value ?? null, null, 2);
-  const [draft, setDraft] = useState(initial);
-  const p = parseJson(draft);
+function ValueApproval({ value: asked, onDecide, busy }: { value: unknown; onDecide: (v: unknown) => void; busy?: boolean }) {
+  const t = useT();
+  const value = asked ?? null; // a step with nothing to show
+  const [draft, setDraft] = useState<unknown>(value);
+  const [editing, setEditing] = useState(false);
+  const edited = !same(draft, value);
+  const stopEditing = () => { setEditing(false); setDraft(value); };
   return (
     <>
-      <textarea className={`mono${p.ok ? "" : " invalid"}`} rows={4} value={draft} aria-label="value to approve"
-        onChange={(e) => setDraft(e.target.value)} />
+      {editing
+        ? <ValueEditor original={value} label={t("inbox.card.valueLabel")} onChange={setDraft} />
+        : <div className="value-view" data-testid="decision-value"><ValueView value={value} /></div>}
       <div className="row gap">
-        <button type="button" className="primary" disabled={busy || !p.ok}
-          onClick={() => onDecide(draft !== initial && p.ok ? { approved: true, value: p.value } : { approved: true })}>
-          {draft !== initial ? "Approve with edits" : "Approve"}
+        <button type="button" className="primary" disabled={busy || !ready(draft)}
+          onClick={() => onDecide(edited ? { approved: true, value: draft } : { approved: true })}>
+          {edited ? t("inbox.card.approveEdited") : t("inbox.card.approve")}
         </button>
-        <button type="button" disabled={busy} onClick={() => onDecide({ approved: false })}>Reject</button>
+        {editing
+          ? <button type="button" disabled={busy} onClick={stopEditing}>{t("inbox.card.undoEdits")}</button>
+          : <button type="button" disabled={busy} onClick={() => setEditing(true)}>{t("inbox.card.edit")}</button>}
+        <button type="button" disabled={busy} onClick={() => onDecide({ approved: false })}>{t("inbox.card.reject")}</button>
       </div>
     </>
   );
 }
+
+const OURS = ["kind", "canvas_node_id", "prompt", "question", "error", "response_schema"];
 
 function InputRequest({ payload, onDecide, busy }: { payload: Record<string, unknown>; onDecide: (v: unknown) => void; busy?: boolean }) {
+  const t = useT();
   const schema = payload.response_schema as Record<string, unknown> | undefined;
   const [draft, setDraft] = useState("");
-  const question = (payload.prompt ?? payload.question) as string | undefined;
+  const question = payload.prompt ?? payload.question;
+  const rest = Object.fromEntries(Object.entries(payload).filter(([k]) => !OURS.includes(k)));
   return (
     <>
-      {question && <p>{question}</p>}
-      {typeof payload.error === "string" && <p className="error-text" role="alert">Please try again: {payload.error}</p>}
+      {typeof question === "string" && question && <Markdown text={question} />}
+      {typeof payload.error === "string" && <p className="error-text" role="alert">{t("inbox.card.tryAgain", { why: payload.error })}</p>}
+      {Object.keys(rest).length > 0 && <div className="value-view" data-testid="decision-value"><ValueView value={rest} /></div>}
       {schema ? (
         <Form schema={withItemDefaults(schema)} validator={validator} templates={{ ButtonTemplates: BUTTON_TEMPLATES }} onSubmit={(e) => onDecide(e.formData)} disabled={busy} />
       ) : (
         <>
-          <pre className="json">{JSON.stringify(payload, null, 2)}</pre>
-          <input placeholder="Your answer (text or JSON)" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="answer" />
+          <input placeholder={t("inbox.card.answer")} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={t("inbox.card.answerLabel")} />
           <button type="button" className="primary" disabled={busy}
-            onClick={() => { const p = parseJson(draft); onDecide(p.ok ? p.value : draft); }}>Send answer</button>
+            onClick={() => { const p = parseJson(draft); onDecide(p.ok ? p.value : draft); }}>{t("inbox.card.sendAnswer")}</button>
         </>
       )}
     </>

@@ -6,7 +6,7 @@ import { createContext, useContext, useState } from "react";
 type Block =
   | { kind: "p" | "quote"; text: string }
   | { kind: "h"; level: number; text: string }
-  | { kind: "ul" | "ol"; items: string[] }
+  | { kind: "ul" | "ol"; items: string[]; start?: number }
   | { kind: "table"; head: string[]; rows: string[][] }
   | { kind: "code"; lang: string; text: string };
 
@@ -46,13 +46,14 @@ export function parseBlocks(src: string): Block[] {
     const kind = listKind(line);
     if (kind) {
       const items: string[] = [];
+      const start = kind === "ol" ? parseInt(line.trim(), 10) : 1; // "3. …" alone is still the third
       while (i < lines.length && listKind(lines[i]) === kind) {
         let item = lines[i].replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "");
         i++;
         while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !listKind(lines[i])) item += " " + lines[i++].trim();
         items.push(item);
       }
-      out.push({ kind, items });
+      out.push(start === 1 ? { kind, items } : { kind, items, start });
       continue;
     }
     if (/^\s*>/.test(line)) {
@@ -155,7 +156,7 @@ export function Markdown({ text, page = false, link }: { text: string; page?: bo
             </table></div>
           );
           case "ul": return <ul key={i}>{b.items.map((t, j) => <li key={j}><Inline text={t} /></li>)}</ul>;
-          case "ol": return <ol key={i}>{b.items.map((t, j) => <li key={j}><Inline text={t} /></li>)}</ol>;
+          case "ol": return <ol key={i} start={b.start}>{b.items.map((t, j) => <li key={j}><Inline text={t} /></li>)}</ol>;
           case "quote": return <blockquote key={i}><Inline text={b.text} /></blockquote>;
           // a document's lines are wrapped source (a line ends a line only with two trailing spaces); a chat answer's are not
           default: return <p key={i}>{(page ? b.text.split(/ {2,}\n/).map((l) => l.replace(/\s*\n\s*/g, " ")) : b.text.split("\n"))

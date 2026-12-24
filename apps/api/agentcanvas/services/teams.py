@@ -47,12 +47,12 @@ from agentcanvas.log import get_logger
 from agentcanvas.services.channels import (
     ASKS,
     GUARD_BLOCKED,
-    MAX_DETAIL,
     MAX_IN,
     SORRY,
     STOPPED,
     TIMER,
     Bound,
+    asked,
     cut,
 )
 from agentcanvas.services.share import answer_text, input_shape, question_of
@@ -500,13 +500,6 @@ def card_of(body: list[dict[str, Any]]) -> dict[str, Any]:
             "version": "1.4", "body": body}  # fmt: skip
 
 
-def _detail(value: Any) -> str:
-    if value is None or value == "":
-        return ""
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1, default=str)
-    return cut(text, MAX_DETAIL)
-
-
 def decide_actions(iid: str) -> dict[str, Any]:
     """Approve and Deny for one item: Teams sends the press back as a message whose `value` is this data."""
     return {
@@ -539,9 +532,9 @@ def render(
         for i in approvals[:5]:
             payload: dict[str, Any] = i["payload"] if isinstance(i.get("payload"), dict) else {}
             body.append(text_block(question_of(i), weight="Bolder"))
-            shown = _detail(payload.get("value", payload.get("action_requests")))
-            if shown:
-                body.append(text_block(shown, fontType="Monospace"))
+            shown = asked(payload)
+            if shown:  # a card breaks a line only at an empty one
+                body.append(text_block(re.sub(r"\n+", "\n\n", shown)))
             body.append(decide_actions(str(i.get("id"))))
     elif questions:
         text = question_of(questions[0])
