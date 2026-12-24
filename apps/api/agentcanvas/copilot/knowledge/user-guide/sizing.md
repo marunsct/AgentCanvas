@@ -32,11 +32,15 @@ What that says:
   chart's request of 1 GiB and limit of 2 GiB leave room.
 - **Database connections are few in steady load**: at most 27 from one process. The pools allow up to 50 (10 + 20 +
   20, see [Deploy](deploy.md)), so size `max_connections` by those, not by the measured figure.
-- **Bursts are the weak spot today.** 48 runs started at the same instant on one process used up its control-database
-  pool (10 + 20) in two of the three tries that finished: about 30 of them failed with a server error after 30 s. Until that defect is
-  fixed, spread bursts over several processes (replicas behind a load balancer), raise
-  `AGENTCANVAS_DB_MAX_OVERFLOW` (and Postgres's `max_connections` with it), and ask callers that start many runs to
-  ramp up rather than send them all at once.
+- **Bursts wait, they do not fail.** 48 runs started at the same instant on one process all succeeded: their first
+  byte came within 1.0 s and they finished within 2.0 s. With 100 at once (50 allowed to run together) all succeeded
+  too, within 5.1 s ([ten bursts](../developer/scale-results/2026-12-24.md#after-the-fix-the-burst-again-25-december)).
+  Before that fix, such a burst could use up the control-database pool, and half to three quarters of its starts
+  failed with a server error after 30 s.
+- **When every connection is in use for another reason** (a slow database, a very small pool), a request waits up to
+  30 s and is then answered 503 with `Retry-After`: callers should retry after that time. Many of these mean the
+  process has too few connections or too much work: add processes, or raise `AGENTCANVAS_DB_MAX_OVERFLOW` (and
+  Postgres's `max_connections` with it).
 - **Real models change the picture.** A model call of several seconds holds the run's slot that long, so the limit
   becomes runs in flight, not runs a second: runs in flight = runs a second × run duration. The run queue holds runs
   past `AGENTCANVAS_MAX_CONCURRENT_RUNS` (50) per organisation and `AGENTCANVAS_MAX_RUNS_PER_SERVER` per process.

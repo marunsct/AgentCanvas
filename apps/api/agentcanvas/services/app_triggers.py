@@ -360,14 +360,15 @@ class PollScheduler:
                     f"an item ({str(item['id'])[:100]}) could not fill the workflow input: {exc}"
                 ) from None
             claim = await _claim_item(s, project_id, trig.id, str(item["id"]))
-            if claim is None:
-                return None  # started already (another replica, or a poll whose cursor was not kept)
-            try:
+        if claim is None:
+            return None  # started already (another replica, or a poll whose cursor was not kept)
+        try:  # no connection held while the run starts, or while the claim is given back in another task
+            async with self.db.sessionmaker() as s:
                 wf, kw = await TriggerService(s, self.keyring).target(fresh)
-                h = await self.runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
-            except BaseException:
-                await asyncio.shield(_release(self.db, claim))
-                raise
+            h = await self.runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
+        except BaseException:
+            await asyncio.shield(_release(self.db, claim))
+            raise
         log.info("app_trigger.fired", trigger=trig.id, run=h.run_id)
         return h.run_id
 

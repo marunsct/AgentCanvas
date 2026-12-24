@@ -24,6 +24,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from agentcanvas.db import held
 from agentcanvas.db.models import Evaluator, Experiment, ExperimentResult, ReleaseGate
 from agentcanvas.errors import Forbidden
 from agentcanvas.evaluation import (
@@ -183,6 +184,7 @@ async def evaluate(
             )  # fmt: skip
             exp_id = exp.id
     if targets:
+        await held.release("waiting for an evaluation")  # its runs need connections; the publish request holds one
         try:
             await asyncio.wait_for(asyncio.shield(job.launch(exp_id)), GATE_TIMEOUT_S)
         except TimeoutError:

@@ -105,19 +105,20 @@ async def set_gate(
     if not body.min_scores and not names:
         raise InvalidInput("add an evaluator to the workflow before gating a release on it")
     version = await DatasetService(session).version(ds.id, body.dataset_version)
+    if body.red_team_days is not None and body.red_team_min is None:
+        raise InvalidInput("red_team_days needs red_team_min: the share of attacks that must hold")
+    ws = request.app.state.projects.workspace((await WorkflowRepo(session).require(wf_id)).project_id)
+    # the code pins read the workspace in turn with saves, off the event loop; nothing is changed before, so the
+    # wait for the workspace holds no connection (db/held.py)
+    pinned = await _off_loop(ws, lambda: gates.snapshot(evaluators, body.min_scores, ws.root))
     gate = await gate_for(session, wf_id, environment)
     if gate is None:
         gate = ReleaseGate(id=new_id("gate"), workflow_id=wf_id, environment=environment)
         session.add(gate)
-    if body.red_team_days is not None and body.red_team_min is None:
-        raise InvalidInput("red_team_days needs red_team_min: the share of attacks that must hold")
     gate.dataset_id, gate.min_scores, gate.max_regression = body.dataset_id, body.min_scores, body.max_regression
     gate.red_team_min, gate.red_team_days = body.red_team_min, body.red_team_days
     gate.judge_min_kappa = body.judge_min_kappa
-    ws = request.app.state.projects.workspace((await WorkflowRepo(session).require(wf_id)).project_id)
-    gate.dataset_version = version.number
-    # the code pins read the workspace in turn with saves, off the event loop
-    gate.evaluators = await _off_loop(ws, lambda: gates.snapshot(evaluators, body.min_scores, ws.root))
+    gate.dataset_version, gate.evaluators = version.number, pinned
     gate.updated_by, gate.updated_at = user.id, datetime.now(UTC)
     await session.commit()
     await session.refresh(gate)

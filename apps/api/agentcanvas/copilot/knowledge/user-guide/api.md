@@ -93,7 +93,7 @@ Every error answers with a problem document ([RFC 9457](https://www.rfc-editor.o
 | `/errors/rate-limited` | 429 | Too many calls: wait `Retry-After` seconds ([Rate limits](#rate-limits)) |
 | `/errors/spending-cap` | 429 | The organisation or project reached a spending cap (`scope`, `period`): runs start again after `Retry-After` seconds, when the day or month ends, or once an admin raises the cap |
 | `/errors/upstream` | 502 | A model provider or another service the call needed failed |
-| `/errors/unavailable` | 503 | Something the call needs is not available right now: try again later |
+| `/errors/unavailable` | 503 | Something the call needs is not available right now, or the server is too busy: try again later, after `Retry-After` seconds when the answer has one |
 | `/errors/internal` | 500 | A bug on the server: quote `request_id` |
 
 Other statuses (`404` for an unknown address, `405`) have `type` `about:blank`.

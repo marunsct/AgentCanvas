@@ -35,7 +35,7 @@ from agentcanvas.api.audit import record as audit_record
 from agentcanvas.api.conventions import ConventionHeaders, conventions_openapi
 from agentcanvas.api.deps import release_sessions
 from agentcanvas.api.limits import BodyLimit, RefuseClients
-from agentcanvas.api.problems import install_problem_handlers, problem_responses, unexpected_error
+from agentcanvas.api.problems import install_problem_handlers, no_connection, problem_responses, unexpected_error
 from agentcanvas.api.ready import ReadyChecks
 from agentcanvas.api.scim import router as scim_router
 from agentcanvas.api.shutdown import WindDown
@@ -702,12 +702,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         start = time.perf_counter()
         try:
             response = await call_next(request)
-        except Exception:
+        except Exception as exc:
             # a bug: the `Exception` handler answers outside this middleware, so the crash would miss the metric,
             # the header and the structured log (Starlette's traceback is plain text, unmasked, without the id).
-            # Answer it here; nothing escapes, so the server logs it once, as JSON.
-            log.exception("http.unhandled", method=request.method, route=observability.route_label(request.scope))
-            response = unexpected_error(request_id)
+            # Answer it here; nothing escapes, so the server logs it once, as JSON. (Or a middleware inside this one
+            # got no database connection: the 503 a route's own would be answered with.)
+            response = no_connection(exc)
+            if response is None:
+                log.exception("http.unhandled", method=request.method, route=observability.route_label(request.scope))
+                response = unexpected_error(request_id)
         await release_sessions(request)  # streams keep no database connection
         route = observability.route_label(request.scope)
         observability.observe_request(request.method, route, response.status_code, time.perf_counter() - start)

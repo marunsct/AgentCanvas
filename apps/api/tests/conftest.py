@@ -10,10 +10,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from worker_db import recreate, worker_url
 
+from agentcanvas.db import held
 from agentcanvas.db.session import async_url
 from agentcanvas.ir.models import Workflow
 from agentcanvas.settings import Settings
 
+held.STRICT = True  # code that starts a run while its session has unsaved changes or a lock fails (db/held.py)
 ROOT = pathlib.Path(__file__).parents[1]
 SHARED_DATABASE_URL = os.getenv("TEST_DATABASE_URL")  # set in CI to run against Postgres
 WORKER = os.getenv("PYTEST_XDIST_WORKER")  # gw0, gw1, … under `pytest -n`

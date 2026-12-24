@@ -8,7 +8,9 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 from sqlalchemy.exc import DataError, IntegrityError, StatementError
+from sqlalchemy.exc import TimeoutError as NoConnection
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from structlog.contextvars import get_contextvars
 
@@ -17,6 +19,7 @@ from agentcanvas.log import get_logger
 
 MEDIA = "application/problem+json"
 log = get_logger(__name__)
+RETRY_BUSY_S = 5  # Retry-After when every database connection is in use
 
 
 def problem(status: int, title: str, detail: str, type_: str = "about:blank", **extra: Any) -> JSONResponse:
@@ -34,6 +37,23 @@ def unexpected_error(request_id: str | None) -> JSONResponse:
         "https://agentcanvas.dev/errors/internal",
         request_id=request_id,
     )
+
+
+def no_connection(exc: Exception) -> JSONResponse | None:
+    """The answer when no database connection came free in time (the control database's pool, or the run store's):
+    a 503 to retry, not a 500, for nothing is wrong with the request. None for any other error."""
+    if not isinstance(exc, NoConnection | PoolTimeout):
+        return None
+    log.warning("db.no_connection", error=str(exc)[:300])
+    resp = problem(
+        503,
+        "Unavailable",
+        f"the server is busy: no database connection came free in time; retry in {RETRY_BUSY_S} s",
+        "https://agentcanvas.dev/errors/unavailable",
+        retry_after=RETRY_BUSY_S,
+    )
+    resp.headers["Retry-After"] = str(RETRY_BUSY_S)
+    return resp
 
 
 def install_problem_handlers(app: FastAPI) -> None:
@@ -86,6 +106,13 @@ def install_problem_handlers(app: FastAPI) -> None:
             "reload and try again",
             "https://agentcanvas.dev/errors/conflict",
         )
+
+    @app.exception_handler(NoConnection)
+    @app.exception_handler(PoolTimeout)
+    async def _no_connection(_: Request, exc: Exception) -> JSONResponse:
+        answer = no_connection(exc)
+        assert answer is not None
+        return answer
 
     @app.exception_handler(StatementError)
     async def _statement(request: Request, exc: StatementError) -> JSONResponse:

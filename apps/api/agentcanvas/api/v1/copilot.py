@@ -41,6 +41,7 @@ from agentcanvas.copilot.runs import RunAccess, RunFinder
 from agentcanvas.copilot.service import CopilotTurn, context_window, diff, sized, window_problem
 from agentcanvas.copilot.settings import CopilotSettings, ResolvedModel
 from agentcanvas.copilot.tools import ToolContext, carry_pending
+from agentcanvas.db import held
 from agentcanvas.db.models import CopilotConversation, TestCase, WorkflowRow
 from agentcanvas.db.repositories import ProjectRepo, WorkflowRepo
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, TooManyRequests
@@ -549,6 +550,7 @@ async def stop_turn(
     if running is None or running.task.done():
         return StopOut(stopped=False)
     running.task.cancel()
+    await held.release("waiting for the answer to be saved")  # saving it needs a connection
     with contextlib.suppress(TimeoutError):  # the answer is saved before this returns: the panel reloads it next
         await asyncio.wait_for(running.saved.wait(), STOP_WAIT_S)
     return StopOut(stopped=True)

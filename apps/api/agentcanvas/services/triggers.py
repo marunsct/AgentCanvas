@@ -1121,40 +1121,42 @@ class CronScheduler:
             minute, previous, seen = due.strftime(MINUTE), trig.last_fired, self._seen.get(trig.id)
             async with self.db.sessionmaker() as s:
                 claimed = await self._claim(s, trig.id, minute)
-                self._seen[trig.id] = (_rule(trig), now.replace(second=0, microsecond=0))
-                if not claimed:
-                    return None
-                try:
+            self._seen[trig.id] = (_rule(trig), now.replace(second=0, microsecond=0))
+            if not claimed:
+                return None
+            # nothing below holds a connection while the run starts, or while the claim is given back in another task
+            try:
+                async with self.db.sessionmaker() as s:
                     wf, kw = await TriggerService(s, self.keyring).target(trig)
-                    h = await self.runner.start(  # the schedule's input is a builder's: any of the project's files
-                        wf,
-                        input=dict(trig.config.get("input") or {}),
-                        origin="trigger",
-                        project_files=True,
-                        trigger_id=trig.id,
-                        **kw,
-                    )
-                except asyncio.CancelledError:  # stopped between the claim and the start (a shutdown)
-                    await asyncio.shield(self._release(trig.id, minute, previous, seen))
-                    raise
-                except RunsHeld as exc:  # an admin holds new runs: the minute is skipped, not failed (SEC-10)
-                    log.info("cron.held", trigger=trig.id, minute=minute)
-                    await mark_skipped(self.db, trig.id, skipped(exc))
-                    await note_skipped(self.db, trig, {"minute": minute})
-                    return None
-                except Exception as exc:  # noqa: BLE001
-                    passing = _passing(exc)
-                    log.warning("cron.failed", trigger=trig.id, error=str(exc), retried=passing)
-                    if passing:
-                        await self._release(trig.id, minute, previous, seen)
-                    outcome: dict[str, Any] = {
-                        "last_error": str(exc)[:500] or type(exc).__name__, "failures": Trigger.failures + 1,
-                    }  # fmt: skip
-                    await self._outcome(trig.id, outcome)
-                    if not passing:  # a refusal, not a restart: tell who asked to hear of it
-                        for hook in self.start_failed_hooks:
-                            await hook(trig.id, str(exc)[:500] or type(exc).__name__)
-                    return None
+                h = await self.runner.start(  # the schedule's input is a builder's: any of the project's files
+                    wf,
+                    input=dict(trig.config.get("input") or {}),
+                    origin="trigger",
+                    project_files=True,
+                    trigger_id=trig.id,
+                    **kw,
+                )
+            except asyncio.CancelledError:  # stopped between the claim and the start (a shutdown)
+                await asyncio.shield(self._release(trig.id, minute, previous, seen))
+                raise
+            except RunsHeld as exc:  # an admin holds new runs: the minute is skipped, not failed (SEC-10)
+                log.info("cron.held", trigger=trig.id, minute=minute)
+                await mark_skipped(self.db, trig.id, skipped(exc))
+                await note_skipped(self.db, trig, {"minute": minute})
+                return None
+            except Exception as exc:  # noqa: BLE001
+                passing = _passing(exc)
+                log.warning("cron.failed", trigger=trig.id, error=str(exc), retried=passing)
+                if passing:
+                    await self._release(trig.id, minute, previous, seen)
+                outcome: dict[str, Any] = {
+                    "last_error": str(exc)[:500] or type(exc).__name__, "failures": Trigger.failures + 1,
+                }  # fmt: skip
+                await self._outcome(trig.id, outcome)
+                if not passing:  # a refusal, not a restart: tell who asked to hear of it
+                    for hook in self.start_failed_hooks:
+                        await hook(trig.id, str(exc)[:500] or type(exc).__name__)
+                return None
         log.info("cron.fired", trigger=trig.id, run=h.run_id, minute=minute)
         await self._outcome(trig.id, {"last_run_id": h.run_id, "last_error": None, "failures": 0})
         return h.run_id
