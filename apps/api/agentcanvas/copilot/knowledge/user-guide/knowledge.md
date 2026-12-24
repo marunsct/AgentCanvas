@@ -97,8 +97,40 @@ what it added, and the next sync carries on.
   keys, and never go to a cloud metadata address (on the hosted edition, to public addresses only). Read-only keys
   for the one bucket are enough (`s3:ListBucket` and `s3:GetObject`).
 
-Permissions are not copied: everyone who can search the knowledge base can read every synced document, whoever can
-open the file at the source. Follow a folder whose files everyone in the project may read.
+#### Who finds a synced file: permission mirroring
+
+By default permissions are not copied: every run that searches the knowledge base can find every synced document,
+whoever can open the file at the source. Follow a folder whose files everyone in the project may read, or switch
+**Mirror permissions** on for the source (Google Drive and SharePoint or OneDrive; not S3, which has no per-file
+readers). An admin switches it on or off.
+
+With it on, each sync also reads who may open each file there, and a run finds only the files the person who started
+it may open:
+
+- **people** match by their verified e-mail address, the whole **domain** of that address (a file shared with
+  "everyone at example.com"), and the **groups** your directory gives them over
+  [SCIM](accounts.md#provisioning-from-your-directory-scim) in this organisation: a Google group matches by its
+  address, an Entra ID group by its object id (as Entra's SCIM provisioning sends it) or its address;
+- a file shared with **anyone** (public on the web) is found by every run;
+- a sharing **link** grants only the people it names: "anyone with the link" and organisation-wide links grant no one
+  here, as there is no knowing who holds the link. Neither do SharePoint's own site groups (Owners, Members,
+  Visitors), which Microsoft Graph cannot expand: give access through a Microsoft 365 or Entra ID group instead;
+- **runs no person started** (a schedule, a webhook, a deployment's end users, an exported project) find only the files
+  everyone may read. Set **Runs no person started find** to **all files** on the source to let them find everything
+  it holds (a deployment's own answers then draw on files its end users may not be able to open: choose it only
+  where that is meant).
+
+**How fresh:** permissions are read again at every sync, so a permission taken away in the app reaches searches by
+the next sync at the latest: at most the source's schedule (say 6 hours) plus the sync's own time. Sync now applies
+it at once. A change of group in your directory reaches searches as soon as SCIM tells AgentCanvas. Switching
+mirroring on hides the source's files from every run until the next sync has read their permissions; switching it off
+shows them to every run at once. A file whose permissions cannot be read (the app refused, or was busy) is hidden and
+listed as failed until a sync can read them.
+
+A step whose result is cached keeps one cache per person, so one person's passages never answer another.
+
+Mirroring decides what runs **find**. People who can open the knowledge base in AgentCanvas still see all its
+documents and their passages there; **Search** on the knowledge base's page shows what a run you start would find.
 
 For other sources, download the files and upload them, or connect the source's MCP server to an agent (see
 [Agents and connectors](agents-and-connectors.md)).

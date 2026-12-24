@@ -4224,7 +4224,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Search Knowledge (`POST /v1/knowledge/{kb_id}/search`).
    *
-   * What a Search knowledge block with these settings would find.
+   * What a Search knowledge block with these settings would find in a run you start: of the documents synced with
+   * their permissions, only those you may open in the app (COMP-8).
    */
   searchKnowledge(kbId: string, body: S.SearchIn, options: CallOptions = {}): Promise<S.SearchOut> {
     return this.request("POST", "/v1/knowledge/{kb_id}/search", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
@@ -4862,7 +4863,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Update Knowledge Source (`PATCH /v1/knowledge/{kb_id}/sources/{source_id}`).
    *
-   * Rename the source, change how often it syncs, or (admins, for an app) follow another folder.
+   * Rename the source, change how often it syncs, or (admins, for an app) follow another folder or change whether
+   * it mirrors permissions (switched on, its documents are hidden until the next sync reads who may open them).
    */
   updateKnowledgeSource(kbId: string, sourceId: string, body: S.SourcePatch, options: CallOptions = {}): Promise<S.SourceOut> {
     return this.request("PATCH", "/v1/knowledge/{kb_id}/sources/{source_id}", { ...options, path: { kb_id: kbId, source_id: sourceId }, body, bodyKind: "json" });

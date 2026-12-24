@@ -8503,9 +8503,17 @@ export type Connector = string;
  */
 export type EveryHours2 = number | null;
 /**
+ * runs a person started find only the files that person may open in the app (not for s3)
+ */
+export type MirrorPermissions = boolean;
+/**
  * what the source is called here (the folder's name)
  */
 export type Name116 = string;
+/**
+ * with mirror_permissions, what runs no person started find: files everyone may read, or all
+ */
+export type ServiceAccess = "everyone" | "all";
 export type Connector1 = string;
 export type CreatedAt60 = string;
 export type Documents1 = number;
@@ -8535,11 +8543,19 @@ export type Removed4 = number;
 export type Skipped8 = number;
 export type Unchanged1 = number;
 export type Updated1 = number;
+/**
+ * searches find only what the person a run acts for may open there
+ */
+export type MirrorPermissions1 = boolean;
 export type Name117 = string;
 /**
  * a sync started and has not ended
  */
 export type Running4 = boolean;
+/**
+ * what runs no person started find: everyone (files) or all
+ */
+export type ServiceAccess1 = string;
 export type SyncedAt1 = string | null;
 /**
  * follow another folder or bucket prefix
@@ -8551,7 +8567,12 @@ export type Config15 = {
  * null: by hand only
  */
 export type EveryHours4 = number | null;
+/**
+ * on: its documents are hidden until the next sync reads who may open them
+ */
+export type MirrorPermissions2 = boolean | null;
 export type Name118 = string | null;
+export type ServiceAccess2 = ("everyone" | "all") | null;
 export type CreatedAt61 = string;
 export type LimitUsd2 = number;
 export type Message23 = string;
@@ -17892,7 +17913,9 @@ export interface SourceIn {
   config: Config13;
   connector: Connector;
   every_hours?: EveryHours2;
+  mirror_permissions?: MirrorPermissions;
   name?: Name116;
+  service_access?: ServiceAccess;
 }
 /**
  * google_drive: {"folder_id"}; sharepoint: {"drive_id", "folder_id" (optional)}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", "access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}}
@@ -17913,8 +17936,10 @@ export interface SourceOut {
   id: Id114;
   kb_id: KbId;
   last: SyncResult | null;
+  mirror_permissions: MirrorPermissions1;
   name: Name117;
   running: Running4;
+  service_access: ServiceAccess1;
   synced_at: SyncedAt1;
 }
 export interface Config14 {
@@ -17942,7 +17967,9 @@ export interface SyncResult {
 export interface SourcePatch {
   config?: Config15;
   every_hours?: EveryHours4;
+  mirror_permissions?: MirrorPermissions2;
   name?: Name118;
+  service_access?: ServiceAccess2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema

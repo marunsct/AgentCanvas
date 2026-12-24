@@ -146,6 +146,10 @@ security.
 - **Policies** an admin writes (for example a person's approval before every external write), and the organisation's
   **approved models and connectors**, are enforced by the editor, at publish and whenever a run starts, whatever
   starts it: a breach can refuse the run or be noted on it ([Policies](accounts.md#policies)).
+- **Knowledge synced from Google Drive or SharePoint** can keep the app's permissions: a run then finds only the
+  files the person who started it may open there (by verified address, domain and SCIM groups), runs no person
+  started only what everyone may read unless the source allows more, and permissions are read again at every sync
+  ([Permission mirroring](knowledge.md#who-finds-a-synced-file-permission-mirroring)).
 - **Stop all runs** stops every run in flight and can **hold new runs** of the organisation, a workflow or a
   deployment until an admin releases the hold; schedules and webhooks skip meanwhile ([Settings](settings.md#settings)).
 - **Programmatic access**: personal API tokens act as their owner with the lower of the two roles, and can be
