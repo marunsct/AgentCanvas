@@ -30,7 +30,7 @@ SKIPPED = {
     "slack_events",
 }  # fmt: skip
 # public run calls that are recorded only when they carry a decision (an AG-UI resume): the route notes it
-NOTED_ONLY = {"api_ag_ui"}
+NOTED_ONLY = {"api_ag_ui", "teams_messages"}  # Teams: only a card's Approve or Deny (HELP-5b)
 # path parameters, most specific first: the first one present is the row's target
 TARGETS = ("req_id", "interrupt_id", "run_id", "thread_id", "trigger_id", "dep_id", "app_id", "ex_id", "ds_id",
            "evaluator_id", "exp_id", "oev_id", "item_id", "aq_id", "case_id", "policy_id", "token_id", "name",

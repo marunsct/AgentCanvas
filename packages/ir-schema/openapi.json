@@ -27511,6 +27511,183 @@
         "title": "TargetSummary",
         "type": "object"
       },
+      "TeamsIn": {
+        "properties": {
+          "app_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Azure Bot's Microsoft App ID (Configuration), a GUID",
+            "title": "App Id"
+          },
+          "app_password": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a client secret of the app registration (Certificates & secrets)",
+            "title": "App Password"
+          },
+          "approvals": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "approvals may be decided with the cards' buttons",
+            "title": "Approvals"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "off: Teams messages are not answered",
+            "title": "Enabled"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Directory (tenant) ID the bot's app registration is in",
+            "title": "Tenant Id"
+          }
+        },
+        "title": "TeamsIn",
+        "type": "object"
+      },
+      "TeamsOut": {
+        "properties": {
+          "app_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Id"
+          },
+          "approvals": {
+            "default": true,
+            "title": "Approvals",
+            "type": "boolean"
+          },
+          "connected": {
+            "description": "a Teams bot is set up for this deployment (false: nothing saved yet)",
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "messaging_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Azure Bot's Configuration > Messaging endpoint",
+            "title": "Messaging Url"
+          },
+          "secret_set": {
+            "default": false,
+            "title": "Secret Set",
+            "type": "boolean"
+          },
+          "status": {
+            "default": "new",
+            "description": "new: waits for its App ID, tenant and secret; ready; error",
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "deployment_id",
+          "connected"
+        ],
+        "title": "TeamsOut",
+        "type": "object"
+      },
       "TemplateInfo": {
         "properties": {
           "block_count": {
@@ -34704,6 +34881,59 @@
         ]
       }
     },
+    "/v1/channels/teams/{binding_id}/messages": {
+      "post": {
+        "description": "Teams' Bot Connector: a person's message to the bot (a personal chat, or a mention in a channel or a group\nchat) starts or continues a conversation with the deployment, answered in the same place; a card's Approve or\nDeny decides as the matching member, after the Inbox's checks. Every request carries Microsoft's signed token,\nchecked before anything else. Answered at once; a message seen before starts nothing.",
+        "operationId": "teams_messages_v1_channels_teams__binding_id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "title": "Binding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Teams Messages V1 Channels Teams  Binding Id  Messages Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Teams Messages",
+        "tags": [
+          "channels"
+        ]
+      }
+    },
     "/v1/connections": {
       "get": {
         "description": "Your connections and the organisation's service connections (admins also see everyone's).",
@@ -37834,6 +38064,308 @@
           }
         ],
         "summary": "Put Slack Channel",
+        "tags": [
+          "channels"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/channels/teams": {
+      "delete": {
+        "description": "Remove the deployment's Teams bot here: its client secret is deleted and Teams' calls are refused (the\nconversations stay). Remove the app in Teams and the Azure Bot too.",
+        "operationId": "delete_teams_channel_v1_deployments__dep_id__channels_teams_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Teams Channel",
+        "tags": [
+          "channels"
+        ]
+      },
+      "get": {
+        "description": "The deployment's Teams bot: whether it is set up and working, and the messaging endpoint for its Azure Bot.\nNever its client secret. Reading it creates nothing.",
+        "operationId": "get_teams_channel_v1_deployments__dep_id__channels_teams_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Teams Channel",
+        "tags": [
+          "channels"
+        ]
+      },
+      "put": {
+        "description": "Set up the deployment's Teams bot (the first call makes its messaging endpoint), save its App ID, tenant ID\nand client secret (checked with Microsoft's sign-in once all three are known), switch it on or off, or say\nwhether approvals are decided in Teams.",
+        "operationId": "put_teams_channel_v1_deployments__dep_id__channels_teams_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Teams Channel",
+        "tags": [
+          "channels"
+        ]
+      }
+    },
+    "/v1/deployments/{dep_id}/channels/teams/package": {
+      "get": {
+        "description": "The Teams app package (manifest.json and two icons, in a zip) to upload in Teams (Apps > Manage your apps >\nUpload an app) or the Teams admin centre. Needs the bot's App ID; it holds no secret.",
+        "operationId": "get_teams_package_v1_deployments__dep_id__channels_teams_package_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dep_id",
+            "required": true,
+            "schema": {
+              "title": "Dep Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/zip": {}
+            },
+            "description": "the Teams app package"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Teams Package",
         "tags": [
           "channels"
         ]

@@ -188,8 +188,9 @@ CHILD_PARAMS = {
     "source_id": "a knowledge source looked up within {kb_id} (COMP-6)",
     "schedule_id": "a red-team schedule looked up within {wf_id} (AIQ-05)",
     "file_id": "an uploaded file looked up within {project_id}, or a file the result of {app_run_id} shows (HELP-6)",
-    "binding_id": "a deployment's Slack app: public routes, Slack's signature with that app's signing secret is the "
-    "check, and the session is narrowed to its organisation (HELP-5a)",
+    "binding_id": "a deployment's Slack app or Teams bot: public routes, Slack's signature with that app's signing "
+    "secret (or Microsoft's token for that bot's App ID) is the check, and the session is narrowed to its "
+    "organisation (HELP-5a/5b)",
     "app_id": "AppService.open compares the app's organisation with the caller's, and its audience (HELP-6)",
     "app_run_id": "own_run: a run of {app_id}'s deployment the caller started as its end user (HELP-6)",
     "app_thread_id": "own_thread: a conversation of {app_id}'s deployment the caller started (HELP-6)",

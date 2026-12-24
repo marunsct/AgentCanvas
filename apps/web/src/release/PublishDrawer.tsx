@@ -15,6 +15,7 @@ import { ExportSection } from "./ExportSection";
 import { NotifySection } from "./NotifySection";
 import { PublishSection } from "./PublishSection";
 import { ShareSection } from "./ShareSection";
+import { TeamsSection } from "./TeamsSection";
 import { TriggersSection } from "./TriggersSection";
 
 const TABS: { id: PublishTab; label: string; testId: string }[] = [
@@ -82,7 +83,7 @@ export function PublishDrawer() {
   );
 }
 
-/** Each live deployment's app for colleagues (HELP-6), share link and website widget, and Slack (HELP-5a); a workflow that is not published
+/** Each live deployment's app for colleagues (HELP-6), share link and website widget, Slack (HELP-5a) and Teams (HELP-5b); a workflow that is not published
  * has nothing to share yet. */
 function ShareTab({ wfId }: { wfId: string }) {
   const deps = useQuery({ queryKey: ["deployments", wfId], queryFn: () => apiFetch<DeploymentOut[]>(`/workflows/${wfId}/deployments`) });
@@ -105,6 +106,7 @@ function ShareTab({ wfId }: { wfId: string }) {
           <AppSection deployment={d} />
           <ShareSection deployment={d} />
           <ChannelsSection deployment={d} />
+          <TeamsSection deployment={d} />
         </li>
       ))}
     </ul>

@@ -1,10 +1,11 @@
-# Talk to a deployment from Slack
+# Talk to a deployment from Slack or Teams
 
 A published workflow can answer people in Slack. They mention its bot in a channel, or write to it directly, and the
 answer comes in the thread. A reply in the same thread goes on with the same conversation. When the workflow needs
 an approval, Slack shows **Approve** and **Deny** buttons, and the people who may decide can press them there.
 
-You connect a Slack app of your own: AgentCanvas gives you everything to paste, and you need no code.
+You connect a Slack app of your own: AgentCanvas gives you everything to paste, and you need no code. For Microsoft
+Teams, see [Talk to a deployment from Teams](#talk-to-a-deployment-from-teams) below: it works the same way.
 
 ## Connect Slack
 
@@ -95,3 +96,72 @@ A message from Slack starts an ordinary run of the deployment:
 "enabled", "approvals"}`; the first `PUT`, even empty, makes the addresses and the manifest) and remove a
 deployment's Slack app. Slack calls `POST /v1/channels/slack/{binding_id}/events` and
 `POST /v1/channels/slack/{binding_id}/interactions`.
+
+## Talk to a deployment from Teams
+
+A published workflow can answer people in Microsoft Teams too. They write to its bot in a personal chat, or mention
+it in a channel or a group chat, and the answer comes in the same place. Approvals show **Approve** and **Deny** on a
+card. You register a bot of your own in Azure; AgentCanvas gives you the address to paste and the Teams app to upload.
+
+### Connect Teams
+
+1. Publish the workflow, as for Slack. Its first text input gets each message.
+2. Open **Publish › Share & embed** and, under the deployment, **Microsoft Teams**. Press **Set up Teams**. You get
+   the bot's *messaging endpoint*.
+3. In the [Azure portal](https://portal.azure.com), create an **Azure Bot**. Choose **Single Tenant** and let it
+   create a new app registration. Then, in the bot:
+    - **Configuration**: paste the messaging endpoint, and copy the **Microsoft App ID** and the **App Tenant ID**;
+    - **Configuration › Manage Password** (the app registration's **Certificates & secrets**): make a **New client
+      secret** and copy its **Value** (not its ID);
+    - **Channels**: add **Microsoft Teams**.
+4. Back in AgentCanvas, paste the App ID, the tenant ID and the client secret, and press **Save**. AgentCanvas signs
+   the bot in with Microsoft to check them.
+5. Press **Download the Teams app** and upload the file in Teams: **Apps › Manage your apps › Upload an app** (or
+   your Teams admin uploads it in the Teams admin centre, for everyone). Add it to a team or a chat, or open it to
+   write to it.
+
+The panel says **Ready** once the three values are saved and Microsoft accepted them. If Microsoft later refuses
+the secret (it expired, or was deleted), the panel shows why: make a new secret and paste it. Client secrets expire:
+note the date Azure shows.
+
+### What people see in Teams
+
+- In a channel, the bot answers in the thread of the message that mentions it; a reply in that thread that mentions
+  it again continues the conversation. Teams gives a bot only the messages that mention it.
+- A personal chat with the bot, and a group chat, are each one conversation that goes on.
+- First *Working on it…*, then the answer in its place. The first answer says it comes from an AI.
+- Text the workflow writes is shown as text: a link shows its address, never other words over it, and no picture is
+  loaded.
+- Questions, busy and approval waits work as in Slack.
+
+### Approvals in Teams
+
+Pressing **Approve** or **Deny** decides as the AgentCanvas member whose e-mail address is the one Teams has for
+that person, with the same checks as the Inbox and as Slack. Guests, and people of another tenant, cannot decide.
+Teams cannot show a bot's message to one person in a channel, so a refusal is said in the conversation, naming the
+person. The decision is in the audit log (`teams_messages`, with `via: teams` and the member as who did it); the card
+then shows who decided, without its buttons.
+
+The same switches apply: untick **Approvals can be decided in Teams** to keep them to the Inbox. Multi-factor sign-in
+and Matura keep them to the Inbox too.
+
+### Security in Teams
+
+- Every request from Teams carries a token Microsoft signed. AgentCanvas checks it before anything else, as
+  Microsoft asks: signed with one of the Bot Framework's published keys, issued by the Bot Framework, for this bot's
+  App ID, not expired, from a key Microsoft endorses for Teams, and for the Teams service the message came from.
+  The keys are cached and fetched again when Microsoft changes them. Anything else is refused.
+- A message Teams sends twice starts nothing.
+- The client secret is encrypted with your organisation's data key and never shown again.
+- AgentCanvas talks to Microsoft only: its sign-in (`login.microsoftonline.com`), its keys
+  (`login.botframework.com`) and the Teams service a message came from, which must be one of Microsoft's
+  addresses. The bot's token is sent nowhere else.
+- The bot works in Microsoft's commercial cloud. Government clouds (GCC High, DoD) are not supported yet.
+
+### For developers (Teams)
+
+`GET`, `PUT` and `DELETE /v1/deployments/{dep_id}/channels/teams` read, set up (`{"app_id", "tenant_id",
+"app_password", "enabled", "approvals"}`) and remove a deployment's Teams bot;
+`GET /v1/deployments/{dep_id}/channels/teams/package` is the Teams app package (a zip). Teams calls
+`POST /v1/channels/teams/{binding_id}/messages`. Each Teams person is one end user,
+`teams:<deployment>:<tenant>:<person>`, and the Runs page shows the source *teams*.

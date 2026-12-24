@@ -44,7 +44,7 @@ nav:
       - Ship:
           - Publish and integrate: user-guide/publish.md
           - Apps for your colleagues: user-guide/apps.md
-          - "Talk to a deployment from Slack": user-guide/channels.md
+          - "Talk to a deployment from Slack or Teams": user-guide/channels.md
           - Connect to other agents and tools: user-guide/agents-and-connectors.md
           - Business connectors:
               - Overview: user-guide/connectors/index.md

@@ -66,6 +66,8 @@ SECURITY_ACTIONS = frozenset({
     "decide_by_link",  # an approval decided with the link an approval e-mail carried
     "slack_interaction",  # an approval decided with a Slack button (HELP-5a)
     "put_slack_channel", "delete_slack_channel",  # a deployment's Slack app: a way in, its bot token (HELP-5a)
+    "teams_messages",  # an approval decided with a Teams card's button (HELP-5b; other messages are not recorded)
+    "put_teams_channel", "delete_teams_channel",  # a deployment's Teams bot: a way in, its client secret (HELP-5b)
     "approval_escalated",  # nobody decided an approval in time: its step handed it to another role
     "edit_state",  # a conversation's state changed by hand, past what was approved
     "stop_all_runs", "hold_runs", "release_run_hold",  # the organisation's kill switch, and holds on new runs

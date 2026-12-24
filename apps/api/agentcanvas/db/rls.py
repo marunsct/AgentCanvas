@@ -157,7 +157,7 @@ BACKGROUND_JOBS: dict[str, str] = {
     "crawl": "services/knowledge.py crawl job: knowledge sources due for a refresh",
     "knowledge_sync": "services/knowledge_sync.py SyncJob: Google Drive folders and S3 buckets due for a sync",
     "callbacks": "services/callbacks.py: run callbacks still to deliver",
-    "channel_replies": "services/channels.py SlackReplies: answers and approvals still to post to Slack",
+    "channel_replies": "services/channels.py SlackReplies: answers and approvals still to post to Slack or Teams",
     "online": "services/online.py: online evaluation metrics of every deployment",
     "secrets": "services/secrets.py: each project's secrets, kept in step across servers",
     "audit_forward": "services/audit_sink.py AuditForwarder: the audit outbox, to its destinations",
