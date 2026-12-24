@@ -792,3 +792,22 @@ async def test_a_question_asked_again_reopens_its_inbox_item(triage_api, app, mo
     assert events(r.text)[-1]["type"] == "RUN_FINISHED"
     [again] = (await api.get("/v1/inbox", params={"workflow_id": wf})).json()
     assert again["id"] == item["id"] and again["status"] == "pending" and again["payload"] == {"question": "again?"}
+
+
+async def test_a_new_conversation_starts_from_its_fields_defaults(api_client):
+    """LangGraph has no defaults of its own: a block that read a field with one failed when the input left it out."""
+    say = {"id": "n_say", "type": "core.set", "name": "say",
+           "config": {"values": {"out": "{{ state.tone }}", "tone": "{{ state.next or state.tone }}"}}}  # fmt: skip
+    ir = linear(say, channels=("out",))
+    ir["state"]["channels"] += [{"name": "tone", "default": "kind"}, {"name": "next", "io": "in", "default": ""}]
+    wf = await make(api_client, ir)
+
+    async def said(**body) -> str:
+        r = await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"thread_id": "th_defaults", **body})
+        last = events(r.text)[-1]
+        assert last["type"] == "RUN_FINISHED", last
+        return last["output"]["out"]
+
+    assert await said(input={"next": "formal"}) == "kind"
+    assert await said(input={"next": ""}) == "formal"  # a later message keeps what the field became
+    assert await said(input={"tone": "short"}, thread_id="th_given") == "short"

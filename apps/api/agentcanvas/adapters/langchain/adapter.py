@@ -285,6 +285,18 @@ class LangChainAdapter:
         finally:  # closed early (a budget reached, a cancel): the run's own clean-up runs now
             await events.aclose()
 
+    @staticmethod
+    async def _with_defaults(graph: Any, wf: Workflow, cfg: Any, spec: RunSpec) -> dict[str, Any] | None:
+        """The run's input; what begins a conversation also has the defaults of the fields it leaves out (LangGraph's
+        state has none of its own: a block reading such a field failed). A later message keeps what they became."""
+        defaults = {c.name: c.default for c in wf.state.channels if c.default is not None and c.io in ("in", "inout")}
+        missing = {k: v for k, v in defaults.items() if spec.input is not None and k not in spec.input}
+        if not missing or spec.checkpoint_id:
+            return spec.input
+        if graph.checkpointer and (await graph.aget_state(cfg)).values:
+            return spec.input
+        return copy.deepcopy(missing) | (spec.input or {})
+
     async def _events(
         self, spec: RunSpec, resources: ac.Resources, hidden: list[str]
     ) -> AsyncGenerator[dict[str, Any]]:
@@ -325,7 +337,7 @@ class LangChainAdapter:
             # unnamed) fails before anything is written, instead of being dropped while the run goes on
             cfg.setdefault("configurable", {})[CONFIG_KEY_STRICT_RESUME] = True
         else:
-            graph_input = spec.input
+            graph_input = await self._with_defaults(graph, wf, cfg, spec)
         kwargs: dict[str, Any] = {
             "stream_mode": STREAM_MODES,
             "subgraphs": True,

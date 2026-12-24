@@ -174,7 +174,7 @@ async def test_a_field_left_empty_does_not_fail_the_run(app, api_client):
     assert sent.status_code == 202
     values = await _last_run(app, api_client, trig["id"])
     assert values["out"] == "Ada asks, cost: , tags: []"
-    assert values.get("size") in (None, "small")  # a field with a default is left to it
+    assert values["size"] == "small"  # a field with a default is left to it
 
 
 def test_a_form_apps_and_a_bulk_rows_empty_field_is_sent_as_empty():
