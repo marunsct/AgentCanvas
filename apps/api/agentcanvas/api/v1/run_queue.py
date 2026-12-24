@@ -30,7 +30,7 @@ class RunLimit(BaseModel):
     )  # fmt: skip
 
 
-class QueueProject(BaseModel):
+class RunQueueProject(BaseModel):
     project_id: str
     name: str
     running: int = Field(description="its runs that hold a slot")
@@ -39,18 +39,18 @@ class QueueProject(BaseModel):
     max_concurrent_runs: int | None = Field(description="its own runs-at-once limit (null: none)")
 
 
-class QueueOut(BaseModel):
+class RunQueueOut(BaseModel):
     limit: int | None = Field(description="the organisation's runs-at-once limit (null: none)")
     running: int
     waiting: int = Field(description="the queue's depth: runs waiting for a slot or for a worker")
     oldest_wait_s: float | None
-    projects: list[QueueProject] = Field(description="the projects with runs going or waiting, most waiting first")
+    projects: list[RunQueueProject] = Field(description="the projects with runs going or waiting, most waiting first")
 
 
-@router.get("/org/queue", response_model=QueueOut)
+@router.get("/org/queue", response_model=RunQueueOut)
 async def org_queue(
     request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
-) -> QueueOut:
+) -> RunQueueOut:
     """The organisation's run queue now: how many runs go and wait, and the longest wait, per project. A project's
     runs past its own limit, or the organisation's, wait; slots go round the projects (oldest first in each)."""
     org = await session.get(Organization, user.org_id)
@@ -67,9 +67,9 @@ async def org_queue(
         .group_by(Project.id, Project.name, Project.settings, Run.queued)
     )
     now = datetime.now(UTC)
-    per: dict[str, QueueProject] = {}
+    per: dict[str, RunQueueProject] = {}
     for pid, name, settings, queued, n, since in (await session.execute(q)).all():
-        p = per.setdefault(pid, QueueProject(project_id=pid, name=name, running=0, waiting=0, oldest_wait_s=None,
+        p = per.setdefault(pid, RunQueueProject(project_id=pid, name=name, running=0, waiting=0, oldest_wait_s=None,
                                              max_concurrent_runs=project_quota(settings) or None))  # fmt: skip
         if queued:
             p.waiting += n
@@ -80,7 +80,7 @@ async def org_queue(
             p.running += n
     projects = sorted(per.values(), key=lambda p: (-p.waiting, -(p.oldest_wait_s or 0), p.name))
     waits = [p.oldest_wait_s for p in projects if p.oldest_wait_s is not None]
-    return QueueOut(
+    return RunQueueOut(
         limit=limit, running=sum(p.running for p in projects), waiting=sum(p.waiting for p in projects),
         oldest_wait_s=max(waits) if waits else None, projects=projects,
     )  # fmt: skip
