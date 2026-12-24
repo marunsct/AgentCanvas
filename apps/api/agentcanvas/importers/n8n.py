@@ -39,7 +39,7 @@ MODELS = {
 HTTP_TOOLS = {LC + "toolHttpRequest", BASE + "httpRequestTool"}
 IGNORED = {BASE + "stickyNote", BASE + "noOp"}
 OLD_TRIGGERS = {BASE + "cron", BASE + "interval"}  # schedule starters n8n 3.0 removed (for the Schedule Trigger)
-SCRIPT = "a Run Python code step"
+SCRIPT = "a Run code step"
 KNOWLEDGE = "a knowledge base (the Knowledge page) and a Search knowledge step"
 # n8n nodes with no counterpart here: (what it was, what to use instead). Those n8n 3.0 removed say so, since exports
 # from n8n 2.x still contain them (https://docs.n8n.io/changelog/v30-breaking-changes).

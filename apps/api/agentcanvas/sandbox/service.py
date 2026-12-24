@@ -18,7 +18,12 @@ once, and a busy replica answers a call that may not wait (`X-Sandbox-Wait: 0`, 
 the API tries again, perhaps reaching a free one (OPS-9). With AGENTCANVAS_SANDBOX_METRICS_PORT, Prometheus reads the
 slots on that port (`agentcanvas_sandbox_slots_busy`), which the chart's autoscaler follows.
 
-Only the standard library, FastAPI, prometheus_client and `runners` are used: no settings, no database.
+A call may list the project's Python packages (`dependencies`, `sandbox.deps`): they are installed into this service's
+temporary folder before the call, from the index the API names and through the egress proxy with a credential for
+that index only, and kept for later calls with the same list. JavaScript code steps (`language`) run under Node.js
+with its permission model and no network (`runners.node_flags`).
+
+Only the standard library, FastAPI, prometheus_client, `runners` and `deps` are used: no settings, no database.
 """
 
 from __future__ import annotations
@@ -39,7 +44,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -47,6 +52,7 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 from pydantic import BaseModel, Field, ValidationError
 
 from agentcanvas.log import get_logger
+from agentcanvas.sandbox import deps
 from agentcanvas.sandbox.runners import (
     MCP_CHILD,
     MCP_PROCESSES,
@@ -117,8 +123,22 @@ def unpack_workspace(data: bytes, dest: Path) -> None:
             target.chmod(0o644)
 
 
+class DepsIn(BaseModel):
+    """A project's packages (`sandbox.deps`): checked again here, installed before the call, kept for the next."""
+
+    requirements: list[str] = Field(min_length=1, max_length=deps.MAX_PACKAGES)
+    index: str = Field(min_length=8, max_length=2000)
+    max_mb: int = Field(default=200, ge=1, le=4096)
+    proxy: str | None = Field(
+        None, max_length=8000, pattern=r"^http://[^/\s]+$",
+        description="the egress proxy with a credential for the index's hosts only; None for a folder of wheels",
+    )  # fmt: skip
+
+
 class RunIn(BaseModel):
     import_path: str = Field(min_length=3, max_length=300, pattern=r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
+    language: Literal["python", "javascript"] = "python"
+    dependencies: DepsIn | None = None
     payload: dict[str, Any]
     workspace: str = Field(description="the workspace as a base64 tar.gz")
     timeout_s: float = Field(default=TIMEOUT_S, gt=0, le=600)
@@ -315,6 +335,9 @@ def _descendants(root: int) -> list[int]:
     return out
 
 
+# folders of the temporary folder the sweep leaves, because their owner checks them after each call instead (the
+# installed packages, `deps.DepsCache.check`): added when that owner starts
+SPARE: set[str] = set()
 SWEEP_ROUNDS = 20  # tries to end what a call left running before the replica gives up and restarts
 SWEEP_GENTLE = 3  # rounds of freezing and killing what /proc shows, before the container's PID 1 ends every process
 
@@ -380,6 +403,8 @@ def sweep(
     removed = 0
     tmp = tmp or Path(tempfile.gettempdir())
     for entry in tmp.iterdir() if tmp.is_dir() else []:
+        if entry.name in SPARE and entry.is_dir() and not entry.is_symlink():  # checked by its owner instead
+            continue
         try:
             shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
             removed += 1
@@ -575,6 +600,30 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
     app = FastAPI(title="AgentCanvas sandbox", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.metrics = registry
     app.state.slots = slots
+    app.state.deps = None  # the installed packages (`deps.DepsCache`), made on the first call that lists some
+
+    def packages() -> deps.DepsCache:
+        if app.state.deps is None:
+            root = Path(tempfile.gettempdir()) / deps.DEPS_DIR
+            SPARE.add(root.name)
+            app.state.deps = deps.DepsCache(root)
+        return app.state.deps
+
+    async def install(body: RunIn) -> Path | None:
+        """The call's packages, installed (or kept from an earlier call); None when it lists none. A list this
+        service does not take is a 422; a failed install is the call's error (DepsError)."""
+        if body.dependencies is None or body.language != "python":
+            return None
+        wanted = body.dependencies
+        try:
+            spec = deps.Spec.from_json(wanted.requirements, wanted.index, wanted.max_mb)
+        except ValueError as exc:
+            raise HTTPException(422, f"dependencies: {exc}") from None
+        started = time.monotonic()
+        site, kept = await packages().get(spec, wanted.proxy)
+        log.info("sandbox.packages", packages=len(spec.requirements), kept=kept,
+                 seconds=round(time.monotonic() - started, 3))  # fmt: skip
+        return site
 
     def authorised(request: Request) -> None:
         sent = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
@@ -631,6 +680,8 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
             shutil.rmtree(work, ignore_errors=True)
             if sweeping:
                 await asyncio.to_thread(sweep, ipc=ipc)
+            if app.state.deps is not None:
+                await app.state.deps.check()
             slots.release()
 
     @app.post("/run", dependencies=[Depends(authorised)])
@@ -654,9 +705,16 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
                     await asyncio.to_thread(unpack_workspace, packed, work)
                 except (ValueError, tarfile.TarError, OSError) as exc:
                     raise HTTPException(422, f"bad workspace: {exc}") from None
+                try:
+                    site = await install(body)
+                except deps.DepsError as exc:
+                    return {"ok": False, "error": f"{body.import_path} failed: {deps.REQUIREMENTS_FILE}: {exc}"}
+                extra: dict[str, Any] = {"site": site} if site else {}
+                if body.language != "python":
+                    extra["language"] = body.language
                 job = running = asyncio.ensure_future(run(
                     "subprocess", work, body.import_path, body.payload, "", body.timeout_s, body.memory_mb,
-                    body.egress_proxy,
+                    body.egress_proxy, **extra,
                 ))  # fmt: skip
                 try:
                     while not running.done():
@@ -675,6 +733,8 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
                 shutil.rmtree(work, ignore_errors=True)
                 if sweeping:
                     await asyncio.to_thread(sweep, ipc=ipc)
+                if app.state.deps is not None:  # what the call changed of the kept packages goes, never to the next
+                    await app.state.deps.check()
         finally:
             slots.release()
 

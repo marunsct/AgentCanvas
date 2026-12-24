@@ -196,8 +196,9 @@ class RemoteHost implements Host {
     return this.worker.call(this.runId, "search", { knowledge_base: knowledgeBase, query, ...opts });
   }
 
-  script(importPath: string, state: Record<string, any>) {
-    return this.worker.call(this.runId, "script", { import_path: importPath, state });
+  script(importPath: string, state: Record<string, any>, language: string = "python") {
+    // JavaScript too goes back to the server, which runs it in its sandbox (never in this worker)
+    return this.worker.call(this.runId, "script", { import_path: importPath, state, language });
   }
 }
 

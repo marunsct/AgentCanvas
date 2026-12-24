@@ -9,6 +9,8 @@
 
 - **Blocked models**: refused even when the models list approves them (a prefix such as `openai:*` with one
   exception), or when no models list is kept. Same patterns.
+- **Python packages**: what a project's requirements.txt may install into the sandbox when the server approves
+  packages one by one (AGENTCANVAS_SANDBOX_DEPENDENCIES=allowlist, `sandbox.deps`). Empty approves none.
 
 Settings > Models (the organisation's model registry, services/org_models.py) approves and blocks one model at a
 time: it edits these same lists, so there is one list of approved models, whichever page changed it.
@@ -45,10 +47,14 @@ class AllowLists(BaseModel):
     connectors: list[str] = Field(default_factory=list, max_length=MAX_ENTRIES)
     blocked: list[str] = Field(default_factory=list, max_length=MAX_ENTRIES)  # models refused whatever else says
     mode: Literal["warn", "block"] = "block"
+    # Python packages a project may install into the sandbox when the server allows only approved ones
+    # (AGENTCANVAS_SANDBOX_DEPENDENCIES=allowlist; `sandbox.deps`): `name` or `name==version`. Unlike the other
+    # lists, empty approves nothing, and `mode` does not apply: a package not on it is never installed
+    python_packages: list[str] = Field(default_factory=list, max_length=MAX_ENTRIES)
 
     @property
     def empty(self) -> bool:
-        return not self.models and not self.connectors and not self.blocked
+        return not self.models and not self.connectors and not self.blocked and not self.python_packages
 
     def model_refusal(self, model: str) -> str | None:
         """Why the organisation does not allow `model` (blocked, or not on its approved list); None when it does."""

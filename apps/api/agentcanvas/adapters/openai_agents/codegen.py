@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 from agentcanvas import designs
-from agentcanvas.adapters.checked import require_valid
+from agentcanvas.adapters.checked import python_only, require_valid
 from agentcanvas.adapters.langchain.codegen import doc_line, one_line
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import Node, Resource, Workflow
@@ -167,6 +167,7 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> tuple[str, str]:
         schema = f", schema={_py(c['response_schema'])}" if c.get("response_schema") else ""
         return head + f"    return run.ask(state, prompt={_lit(c['prompt'])}, output={_py(c['output'])}{schema})", ""
     if n.type == "core.script":
+        python_only(n, "the OpenAI Agents SDK")
         return head + f"    return await run.script({_py(c['import_path'])}, state)", ""
     if n.type == "knowledge.search":
         kw = [f"output={_py(c.get('output', 'passages'))}"]

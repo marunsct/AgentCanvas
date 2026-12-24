@@ -29,6 +29,22 @@ def import_paths(ctx: ValidationContext) -> Iterator[Diagnostic]:
 
 
 @rule
+def javascript_steps(ctx: ValidationContext) -> Iterator[Diagnostic]:
+    """E086: a JavaScript code step on a server that would have to run it outside a sandbox container."""
+    if ctx.javascript is not False:
+        return
+    for n in ctx.wf.nodes:
+        if n.type == "core.script" and n.config.get("language") == "javascript":
+            yield error(
+                "E086",
+                f"'{n.name}' runs JavaScript, which this server runs only in a sandbox container",
+                node_id=n.id,
+                path="config.language",
+                hint="write the step in Python, or ask whoever runs the server to run code in docker or remote mode",
+            )
+
+
+@rule
 def host_code(ctx: ValidationContext) -> Iterator[Diagnostic]:
     """E041: a block that imports workspace code into the server's own process, where the database password, the
     keys and every organisation's secrets are in reach. Only a server that runs workspace code in-process anyway

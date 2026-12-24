@@ -56,7 +56,7 @@ export function Palette() {
       })),
       ...(catalog.data?.scripts ?? []).map((sc) => ({
         key: `script:${sc.import_path}`, type: "core.script", label: sc.name, hint: sc.workflow ? "this workflow's script" : "shared workspace script",
-        preset: { name: sc.name, config: { import_path: sc.import_path } },
+        preset: { name: sc.name, config: { import_path: sc.import_path, ...(sc.language === "javascript" ? { language: "javascript" } : {}) } },
       })),
     ];
     return items.filter((i) => !needle || `${i.label} ${i.hint}`.toLowerCase().includes(needle));

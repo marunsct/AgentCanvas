@@ -238,7 +238,7 @@ def test_n8n_nodes_removed_in_3_0_say_what_to_use_instead():
     text = "\n".join(report)
     assert "'Every hour' (cron) started the n8n workflow" in text
     assert "SQL Agent (removed in n8n 3.0)" in text and "database tool" in text
-    assert "LangChain Code, removed in n8n 3.0" in text and "placeholder to replace with a Run Python code" in text
+    assert "LangChain Code, removed in n8n 3.0" in text and "placeholder to replace with a Run code" in text
     assert "OpenAI Assistant (removed in n8n 3.0)" in text
     assert "PineconeLoad vector store, removed in n8n 3.0" in text and "Search knowledge step" in text
     assert "Conversational Agent mode (removed in n8n 3.0)" in text

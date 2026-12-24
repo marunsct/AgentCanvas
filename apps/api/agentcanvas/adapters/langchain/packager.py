@@ -77,6 +77,7 @@ RUNTIME_FILES = [
     "registry/models.json",  # which models take sampling settings (`sampling.py`)
     "safe_regex.py",
     "sampling.py",
+    "sandbox/child.mjs",  # JavaScript code steps, each call in a Node.js process (`nodes.node_script`)
     "sdk.py",
     "security/__init__.py",
     "security/addresses.py",  # which addresses are public (the HTTP tool, RT-15)
@@ -673,6 +674,12 @@ def package(
     }
     gaps = [gap] if (gap := budget_gap(wf, "this project", langgraph=True)) else []  # the service: per-run limits
     gaps += connector_gaps(wf)  # business app blocks, exported as web API tools
+    if any(n.type == "core.script" and n.config.get("language") == "javascript" for n in wf.nodes):
+        gaps.append(
+            "JavaScript code steps run with Node.js 22 or later (NODE, else `node` on the PATH), one process per "
+            "call: without the sandbox's limits, network rules or read-only workspace that AgentCanvas gives them. "
+            "Install Node.js in the image you deploy."
+        )
     if gaps:
         files["GAPS.md"] = "# What runs differently in this project\n\n" + "".join(f"- {g}\n" for g in gaps)
     for rel in RUNTIME_FILES:
@@ -709,8 +716,9 @@ def package(
             )
         for rel in found.files:
             files[f"src/{rel}"] = (workspace / rel).read_bytes()
-        if found.entry_points:
-            files["tests/test_workspace_code.py"] = WORKSPACE_IMPORTS.format(paths=json.dumps(found.entry_points))
+        python = [ep for ep in found.entry_points if ep not in found.javascript]
+        if python:  # JavaScript steps' files are not Python modules
+            files["tests/test_workspace_code.py"] = WORKSPACE_IMPORTS.format(paths=json.dumps(python))
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

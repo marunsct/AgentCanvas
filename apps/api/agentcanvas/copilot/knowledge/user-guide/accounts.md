@@ -422,6 +422,10 @@ Under the policies, **Approved models and connectors** keeps two lists, and a li
   (stdio) app connector is approved only by the id of the gallery entry it starts.
 - **Blocked models**: refused whatever the models list says (an exception to `anthropic:*`), or while no list is
   kept. Same patterns.
+- **Python packages** (shown when the server installs only approved packages,
+  `AGENTCANVAS_SANDBOX_DEPENDENCIES=allowlist`): what a project's `requirements.txt` may install into the sandbox, a
+  name (any version) or `name==1.2.3`. Here an empty list approves **none**, and the mode below does not apply: a
+  package not on the list is never installed ([Python packages](workspace.md#python-packages)).
 
 Anything not on a list shows in the editor (`E098` for a model, `E099` for a connector), stops publishing, and at run
 start is refused (**Refuse the run**) or noted in the run's `ac.policy` event (**Let it run and note it**, shown as

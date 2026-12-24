@@ -19,7 +19,8 @@ KEY = re.compile(r"^[a-z][a-z0-9_]{0,62}$")  # a workflow folder (store.workflow
 class Catalog:
     tools: list[dict[str, Any]] = field(default_factory=list)  # {name, import_path, description, workflow}
     nodes: list[NodeManifest] = field(default_factory=list)
-    scripts: list[dict[str, Any]] = field(default_factory=list)  # {name, import_path, workflow}
+    # {name, import_path, workflow, description, language}: language "javascript" for a scripts/*.mjs file
+    scripts: list[dict[str, Any]] = field(default_factory=list)
     handlers: list[dict[str, Any]] = field(default_factory=list)  # {type, filter, dedup_key, import_path, targets}
     problems: list[dict[str, str]] = field(default_factory=list)  # {path, message}
 
@@ -153,6 +154,35 @@ def _folders(root: Path) -> list[tuple[str | None, str, Path]]:
     return out
 
 
+# a JavaScript code step's function (`sandbox/child.mjs`): `export [default] [async] function run`, `export const run`
+JS_RUN = re.compile(
+    r"^\s*export\s+(?:default\s+)?(?:async\s+)?function\s*\*?\s*run\s*\(|^\s*export\s+(?:const|let|var)\s+run\s*=",
+    re.MULTILINE,
+)
+JS_DOC = re.compile(r"^\s*(?://|/?\*+)\s*(\S.*?)\s*(?:\*/)?\s*$")
+
+
+def _js_scripts(root: Path, owner: str | None, base: Path) -> list[dict[str, Any]]:
+    """`scripts/*.mjs` files that export `run`: JavaScript code steps (read as text, never run)."""
+    out = []
+    for path in sorted(base.glob("*.mjs")):
+        if path.name.startswith("_") or not path.is_file() or not KEY.match(path.stem):
+            continue
+        try:
+            text = path.read_text(errors="replace")[:200_000]
+        except OSError:
+            continue
+        if not JS_RUN.search(text):
+            continue
+        rel = path.relative_to(root).as_posix()
+        first = next((m.group(1) for ln in text.splitlines()[:5] if (m := JS_DOC.match(ln))), "")
+        out.append({
+            "name": path.stem, "import_path": f"{rel.removesuffix('.mjs').replace('/', '.')}:run",
+            "description": first, "workflow": owner, "language": "javascript",
+        })  # fmt: skip
+    return out
+
+
 def scan(root: Path, *, import_code: bool = False) -> Catalog:
     """Read tools/, nodes/, scripts/ and events/, and each workflow's own tools/, nodes/ and scripts/ under
     flows/<workflow>/ (S17). `import_code` (trusted/dev) allows importing a custom node's module to turn a
@@ -161,6 +191,8 @@ def scan(root: Path, *, import_code: bool = False) -> Catalog:
     for owner, sub, base in _folders(root):
         if not base.is_dir():
             continue
+        if sub == "scripts":
+            cat.scripts += _js_scripts(root, owner, base)
         for path in sorted(base.glob("*.py")):
             if path.name.startswith("_"):
                 continue

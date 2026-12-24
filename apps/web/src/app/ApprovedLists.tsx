@@ -23,15 +23,22 @@ export function ApprovedLists() {
   const [models, setModels] = useState("");
   const [connectors, setConnectors] = useState("");
   const [mode, setMode] = useState<RunPolicyOut["mode"]>("block");
+  const [packages, setPackages] = useState("");
+  const packagesShown = lists.data?.packages_mode === "allowlist";
   useEffect(() => {
     if (!lists.data) return;
     setModels(lists.data.models.join("\n"));
     setConnectors(lists.data.connectors.join("\n"));
     setMode(lists.data.mode);
+    setPackages((lists.data.python_packages ?? []).join("\n"));
   }, [lists.data]);
   const save = useMutation({
     mutationFn: () => apiFetch<RunPolicyOut>("/org/run-policy", {
-      method: "PUT", json: { models: entries(models), connectors: entries(connectors), mode },
+      method: "PUT",
+      json: {
+        models: entries(models), connectors: entries(connectors), mode,
+        ...(packagesShown ? { python_packages: entries(packages) } : {}),
+      },
     }),
     onSuccess: (out) => { qc.setQueryData(KEY, out); toast("Saved the approved lists"); },
   });
@@ -59,6 +66,16 @@ export function ApprovedLists() {
           </div>
           {admin && lists.data.gallery.length > 0 && (
             <p className="small muted">Known connectors: {lists.data.gallery.join(", ")}</p>
+          )}
+          {packagesShown && (
+            <label className="grow">Python packages
+              <textarea aria-label="approved python packages" rows={4} value={packages} disabled={!admin}
+                placeholder="none: no project may install packages" onChange={(e) => setPackages(e.target.value)} />
+              <span className="small muted">
+                What a project's <code>requirements.txt</code> may install into the sandbox: a name (any version) or
+                {" "}<code>name==1.2.3</code>. Unlike the lists above, an empty list approves none.
+              </span>
+            </label>
           )}
           <div className="row gap">
             <select aria-label="when a run uses something not approved" value={mode} disabled={!admin}

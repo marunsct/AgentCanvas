@@ -24,6 +24,10 @@ log = get_logger(__name__)
 _WARNED: set[tuple[str, str]] = set()  # (workspace, mode) pairs already told that sandbox.json network rules are idle
 
 CHILD = Path(__file__).with_name("child.py")
+CHILD_JS = Path(__file__).with_name("child.mjs")  # JavaScript code steps (DEV-10), run by Node.js
+LANGUAGES = ("python", "javascript")
+JS_MODES = ("docker", "remote")  # where JavaScript runs: a sandbox container, never the API's own machine
+NODE_HEADROOM_MB = 1536  # address space Node.js reserves beyond 2 x its memory (its code range, for one)
 MCP_CHILD = Path(__file__).with_name("mcp_child.py")  # starts a local app connector's server (`sandbox.mcp`)
 TIMEOUT_S = 30.0
 MEMORY_MB = 512
@@ -136,9 +140,37 @@ def proxy_env(proxy: str | None) -> dict[str, str]:
     }  # fmt: skip
 
 
-def subprocess_command(workspace: Path, import_path: str) -> tuple[list[str], dict[str, str], Path]:
+def node_binary() -> str | None:
+    """Node.js for JavaScript code steps: AGENTCANVAS_NODE, else `node` on the PATH, else the image's Mastra one."""
+    import shutil
+
+    found = os.environ.get("AGENTCANVAS_NODE") or shutil.which("node")
+    if not found and Path("/opt/mastra/bin/node").is_file():
+        found = "/opt/mastra/bin/node"
+    return found
+
+
+def node_flags(workspace: str, child: str, memory_mb: int) -> list[str]:
+    """Node.js's permission model: the code reads the workspace and nothing else, and may not write files, start
+    programs or workers, or load native addons. What keeps it off the network is the sandbox's own (no interface, or
+    one whose only way out refuses it); it never gets the egress proxy's credential."""
+    return [
+        "--permission", f"--allow-fs-read={workspace}", f"--allow-fs-read={workspace}/*", f"--allow-fs-read={child}",
+        "--no-addons", f"--max-old-space-size={max(16, memory_mb * 3 // 4)}",
+    ]  # fmt: skip
+
+
+def subprocess_command(
+    workspace: Path, import_path: str, language: str = "python", memory_mb: int = MEMORY_MB
+) -> tuple[list[str], dict[str, str], Path]:
     # the proxy (with its signed credential) goes to the child on stdin, not in its environment (`_exchange`)
     env = {"PATH": "/usr/bin:/bin", "AC_BLOCK_NETWORK": "1", "PYTHONDONTWRITEBYTECODE": "1", "HOME": "/tmp"}
+    if language == "javascript":
+        node = node_binary()
+        if not node:
+            raise ScriptError(f"{import_path} failed: JavaScript code steps need Node.js 22.13 or later in the sandbox")
+        flags = node_flags(str(workspace.resolve()), str(CHILD_JS), memory_mb)
+        return [node, *flags, str(CHILD_JS), import_path], {"HOME": "/tmp"}, workspace
     return [sys.executable, "-I", str(CHILD), import_path], env, workspace
 
 
@@ -164,14 +196,26 @@ def docker_command(
     name: str | None = None,
     proxy: str | None = None,
     options: list[str] | tuple[str, ...] = (),
+    site: Path | None = None,
+    language: str = "python",
 ) -> list[str]:
     """`docker create` for one call: `_exchange` starts it attached and removes it however the call ends (a
     `docker run --rm` killed while it was still creating the container could leave it running, RT-19). `options`
-    come from `docker_options`."""
+    come from `docker_options`; `site` is the project's installed packages (`deps_docker`), mounted read-only."""
     # no network at all; with an egress allow-list, the internal network whose only way out is the egress proxy
     from agentcanvas.sandbox.docker_egress import NETWORK
 
+    if language == "javascript":  # never the egress network: JavaScript gets no network
+        return [
+            "docker", "create", "-i", *(["--name", name] if name else []), "--user", "65534:65534",
+            "--network", "none", "--memory", f"{memory_mb + 256}m", "--cpus", "1", "--pids-limit", "64",
+            "--read-only", "--tmpfs", "/tmp:size=16m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--ipc", "private", *options,
+            "-v", f"{workspace}:/ws:ro", "-v", f"{CHILD_JS}:/sandbox/child.mjs:ro", "-w", "/ws",
+            image, "node", *node_flags("/ws", "/sandbox/child.mjs", memory_mb), "/sandbox/child.mjs", import_path,
+        ]  # fmt: skip
     env = [arg for k, v in proxy_env(proxy).items() for arg in ("-e", f"{k}={v}")]
+    deps = ["-v", f"{site}:/deps:ro"] if site else []
     return [
         "docker", "create", "-i", *(["--name", name] if name else []),
         "--user", "65534:65534",  # nobody: never root inside the sandbox (S2)
@@ -180,7 +224,7 @@ def docker_command(
         "--read-only", "--tmpfs", "/tmp:size=16m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         "--ipc", "private",  # its own shared memory and message queues, whatever the daemon's default (SEC-9)
         *options,
-        "-v", f"{workspace}:/ws:ro", "-v", f"{CHILD}:/sandbox/child.py:ro", "-w", "/ws",
+        "-v", f"{workspace}:/ws:ro", "-v", f"{CHILD}:/sandbox/child.py:ro", *deps, "-w", "/ws",
         "-e", "PYTHONDONTWRITEBYTECODE=1",
         image, "python", "-I", "/sandbox/child.py", import_path,
     ]  # fmt: skip
@@ -225,18 +269,31 @@ async def _exchange(
     memory_mb: int = MEMORY_MB,
     proxy: str | None = None,
     options: list[str] | tuple[str, ...] = (),
+    *,
+    site: Path | None = None,
+    language: str = "python",
 ) -> dict:
+    """One call in a child process (`subprocess`: here; the sandbox service calls it so too) or a container.
+    `site`: the folder of the project's installed packages; `language`: python, or javascript (Node.js)."""
     name = f"ac-sbx-{uuid.uuid4().hex[:12]}"
+    if language not in LANGUAGES:
+        raise ScriptError(f"{import_path} failed: unknown language '{language}'")
+    if language == "javascript":
+        proxy, site = None, None  # no network and no Python packages for JavaScript
     if mode != "docker":
-        return await _attached(mode, subprocess_command(workspace, import_path), payload, timeout, memory_mb,
-                               import_path, name, proxy)  # fmt: skip
+        if site:
+            payload = {**payload, "site": str(site)}
+        command = subprocess_command(workspace, import_path, language, memory_mb)
+        return await _attached(mode, command, payload, timeout, memory_mb, import_path, name, proxy, language)
+    if site:
+        payload = {**payload, "site": "/deps"}
     try:
-        argv = docker_command(image, workspace, import_path, memory_mb, name, proxy, options)
+        argv = docker_command(image, workspace, import_path, memory_mb, name, proxy, options, site, language)
         created = await _docker("create", argv)
         if created:
             raise ScriptError(f"{import_path} failed: the sandbox container was not created: {created[-500:]}")
         start = (["docker", "start", "-ai", name], None, None)
-        return await _attached(mode, start, payload, timeout, memory_mb, import_path, name, proxy)
+        return await _attached(mode, start, payload, timeout, memory_mb, import_path, name, proxy, language)
     finally:  # however the call ended (even cancelled while creating), the container goes
         await asyncio.shield(_docker("rm", ["docker", "rm", "-f", name]))
 
@@ -265,12 +322,15 @@ async def _attached(
     import_path: str,
     name: str,
     proxy: str | None,
+    language: str = "python",
 ) -> dict:
     argv, env, cwd = command
     if proxy and mode != "docker":  # the child reads it from stdin; another process cannot read it from /proc
         payload = {**payload, "egress_proxy": proxy}
     running = await asyncio.to_thread(_tasks_of_this_user) if mode == "subprocess" and sys.platform == "linux" else None
-    limits = _limits(memory_mb * 1024 * 1024, math.ceil(timeout), running + PROCESSES if running else None)
+    # Node.js reserves address space far beyond its heap (its heap is capped with --max-old-space-size instead)
+    space = memory_mb + NODE_HEADROOM_MB // 2 if language == "javascript" else memory_mb  # RLIMIT_AS is 2 x this
+    limits = _limits(space * 1024 * 1024, math.ceil(timeout), running + PROCESSES if running else None)
     proc = await asyncio.create_subprocess_exec(
         *argv,
         stdin=asyncio.subprocess.PIPE,
@@ -441,14 +501,19 @@ async def _remote_exchange(
     timeout: float,
     memory_mb: int,
     proxy: str | None = None,
+    *,
+    dependencies: dict[str, Any] | None = None,
+    language: str = "python",
 ) -> dict:
     """Run one call in the sandbox service (`script_execution = "remote"`): its own container, with no database
     credentials, keys or other projects' files. The workspace travels with each call; a busy replica answers at once
-    and the call is tried again (`until_free`), on a new connection, which may reach another replica."""
+    and the call is tried again (`until_free`), on a new connection, which may reach another replica.
+    `dependencies`: the project's packages, which the service installs (or finds kept) before the call (`deps`)."""
     import base64
 
     import httpx
 
+    from agentcanvas.sandbox.deps import INSTALL_TIMEOUT_S
     from agentcanvas.sandbox.service import WorkspaceTooLarge, pack_workspace
 
     if not settings.sandbox_url or not settings.sandbox_token:
@@ -461,13 +526,18 @@ async def _remote_exchange(
         "import_path": import_path, "payload": payload, "workspace": base64.b64encode(packed).decode(),
         "timeout_s": timeout, "memory_mb": memory_mb, "egress_proxy": proxy,
     }  # fmt: skip
+    if dependencies:
+        body["dependencies"] = dependencies
+    if language != "python":
+        body["language"] = language
     headers = {"Authorization": f"Bearer {settings.sandbox_token}", WAIT_HEADER: "0"}
+    installing = INSTALL_TIMEOUT_S if dependencies else 0
 
     async def attempt() -> httpx.Response:
         try:  # a client per try: a kept-alive connection would reach the same (busy) replica again
             async with httpx.AsyncClient(
                 base_url=settings.sandbox_url or "", transport=REMOTE_TRANSPORT, headers=headers,
-                timeout=httpx.Timeout(timeout + QUEUE_WAIT_S + 10, connect=10),
+                timeout=httpx.Timeout(timeout + installing + QUEUE_WAIT_S + 10, connect=10),
             ) as client:  # fmt: skip
                 r = await client.post("/run", json=body)
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:  # nothing was sent: no replica took it
@@ -515,12 +585,15 @@ class SandboxRunner:
         self.settings, self.workspace, self.secrets = settings, workspace, secrets
         self._langsmith_client = langsmith_client
         self._box: Any = None
+        # the organisation's approved Python packages (Settings > Policies), for AGENTCANVAS_SANDBOX_DEPENDENCIES
+        # =allowlist; the project registry sets it (`services.projects`). None: no list, so nothing is approved
+        self.allowed_packages: Callable[[], Awaitable[list[str]]] | None = None
 
-    def __call__(self, import_path: str, config: dict[str, Any] | None = None) -> Callable:
+    def __call__(self, import_path: str, config: dict[str, Any] | None = None, language: str = "python") -> Callable:
         async def run(state: Any) -> dict:
             payload = {"state": _jsonable(dict(state)), "config": _jsonable(config) if config is not None else None}
             try:
-                result = await self.exchange(import_path, payload)
+                result = await self.exchange(import_path, payload, language)
             except TimeoutError as exc:
                 raise TimeoutError(f"script {exc}") from None
             except ScriptError as exc:
@@ -535,23 +608,41 @@ class SandboxRunner:
         result = await self.exchange(import_path, {"event": _jsonable(event)})
         return list(result.get("actions") or [])
 
-    async def exchange(self, import_path: str, payload: dict[str, Any]) -> dict:
+    async def exchange(self, import_path: str, payload: dict[str, Any], language: str = "python") -> dict:
         try:
             policy = load_policy(self.workspace)
         except PolicyError as exc:
             raise ScriptError(str(exc)) from None
         mode = self.settings.script_execution
-        proxy = await self.egress(policy, mode)
+        if language == "javascript":  # in a sandbox container only, with no network and no Python packages
+            if mode not in JS_MODES:
+                raise ScriptError(
+                    f"{import_path} failed: JavaScript code steps run only in a sandbox container (script execution "
+                    f"docker or remote), and this server runs code with '{mode}'"
+                )
+            proxy, spec = None, None
+        else:
+            proxy = await self.egress(policy, mode)
+            spec = await self.dependencies(mode)
         if mode == "remote":
             return await _remote_exchange(
-                self.settings, self.workspace, import_path, payload, policy.timeout_s, policy.memory_mb, proxy
-            )
+                self.settings, self.workspace, import_path, payload, policy.timeout_s, policy.memory_mb, proxy,
+                dependencies=await self._deps_body(spec) if spec else None, language=language,
+            )  # fmt: skip
         if mode != "langsmith":
             image = self.settings.sandbox_image
+            if language == "javascript":
+                image = self.settings.sandbox_js_image or image
             options = docker_options(self.settings) if mode == "docker" else []
+            site = None
+            if spec is not None:
+                from agentcanvas.sandbox import deps_docker
+
+                site = await deps_docker.ensure(self.settings, spec, image, options)
             return await _exchange(
-                mode, self.workspace, import_path, payload, image, policy.timeout_s, policy.memory_mb, proxy, options
-            )
+                mode, self.workspace, import_path, payload, image, policy.timeout_s, policy.memory_mb, proxy, options,
+                site=site, language=language,
+            )  # fmt: skip
         if self._box is None:
             from agentcanvas.sandbox.langsmith import LangSmithBox
 
@@ -561,6 +652,72 @@ class SandboxRunner:
         except PolicyError as exc:
             raise ScriptError(str(exc)) from None
         return _parse(import_path, out, err, code)
+
+    async def dependencies(self, mode: str) -> Any:
+        """The project's packages to install for its code (`deps.Spec`), or None: AGENTCANVAS_SANDBOX_DEPENDENCIES is
+        off, or requirements.txt lists none. Raises ScriptError when they cannot be installed here: the mode installs
+        nothing, no index is set, the file asks for what the sandbox does not install, or (allowlist) a package is
+        not one the organisation approves."""
+        from agentcanvas.sandbox import deps
+
+        settings = self.settings
+        if settings.sandbox_dependencies == "off":
+            return None
+        try:
+            found = await asyncio.to_thread(deps.read, self.workspace)
+        except deps.DepsError as exc:
+            raise ScriptError(f"{deps.REQUIREMENTS_FILE}: {exc}") from None
+        if not found:
+            return None
+        if mode not in ("docker", "remote"):
+            raise ScriptError(
+                f"{deps.REQUIREMENTS_FILE} lists packages, which script execution '{mode}' does not install: use "
+                "docker or remote, or empty the file"
+            )
+        if not settings.sandbox_package_index:
+            raise ScriptError(
+                f"{deps.REQUIREMENTS_FILE} lists packages, and this server names no package index to install them "
+                "from (AGENTCANVAS_SANDBOX_PACKAGE_INDEX)"
+            )
+        if settings.sandbox_deps_require_hashes and not all(r.hashes for r in found):
+            raise ScriptError(
+                f"{deps.REQUIREMENTS_FILE}: this server installs only packages with their --hash=sha256:...; "
+                "uv pip compile --generate-hashes writes them"
+            )
+        if settings.sandbox_dependencies == "allowlist":
+            allowed = await self.allowed_packages() if self.allowed_packages is not None else []
+            if refused := deps.not_allowed(found, allowed):
+                raise ScriptError(
+                    f"{deps.REQUIREMENTS_FILE}: '{refused[0]}' is not one of the organisation's approved Python "
+                    "packages; an admin adds it in Settings > Policies"
+                )
+        return deps.Spec(tuple(found), settings.sandbox_package_index, settings.sandbox_deps_max_mb)
+
+    async def _deps_body(self, spec: Any) -> dict[str, Any]:
+        """What the sandbox service needs to install `spec`: the list, and a proxy credential that admits the
+        index's hosts and nothing else (none for a folder of wheels)."""
+        from agentcanvas.sandbox import deps
+
+        proxy = None
+        if not deps.wheels_folder(spec.index):
+            if not self.settings.egress_proxy or not self.settings.egress_secret:
+                raise ScriptError(
+                    f"{deps.REQUIREMENTS_FILE} lists packages, and script execution 'remote' downloads them through "
+                    "the egress proxy: set AGENTCANVAS_EGRESS_PROXY and AGENTCANVAS_EGRESS_SECRET"
+                )
+            from agentcanvas.sandbox import docker_egress
+            from agentcanvas.sandbox.egress import proxy_url
+
+            try:
+                hosts = deps.index_hosts(spec.index, self.settings.sandbox_package_hosts)
+            except ValueError as exc:
+                raise ScriptError(str(exc)) from None
+            address = self.settings.egress_proxy
+            if self.settings.egress_proxy_resolve:
+                address = await resolve_proxy(address)
+            ttl = deps.INSTALL_TIMEOUT_S + QUEUE_WAIT_S + 10
+            proxy = proxy_url(address, hosts, docker_egress.secret(self.settings), ttl)
+        return {**spec.to_json(), "proxy": proxy}
 
     def mcp_transport(self, label: str, command: str, args: list[str], env: dict[str, str]) -> Any:
         """An MCP client transport that starts this stdio server in the sandbox (docker or remote), with the

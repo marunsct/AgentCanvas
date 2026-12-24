@@ -2522,15 +2522,67 @@ def external_guard_node(
     return run
 
 
-def script_node(*, import_path: str, resources: Resources | None = None) -> Callable:
+def script_node(*, import_path: str, resources: Resources | None = None, language: str = "python") -> Callable:
     """User code from the Workspace: 'package.module:function', signature (state) -> dict (sync or async).
 
     With a sandbox configured (M5-T4) each call runs in an isolated process instead of in this one, whatever
     workspace folder the function lives in (a `tools.` or `nodes.` path used to run in-process).
+
+    `language="javascript"`: the function is exported by `<module>.mjs` and runs under Node.js, in the sandbox on
+    AgentCanvas (the server refuses it without one) and, in an exported project, in a Node.js process of its own
+    (`node_script`).
     """
+    if language == "javascript":
+        if resources is not None and resources.script_runner is not None:
+            return resources.script_runner(import_path, None, "javascript")
+        return node_script(import_path, resources.workspace if resources else None)
     if resources is not None and resources.script_runner is not None:
         return resources.script_runner(import_path)
     return ensure_async(safe_import(import_path, resources.workspace if resources else None))
+
+
+NODE_CHILD = Path(__file__).resolve().parents[2] / "sandbox" / "child.mjs"
+
+
+def _js_root(import_path: str, workspace: Path | None) -> Path:
+    """The folder `scripts/...mjs` is found under: the workspace, else the first on the import path (an export's
+    src/), else the working directory."""
+    import sys
+
+    rel = Path(*import_path.partition(":")[0].split(".")).with_suffix(".mjs")
+    for base in [*([workspace] if workspace else []), *(Path(p) for p in sys.path if p), Path.cwd()]:
+        if (base / rel).is_file():
+            return base
+    raise RuntimeError(f"{import_path}: {rel.as_posix()} not found")
+
+
+def node_script(import_path: str, workspace: Path | None = None) -> Callable:
+    """A JavaScript code step in an exported project: each call starts Node.js (NODE, else `node` on the PATH) on
+    the step's function with the run's data, as the sandbox does, and returns its update. AgentCanvas itself never
+    calls this: there JavaScript runs only in the sandbox."""
+    import shutil
+
+    async def run(state: Any) -> dict:
+        node = os.environ.get("NODE") or shutil.which("node")
+        if not node:
+            raise RuntimeError(f"{import_path}: a JavaScript code step needs Node.js 22 or later (set NODE)")
+        proc = await asyncio.create_subprocess_exec(
+            node, str(NODE_CHILD), import_path, cwd=str(_js_root(import_path, workspace)),
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )  # fmt: skip
+        payload = json.dumps({"state": dict(state), "config": None}, default=str).encode()
+        out, err = await proc.communicate(payload)
+        lines = [ln for ln in out.decode(errors="replace").splitlines() if ln.strip()]
+        try:
+            result = json.loads(lines[-1])
+        except (IndexError, ValueError):
+            raise RuntimeError(f"{import_path} crashed (exit {proc.returncode}): {err.decode()[-500:]}") from None
+        if not result.get("ok"):
+            raise RuntimeError(f"{import_path} failed: {result.get('error')}")
+        return result.get("update") or {}
+
+    run.__name__ = import_path.rpartition(":")[2] or "script"
+    return run
 
 
 def subgraph_node(*, graph: Any, inputs: Sequence[str], outputs: Sequence[str], append: Sequence[str] = ()) -> Callable:

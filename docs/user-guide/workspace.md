@@ -7,7 +7,7 @@ Each project has a **workspace**: a git repository of Python code used by its wo
 
 | Folder | What goes there | Appears as |
 |---|---|---|
-| `scripts/` | Script functions `def run(state: dict) -> dict` (sync or async) | *Workspace scripts* in the palette; use with the **Run Python code** block |
+| `scripts/` | Script functions `def run(state: dict) -> dict` (sync or async), or in JavaScript `export default async function run(state)` in a `.mjs` file | *Workspace scripts* in the palette; use with the **Run code** block |
 | `tools/` | LangChain `@tool` functions | *Python tool* resources for agents |
 | `nodes/` | Custom widgets declared with `@canvas_node(...)` | New widgets in the palette, in the category you choose |
 | `events/` | Event handlers declared with `@on("type")`; JSON schemas in `events/schemas/` | The **Events** page |
@@ -65,6 +65,29 @@ def run(state: dict) -> dict:
     text = str(state.get("text") or "")
     return {"text": text.strip()}   # return only the channels you want to update
 ```
+
+### A script in JavaScript
+
+Set the **Run code** step's **Language** to `javascript`, and **Create the code file** makes `scripts/<name>.mjs`:
+
+```js
+// scripts/greet.mjs
+export default async function run(state) {
+  return { greeting: `Hello ${state.name}` };   // the fields to update
+}
+```
+
+A named export works too (`export function run(state)`). The file may import other `.mjs` files of the workspace by
+relative path, and Node.js's built-in modules.
+
+JavaScript runs only in a sandbox container: the server must run code with Docker or the sandbox service
+(`AGENTCANVAS_SCRIPT_EXECUTION=docker` or `remote`; with Docker, `AGENTCANVAS_SANDBOX_JS_IMAGE` names an image with
+Node.js 22.13 or later). Elsewhere the editor shows E086 and the step is refused when it runs. There it runs under
+Node.js's permission model: it reads the workspace and nothing else, and cannot write files, start programs or
+workers, or load native addons. It has **no network**, whatever `sandbox.json` lists, no secrets and no Python
+packages; call out from a Python step instead. Workflows that run on LangGraph or Mastra take JavaScript steps,
+and so do their exports (LangGraph's runs each call with Node.js, so install it where you deploy; Mastra's imports
+the file itself). The other frameworks refuse them.
 
 ## A tool
 
@@ -211,6 +234,38 @@ it when you save the form):
 `memory_mb` (128 to 16384, default 1024) is the memory of the program and everything it starts; `idle_s` (default
 300 s) stops it after that long without a tool call; `lifetime_s` (default 30 minutes, at most 4 hours) stops it in
 any case.
+
+### Python packages
+
+A project lists the packages its code needs in `requirements.txt` at the workspace root. They always go into
+exports. Whether the sandbox installs them is up to whoever runs the server (`AGENTCANVAS_SANDBOX_DEPENDENCIES`):
+`off` (the default) installs nothing, `allowlist` only packages an admin approves in **Settings › Policies**, and
+`any` every package. Installs happen with Docker or the sandbox service only, never on the server itself.
+
+What the sandbox takes is strict, so an install runs no code and reaches no host but the server's package index:
+
+- one package a line, pinned to one version: `requests==2.32.3`;
+- every dependency listed too: nothing is resolved, so list what your packages need (`uv pip compile
+  requirements.in -o requirements.txt` writes the full list);
+- optionally the hashes, `--hash=sha256:…` on each line (`uv pip compile --generate-hashes`): then every line needs
+  them, and the server may require them (`AGENTCANVAS_SANDBOX_DEPS_REQUIRE_HASHES`);
+- no options (`-r`, `--index-url`, `-e`), URLs, paths, extras (`pkg[extra]`) or markers (`; python_version …`);
+- wheels only, from the index the server names (`AGENTCANVAS_SANDBOX_PACKAGE_INDEX`), within its size limit
+  (`AGENTCANVAS_SANDBOX_DEPS_MAX_MB`, 200 MB by default).
+
+The editor marks a line it will not take (E087), a server that cannot install packages (E088) and a package your
+organisation has not approved (E089). The first call after a change installs the packages, which can take a while;
+later calls with the same list find them installed. In `allowlist` mode an empty list approves nothing: an admin adds
+a name (any version) or `name==1.2.3`.
+
+For whoever runs the server: installs reach the index through the egress proxy (`AGENTCANVAS_EGRESS_PROXY` and
+`AGENTCANVAS_EGRESS_SECRET` with the sandbox service), with a credential for the index's host and
+`AGENTCANVAS_SANDBOX_PACKAGE_HOSTS` only. For PyPI that is `AGENTCANVAS_SANDBOX_PACKAGE_INDEX=https://pypi.org/simple`
+and `AGENTCANVAS_SANDBOX_PACKAGE_HOSTS=["files.pythonhosted.org"]`; a mirror on a private address also needs
+`AGENTCANVAS_EGRESS_ALLOW_PRIVATE=1`. `file:///path` names a folder of wheels the sandbox can read, with no network
+at all. The sandbox service keeps up to four installed lists in its temporary folder (give `/tmp` room for them),
+checks them after every call and throws away one that code changed; Docker keeps them on the server's temporary
+folder and mounts them read-only.
 
 ## Events
 

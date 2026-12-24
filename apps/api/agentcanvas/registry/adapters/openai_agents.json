@@ -38,7 +38,7 @@
     "core.join": "the flow waits for every branch before going on",
     "core.approval": "the flow pauses between steps; the SDK has no approval step of its own",
     "core.human_input": "the flow pauses between steps and asks again when an answer does not fit",
-    "core.script": "your workspace function is called from the flow",
+    "core.script": "your workspace function is called from the flow; JavaScript code steps do not carry over (LangGraph and Mastra take them)",
     "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "core.agent": "an edited tool call is sent back to the agent to make again with the new arguments",
     "mw.model_call_limit": "becomes the agent's max_turns (model calls in one run of the agent); a per-conversation limit is not kept",

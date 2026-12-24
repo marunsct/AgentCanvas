@@ -41,7 +41,7 @@
     "core.agent": "a CrewAI Agent (role, goal from the instructions, tools, structured output); asking before a tool call is not available yet",
     "core.approval": "the flow stops with CrewAI's HumanFeedbackPending and continues from the saved fields when a person answers",
     "core.human_input": "the flow stops with CrewAI's HumanFeedbackPending and asks again when an answer does not fit",
-    "core.script": "your workspace function is called from the flow",
+    "core.script": "your workspace function is called from the flow; JavaScript code steps do not carry over (LangGraph and Mastra take them)",
     "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "mw.model_call_limit": "becomes the agent's max_iter (model calls in one run of the agent); a per-conversation limit is not kept",
     "core.decide": "a CrewAI @router method: the block's LLM is asked once to pick a path and say how sure it is, the decision {choice, confidence, reason} is saved in the state and the method returns the chosen path (the default one when there is none or it is below the minimum confidence)",

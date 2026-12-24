@@ -226,7 +226,7 @@ def subgraphs(ctx: ValidationContext) -> Iterator[Diagnostic]:
             continue
         for d in validate(
             inner, ctx.registry, edition=ctx.edition, allow_local_mcp=ctx.allow_local_mcp, isolated=ctx.isolated,
-            sandbox_mcp=ctx.sandbox_mcp,
+            sandbox_mcp=ctx.sandbox_mcp, javascript=ctx.javascript,
         ):  # fmt: skip
             if d.severity == "error":
                 yield error("E018", f"subgraph '{n.name}': {d.code} {d.message}", node_id=n.id, path="config.workflow")

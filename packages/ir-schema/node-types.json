@@ -2982,11 +2982,11 @@
     "type": "core.script",
     "version": "1.0.0",
     "kind": "runtime",
-    "label": "Run Python code",
+    "label": "Run code",
     "category": "Data",
     "icon": "code",
     "color": "#475569",
-    "description": "Runs a Python function you wrote in the Workspace. It receives the current data and returns the fields to update: `def run(state) -> dict`.",
+    "description": "Runs a function you wrote in the Workspace, in Python (`def run(state) -> dict` in scripts/) or JavaScript (`export default async function run(state)` in a scripts/ .mjs file). It receives the current data and returns the fields to update.",
     "inputs": [],
     "outputs": [
       {
@@ -3006,6 +3006,16 @@
         "import_path"
       ],
       "properties": {
+        "language": {
+          "type": "string",
+          "title": "Language",
+          "enum": [
+            "python",
+            "javascript"
+          ],
+          "default": "python",
+          "description": "python: a .py file; javascript: a .mjs file, run with Node.js in the sandbox (the server must run code in docker or remote mode)"
+        },
         "import_path": {
           "type": "string",
           "title": "Function",

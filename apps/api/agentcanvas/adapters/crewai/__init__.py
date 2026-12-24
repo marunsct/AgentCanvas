@@ -143,8 +143,13 @@ class CrewAIAdapter:
 
         return ac.knowledge_embedder(spec, secrets, public_only=get_settings().edition == "hosted", guard_metadata=True)
 
-    def script(self, resources: Any, import_path: str) -> Any:
-        return ac.script_node(import_path=import_path, resources=resources)
+    def script(self, resources: Any, import_path: str, language: str = "python") -> Any:
+        if language == "javascript" and getattr(resources, "script_runner", None) is None:  # never on this machine
+            raise RuntimeError(
+                f"{import_path} is JavaScript, which this server runs only in a sandbox container: set "
+                "AGENTCANVAS_SCRIPT_EXECUTION to docker or remote"
+            )
+        return ac.script_node(import_path=import_path, resources=resources, language=language)
 
     async def execute(self, spec: RunSpec, resources: Any) -> AsyncIterator[dict[str, Any]]:
         wf = spec.workflow
@@ -278,7 +283,8 @@ class ServerHost:
                 min_score=args["min_score"],
             )  # fmt: skip
         if op == "script":
-            return await self.adapter.script(self.resources, args["import_path"])(args["state"])
+            language = "javascript" if args.get("language") == "javascript" else "python"
+            return await self.adapter.script(self.resources, args["import_path"], language)(args["state"])
         raise ValueError(f"unknown request '{op}'")
 
 

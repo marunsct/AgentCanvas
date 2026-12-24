@@ -108,7 +108,7 @@ export function useNodeTypes() {
 export interface WorkspaceCatalog {
   tools: { name: string; import_path: string; description: string; workflow?: string | null }[];
   nodes: string[];
-  scripts: { name: string; import_path: string; description: string; workflow?: string | null }[];
+  scripts: { name: string; import_path: string; description: string; workflow?: string | null; language?: "python" | "javascript" }[];
   handlers: { name: string; type: string; filter: string | null; dedup_key: string | null; import_path: string; targets: string[] }[];
   problems: { path: string; message: string; code?: string }[];
   schemas: string[];

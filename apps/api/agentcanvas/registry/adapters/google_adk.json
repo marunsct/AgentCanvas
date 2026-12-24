@@ -39,7 +39,7 @@
     "core.agent": "an ADK Agent (instructions, model, tools, output_schema) run as a dynamic node; tools named in 'Ask before using' wait for a person, and the agent's turn runs again up to that call when they answer",
     "core.approval": "the node yields ADK's RequestInput; the run continues from the saved fields when a person answers",
     "core.human_input": "the node yields ADK's RequestInput and asks again when an answer does not fit",
-    "core.script": "your workspace function is called from the workflow",
+    "core.script": "your workspace function is called from the workflow; JavaScript code steps do not carry over (LangGraph and Mastra take them)",
     "knowledge.search": "the workflow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "mw.model_call_limit": "a before_model_callback that stops the run after that many model calls in one turn of the agent",
     "core.decide": "a node of the ADK workflow whose route is the model's choice: the block's model is asked once to pick a path and say how sure it is, the decision {choice, confidence, reason} is saved and its route follows the choice (the default one when there is none or it is below the minimum confidence)",

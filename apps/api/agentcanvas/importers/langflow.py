@@ -47,7 +47,7 @@ INSTEAD = {
     "Knowledge": "a Search knowledge step on a knowledge base (the Knowledge page)",
     "KnowledgeRetrieval": "a Search knowledge step on a knowledge base (the Knowledge page)",
     "KnowledgeIngestion": "uploading the documents to a knowledge base (the Knowledge page)",
-    "File": f"{KNOWLEDGE}, or a Run Python code step that reads the file from the Workspace",
+    "File": f"{KNOWLEDGE}, or a Run code step that reads the file from the Workspace",
     "SplitText": "a knowledge base (it splits documents itself)",
     "Chroma": f"{KNOWLEDGE} (Chroma DB is legacy in Langflow 1.13)",
     "LocalDB": f"{KNOWLEDGE} (Local DB is legacy in Langflow 1.13)",

@@ -38,7 +38,7 @@
     "core.join": "the flow engine waits for every branch before the block runs",
     "core.approval": "the run pauses and is saved as JSON; it continues from that step when a person answers",
     "core.human_input": "the run pauses and asks again when an answer does not fit",
-    "core.script": "your workspace function (Python) is called from the flow: on the server inside AgentCanvas, with python3 in exports",
+    "core.script": "your workspace function is called from the flow: Python on the server inside AgentCanvas and with python3 in exports; JavaScript (.mjs) in the sandbox on the server and natively in exports",
     "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder (with python3); its metadata filter and the reranker apply on LangGraph only",
     "core.llm": "a Mastra Agent with the block's model, asked once with agent.generate",
     "core.agent": "a Mastra Agent (instructions, an AI SDK model, createTool tools, structuredOutput with a Zod schema); tools named in 'Ask before using' get requireApproval: the agent's run suspends, its snapshot is saved with the pause, and it continues with approveToolCallGenerate or declineToolCallGenerate once a person approves, edits or rejects the call (one call per pause)",
