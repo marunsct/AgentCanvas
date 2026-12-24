@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from agentcanvas.importers import ImportError_, detect, import_document
@@ -372,7 +373,8 @@ async def test_imported_workflows_run(app, api_client, name):
     """The exit criterion: a Langflow export opens and runs on the canvas (and so do the others)."""
     from agentcanvas.testing import DemoResources
 
-    demo = DemoResources()
+    # an imported tool is real, and the n8n sample's calls a weather service: a test asks no one on the internet
+    demo = DemoResources(http_transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"temperature": 21})))
     app.state.resources_factory = lambda thread_id, wf: demo
     res = await api_client.post(f"{P}/workflows/import", json={"file": _load(name), "name": "Imported"})
     assert res.status_code == 201, res.text
