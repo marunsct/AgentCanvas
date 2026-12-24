@@ -469,7 +469,8 @@ class SourceIn(BaseModel):
     )  # fmt: skip
     name: str = Field(default="", max_length=200, description="what the source is called here (the folder's name)")
     config: dict[str, Any] = Field(
-        description='google_drive: {"folder_id"}; sharepoint: {"drive_id", "folder_id" (optional)}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", '
+        description='google_drive: {"folder_id"}; sharepoint: {"drive_id", "folder_id" (optional)}; '
+        's3: {"bucket", "region", "prefix", "endpoint", "path_style", '
         '"access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}}'
     )
     every_hours: int | None = Field(
