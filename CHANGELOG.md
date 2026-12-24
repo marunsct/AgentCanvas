@@ -550,7 +550,7 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - A test or a dry run that stops for an approval stays a test: approving it in the Inbox shows what would be sent and
   sends nothing. Before, the answer went on as an ordinary run, which really sent (only with the action steps new in
   this release). The Inbox marks such an item "Test: nothing is sent" (`preview` on `GET /inbox`).
-- The saved tests a publish runs no longer leave an "approve this" in the approvers' Inbox at every publish.
+- The saved tests a publish runs, and an experiment's examples, no longer leave an "approve this" in the approvers' Inbox.
 - A server named by both an IPv6 and an IPv4 address is reached at the one that answers (models, connectors, webhooks,
   mail and notification targets): only the first was tried, so `host.docker.internal` failed on some Docker versions.
 - The web server passes its port on: without `AGENTCANVAS_PUBLIC_URL`, the addresses on the Live page, of webhooks and in

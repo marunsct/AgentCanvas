@@ -56,6 +56,7 @@ from agentcanvas.security import run_content
 from agentcanvas.services import simulation
 from agentcanvas.services.datasets import pending
 from agentcanvas.services.simulation import Simulation
+from agentcanvas.services.testcases import withdraw_questions
 
 log = get_logger(__name__)
 
@@ -833,6 +834,10 @@ class ExperimentJob:
                 run_status, output = ev.get("status") or "success", ev.get("output") or {}
             elif ev["type"] == "RUN_ERROR":
                 run_status, error = "error", ev.get("message")
+        if run_status == "interrupted":  # the example is scored as it stands: nobody is asked to answer it
+            async with self.db.sessionmaker() as s:
+                await withdraw_questions(s, [handle.thread_id])
+                await s.commit()
         return run_status, error, output
 
     async def _scored(

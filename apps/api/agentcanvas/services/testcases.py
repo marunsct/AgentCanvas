@@ -145,18 +145,22 @@ class TestCaseService:
         await self.s.commit()  # a case can run for minutes: hold no connection meanwhile (the next query reopens one)
         results = list(await asyncio.gather(*(one(c) for c in cases)))
         if unattended:
-            asked = [res.thread_id for res in results if res.thread_id]
-            await self.s.execute(
-                update(InterruptTask)
-                .where(InterruptTask.thread_id.in_(asked), InterruptTask.status == "pending")
-                .values(status="cancelled", decided_at=datetime.now(UTC), noticed="quiet")
-            )
+            await withdraw_questions(self.s, [res.thread_id for res in results if res.thread_id])
             await self.s.commit()
         if record:
             for case, res in zip(cases, results, strict=True):
                 case.last_result = res.model_dump(mode="json")
             await self.s.commit()
         return results
+
+
+async def withdraw_questions(s: AsyncSession, thread_ids: list[str]) -> None:
+    """The questions of runs nobody will answer (a publish's tests, an experiment's) leave the Inbox."""
+    await s.execute(
+        update(InterruptTask)
+        .where(InterruptTask.thread_id.in_(thread_ids), InterruptTask.status == "pending")
+        .values(status="cancelled", decided_at=datetime.now(UTC), noticed="quiet")
+    )
 
 
 async def run_case(
