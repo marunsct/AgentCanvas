@@ -53,7 +53,7 @@ from agentcanvas.errors import InvalidInput, UpstreamError
 from agentcanvas.services import template_kit, template_preview
 from agentcanvas.services.gitsync import safe_relative
 from agentcanvas.workspace.bundle import ROOTS
-from agentcanvas.workspace.store import HIDDEN, MAX_FILE_BYTES, TEXT_SUFFIXES, workflow_key
+from agentcanvas.workspace.store import HIDDEN, LIBRARY_DIR, MAX_FILE_BYTES, TEXT_SUFFIXES, workflow_key
 
 FORMAT = "agentcanvas.pack"
 FORMAT_VERSION = 1
@@ -74,7 +74,8 @@ KEY = "{{workflow_key}}"
 VERSION = r"^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$"
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 RISKY = ("api_key", "apikey", "token", "password", "secret", "authorization")  # keys whose literal value is a secret
-CODE_ROOTS = tuple(r for r in ROOTS)  # workspace folders a pack may bring files into
+# workspace folders a pack may bring files into: not `org/`, the organisation library's copy, which only a pin writes
+CODE_ROOTS = tuple(r for r in ROOTS if r != LIBRARY_DIR)
 
 
 class PackMeta(BaseModel):
@@ -216,7 +217,17 @@ def workspace_files(root: Path, wf_id: str, ir_text: str) -> tuple[dict[str, str
     bundle = collect(root, wf_id, ir_text, *handlers)
     files: dict[str, str] = {}
     left_out = [f"{ep}: no such file in the workspace" for ep in bundle.missing]
+    if any(rel.startswith(f"{LIBRARY_DIR}/") for rel in bundle.files):  # the importing project pins its own (DEV-9b)
+        from agentcanvas.workspace.library import pinned
+
+        pin = pinned(root)
+        left_out.append(
+            f"the organisation library's code it uses (version {pin.tag if pin else '?'}): the project it goes into "
+            "pins a version of its organisation's library that has it"
+        )
     for rel in bundle.files:
+        if rel.startswith(f"{LIBRARY_DIR}/"):
+            continue
         path = root / rel
         if not (path.suffix in TEXT_SUFFIXES or path.name in TEXT_SUFFIXES):
             left_out.append(f"workspace/{rel}: only text files go in a pack")
