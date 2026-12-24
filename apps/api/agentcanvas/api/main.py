@@ -61,6 +61,7 @@ from agentcanvas.services.events import EventService
 from agentcanvas.services.experiments import ExperimentJob
 from agentcanvas.services.files import FileStore
 from agentcanvas.services.knowledge import CrawlJob, Searcher, knowledge_embedder
+from agentcanvas.services.knowledge_sync import SyncJob
 from agentcanvas.services.matura import MaturaFeed
 from agentcanvas.services.notifier import NotifierJob
 from agentcanvas.services.offboarding import OffboardingJob
@@ -261,6 +262,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 lambda project_id: app.state.projects.secrets.get(project_id, {}),
                 transport=lambda: getattr(app.state, "knowledge_transport", None),
             )
+            app.state.knowledge_sync = SyncJob(
+                db, knowledge_embedder(adapter), lambda project_id: app.state.projects.secrets.get(project_id, {}),
+                interval_s=settings.knowledge_sync_interval_s, max_bytes=int(settings.knowledge_sync_max_mb * 2**20),
+                transport=lambda: getattr(app.state, "knowledge_sync_transport", None),
+                public_only=settings.edition == "hosted",
+            )  # fmt: skip
             app.state.projects.answer_cache = lambda project_id: DatabaseAnswerCache(db, project_id)
             app.state.projects.files = FileStore(db)  # G-5: file fields are read from the project's files
             runner = Runner(
@@ -447,6 +454,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.digests.start()
                 app.state.offboarding.start()
                 app.state.crawl.start()
+                app.state.knowledge_sync.start()  # like the crawl: any role (handover runs where runs run, above)
                 app.state.callbacks.start()
                 app.state.event_webhooks.start()
                 app.state.run_notify.start()
@@ -486,6 +494,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.digests.stop()
                 await app.state.offboarding.stop()
                 await app.state.crawl.stop()
+                await app.state.knowledge_sync.stop()
                 await app.state.secrets.stop()
                 await app.state.audit_forward.stop()  # what it has not sent stays in the outbox for the others
                 if app.state.matura_feed is not None:

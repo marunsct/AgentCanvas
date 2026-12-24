@@ -1,7 +1,7 @@
 {
   "id": "google_drive",
   "title": "Google Drive",
-  "description": "Search for files, read their text, upload files, and react to new files in a folder.",
+  "description": "Search for files, read their text, upload files, react to new files in a folder, and keep a knowledge base in step with a folder.",
   "category": "Files",
   "icon": "folder",
   "docs": "https://developers.google.com/workspace/drive/api/reference/rest/v3",
@@ -22,7 +22,8 @@
     "www.googleapis.com"
   ],
   "hooks": [
-    "build_body"
+    "build_body",
+    "shape"
   ],
   "test": "who_am_i",
   "actions": [
@@ -316,5 +317,76 @@
         "webViewLink": "https://drive.google.com/file/d/1x2y3z/view"
       }
     }
-  ]
+  ],
+  "knowledge": {
+    "config_schema": {
+      "type": "object",
+      "properties": {
+        "folder_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,200}$",
+          "description": "a folder's id (the end of its address), or root for My Drive"
+        }
+      },
+      "required": [
+        "folder_id"
+      ],
+      "additionalProperties": false
+    },
+    "browse": {
+      "method": "GET",
+      "path": "/files",
+      "query": {
+        "q": "'{{ args.path | default('root') }}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        "fields": "files(id,name)",
+        "pageSize": 200,
+        "orderBy": "name",
+        "supportsAllDrives": "true",
+        "includeItemsFromAllDrives": "true"
+      }
+    },
+    "browse_items_path": "files",
+    "changes": {
+      "request": {
+        "method": "GET",
+        "path": "/files",
+        "query": {
+          "q": "'{{ args.folder_id }}' in parents and trashed = false",
+          "pageSize": 1000,
+          "pageToken": "{{ cursor }}",
+          "fields": "nextPageToken,files(id,name,mimeType,version,modifiedTime,size,webViewLink)",
+          "supportsAllDrives": "true",
+          "includeItemsFromAllDrives": "true"
+        }
+      },
+      "items_path": "files",
+      "id_path": "id",
+      "rev_path": "version",
+      "title_path": "name",
+      "next_cursor_path": "nextPageToken",
+      "size_path": "size",
+      "mime_path": "mimeType",
+      "url_path": "webViewLink"
+    },
+    "fetch": {
+      "request": {
+        "method": "GET",
+        "path": "/files/{{ item.id }}{% if item.data.get('export') %}/export{% endif %}",
+        "query": {
+          "alt": "{{ '' if item.data.get('export') else 'media' }}",
+          "mimeType": "{{ item.data.export }}",
+          "supportsAllDrives": "{{ '' if item.data.get('export') else 'true' }}"
+        }
+      },
+      "kind": "bytes"
+    },
+    "folders": {
+      "path": "mimeType",
+      "equals": "application/vnd.google-apps.folder",
+      "arg": "folder_id"
+    },
+    "scopes": [
+      "https://www.googleapis.com/auth/drive.readonly"
+    ]
+  }
 }

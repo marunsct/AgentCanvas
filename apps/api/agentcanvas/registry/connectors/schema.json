@@ -201,6 +201,12 @@
     "Knowledge": {
       "additionalProperties": false,
       "properties": {
+        "config_schema": {
+          "additionalProperties": true,
+          "description": "a knowledge source's settings (the folder it follows), checked before they are saved",
+          "title": "Config Schema",
+          "type": "object"
+        },
         "browse": {
           "anyOf": [
             {
@@ -210,7 +216,8 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "the folders under `args.path` (None: the top), to pick one"
         },
         "browse_items_path": {
           "anyOf": [
@@ -225,12 +232,41 @@
           "default": null,
           "title": "Browse Items Path"
         },
+        "browse_id_path": {
+          "default": "id",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Browse Id Path",
+          "type": "string"
+        },
+        "browse_title_path": {
+          "default": "name",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Browse Title Path",
+          "type": "string"
+        },
+        "browse_path_pattern": {
+          "default": "^[A-Za-z0-9_-]{1,200}$",
+          "description": "what a folder id looks like",
+          "title": "Browse Path Pattern",
+          "type": "string"
+        },
         "changes": {
           "$ref": "#/$defs/KnowledgeList",
-          "description": "what changed since a cursor (a delta, or modified-since)"
+          "description": "what the source holds now, a page at a time"
         },
         "fetch": {
           "$ref": "#/$defs/KnowledgeFetch"
+        },
+        "folders": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeFolders"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "permissions": {
           "anyOf": [
@@ -281,8 +317,39 @@
       "title": "KnowledgeFetch",
       "type": "object"
     },
+    "KnowledgeFolders": {
+      "additionalProperties": false,
+      "description": "Items that are folders: not fetched, but listed in turn (with the source's settings and `arg` set to the\nfolder's id), so a source follows a folder and the folders inside it.",
+      "properties": {
+        "path": {
+          "description": "the item field that tells a folder (Drive's mimeType)",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "equals": {
+          "description": "its value for a folder",
+          "title": "Equals",
+          "type": "string"
+        },
+        "arg": {
+          "description": "the setting the folder's id is listed with",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Arg",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "equals",
+        "arg"
+      ],
+      "title": "KnowledgeFolders",
+      "type": "object"
+    },
     "KnowledgeList": {
       "additionalProperties": false,
+      "description": "Everything a source holds now (its `args` are the source's settings), a page at a time: the next page is asked\nfor with `cursor` (the answer's `next_cursor_path`). An item no longer listed was deleted; so is one whose\n`deleted_path` is true.",
       "properties": {
         "request": {
           "$ref": "#/$defs/Request"
@@ -350,6 +417,48 @@
           ],
           "default": null,
           "title": "Next Cursor Path"
+        },
+        "size_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its size in bytes (one over the cap is not fetched)",
+          "title": "Size Path"
+        },
+        "mime_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its media type",
+          "title": "Mime Path"
+        },
+        "url_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "where people open it (search results cite it)",
+          "title": "Url Path"
         }
       },
       "required": [

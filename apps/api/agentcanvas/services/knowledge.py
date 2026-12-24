@@ -42,7 +42,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from agentcanvas import knowledge_search as ks
 from agentcanvas import observability
-from agentcanvas.db.models import KnowledgeBase, KnowledgeChunk, KnowledgeDocument
+from agentcanvas.db.models import KnowledgeBase, KnowledgeChunk, KnowledgeDocument, KnowledgeSource
 from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
@@ -562,6 +562,7 @@ class KnowledgeService:
         kb = await self.get(kb_id)
         await self.s.execute(delete(KnowledgeChunk).where(KnowledgeChunk.kb_id == kb_id))
         await self.s.execute(delete(KnowledgeDocument).where(KnowledgeDocument.kb_id == kb_id))
+        await self.s.execute(delete(KnowledgeSource).where(KnowledgeSource.kb_id == kb_id))
         await self.s.delete(kb)
         await self.s.commit()
         forget(kb_id)
@@ -794,9 +795,13 @@ class KnowledgeService:
         url: str | None = None,
         user_id: str | None = None,
         commit: bool = True,
+        source_id: str | None = None,
+        external_id: str | None = None,
+        external_rev: str | None = None,
     ) -> KnowledgeDocument:
         """Add a document: keep its text, chunk and embed it. The same text twice is refused. `commit=False` leaves
-        the commit (and the version bump) to the caller, which adds more in the same transaction."""
+        the commit (and the version bump) to the caller, which adds more in the same transaction. A synced document
+        names its source and the item's id and revision there (`services/knowledge_sync.py`)."""
         seen = await self.get(kb_id)
         settings = (dict(seen.chunking or {}), dict(seen.embedding or {}))
         text = text.replace("\x00", "").strip()
@@ -809,7 +814,7 @@ class KnowledgeService:
         digest = hashlib.sha256(text.encode()).hexdigest()
         doc = KnowledgeDocument(
             id=new_id("kdoc"), kb_id=kb_id, name=(name or title)[:300], source=kind, url=url, content=text,
-            sha256=digest, created_by=user_id,
+            sha256=digest, created_by=user_id, source_id=source_id, external_id=external_id, external_rev=external_rev,
         )  # fmt: skip
         title = self._title(doc)[:300]  # the title search shows and cites, so the vectors match what is shown
         pieces = await asyncio.to_thread(self._chunks, seen, text, title)
@@ -835,9 +840,16 @@ class KnowledgeService:
             await self.s.flush()  # the next document's duplicate and size checks see this one
         return doc
 
-    async def remove(self, kb_id: str, doc_id: str) -> None:
+    async def remove(self, kb_id: str, doc_id: str, *, synced: bool = False) -> None:
+        """Remove a document. One a source keeps in step is removed by its sync only (`synced`): removed by hand, the
+        next sync would add it back."""
         kb = await self.get(kb_id)
         doc = await self.document(kb_id, doc_id)
+        if doc.source_id is not None and not synced:
+            raise Conflict(
+                f"'{doc.name}' is kept in step with one of this knowledge base's sources: remove it there (the next "
+                "sync removes it here), or remove the source"
+            )
         await self.s.execute(delete(KnowledgeChunk).where(KnowledgeChunk.doc_id == doc_id))
         await self.s.delete(doc)
         await self._touch(kb)
@@ -1199,10 +1211,15 @@ class KnowledgeService:
 
 
 def title_of(source: str, name: str, content: str) -> str:
-    """The title a document is searched and cited by: an upload's first `# ` heading or its file name."""
-    if source == "upload":
+    """The title a document is searched and cited by: an upload's (or a synced file's) first `# ` heading or its file
+    name."""
+    if source in ("upload", "synced"):
         first = content.lstrip().split("\n", 1)[0]
-        return first[2:].strip() if first.startswith("# ") else Path(name).stem
+        if first.startswith("# "):
+            return first[2:].strip()
+        if source == "synced":  # a file's name as it is there ("v1.2 notes" keeps its dot)
+            return name[: -len(Path(name).suffix)] if Path(name).suffix.lower() in SUFFIXES else name
+        return Path(name).stem
     return name
 
 

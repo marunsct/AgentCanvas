@@ -13,7 +13,7 @@ from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import KnowledgeBase, KnowledgeDocument
 from agentcanvas.db.repositories import ProjectRepo
-from agentcanvas.errors import InvalidInput
+from agentcanvas.errors import Forbidden, InvalidInput
 from agentcanvas.services import model_defaults
 from agentcanvas.services.knowledge import (
     MAX_FILE_BYTES,
@@ -23,6 +23,7 @@ from agentcanvas.services.knowledge import (
     builtin_only,
     knowledge_embedder,
 )
+from agentcanvas.services.knowledge_sync import MAX_EVERY_HOURS, S3, KnowledgeSync
 
 router = APIRouter(tags=["knowledge"])
 MAX_FILES = 20
@@ -105,7 +106,8 @@ class KnowledgeBaseOut(BaseModel):
 class DocumentOut(BaseModel):
     id: str
     name: str
-    source: str = Field(description="upload | url | text")
+    source: str = Field(description="upload | url | text | synced")
+    source_id: str | None = Field(None, description="the knowledge source a synced document came from")
     url: str | None
     chunks: int
     characters: int
@@ -180,8 +182,8 @@ async def _full(s: KnowledgeService, kb: KnowledgeBase) -> KnowledgeBaseOut:
 
 def _doc(d: KnowledgeDocument) -> DocumentOut:
     return DocumentOut(
-        id=d.id, name=d.name, source=d.source, url=d.url, chunks=d.chunks, characters=len(d.content),
-        created_at=d.created_at,
+        id=d.id, name=d.name, source=d.source, source_id=d.source_id, url=d.url, chunks=d.chunks,
+        characters=len(d.content), created_at=d.created_at,
     )  # fmt: skip
 
 
@@ -385,3 +387,141 @@ async def search_knowledge(kb_id: str, body: SearchIn, s: KnowledgeService = Dep
     kb = await s.get(kb_id)
     found = await s.search(kb, body.query, mode=body.mode, top_k=body.top_k, min_score=body.min_score)
     return SearchOut(results=[SearchResult(chunk_id=r.pop("id"), **r) for r in found])
+
+
+# ------------------------------------------------------------------------------------- knowledge sources ----
+def sync_svc(request: Request, s: KnowledgeService = Depends(svc)) -> KnowledgeSync:
+    settings = request.app.state.settings
+    return KnowledgeSync(
+        s.s, s, max_bytes=int(settings.knowledge_sync_max_mb * 2**20),
+        transport=lambda: getattr(request.app.state, "knowledge_sync_transport", None),
+        public_only=settings.edition == "hosted",
+    )  # fmt: skip
+
+
+class SourceIn(BaseModel):
+    connector: str = Field(
+        min_length=2, max_length=41, pattern=r"^[a-z][a-z0-9_]{1,40}$",
+        description="google_drive (or another connector that is a knowledge source), or s3 for an S3-compatible bucket",
+    )  # fmt: skip
+    name: str = Field(default="", max_length=200, description="what the source is called here (the folder's name)")
+    config: dict[str, Any] = Field(
+        description='google_drive: {"folder_id"}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", '
+        '"access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}}'
+    )
+    every_hours: int | None = Field(
+        default=None, ge=1, le=MAX_EVERY_HOURS, description="sync this often; null: by hand only"
+    )
+
+
+class SourcePatch(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    config: dict[str, Any] | None = Field(default=None, description="follow another folder or bucket prefix")
+    every_hours: int | None = Field(default=None, ge=1, le=MAX_EVERY_HOURS, description="null: by hand only")
+
+
+class SyncResult(BaseModel):
+    at: datetime
+    added: int
+    updated: int
+    removed: int
+    unchanged: int
+    skipped: int = Field(description="files of a type the knowledge base cannot read")
+    failed: list[dict[str, str]] = Field(description="[{name, error}]: files that could not be fetched or read")
+    more: bool = Field(description="more files changed than one sync fetches: the next sync goes on")
+    error: str | None = Field(description="why the sync stopped (nothing was removed then)")
+
+
+class SourceOut(BaseModel):
+    id: str
+    kb_id: str
+    connector: str
+    name: str
+    config: dict[str, Any]
+    every_hours: int | None
+    documents: int
+    running: bool = Field(description="a sync started and has not ended")
+    last: SyncResult | None
+    synced_at: datetime | None
+    created_at: datetime
+
+
+def _source(src: Any, documents: int) -> SourceOut:
+    running = src.claimed_at is not None and (src.synced_at is None or src.synced_at < src.claimed_at)
+    return SourceOut(
+        id=src.id, kb_id=src.kb_id, connector=src.connector, name=src.name, config=src.config or {},
+        every_hours=src.every_hours, documents=documents, running=running,
+        last=SyncResult.model_validate(src.last) if src.last else None, synced_at=src.synced_at,
+        created_at=src.created_at,
+    )  # fmt: skip
+
+
+def _may_follow(user: CurrentUser, connector: str) -> None:
+    """A connector source reads with the organisation's service connection, which only admins use by hand; an S3
+    source signs with the project's own secrets."""
+    if connector != S3 and user.org_role != "admin":
+        raise Forbidden(
+            "a source in an app reads with the organisation's service connection: an admin adds it or changes it"
+        )
+
+
+@router.get("/knowledge/{kb_id}/sources", response_model=list[SourceOut])
+async def list_knowledge_sources(kb_id: str, sync: KnowledgeSync = Depends(sync_svc)) -> list[SourceOut]:
+    """The folders and buckets the knowledge base keeps in step with."""
+    return [_source(src, n) for src, n in await sync.sources(kb_id)]
+
+
+@router.post("/knowledge/{kb_id}/sources", response_model=SourceOut, status_code=201)
+async def create_knowledge_source(
+    kb_id: str,
+    body: SourceIn,
+    request: Request,
+    sync: KnowledgeSync = Depends(sync_svc),
+    user: CurrentUser = Depends(current_user),
+) -> SourceOut:
+    """Follow a Google Drive folder (and the folders in it) or an S3 bucket prefix. Nothing is fetched until it
+    syncs: Sync now, or every `every_hours` hours."""
+    _may_follow(user, body.connector)
+    src = await sync.create(
+        kb_id, body.connector, body.config, name=body.name, every_hours=body.every_hours, user_id=user.id
+    )
+    note(request, target=f"kb_id={kb_id}", source=src.id, connector=src.connector)
+    return _source(src, 0)
+
+
+@router.patch("/knowledge/{kb_id}/sources/{source_id}", response_model=SourceOut)
+async def update_knowledge_source(
+    kb_id: str,
+    source_id: str,
+    body: SourcePatch,
+    request: Request,
+    sync: KnowledgeSync = Depends(sync_svc),
+    user: CurrentUser = Depends(current_user),
+) -> SourceOut:
+    """Rename the source, change how often it syncs, or (admins, for an app) follow another folder."""
+    src = await sync.source(kb_id, source_id)
+    if body.config is not None:
+        _may_follow(user, src.connector)
+    src = await sync.update(
+        kb_id, source_id, name=body.name, config=body.config, every_hours=body.every_hours,
+        set_every_hours="every_hours" in body.model_fields_set,
+    )  # fmt: skip
+    note(request, target=f"kb_id={kb_id}", source=source_id, config_changed=body.config is not None)
+    return _source(src, await sync.documents(source_id))
+
+
+@router.delete("/knowledge/{kb_id}/sources/{source_id}", status_code=204)
+async def delete_knowledge_source(
+    kb_id: str, source_id: str, request: Request, sync: KnowledgeSync = Depends(sync_svc)
+) -> Response:
+    """Stop following the source; the documents it added are removed."""
+    removed = await sync.delete(kb_id, source_id)
+    note(request, target=f"kb_id={kb_id}", source=source_id, removed=removed)
+    return Response(status_code=204)
+
+
+@router.post("/knowledge/{kb_id}/sources/{source_id}/sync", response_model=SyncResult)
+async def sync_knowledge_source(kb_id: str, source_id: str, sync: KnowledgeSync = Depends(sync_svc)) -> SyncResult:
+    """Sync now: new and changed files are fetched and indexed (up to 100 at a time), deleted ones removed. 409 while
+    another sync of the source runs."""
+    return SyncResult.model_validate(await sync.run(kb_id, source_id))

@@ -282,7 +282,7 @@ async def test_an_organisation_s_own_manifest_runs_knowledge_primitives(app, ccl
     assert r.status_code == 200, r.text
     fake.script = [
         {"request": {"method": "GET", "url": "https://wiki.test/api/spaces"},
-         "response": {"json": {"spaces": [{"key": "ENG"}]}}},
+         "response": {"json": {"spaces": [{"id": "ENG", "name": "Engineering"}, {"key": "no id: left out"}]}}},
         {"request": {"method": "GET", "url": "https://wiki.test/api/pages", "query": {"space": "ENG"}},
          "response": {"json": {"pages": [{"id": "1", "version": 3, "title": "Home"},
                                          {"id": "2", "version": 1, "trashed": True}], "next": "c2"}}},
@@ -290,7 +290,7 @@ async def test_an_organisation_s_own_manifest_runs_knowledge_primitives(app, ccl
          "response": {"json": {"html": "<p>hi</p>"}}},
     ]  # fmt: skip
     with as_service():
-        assert await connectors.browse("wiki") == [{"key": "ENG"}]
+        assert await connectors.browse("wiki") == [{"id": "ENG", "name": "Engineering"}]
         items, nxt = await connectors.knowledge_list("wiki", {"space": "ENG"})
         assert [(i["id"], i["rev"], i["title"], i["deleted"]) for i in items] == [
             ("1", "3", "Home", False),

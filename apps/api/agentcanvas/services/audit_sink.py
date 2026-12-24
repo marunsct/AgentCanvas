@@ -59,6 +59,8 @@ SECURITY_ACTIONS = frozenset({
     # where flow steps send from (their keys and passwords), and what they sent: data leaving the organisation
     "create_action_connection", "update_action_connection", "delete_action_connection", "flow_action",
     "put_sandbox",  # what the project's code may reach (network, limits)
+    # which Drive folder or S3 bucket a knowledge base copies files from (with the service connection or the keys)
+    "create_knowledge_source", "update_knowledge_source", "delete_knowledge_source",
     "decide", "resume_thread", "api_resume", "share_resume",  # approvals of paused runs (inbox, canvas, API, share)
     "decide_by_link",  # an approval decided with the link an approval e-mail carried
     "approval_escalated",  # nobody decided an approval in time: its step handed it to another role

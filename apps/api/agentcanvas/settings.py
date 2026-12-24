@@ -205,6 +205,10 @@ class Settings(BaseSettings):
     ocr_languages: str = "eng"
     ocr_max_pages: int = 100  # pages OCR reads in one file; the rest are left out and the title says so
     ocr_page_timeout_s: int = 60
+    # knowledge sources (Google Drive folders, storage buckets): how often the server looks for sources due for a sync,
+    # and the largest file a sync fetches (a larger one is listed as failed; 20 MB is what a knowledge base reads)
+    knowledge_sync_interval_s: float = Field(default=300, ge=10, le=86400)
+    knowledge_sync_max_mb: float = Field(default=20, gt=0, le=20)
     # control-database connections per API process (Postgres): pool_size kept open, up to max_overflow more
     db_pool_size: int = 10
     db_max_overflow: int = 20

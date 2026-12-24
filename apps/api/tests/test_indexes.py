@@ -34,6 +34,7 @@ SMALL = {
     ("org_guard", "created_by"),
     ("org_model", "created_by"),
     ("org_model", "updated_by"),
+    ("knowledge_source", "created_by"),
 }
 
 

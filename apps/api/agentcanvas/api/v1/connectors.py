@@ -338,3 +338,26 @@ async def try_action(
         )
     note(request, target=f"connector={connector_id}", action=action, service=body.service)
     return ConnectorTryOut(request=shown, result=result)
+
+
+class FolderOut(BaseModel):
+    id: str
+    name: str
+
+
+@router.get("/connectors/{connector_id}/browse", response_model=list[FolderOut])
+async def browse_connector(
+    connector_id: str,
+    request: Request,
+    path: str | None = None,
+    user: CurrentUser = Depends(current_user),
+) -> list[FolderOut]:
+    """The folders inside the folder `path` (left out: the top level, My Drive for Google Drive), as the organisation's
+    service connection sees them: to pick the folder a knowledge source follows. Admins only, as it is their
+    connection."""
+    _settings_on(request)
+    if user.org_role != "admin":
+        raise Forbidden("only an admin browses the folders of the organisation's service connection")
+    with connectors.acting_as(user.org_id, user.id, service_ok=True):
+        found = await connectors.browse(connector_id, path or None)
+    return [FolderOut(**f) for f in found]

@@ -42,6 +42,7 @@ PREFIXES = {
     "ann",  # a reviewer's annotation of a queue item
     "kb",  # knowledge base (S24)
     "kdoc",  # knowledge document
+    "ksrc",  # knowledge source (a Drive folder, an S3 bucket)
     "cal",  # cost alert (S26)
     "sca",  # spending cap alert (an organisation's or a project's)
     "fil",  # a file a person attached to a run (G-5)

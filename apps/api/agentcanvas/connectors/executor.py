@@ -315,8 +315,9 @@ class Calls:
         else:
             headers[auth.header] = f"{auth.prefix}{secret}"
 
-    async def send(self, spec: Spec, *, retry_503: bool = False) -> Answer:
+    async def send(self, spec: Spec, *, retry_503: bool = False, max_bytes: int | None = None) -> Answer:
         assert self.client is not None and self.credential is not None
+        limit = MAX_BYTES if max_bytes is None else max_bytes
         cred = self.credential
         secret, renewed, waited = cred.secret, False, 0
         host = urlsplit(spec.url).hostname
@@ -340,8 +341,8 @@ class Calls:
                     content = bytearray()
                     async for chunk in r.aiter_bytes():
                         content += chunk
-                        if len(content) > MAX_BYTES:
-                            raise ConnectorError(f"{host} sent more than {MAX_BYTES // 1_000_000} MB; refused")
+                        if len(content) > limit:
+                            raise ConnectorError(f"{host} sent more than {limit / 1_000_000:g} MB; refused")
                 finally:
                     await r.aclose()
             except (httpx.HTTPError, OSError) as exc:
@@ -468,8 +469,11 @@ class Calls:
             return rows, given  # the provider's own "start here next time", past what it returned
         return rows, (rows[-1]["cursor"] if rows else cursor)
 
-    async def fetch(self, fetch: KnowledgeFetch, config: dict[str, Any], item: dict[str, Any]) -> Answer:
-        ans = await self.send(self.build(fetch.request, self.names(args=config, item=item)), retry_503=True)
+    async def fetch(
+        self, fetch: KnowledgeFetch, config: dict[str, Any], item: dict[str, Any], max_bytes: int | None = None
+    ) -> Answer:
+        spec = self.build(fetch.request, self.names(args=config, item=item))
+        ans = await self.send(spec, retry_503=True, max_bytes=max_bytes)
         if ans.status >= 300:
             self.parse(ans)
         return ans

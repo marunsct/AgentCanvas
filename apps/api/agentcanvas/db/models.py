@@ -1035,12 +1035,37 @@ class KnowledgeBase(Base):
     updated_at: Mapped[datetime] = _now()
 
 
+class KnowledgeSource(Base):
+    """A folder (Google Drive) or bucket prefix (S3) a knowledge base keeps in step with (COMP-6): its documents are
+    added, replaced and removed as the files there are (`services/knowledge_sync.py`). `config` names the folder, or
+    the bucket and the project secrets holding its keys, never a key itself. A sync is claimed by moving `claimed_at`
+    forward; `synced_at` is when the last one ended (`last`: what it did)."""
+
+    __tablename__ = "knowledge_source"
+    __table_args__ = (Index("knowledge_source_kb", "kb_id"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    kb_id: Mapped[str] = mapped_column(ForeignKey("knowledge_base.id", ondelete="CASCADE"))
+    connector: Mapped[str] = mapped_column(Text)  # a connector id with a knowledge section (google_drive), or s3
+    name: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    config: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    every_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: synced by hand only
+    cursor: Mapped[Any] = mapped_column(Json, nullable=True)  # a provider's change cursor (sources that list deltas)
+    mirror_permissions: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    last: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
 class KnowledgeDocument(Base):
     __tablename__ = "knowledge_document"
+    __table_args__ = (Index("knowledge_document_source", "source_id", "external_id", unique=True),)
     id: Mapped[str] = mapped_column(String, primary_key=True)
     kb_id: Mapped[str] = mapped_column(ForeignKey("knowledge_base.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(Text)
-    source: Mapped[str] = mapped_column(Text)  # upload | url | text
+    source: Mapped[str] = mapped_column(Text)  # upload | url | text | synced
     url: Mapped[str | None] = mapped_column(Text)
     # the extracted text, pages separated by form feeds, kept so a change of chunking re-chunks without the file
     content: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
@@ -1050,6 +1075,13 @@ class KnowledgeDocument(Base):
     chunks: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = _now()
+    # a synced document (COMP-6): its source, the item's id there and its revision when it was fetched
+    source_id: Mapped[str | None] = mapped_column(
+        ForeignKey("knowledge_source.id", name="knowledge_document_source_fk", ondelete="CASCADE"), nullable=True
+    )
+    external_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    external_rev: Mapped[str | None] = mapped_column(Text, nullable=True)
+    acl: Mapped[Any] = mapped_column(Json, nullable=True)  # who may read it there (permission mirroring, later)
 
 
 class KnowledgeChunk(Base):

@@ -141,6 +141,14 @@ def no_metadata_transport() -> Any:
     return _transport(httpx, httpcore, True)
 
 
+def public_transport() -> Any:
+    """`public_async_client`'s transport (public addresses only), for a client made elsewhere (an S3 bucket's)."""
+    import httpcore
+    import httpx
+
+    return _transport(httpx, httpcore, False)
+
+
 def public_mcp_client_factory(
     headers: dict[str, str] | None = None, timeout: Any = None, auth: Any = None, **_asked: Any
 ) -> Any:
