@@ -35,6 +35,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().dialect.name == "postgresql":  # every organisation's rows, whatever the connection's options
+        op.execute("SELECT set_config('agentcanvas.all_tenants', 'on', true)")
     op.execute("DELETE FROM secret WHERE ciphertext IS NULL")
     with op.batch_alter_table("secret") as batch:
         batch.alter_column("ciphertext", existing_type=sa.LargeBinary(), nullable=False)
