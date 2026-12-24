@@ -6,9 +6,9 @@ import difflib
 import re
 from collections.abc import Mapping
 from functools import cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_prefix="AGENTCANVAS_")
 
     env: Literal["dev", "test", "staging", "prod"] = "dev"  # staging and prod refuse development defaults
+    # enterprise = the server refuses to start unless its security settings are strict, and lists every one that is not
+    # (production, sign-in with cookie sessions, sensitive reads audited, run content encrypted under a master key,
+    # conversations kept 180 days at most, Postgres with a role held by row-level security, workspace code in a sandbox,
+    # public addresses only, https). Settings left unset take the strict value where one needs nothing from outside
+    # (docs/user-guide/security.md, "The enterprise profile"). Empty: no profile
+    profile: Literal["", "enterprise"] = ""
     # hosted = a multi-tenant service: blocks that reach the server or private networks are refused
     edition: Literal["dev", "hosted"] = "dev"
     # where Settings > About's "Get a licence" link goes: the page of whoever sells this server's licences (editions,
@@ -541,6 +547,18 @@ class Settings(BaseSettings):
     run_events: Literal["local", "shared"] = "local"
     # how long a run's shared events are kept after it ended, in seconds (its own row keeps what lasts)
     run_events_keep_s: float = Field(default=600.0, ge=0)
+
+    @model_validator(mode="after")
+    def _strict_defaults(self) -> Self:
+        """In the enterprise profile, a setting nobody set takes its strict value. One that was set is left as it is:
+        the server refuses to start with a weaker one (security/profile.py)."""
+        if self.profile == "enterprise":
+            from agentcanvas.security.profile import STRICT_DEFAULTS
+
+            for name, value in STRICT_DEFAULTS.items():
+                if name not in self.model_fields_set:
+                    object.__setattr__(self, name, value)  # it stays "not set" for whoever asks `model_fields_set`
+        return self
 
     @property
     def run_role(self) -> Literal["all", "api", "worker"]:

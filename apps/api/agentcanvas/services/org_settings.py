@@ -29,7 +29,8 @@ server later tightens every organisation too):
 - `complete_high_risk_records`: releases of high-risk systems with an incomplete AI-system record are refused
   (services/releases.py `record_check`): likewise.
 
-Conversation retention (`Organization.retention_days`) was already an organisation setting and has no ceiling.
+Conversation retention (`Organization.retention_days`) was already an organisation setting and has no ceiling, except
+in the enterprise profile, where the server's is the most (`security/profile.py`, `conversation_days`).
 
 The service's operator may also set a ceiling of its own for one organisation (OPS-7a, `PUT
 /v1/operator/orgs/{org_id}/quotas`, kept under `settings["operator"]`, which the organisation's own saves keep but

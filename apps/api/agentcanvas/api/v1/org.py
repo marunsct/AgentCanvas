@@ -33,6 +33,7 @@ from agentcanvas.db.repositories import AuditRepo, MemberRepo, PolicyRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
 from agentcanvas.log import get_logger
+from agentcanvas.security import profile
 from agentcanvas.security.auth import PROVIDER_MODES
 from agentcanvas.services import (
     matura,
@@ -900,7 +901,7 @@ async def _settings_out(session: AsyncSession, request: Request, user: CurrentUs
     days = org.retention_days
     return OrgSettingsOut(
         name=org.name, name_editable=server.auth_mode != "matura", retention_days=days,
-        effective_retention_days=server.retention_days if days is None else days,
+        effective_retention_days=profile.conversation_days(server, days),
         audit_retention_days=server.audit_retention_days, memory_retention_days=server.memory_retention_days,
         environments=org.environments, offered_environments=org.environments or DEFAULT_ENVIRONMENTS,
         limits=OrgLimitsOut(
@@ -952,6 +953,13 @@ async def put_org_settings(
             raise InvalidInput("an organisation needs a name")
         org.name = (body.name or "").strip()
     if "retention_days" in body.model_fields_set:
+        server, days = request.app.state.settings, body.retention_days
+        # one stored before the profile was may be sent back with the rest: it is capped where it is used
+        if days is not None and days != org.retention_days and profile.conversation_days(server, days) != days:
+            raise InvalidInput(
+                f"this server's profile keeps conversations {server.retention_days} days at most: an organisation may "
+                "choose fewer days, not more and not for ever"
+            )
         org.retention_days = body.retention_days
     if "environments" in body.model_fields_set:
         names = list(dict.fromkeys(body.environments or []))

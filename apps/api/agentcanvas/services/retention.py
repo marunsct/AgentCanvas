@@ -65,6 +65,7 @@ from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Unavailable
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.types import CLIENT_TOOL
+from agentcanvas.security.profile import conversation_days
 from agentcanvas.services import legal_holds, org_settings
 from agentcanvas.services.approvers import Approvers
 from agentcanvas.services.files import expire_files, forget_deleted_blobs
@@ -202,7 +203,7 @@ class RetentionJob:
             orgs = (await s.execute(select(Organization.id, Organization.retention_days))).all()
         floors = await self.floors(now)
         for org_id, own in orgs:
-            days = self.default_days if own is None else own
+            days = conversation_days(self.server, own, self.default_days)
             if days <= 0:
                 continue
             held = await self._held(org_id)  # SEC-6a: what a legal hold keeps is not deleted
@@ -232,7 +233,7 @@ class RetentionJob:
             if files:
                 log.info("retention.files_deleted", org_id=org_id, files=files, days=days)
         DELETED.inc(len(deleted))
-        kept = [(org_id, self.default_days if own is None else own) for org_id, own in orgs]
+        kept = [(org_id, conversation_days(self.server, own, self.default_days)) for org_id, own in orgs]
         await self.expire_events(now, kept)
         await self.expire_guard_events(now, kept, floors)
         await self.expire_batches(now, kept)

@@ -57,6 +57,7 @@ from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.diff import diff_workflows
 from agentcanvas.ir.models import Node, Resource, Workflow
 from agentcanvas.registry import Registry, default_registry
+from agentcanvas.security.profile import conversation_days
 from agentcanvas.services import incidents as incidents_svc
 from agentcanvas.services import model_defaults, org_settings, trace_export
 from agentcanvas.services.approvers import Approvers
@@ -873,7 +874,7 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
     ]  # fmt: skip
     handling = DataHandling(
         minimum_days=incidents_svc.HIGH_RISK_DAYS if fields.risk_class == "high" else 0,
-        conversation_days=org_days if org_days is not None else settings.retention_days,
+        conversation_days=conversation_days(settings, org_days),
         audit_days=settings.audit_retention_days, memory_days=settings.memory_retention_days,
         approval_expiry_days=settings.approval_expiry_days, trace_redact=list(wf.settings.trace_redact),
         trace_export=trace, trace_content=exporter.include_content if trace is not None and exporter else None,
