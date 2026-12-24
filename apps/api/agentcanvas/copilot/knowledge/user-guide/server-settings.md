@@ -9,6 +9,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | Variable | Default | What it does |
 |---|---|---|
 | `AGENTCANVAS_ENV` | `"dev"` | staging and prod refuse development defaults |
+| `AGENTCANVAS_PROFILE` | `""` | enterprise = the server refuses to start unless its security settings are strict, and lists every one that is not (production, sign-in with cookie sessions, sensitive reads audited, run content encrypted under a master key, conversations kept 180 days at most, Postgres with a role held by row-level security, workspace code in a sandbox, public addresses only, https). Settings left unset take the strict value where one needs nothing from outside (docs/user-guide/security.md, "The enterprise profile"). Empty: no profile |
 | `AGENTCANVAS_EDITION` | `"dev"` | hosted = a multi-tenant service: blocks that reach the server or private networks are refused |
 | `AGENTCANVAS_LICENCE_CONTACT_URL` | `""` | where Settings > About's "Get a licence" link goes: the page of whoever sells this server's licences (editions, prices, support, evaluation help); empty: the user guide's Editions page |
 | `DATABASE_URL` | `"sqlite+aiosqlite:///./agentcanvas.db"` | SQLAlchemy URL of the control DB. postgresql://… (production) or sqlite+aiosqlite:///… (local edition). |
