@@ -108,6 +108,20 @@ def test_a_backup_restores_into_an_empty_database(names, tmp_path):
     assert sql(empty, "SELECT v FROM chunk") == "[1,2]"
 
 
+def test_a_restore_with_a_client_newer_than_the_server_keeps_every_row(names, tmp_path):
+    """pg_restore 17 and later begins with `SET transaction_timeout = 0;`, which an older server refuses: the script
+    leaves that line out, and only there. A row that reads the same is data. (With a client as old as the server the
+    line is never written; CI's is newer.)"""
+    db = at(names[0])
+    line = "SET transaction_timeout = 0;"
+    sql(db, "CREATE TABLE note (t text)", f"INSERT INTO note VALUES ('SET client_encoding'), ('{line}'), ('last')")
+    file = dump(db, tmp_path / "x.dump")
+    sql(db, "DELETE FROM note")
+    done = restore(file, db)
+    assert done.returncode == 0, done.stderr
+    assert sql(db, "SELECT t FROM note").splitlines() == ["SET client_encoding", line, "last"]
+
+
 def test_a_damaged_dump_leaves_the_database_as_it_was(names, tmp_path):
     db = at(names[0])
     sql(db, *SCHEMA, "CREATE TABLE zzz AS SELECT md5(i::text) AS t FROM generate_series(1, 3000) i")
