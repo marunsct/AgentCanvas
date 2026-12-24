@@ -8193,6 +8193,17 @@
             "title": "Split",
             "type": "string"
           },
+          "synthetic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Synthetic"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "written by a model: its source and review"
+          },
           "trajectory": {
             "anyOf": [
               {
@@ -10556,6 +10567,110 @@
         "title": "GateOut",
         "type": "object"
       },
+      "GenerateIn": {
+        "properties": {
+          "count": {
+            "default": 10,
+            "description": "examples to write (at most 50)",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "example_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "source 'examples': these (default: the reviewed ones, newest)",
+            "title": "Example Ids"
+          },
+          "instructions": {
+            "default": "",
+            "description": "what to cover, in your words",
+            "maxLength": 2000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "knowledge_base_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "source 'knowledge': one of the project's",
+            "title": "Knowledge Base Id"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "provider:model; default: the project's model for AI judges (Settings > Models)",
+            "title": "Model"
+          },
+          "references": {
+            "default": true,
+            "description": "write a reference output for each example too",
+            "title": "References",
+            "type": "boolean"
+          },
+          "run_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "source 'runs': these (default: the deployments' latest)",
+            "title": "Run Ids"
+          },
+          "source": {
+            "description": "what the model writes from: the workflow's description, a knowledge base's passages, the dataset's examples, or past runs (the deployments' by default)",
+            "enum": [
+              "description",
+              "knowledge",
+              "examples",
+              "runs"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "split": {
+            "default": "",
+            "description": "the split the examples go in",
+            "maxLength": 100,
+            "title": "Split",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "GenerateIn",
+        "type": "object"
+      },
       "GeneratedBy": {
         "properties": {
           "kind": {
@@ -10575,6 +10690,156 @@
           }
         },
         "title": "GeneratedBy",
+        "type": "object"
+      },
+      "GeneratedOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "examples": {
+            "title": "Examples",
+            "type": "integer"
+          },
+          "generation": {
+            "$ref": "#/components/schemas/GenerationReport"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Example"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "langsmith": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LangSmithLink"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the LangSmith dataset it is synced with"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "splits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "examples per split ('' = none)",
+            "title": "Splits",
+            "type": "object"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workflow_id",
+          "name",
+          "description",
+          "version",
+          "examples",
+          "splits",
+          "created_at",
+          "updated_at",
+          "version_id",
+          "items",
+          "generation"
+        ],
+        "title": "GeneratedOut",
+        "type": "object"
+      },
+      "GenerationReport": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "description": "what the calls cost (0 for a model without a price)",
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "dropped": {
+            "description": "written but unusable: invalid input, a duplicate or a copy of a run, too long",
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "requested": {
+            "title": "Requested",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "description",
+              "knowledge",
+              "examples",
+              "runs"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it stopped before writing them all",
+            "title": "Stopped"
+          }
+        },
+        "required": [
+          "source",
+          "model",
+          "requested",
+          "added",
+          "dropped",
+          "calls",
+          "cost_usd"
+        ],
+        "title": "GenerationReport",
         "type": "object"
       },
       "GitHostOut": {
@@ -24230,6 +24495,30 @@
         "title": "RetryPolicySpec",
         "type": "object"
       },
+      "ReviewIn": {
+        "properties": {
+          "approve": {
+            "description": "these become usable",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Approve",
+            "type": "array"
+          },
+          "reject": {
+            "description": "these are removed",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Reject",
+            "type": "array"
+          }
+        },
+        "title": "ReviewIn",
+        "type": "object"
+      },
       "RoleChange": {
         "properties": {
           "denies": {
@@ -31099,6 +31388,79 @@
           "error"
         ],
         "title": "SyncResult",
+        "type": "object"
+      },
+      "Synthetic": {
+        "description": "An example a model wrote (AIQ-08c, services/dataset_gen.py): where its material came from, which model wrote\nit and whether a person reviewed it. Experiments and release gates leave out examples still pending review.",
+        "properties": {
+          "generated_at": {
+            "description": "when it was written (ISO 8601, UTC)",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "generated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated By"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "review": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "approved"
+            ],
+            "title": "Review",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "source": {
+            "enum": [
+              "description",
+              "knowledge",
+              "examples",
+              "runs"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "model",
+          "generated_at"
+        ],
+        "title": "Synthetic",
         "type": "object"
       },
       "SystemMessage": {
@@ -42113,6 +42475,92 @@
         ]
       }
     },
+    "/v1/datasets/{ds_id}/examples/review": {
+      "post": {
+        "description": "Approve generated examples (experiments and release gates use them from then on) and remove rejected ones,\nas one new version.",
+        "operationId": "review_examples_v1_datasets__ds_id__examples_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ds_id",
+            "required": true,
+            "schema": {
+              "title": "Ds Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review Examples",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
     "/v1/datasets/{ds_id}/examples/{ex_id}": {
       "delete": {
         "operationId": "delete_example_v1_datasets__ds_id__examples__ex_id__delete",
@@ -42374,6 +42822,92 @@
           }
         ],
         "summary": "Export Dataset",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/v1/datasets/{ds_id}/generate": {
+      "post": {
+        "description": "A model writes new examples from the workflow's description, a knowledge base, the dataset's examples or past\nruns (personal data redacted), checked like any other and saved as a new version, marked synthetic and pending\nreview: experiments and release gates leave them out until approved (`\u2026/examples/review`). At most 50 a request;\nthe calls are refused at a spending cap and counted against the caps (`model_spend` kind \"dataset\").",
+        "operationId": "generate_examples_v1_datasets__ds_id__generate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ds_id",
+            "required": true,
+            "schema": {
+              "title": "Ds Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneratedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Generate Examples",
         "tags": [
           "datasets"
         ]

@@ -1356,6 +1356,16 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/frameworks")
 
+    def generate_examples(self, ds_id: str, body: m.GenerateIn) -> m.GeneratedOut:
+        r"""Generate Examples (`POST /v1/datasets/{ds_id}/generate`).
+
+        A model writes new examples from the workflow's description, a knowledge base, the dataset's examples or past
+        runs (personal data redacted), checked like any other and saved as a new version, marked synthetic and pending
+        review: experiments and release gates leave them out until approved (`…/examples/review`). At most 50 a request;
+        the calls are refused at a spending cap and counted against the caps (`model_spend` kind "dataset").
+        """
+        return self._request("POST", "/v1/datasets/{ds_id}/generate", path={"ds_id": ds_id}, json=body)
+
     def get_app(self, dep_id: str) -> m.AppSettingsOut:
         r"""Get App (`GET /v1/deployments/{dep_id}/app`).
 
@@ -3186,6 +3196,14 @@ class SyncOperations(SyncBase):
         and the projects whose model it is; soonest first.
         """
         return self._request("GET", "/v1/org/models/retiring")
+
+    def review_examples(self, ds_id: str, body: m.ReviewIn) -> m.DatasetDetail:
+        r"""Review Examples (`POST /v1/datasets/{ds_id}/examples/review`).
+
+        Approve generated examples (experiments and release gates use them from then on) and remove rejected ones,
+        as one new version.
+        """
+        return self._request("POST", "/v1/datasets/{ds_id}/examples/review", path={"ds_id": ds_id}, json=body)
 
     def revoke_app_summary_link(self, app_id: str, app_run_id: str, link_id: str) -> None:
         r"""Revoke App Summary Link (`DELETE /v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}`).
