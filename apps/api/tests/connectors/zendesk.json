@@ -1,0 +1,447 @@
+{
+ "connector": "zendesk",
+ "params": {
+  "subdomain": "acme"
+ },
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.zendesk.com/api/v2/users/me.json",
+      "query": {}
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "user": {
+        "id": 1,
+        "name": "Ana Silva",
+        "email": "ana@acme.com",
+        "role": "agent",
+        "photo": null
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": 1,
+    "role": "agent"
+   }
+  },
+  {
+   "name": "search open tickets",
+   "action": "search_tickets",
+   "args": {
+    "query": "status:open refund"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.zendesk.com/api/v2/search.json",
+      "query": {
+       "query": "type:ticket status:open refund",
+       "sort_by": "updated_at",
+       "sort_order": "desc",
+       "per_page": 25
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "results": [
+        {
+         "id": 4211,
+         "subject": "Ticket 4211",
+         "status": "new",
+         "url": "x"
+        }
+       ],
+       "count": 1
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": 4211,
+      "subject": "Ticket 4211",
+      "status": "new"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read a ticket",
+   "action": "get_ticket",
+   "args": {
+    "ticket_id": 4211
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.zendesk.com/api/v2/tickets/4211.json",
+      "query": {}
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "ticket": {
+        "id": 4211,
+        "subject": "Ticket 4211",
+        "status": "new",
+        "url": "x"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": 4211
+   }
+  },
+  {
+   "name": "an unknown ticket says so",
+   "action": "get_ticket",
+   "args": {
+    "ticket_id": 9
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.zendesk.com/api/v2/tickets/9.json",
+      "query": {}
+     },
+     "response": {
+      "status": 404,
+      "json": {
+       "error": "RecordNotFound",
+       "description": "Not found"
+      }
+     }
+    }
+   ],
+   "error": "Not found"
+  },
+  {
+   "name": "read a ticket's conversation",
+   "action": "list_comments",
+   "args": {
+    "ticket_id": 4211
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://acme.zendesk.com/api/v2/tickets/4211/comments.json",
+      "query": {
+       "per_page": 100
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "comments": [
+        {
+         "id": 1,
+         "author_id": 3711,
+         "body": "Hello",
+         "public": true,
+         "created_at": "x",
+         "html_body": "y"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": 1,
+      "body": "Hello",
+      "public": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "create a ticket for a customer",
+   "action": "create_ticket",
+   "args": {
+    "subject": "Refund for order 1042",
+    "description": "The parcel arrived damaged.",
+    "priority": "high",
+    "tags": [
+     "refund"
+    ],
+    "requester": {
+     "email": "cy@example.com",
+     "name": "Cy"
+    }
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://acme.zendesk.com/api/v2/tickets.json",
+      "json": {
+       "ticket": {
+        "subject": "Refund for order 1042",
+        "comment": {
+         "body": "The parcel arrived damaged."
+        },
+        "priority": "high",
+        "tags": [
+         "refund"
+        ],
+        "requester": {
+         "email": "cy@example.com",
+         "name": "Cy"
+        }
+       }
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "ticket": {
+        "id": 4212,
+        "subject": "Ticket 4212",
+        "status": "new",
+        "url": "x"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": 4212
+   }
+  },
+  {
+   "name": "update a ticket",
+   "action": "update_ticket",
+   "args": {
+    "ticket_id": 4211,
+    "status": "pending",
+    "tags": [
+     "refund",
+     "vip"
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://acme.zendesk.com/api/v2/tickets/4211.json",
+      "json": {
+       "ticket": {
+        "status": "pending",
+        "tags": [
+         "refund",
+         "vip"
+        ]
+       }
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "ticket": {
+        "id": 4211,
+        "subject": "Ticket 4211",
+        "status": "pending",
+        "url": "x"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "status": "pending"
+   }
+  },
+  {
+   "name": "an internal note",
+   "action": "add_comment",
+   "args": {
+    "ticket_id": 4211,
+    "text": "Asked the warehouse.",
+    "public": false
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://acme.zendesk.com/api/v2/tickets/4211.json",
+      "json": {
+       "ticket": {
+        "comment": {
+         "body": "Asked the warehouse.",
+         "public": false
+        }
+       }
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "ticket": {
+        "id": 4211,
+        "subject": "Ticket 4211",
+        "status": "new",
+        "url": "x"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": 4211
+   }
+  },
+  {
+   "name": "a public reply that solves it",
+   "action": "add_comment",
+   "args": {
+    "ticket_id": 4211,
+    "text": "Refunded.",
+    "status": "solved"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://acme.zendesk.com/api/v2/tickets/4211.json",
+      "json": {
+       "ticket": {
+        "comment": {
+         "body": "Refunded."
+        },
+        "status": "solved"
+       }
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "ticket": {
+        "id": 4211,
+        "subject": "Ticket 4211",
+        "status": "solved",
+        "url": "x"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "status": "solved"
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "each poll reads the newest tickets and keeps those with a higher number than the cursor",
+   "trigger": "new_ticket",
+   "inputs": {},
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://acme.zendesk.com/api/v2/tickets.json",
+        "query": {
+         "sort_by": "created_at",
+         "sort_order": "desc",
+         "per_page": 100
+        }
+       },
+       "response": {
+        "status": 200,
+        "json": {
+         "tickets": [
+          {
+           "id": 4212,
+           "subject": "Ticket 4212",
+           "status": "new",
+           "url": "x"
+          },
+          {
+           "id": 4211,
+           "subject": "Ticket 4211",
+           "status": "new",
+           "url": "x"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "4211",
+      "4212"
+     ],
+     "next_cursor": 4212
+    },
+    {
+     "cursor": 4212,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://acme.zendesk.com/api/v2/tickets.json",
+        "query": {
+         "sort_by": "created_at",
+         "sort_order": "desc",
+         "per_page": 100
+        }
+       },
+       "response": {
+        "status": 200,
+        "json": {
+         "tickets": [
+          {
+           "id": 4213,
+           "subject": "Ticket 4213",
+           "status": "new",
+           "url": "x"
+          },
+          {
+           "id": 4212,
+           "subject": "Ticket 4212",
+           "status": "new",
+           "url": "x"
+          },
+          {
+           "id": 4211,
+           "subject": "Ticket 4211",
+           "status": "new",
+           "url": "x"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "4213"
+     ],
+     "next_cursor": 4213
+    }
+   ]
+  }
+ ]
+}

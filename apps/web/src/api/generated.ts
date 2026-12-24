@@ -8461,7 +8461,7 @@ export type TeamName = string | null;
 export type TokenSet = boolean;
 export type UpdatedAt22 = string | null;
 /**
- * google_drive (or another connector that is a knowledge source), or s3 for an S3-compatible bucket
+ * google_drive or sharepoint (or another connector that is a knowledge source), or s3 for an S3-compatible bucket
  */
 export type Connector = string;
 /**
@@ -17821,7 +17821,7 @@ export interface SourceIn {
   name?: Name116;
 }
 /**
- * google_drive: {"folder_id"}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", "access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}}
+ * google_drive: {"folder_id"}; sharepoint: {"drive_id", "folder_id" (optional)}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", "access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}}
  */
 export interface Config13 {
   [k: string]: unknown;

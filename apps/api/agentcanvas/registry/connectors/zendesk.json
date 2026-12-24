@@ -1,0 +1,497 @@
+{
+  "id": "zendesk",
+  "title": "Zendesk",
+  "description": "Search, read, create and update support tickets, add public replies or internal notes, and react to new tickets.",
+  "category": "Customer support",
+  "icon": "life-buoy",
+  "docs": "https://developer.zendesk.com/api-reference/ticketing/introduction/",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://{{ params.subdomain }}.zendesk.com",
+    "authorize_url": "https://{{ params.subdomain }}.zendesk.com/oauth/authorizations/new",
+    "token_url": "https://{{ params.subdomain }}.zendesk.com/oauth/tokens",
+    "scopes": [
+      "read",
+      "write"
+    ],
+    "pkce": false,
+    "help": "In Zendesk Admin Center, Apps and integrations › APIs › OAuth Clients › Add OAuth client (kind: Confidential), with the redirect address shown; copy its identifier and secret here."
+  },
+  "params": [
+    {
+      "name": "subdomain",
+      "title": "Subdomain",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "example": "acme",
+      "description": "Your Zendesk's name, as in acme.zendesk.com."
+    }
+  ],
+  "base_url": "https://{{ params.subdomain }}.zendesk.com/api/v2",
+  "allowed_hosts": [
+    "{{ params.subdomain }}.zendesk.com"
+  ],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "effect": "read",
+      "description": "The Zendesk user the connection signs in as.",
+      "request": {
+        "method": "GET",
+        "path": "/users/me.json"
+      },
+      "output": {
+        "path": "user",
+        "fields": [
+          "id",
+          "name",
+          "email",
+          "role"
+        ]
+      }
+    },
+    {
+      "name": "search_tickets",
+      "title": "Search tickets",
+      "effect": "read",
+      "scopes": [
+        "read"
+      ],
+      "description": "Tickets matching Zendesk search words, e.g. status:open priority:urgent refund (most recently updated first).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^[^\\r\\n]+$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/search.json",
+        "query": {
+          "query": "type:ticket {{ args.query }}",
+          "sort_by": "updated_at",
+          "sort_order": "desc",
+          "per_page": 25
+        }
+      },
+      "output": {
+        "path": "results",
+        "fields": [
+          "id",
+          "subject",
+          "description",
+          "status",
+          "priority",
+          "type",
+          "tags",
+          "requester_id",
+          "assignee_id",
+          "group_id",
+          "created_at",
+          "updated_at"
+        ]
+      }
+    },
+    {
+      "name": "get_ticket",
+      "title": "Read a ticket",
+      "effect": "read",
+      "scopes": [
+        "read"
+      ],
+      "description": "One ticket by its number.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999999999,
+            "description": "the ticket's number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ticket_id"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/tickets/{{ args.ticket_id }}.json"
+      },
+      "output": {
+        "path": "ticket",
+        "fields": [
+          "id",
+          "subject",
+          "description",
+          "status",
+          "priority",
+          "type",
+          "tags",
+          "requester_id",
+          "assignee_id",
+          "group_id",
+          "created_at",
+          "updated_at"
+        ]
+      }
+    },
+    {
+      "name": "list_comments",
+      "title": "Read a ticket's conversation",
+      "effect": "read",
+      "scopes": [
+        "read"
+      ],
+      "description": "A ticket's replies and internal notes, oldest first.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999999999,
+            "description": "the ticket's number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ticket_id"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/tickets/{{ args.ticket_id }}/comments.json",
+        "query": {
+          "per_page": 100
+        }
+      },
+      "output": {
+        "path": "comments",
+        "fields": [
+          "id",
+          "author_id",
+          "body",
+          "public",
+          "created_at"
+        ]
+      }
+    },
+    {
+      "name": "create_ticket",
+      "title": "Create a ticket",
+      "effect": "write",
+      "scopes": [
+        "write"
+      ],
+      "description": "Create a ticket; it is from the connected account unless a requester is given.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "pattern": "^[^\\r\\n]+$"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64000
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "incident",
+              "question",
+              "task"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s,]{1,80}$"
+            },
+            "description": "replaces the ticket's tags"
+          },
+          "requester": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "email"
+            ],
+            "properties": {
+              "email": {
+                "type": "string",
+                "pattern": "^[^@\\s<>,;\"]{1,64}@[^@\\s<>,;\"]{1,255}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\r\\n]+$"
+              }
+            },
+            "description": "the customer the ticket is from (added if Zendesk does not know them)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "subject",
+          "description"
+        ]
+      },
+      "request": {
+        "method": "POST",
+        "path": "/tickets.json",
+        "body": {
+          "ticket": {
+            "subject": "{{ args.subject }}",
+            "comment": {
+              "body": "{{ args.description }}"
+            },
+            "priority": "{{ args.priority }}",
+            "type": "{{ args.type }}",
+            "tags": "{{ args.tags }}",
+            "requester": "{{ args.requester }}"
+          }
+        }
+      },
+      "output": {
+        "path": "ticket",
+        "fields": [
+          "id",
+          "subject",
+          "status",
+          "created_at"
+        ]
+      }
+    },
+    {
+      "name": "update_ticket",
+      "title": "Update a ticket",
+      "effect": "write",
+      "scopes": [
+        "write"
+      ],
+      "description": "Change a ticket's status, priority, type, tags, assignee or group (what is left out stays).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999999999,
+            "description": "the ticket's number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "open",
+              "pending",
+              "hold",
+              "solved",
+              "closed"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "problem",
+              "incident",
+              "question",
+              "task"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s,]{1,80}$"
+            },
+            "description": "replaces the ticket's tags"
+          },
+          "assignee_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "group_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ticket_id"
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/tickets/{{ args.ticket_id }}.json",
+        "body": {
+          "ticket": {
+            "status": "{{ args.status }}",
+            "priority": "{{ args.priority }}",
+            "type": "{{ args.type }}",
+            "tags": "{{ args.tags }}",
+            "assignee_id": "{{ args.assignee_id }}",
+            "group_id": "{{ args.group_id }}"
+          }
+        }
+      },
+      "output": {
+        "path": "ticket",
+        "fields": [
+          "id",
+          "status",
+          "priority",
+          "updated_at"
+        ]
+      }
+    },
+    {
+      "name": "add_comment",
+      "title": "Reply or add a note",
+      "effect": "write",
+      "scopes": [
+        "write"
+      ],
+      "description": "Add a public reply the requester gets by e-mail, or an internal note (public false).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999999999,
+            "description": "the ticket's number"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64000
+          },
+          "public": {
+            "type": "boolean",
+            "description": "false: an internal note (true by default)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "open",
+              "pending",
+              "hold",
+              "solved",
+              "closed"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ticket_id",
+          "text"
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/tickets/{{ args.ticket_id }}.json",
+        "body": {
+          "ticket": {
+            "comment": {
+              "body": "{{ args.text }}",
+              "public": "{{ args.public }}"
+            },
+            "status": "{{ args.status }}"
+          }
+        }
+      },
+      "output": {
+        "path": "ticket",
+        "fields": [
+          "id",
+          "status",
+          "updated_at"
+        ]
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_ticket",
+      "title": "New ticket",
+      "scopes": [
+        "read"
+      ],
+      "description": "A ticket is created (by e-mail, the web form, chat or the API).",
+      "request": {
+        "method": "GET",
+        "path": "/tickets.json",
+        "query": {
+          "sort_by": "created_at",
+          "sort_order": "desc",
+          "per_page": 100
+        }
+      },
+      "items_path": "tickets",
+      "id_path": "id",
+      "cursor": {
+        "field": "id",
+        "param": "id"
+      },
+      "sample": {
+        "id": 4211,
+        "subject": "Refund for order 1042",
+        "description": "Hello, the parcel arrived damaged…",
+        "status": "new",
+        "priority": "normal",
+        "type": "question",
+        "tags": [
+          "refund"
+        ],
+        "requester_id": 3711,
+        "assignee_id": null,
+        "group_id": 360001,
+        "via": {
+          "channel": "email"
+        },
+        "created_at": "2026-12-24T09:00:00Z",
+        "updated_at": "2026-12-24T09:00:00Z"
+      }
+    }
+  ]
+}

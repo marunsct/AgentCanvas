@@ -272,8 +272,13 @@ class KnowledgeList(_Strict):
 
 
 class KnowledgeFetch(_Strict):
+    """How an item's content is read. `follow_redirect`: the provider answers with a redirect to a short-lived,
+    pre-signed download address (Microsoft Graph's `/content`); it is followed once, only to one of the connector's
+    hosts, and sent without the connection's credential (the address carries its own)."""
+
     request: Request
     kind: Literal["bytes", "text", "html"] = "bytes"
+    follow_redirect: bool = False
 
 
 class KnowledgeFolders(_Strict):

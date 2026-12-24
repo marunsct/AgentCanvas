@@ -464,11 +464,13 @@ def sync_svc(request: Request, s: KnowledgeService = Depends(svc)) -> KnowledgeS
 class SourceIn(BaseModel):
     connector: str = Field(
         min_length=2, max_length=41, pattern=r"^[a-z][a-z0-9_]{1,40}$",
-        description="google_drive (or another connector that is a knowledge source), or s3 for an S3-compatible bucket",
+        description="google_drive or sharepoint (or another connector that is a knowledge source), or s3 for an "
+        "S3-compatible bucket",
     )  # fmt: skip
     name: str = Field(default="", max_length=200, description="what the source is called here (the folder's name)")
     config: dict[str, Any] = Field(
-        description='google_drive: {"folder_id"}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", '
+        description='google_drive: {"folder_id"}; sharepoint: {"drive_id", "folder_id" (optional)}; '
+        's3: {"bucket", "region", "prefix", "endpoint", "path_style", '
         '"access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}}'
     )
     every_hours: int | None = Field(

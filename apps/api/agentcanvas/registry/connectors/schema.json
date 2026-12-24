@@ -296,6 +296,7 @@
     },
     "KnowledgeFetch": {
       "additionalProperties": false,
+      "description": "How an item's content is read. `follow_redirect`: the provider answers with a redirect to a short-lived,\npre-signed download address (Microsoft Graph's `/content`); it is followed once, only to one of the connector's\nhosts, and sent without the connection's credential (the address carries its own).",
       "properties": {
         "request": {
           "$ref": "#/$defs/Request"
@@ -309,6 +310,11 @@
           ],
           "title": "Kind",
           "type": "string"
+        },
+        "follow_redirect": {
+          "default": false,
+          "title": "Follow Redirect",
+          "type": "boolean"
         }
       },
       "required": [

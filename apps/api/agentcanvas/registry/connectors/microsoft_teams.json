@@ -1,0 +1,303 @@
+{
+  "id": "microsoft_teams",
+  "title": "Microsoft Teams",
+  "description": "Post messages and replies to Teams channels, read a channel's messages, and list teams and channels.",
+  "category": "Communication",
+  "icon": "message-square",
+  "docs": "https://learn.microsoft.com/en-us/graph/api/resources/teams-api-overview",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://login.microsoftonline.com/{{ params.tenant }}/v2.0",
+    "authorize_url": "https://login.microsoftonline.com/{{ params.tenant }}/oauth2/v2.0/authorize",
+    "token_url": "https://login.microsoftonline.com/{{ params.tenant }}/oauth2/v2.0/token",
+    "scopes": [
+      "offline_access",
+      "User.Read"
+    ],
+    "help": "Register an app in the Microsoft Entra admin centre (App registrations), add a Web redirect URI with the redirect address shown, add the delegated Microsoft Graph permissions listed here (Team.ReadBasic.All, Channel.ReadBasic.All, ChannelMessage.Send and ChannelMessage.Read.All), grant admin consent and create a client secret. One registration can serve Outlook, Excel, Teams and SharePoint: enter the same client id and secret for each."
+  },
+  "params": [
+    {
+      "name": "tenant",
+      "title": "Tenant",
+      "description": "Your Microsoft Entra tenant: its id or a domain of it, e.g. contoso.onmicrosoft.com (organizations lets a work account of any tenant sign in).",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+|organizations)$",
+      "example": "contoso.onmicrosoft.com"
+    }
+  ],
+  "base_url": "https://graph.microsoft.com/v1.0",
+  "allowed_hosts": [
+    "graph.microsoft.com"
+  ],
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Microsoft 365 account the connection signs in as.",
+      "effect": "read",
+      "request": {
+        "method": "GET",
+        "path": "/me",
+        "query": {
+          "$select": "id,displayName,mail,userPrincipalName"
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "displayName",
+          "mail",
+          "userPrincipalName"
+        ]
+      }
+    },
+    {
+      "name": "list_teams",
+      "title": "List teams",
+      "effect": "read",
+      "scopes": [
+        "Team.ReadBasic.All"
+      ],
+      "description": "The teams the connected account is a member of, with their ids.",
+      "request": {
+        "method": "GET",
+        "path": "/me/joinedTeams",
+        "query": {
+          "$select": "id,displayName,description"
+        }
+      },
+      "output": {
+        "path": "value",
+        "fields": [
+          "id",
+          "displayName",
+          "description"
+        ]
+      }
+    },
+    {
+      "name": "list_channels",
+      "title": "List channels",
+      "effect": "read",
+      "scopes": [
+        "Channel.ReadBasic.All"
+      ],
+      "description": "The channels of a team, with their ids.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "team_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "the team's id (List teams gives it)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "team_id"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/teams/{{ args.team_id }}/channels",
+        "query": {
+          "$select": "id,displayName,description,membershipType"
+        }
+      },
+      "output": {
+        "path": "value",
+        "fields": [
+          "id",
+          "displayName",
+          "description",
+          "membershipType"
+        ]
+      }
+    },
+    {
+      "name": "post_message",
+      "title": "Post to a channel",
+      "effect": "write",
+      "scopes": [
+        "ChannelMessage.Send"
+      ],
+      "description": "Post a message to a channel, as the connected account (text, or html with format html).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "team_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "the team's id (List teams gives it)"
+          },
+          "channel_id": {
+            "type": "string",
+            "pattern": "^19:[A-Za-z0-9_.@-]{1,250}$",
+            "description": "the channel's id (List channels gives it), 19:…@thread.tacv2"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 28000
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "text",
+              "html"
+            ],
+            "description": "text (the default) or html"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]*$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "team_id",
+          "channel_id",
+          "text"
+        ]
+      },
+      "request": {
+        "method": "POST",
+        "path": "/teams/{{ args.team_id }}/channels/{{ args.channel_id }}/messages",
+        "body": {
+          "subject": "{{ args.subject }}",
+          "body": {
+            "contentType": "{{ args.format | default('text') }}",
+            "content": "{{ args.text }}"
+          }
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "createdDateTime",
+          "webUrl"
+        ]
+      }
+    },
+    {
+      "name": "reply_to_message",
+      "title": "Reply in a channel",
+      "effect": "write",
+      "scopes": [
+        "ChannelMessage.Send"
+      ],
+      "description": "Reply to a channel message, in its thread.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "team_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "the team's id (List teams gives it)"
+          },
+          "channel_id": {
+            "type": "string",
+            "pattern": "^19:[A-Za-z0-9_.@-]{1,250}$",
+            "description": "the channel's id (List channels gives it), 19:…@thread.tacv2"
+          },
+          "message_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "description": "the id of the message replied to"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 28000
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "text",
+              "html"
+            ],
+            "description": "text (the default) or html"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "team_id",
+          "channel_id",
+          "message_id",
+          "text"
+        ]
+      },
+      "request": {
+        "method": "POST",
+        "path": "/teams/{{ args.team_id }}/channels/{{ args.channel_id }}/messages/{{ args.message_id }}/replies",
+        "body": {
+          "body": {
+            "contentType": "{{ args.format | default('text') }}",
+            "content": "{{ args.text }}"
+          }
+        }
+      },
+      "output": {
+        "fields": [
+          "id",
+          "createdDateTime",
+          "webUrl"
+        ]
+      }
+    },
+    {
+      "name": "read_messages",
+      "title": "Read a channel's messages",
+      "effect": "read",
+      "scopes": [
+        "ChannelMessage.Read.All"
+      ],
+      "description": "The newest messages of a channel (without their replies).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "team_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "the team's id (List teams gives it)"
+          },
+          "channel_id": {
+            "type": "string",
+            "pattern": "^19:[A-Za-z0-9_.@-]{1,250}$",
+            "description": "the channel's id (List channels gives it), 19:…@thread.tacv2"
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "team_id",
+          "channel_id"
+        ]
+      },
+      "request": {
+        "method": "GET",
+        "path": "/teams/{{ args.team_id }}/channels/{{ args.channel_id }}/messages",
+        "query": {
+          "$top": "{{ args.top | default(20) }}"
+        }
+      },
+      "output": {
+        "path": "value",
+        "fields": [
+          "id",
+          "createdDateTime",
+          "from",
+          "subject",
+          "body",
+          "webUrl"
+        ]
+      }
+    }
+  ],
+  "test": "who_am_i"
+}
