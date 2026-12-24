@@ -20,8 +20,8 @@ Said first, so nobody assumes otherwise:
 - **No data processing or business associate agreement** with the maintainers, as no data reaches them. Templates for
   a hosted or supported offering are in this pack.
 
-**OWNER:** decide which of these the project will obtain (an independent penetration test, a SOC 2 Type II report
-for a hosted edition, ISO/IEC 27001 for the maintainers' own organisation), and update this list as each arrives.
+None of these has been decided on yet. This list changes when one arrives. If your organisation needs one
+before it can use AgentCanvas, say so in a [GitHub issue](https://github.com/marunsct/AgentCanvas/issues).
 
 ## The pages
 

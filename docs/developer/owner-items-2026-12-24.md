@@ -17,8 +17,10 @@ current.
   default images point at nothing. [Releases and verifying them](../user-guide/releases.md#cutting-a-release-maintainers)
 - [ ] Run the release workflow's dry run once (Actions › release › Run workflow, `dry_run`) before the first tag.
   [Releases](../user-guide/releases.md)
-- [ ] Fill the support policy's **OWNER:** placeholders: minor-release cadence, the LTS line and its length, source
-  escrow, commercial support contacts and hours. [Support policy](../user-guide/support-policy.md)
+- [ ] Decide what the support policy now calls "not offered yet" or "no fixed schedule yet": how often minor releases
+  come out (the draft said every 4 to 8 weeks), the LTS line and its length (the draft said one minor line a year for
+  24 months), source escrow (an escrow agent, a deposit on every minor release), commercial support contacts and
+  hours. [Support policy](../user-guide/support-policy.md)
 - [x] Confirmed by the owner on 2026-12-24: the API's versioning and deprecation commitments: new enum values count as additive; a `Sunset` date is
   no earlier than the release after the one that deprecates; a deprecated item stops working only in a new major
   release. [API › Versioning and deprecation](../user-guide/api.md#versioning-and-deprecation)
@@ -28,14 +30,21 @@ current.
 
 ## Editions, licence and sales
 
-- [ ] Fill Editions and support: who runs a hosted edition, prices, support channels, hours and first-answer times,
-  advance notice of advisories, help with upgrades and questionnaires, and the sales address.
-  [Editions and support](../user-guide/editions.md)
+- [ ] Decide the editions. Until then the page says "not offered yet", "not published yet" and "ask through a GitHub
+  issue" ([Editions and support](../user-guide/editions.md)). Open:
+    - whether the licensor runs a hosted service, and its price (per seat or per run, per month?);
+    - the price of Business (per server or per seat, per year?) and Enterprise (quoted?);
+    - the Standard and Priority support tiers: channel (e-mail or a portal, a named contact), hours and time zone
+      (24 × 7 for production down?), first-answer times (the drafts said 1 and 2 business days for Standard, 4 hours
+      and 1 business day for Priority), advance notice of advisories, help with upgrades and evaluations, answers to
+      security questionnaires;
+    - the sales address or page.
 - [ ] Set `AGENTCANVAS_LICENCE_CONTACT_URL` (Settings › About's Get a licence) to the licensor's address.
   [Server settings](../user-guide/server-settings.md), [Licensing](../user-guide/licensing.md)
-- [ ] Approve How AgentCanvas compares (wording and the competitors' prices quoted) before each release that ships it.
-  Its connector and MCP-server counts are hard-coded on purpose: `test_editions_docs` fails when connectors are added,
-  so update them then. [How AgentCanvas compares](../user-guide/compare.md)
+- [ ] Approve How AgentCanvas compares (wording and the competitors' prices quoted) before each release that ships it,
+  and check its sources again. The counts there, in the README and in the guide (connectors, actions, app triggers, MCP
+  servers, templates, frameworks) are typed by hand on purpose: `test_editions_docs` fails when one is wrong. Its
+  "What is not proven yet" goes when the live checks below are done. [How AgentCanvas compares](../user-guide/compare.md)
 - [ ] Decide on a public gallery: a repository for its index and packs, and contribution terms.
   [Pack and gallery format](gallery-format.md)
 
@@ -50,12 +59,12 @@ current.
   to. [SOC 2 mapping](../trust/soc2.md), [ISO/IEC 27001 mapping](../trust/iso27001.md), [ISO/IEC 42001 mapping](../trust/iso42001.md)
 - [ ] Decide whether to fill the official CSA CAIQ (and list in the CSA STAR registry); the shipped answers are the
   CAIQ-lite. [CAIQ-lite](../trust/caiq-lite.md)
-- [ ] A FIPS 140 build of the images, if a customer needs one (today: no FIPS-validated module; `LANGGRAPH_AES_KEY`
+- [ ] Decide whether a FIPS 140 build of the images is offered, and on which base (today: no FIPS-validated module; `LANGGRAPH_AES_KEY`
   checkpoints use AES-EAX, which is not FIPS-approved, unless run-content encryption is on).
   [Cryptography and FIPS 140](../trust/crypto.md#running-where-fips-140-is-required)
 - [ ] A business associate agreement for any hosted offering. [BAA template](../trust/templates/baa.md),
   [HIPAA mapping](../trust/hipaa.md)
-- [ ] The hosted offering's sub-processor list. [Sub-processors template](../trust/templates/sub-processors.md)
+- [ ] The hosted offering's sub-processor list, and how customers hear of a change. [Sub-processors template](../trust/templates/sub-processors.md)
 - [ ] The maintainers' own statements the mappings leave open (personnel security, the security programme).
   [Shared responsibility](../trust/shared-responsibility.md)
 

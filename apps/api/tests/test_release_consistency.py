@@ -171,5 +171,5 @@ def test_the_guides_say_how_to_verify_install_offline_and_what_is_supported():
     releases = (ROOT / "docs" / "user-guide" / "releases.md").read_text()
     assert "cosign verify" in releases and "./load.sh" in releases and "gh attestation verify" in releases
     policy = (ROOT / "docs" / "user-guide" / "support-policy.md").read_text()
-    assert "N-1" in policy and "12 months" in policy and "OWNER:" in policy
+    assert "N-1" in policy and "12 months" in policy and "not offered yet" in policy
     assert "support-policy.md" in (ROOT / ".github" / "SECURITY.md").read_text()

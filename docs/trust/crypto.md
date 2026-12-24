@@ -67,7 +67,7 @@ What AgentCanvas does not provide, and how installations that need it get there:
    next saved).
 3. **Build the API image on a base whose OpenSSL runs in FIPS mode** with a validated provider, and check that
    Python's `cryptography` uses it. This is a build of your own: the published images are not built this way.
-   **OWNER:** decide whether a FIPS build of the images is offered, and on which base.
+   A FIPS build of the images is not offered yet.
 4. **TLS** at your load balancer and database with a validated module, as your platform offers.
 
 What stays outside FIPS 140 even then: algorithms used by agent frameworks, model clients and connectors inside a

@@ -3,7 +3,7 @@
 Short answers to the questions a security questionnaire asks, grouped by the domains of the Cloud Security
 Alliance's Cloud Controls Matrix (CCM v4). The questions are our own wording, written for software you run yourself;
 this is **not** the CSA's Consensus Assessments Initiative Questionnaire and has not been submitted to the CSA STAR
-registry. **OWNER:** decide whether to fill in and publish the official CAIQ.
+registry. The official questionnaire has not been filled in.
 
 **Answers:** **Yes**, the software does it; **Yours**, your installation does it (the software may help, as the
 detail says); **No**, nobody does it today. "The maintainers" are the AgentCanvas project. Paths are from the
@@ -13,8 +13,8 @@ repository's root; `agentcanvas/` is `apps/api/agentcanvas/` and `tests/` is `ap
 
 | # | Question | Answer | Detail |
 |---|---|---|---|
-| AA-1 | Is there an independent audit report or certification (SOC 2, ISO/IEC 27001, ISO/IEC 42001)? | No | **OWNER:** none held. Mappings for your own audits: [SOC 2](soc2.md), [ISO/IEC 27001](iso27001.md), [ISO/IEC 42001](iso42001.md), [HIPAA](hipaa.md) |
-| AA-2 | Has an independent penetration test been done? | No | **OWNER:** none yet. Scope and rules for one: [Penetration test readiness](pen-test.md) |
+| AA-1 | Is there an independent audit report or certification (SOC 2, ISO/IEC 27001, ISO/IEC 42001)? | No | None held. Mappings for your own audits: [SOC 2](soc2.md), [ISO/IEC 27001](iso27001.md), [ISO/IEC 42001](iso42001.md), [HIPAA](hipaa.md) |
+| AA-2 | Has an independent penetration test been done? | No | None yet. Scope and rules for one: [Penetration test readiness](pen-test.md) |
 | AA-3 | Can the customer check the security configuration themselves? | Yes | `python -m agentcanvas.doctor --security` ([Hardening checklist](hardening.md)) |
 
 ## AIS: application and interface security
@@ -74,14 +74,14 @@ repository's root; `agentcanvas/` is `apps/api/agentcanvas/` and `tests/` is `ap
 | # | Question | Answer | Detail |
 |---|---|---|---|
 | GRC-1 | Is there a documented threat model? | Yes | `docs/developer/spec/19-threat-model.md` |
-| GRC-2 | Is there an information security programme and policy? | Yours | for your installation. **OWNER:** the maintainers' own security policy beyond the [vulnerability policy](https://github.com/marunsct/AgentCanvas/security/policy) |
+| GRC-2 | Is there an information security programme and policy? | Yours | for your installation. The maintainers publish a [vulnerability policy](https://github.com/marunsct/AgentCanvas/security/policy) and no wider security programme yet |
 | GRC-3 | Does it support AI governance (inventory, risk class, impact assessment)? | Yes | AI-system records, FRIA and DPIA drafts, the incident register ([ISO/IEC 42001 mapping](iso42001.md)) |
 
 ## HRS: human resources
 
 | # | Question | Answer | Detail |
 |---|---|---|---|
-| HRS-1 | Are people with access to customer data screened and trained? | Yours | the maintainers have no access to your installation. **OWNER:** the maintainers' own practices, if a customer asks about the people who write the code |
+| HRS-1 | Are people with access to customer data screened and trained? | Yours | the maintainers have no access to your installation. The maintainers have not published a statement about their own people yet |
 
 ## IAM: identity and access management
 

@@ -14,16 +14,15 @@ The services that do receive data are the ones **you** choose, under your own ag
 
 ## If the licensor hosts AgentCanvas or supports it with access
 
-**OWNER:** if a hosted edition or support with access to customers' installations is offered, list here every
-sub-processor that may process customers' data, and keep the list current: say how customers are told of a change
-(for example 30 days' notice by e-mail) and how they may object. Nothing below is a real sub-processor until the
-owner fills it in.
+Neither is offered yet. If one is, this page lists every
+sub-processor that may process customers' data, and says how customers are told of a change and how they may
+object. The table is a form: nothing in square brackets is a real sub-processor.
 
 | Sub-processor | What it does | Data it may process | Where | Transfer safeguard |
 |---|---|---|---|---|
-| **OWNER:** hosting provider | **OWNER:** runs the servers and the database | **OWNER:** all customer data, encrypted at rest | **OWNER:** region | **OWNER:** for example the EU Standard Contractual Clauses |
-| **OWNER:** e-mail delivery | **OWNER:** approval and notification e-mails | **OWNER:** names, e-mail addresses, message text | **OWNER** | **OWNER** |
-| **OWNER:** support desk | **OWNER:** support tickets | **OWNER:** what customers put in a ticket | **OWNER** | **OWNER** |
-| **OWNER:** model providers the hosted service uses by default, if any | **OWNER** | **OWNER:** prompts, run messages and tool results | **OWNER** | **OWNER** |
+| [hosting provider] | [runs the servers and the database] | [all customer data, encrypted at rest] | [region] | [for example the EU Standard Contractual Clauses] |
+| [e-mail delivery] | [approval and notification e-mails] | [names, e-mail addresses, message text] | [to fill in] | [to fill in] |
+| [support desk] | [support tickets] | [what customers put in a ticket] | [to fill in] | [to fill in] |
+| [model providers the hosted service uses by default, if any] | [to fill in] | [prompts, run messages and tool results] | [to fill in] | [to fill in] |
 
-Last changed: **OWNER:** date.
+Last changed: [date].
