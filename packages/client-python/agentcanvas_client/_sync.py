@@ -114,7 +114,8 @@ class SyncOperations(SyncBase):
     def agent_code(self, wf_id: str, node_id: str, *, framework: str | None = None) -> m.AgentCodeOut:
         r"""Agent Code (`GET /v1/workflows/{wf_id}/agents/{node_id}/code`).
 
-        An Agent block as a native agent for `framework` (default: the block's engine): the code that runs.
+        An Agent block as a native agent for `framework` (default: the block's engine): the code that runs, with the
+        project's model where the block's model follows it (as the export).
         """
         return self._request("GET", "/v1/workflows/{wf_id}/agents/{node_id}/code", path={"wf_id": wf_id, "node_id": node_id}, query={"framework": framework})
 
@@ -1195,7 +1196,8 @@ class SyncOperations(SyncBase):
     def export_agent_spec(self, wf_id: str) -> m.AgentSpecExport:
         r"""Export Agent Spec (`GET /v1/workflows/{wf_id}/agent-spec`).
 
-        The workflow as an Open Agent Spec flow, with what Agent Spec cannot express.
+        The workflow as an Open Agent Spec flow, with what Agent Spec cannot express. A model block that follows the
+        project's model exports with that model, as the other exports do.
         """
         return self._request("GET", "/v1/workflows/{wf_id}/agent-spec", path={"wf_id": wf_id})
 

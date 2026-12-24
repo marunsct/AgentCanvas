@@ -129,7 +129,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Agent Code (`GET /v1/workflows/{wf_id}/agents/{node_id}/code`).
    *
-   * An Agent block as a native agent for `framework` (default: the block's engine): the code that runs.
+   * An Agent block as a native agent for `framework` (default: the block's engine): the code that runs, with the
+   * project's model where the block's model follows it (as the export).
    */
   agentCode(wfId: string, nodeId: string, options: CallOptions & { query?: { framework?: string | null } } = {}): Promise<S.AgentCodeOut> {
     return this.request("GET", "/v1/workflows/{wf_id}/agents/{node_id}/code", { ...options, path: { wf_id: wfId, node_id: nodeId } });
@@ -1482,7 +1483,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Export Agent Spec (`GET /v1/workflows/{wf_id}/agent-spec`).
    *
-   * The workflow as an Open Agent Spec flow, with what Agent Spec cannot express.
+   * The workflow as an Open Agent Spec flow, with what Agent Spec cannot express. A model block that follows the
+   * project's model exports with that model, as the other exports do.
    */
   exportAgentSpec(wfId: string, options: CallOptions = {}): Promise<S.AgentSpecExport> {
     return this.request("GET", "/v1/workflows/{wf_id}/agent-spec", { ...options, path: { wf_id: wfId } });
