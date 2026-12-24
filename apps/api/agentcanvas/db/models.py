@@ -443,6 +443,35 @@ class DeploymentShare(Base):
     )
 
 
+class DeploymentApp(Base):
+    """A deployment as an app for the organisation's own people (HELP-6): a form (or a chat) in the Apps gallery that
+    members run without build rights, the run-only `user` role included. `audience` says who finds it: `org` every
+    member, `project` the members who see its project, `link` anyone of the organisation who has its address (not
+    listed). Its runs are the deployment's, each person their own end user (`app:<deployment>:<user>`)."""
+
+    __tablename__ = "deployment_app"
+    __table_args__ = (
+        CheckConstraint("mode IN ('form','chat')", name="deployment_app_mode"),
+        CheckConstraint("audience IN ('org','project','link')", name="deployment_app_audience"),
+    )
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    title: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    description: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    icon: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")  # one of the gallery's icon names
+    category: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    mode: Mapped[str] = mapped_column(Text, server_default=text("'form'"), default="form")
+    audience: Mapped[str] = mapped_column(Text, server_default=text("'org'"), default="org")
+    # how the result shows: [{field, label, kind}] (kind auto|text|markdown|table|file|json); [] = every output field
+    output_layout: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    submit_label: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
 class StoredFile(Base):
     """A file a person attached to a run (G-5): uploaded in the Run tab, through a share link, or sent inline to the
     API. Runs carry a reference (`agentcanvas/ir/files.py`), never the bytes; the bytes are read from here when a

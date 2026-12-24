@@ -470,6 +470,30 @@ CREATE TABLE public.deployment (
 ALTER TABLE ONLY public.deployment FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: deployment_app; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.deployment_app (
+    deployment_id character varying NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    title text DEFAULT ''::text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    icon text DEFAULT ''::text NOT NULL,
+    category text DEFAULT ''::text NOT NULL,
+    mode text DEFAULT 'form'::text NOT NULL,
+    audience text DEFAULT 'org'::text NOT NULL,
+    output_layout jsonb DEFAULT '[]'::jsonb NOT NULL,
+    submit_label text DEFAULT ''::text NOT NULL,
+    updated_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT deployment_app_audience CHECK ((audience = ANY (ARRAY['org'::text, 'project'::text, 'link'::text]))),
+    CONSTRAINT deployment_app_mode CHECK ((mode = ANY (ARRAY['form'::text, 'chat'::text])))
+);
+
+ALTER TABLE ONLY public.deployment_app FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: deployment_key; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2155,6 +2179,13 @@ ALTER TABLE ONLY public.dataset_version
     ADD CONSTRAINT dataset_version_pkey PRIMARY KEY (id);
 
 --
+-- Name: deployment_app deployment_app_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deployment_app
+    ADD CONSTRAINT deployment_app_pkey PRIMARY KEY (deployment_id);
+
+--
 -- Name: deployment_key deployment_key_key_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3815,6 +3846,13 @@ ALTER TABLE ONLY public.dataset
     ADD CONSTRAINT dataset_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.workflow(id) ON DELETE CASCADE;
 
 --
+-- Name: deployment_app deployment_app_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deployment_app
+    ADD CONSTRAINT deployment_app_deployment_id_fkey FOREIGN KEY (deployment_id) REFERENCES public.deployment(id) ON DELETE CASCADE;
+
+--
 -- Name: deployment_key deployment_key_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4810,6 +4848,14 @@ CREATE POLICY agentcanvas_tenant ON public.deployment USING (((current_setting('
   WHERE ((p.id)::text = (deployment.workflow_id)::text)))));
 
 --
+-- Name: deployment_app agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.deployment_app USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.deployment p
+  WHERE ((p.id)::text = (deployment_app.deployment_id)::text)))));
+
+--
 -- Name: deployment_key agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5346,6 +5392,12 @@ ALTER TABLE public.dataset_version ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.deployment ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: deployment_app; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.deployment_app ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: deployment_key; Type: ROW SECURITY; Schema: public; Owner: -
