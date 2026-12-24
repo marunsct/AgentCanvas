@@ -16,8 +16,8 @@ The 7 endpoints of this area, as the server of this release describes them. What
 
 ## `GET /v1/gallery` { #list_gallery }
 
-The organisation's own packs, then the public gallery's (when the server names one): a public gallery that
-cannot be read just now leaves the organisation's list as it is and says why.
+The organisation's own packs, then the ones that come with the server or, when it names a public gallery, that
+one's: a public gallery that cannot be read just now leaves the organisation's list as it is and says why.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `list_gallery`, TypeScript `listGallery`

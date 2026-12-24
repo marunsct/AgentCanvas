@@ -10621,7 +10621,7 @@
         "type": "object"
       },
       "GalleryEntry": {
-        "description": "One pack in the gallery: the organisation's own (source organisation) or the public index's.",
+        "description": "One pack in the gallery: the organisation's own (source organisation), one that comes with the server, or the\npublic index's.",
         "properties": {
           "author": {
             "default": "",
@@ -10640,7 +10640,7 @@
             "title": "Category"
           },
           "code": {
-            "description": "the code it brings (the organisation's own packs)",
+            "description": "the code it brings (not known of a public entry)",
             "items": {
               "type": "string"
             },
@@ -10675,7 +10675,7 @@
             "title": "Homepage"
           },
           "id": {
-            "description": "gal_... for the organisation's own, public:<id> for the public index's",
+            "description": "gal_... for the organisation's own, included:<id> for one that comes with the server, public:<id> for the public index's",
             "title": "Id",
             "type": "string"
           },
@@ -10715,6 +10715,7 @@
           "source": {
             "enum": [
               "organisation",
+              "included",
               "public"
             ],
             "title": "Source",
@@ -52011,7 +52012,7 @@
     },
     "/v1/gallery": {
       "get": {
-        "description": "The organisation's own packs, then the public gallery's (when the server names one): a public gallery that\ncannot be read just now leaves the organisation's list as it is and says why.",
+        "description": "The organisation's own packs, then the ones that come with the server or, when it names a public gallery, that\none's: a public gallery that cannot be read just now leaves the organisation's list as it is and says why.",
         "operationId": "list_gallery_v1_gallery_get",
         "parameters": [
           {

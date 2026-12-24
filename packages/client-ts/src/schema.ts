@@ -2238,16 +2238,19 @@ export interface GalleryAddIn {
   meta?: PackMeta;
 }
 
-/** One pack in the gallery: the organisation's own (source organisation) or the public index's. */
+/**
+ * One pack in the gallery: the organisation's own (source organisation), one that comes with the server, or the
+ * public index's.
+ */
 export interface GalleryEntry {
   author?: string;
   category?: string | null;
-  /** the code it brings (the organisation's own packs) */
+  /** the code it brings (not known of a public entry) */
   code?: string[];
   created_at?: string | null;
   description?: string;
   homepage?: string | null;
-  /** gal_... for the organisation's own, public:<id> for the public index's */
+  /** gal_... for the organisation's own, included:<id> for one that comes with the server, public:<id> for the public index's */
   id: string;
   licence?: string;
   name: string;
@@ -2256,7 +2259,7 @@ export interface GalleryEntry {
   pack_url?: string | null;
   sha256: string;
   size?: number;
-  source: "organisation" | "public";
+  source: "organisation" | "included" | "public";
   tags?: string[];
   version: string;
 }

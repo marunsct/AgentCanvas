@@ -2311,24 +2311,25 @@ The name and arguments of a tool call.
 
 ## GalleryEntry { #galleryentry }
 
-One pack in the gallery: the organisation's own (source organisation) or the public index's.
+One pack in the gallery: the organisation's own (source organisation), one that comes with the server, or the
+public index's.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `author` | string |  | Default `""`. |
 | `category` | string or null |  |  |
-| `code` | array of string |  | the code it brings (the organisation's own packs) |
+| `code` | array of string |  | the code it brings (not known of a public entry) |
 | `created_at` | string or null |  |  |
 | `description` | string |  | Default `""`. |
 | `homepage` | string or null |  |  |
-| `id` | string | yes | gal_... for the organisation's own, public:&lt;id&gt; for the public index's |
+| `id` | string | yes | gal_... for the organisation's own, included:&lt;id&gt; for one that comes with the server, public:&lt;id&gt; for the public index's |
 | `licence` | string |  | Default `""`. |
 | `name` | string | yes |  |
 | `needs` | [`TemplateNeeds`](#templateneeds) |  |  |
 | `pack_url` | string or null |  | a public entry's pack address (the server fetches it) |
 | `sha256` | string | yes |  |
 | `size` | integer |  | Default `0`. |
-| `source` | one of `"organisation"`, `"public"` | yes |  |
+| `source` | one of `"organisation"`, `"included"`, `"public"` | yes |  |
 | `tags` | array of string |  |  |
 | `version` | string | yes |  |
 
