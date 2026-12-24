@@ -98,7 +98,7 @@ says so (P001) and suggests switching.
 | Block | What it does |
 |---|---|
 | **Set values** (`core.set`) | Writes templated values into data fields, e.g. `summary = "Ticket: {{ state.ticket }}"`. |
-| **Run Python code** (`core.script`) | Runs `def run(state) -> dict` from a file in the workspace's `scripts/` folder; return the fields to update. |
+| **Run code** (`core.script`) | Runs `def run(state) -> dict` from a file in the workspace's `scripts/` folder, or in JavaScript `export default async function run(state)` from a `.mjs` file there (sandbox only); return the fields to update. |
 | *Workspace scripts and custom blocks* | Files in the workspace appear in the palette under **Workspace**. See [Workspace](workspace.md). |
 
 ## Safety blocks (guardrails)
