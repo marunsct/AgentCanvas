@@ -29,6 +29,14 @@ for example look up an order, then write a reply based on what it found.
 | **Tool** | Something an agent can use, such as calling a web service or running a Python function. |
 | **Run** | Trying the workflow with some input, in the **Run** tab. |
 
+## Or let a wizard set up a whole job
+
+Want it to do one job for you, such as answering a support inbox or a report every morning? On the home page, under
+**Set up a job in a few questions**, pick the job and answer the questions: pick from lists, type a name or an
+address. It makes the workflow, what starts it, who hears when it fails and a test case. Press **Try the sample** to
+see it work, then **Go live: open the checklist**: the **Go live** list at the top of the **Publish** drawer says
+what is left, and each line has one button that does it or takes you there.
+
 ## Build your first workflow in 5 steps
 
 Before you start, pick your AI model once (the *Set up your model* banner on Home, or **Settings › Models**). Every
