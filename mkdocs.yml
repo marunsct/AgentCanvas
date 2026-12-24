@@ -57,6 +57,7 @@ nav:
               - Jira Cloud: user-guide/connectors/jira.md
               - Slack: user-guide/connectors/slack.md
           - Export and deploy: user-guide/export.md
+          - Projects as code: user-guide/projects-as-code.md
           - API reference: user-guide/api.md
       - Settings and administration:
           - Settings and moving around: user-guide/settings.md
