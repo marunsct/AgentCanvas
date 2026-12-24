@@ -1,0 +1,559 @@
+{
+ "connector": "google_calendar",
+ "params": {},
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/calendar/v3/users/me/calendarList/primary",
+      "query": {}
+     },
+     "response": {
+      "json": {
+       "id": "ana@example.com",
+       "summary": "ana@example.com",
+       "timeZone": "Europe/Berlin",
+       "accessRole": "owner"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "ana@example.com",
+    "timeZone": "Europe/Berlin"
+   }
+  },
+  {
+   "name": "list calendars follows nextPageToken",
+   "action": "list_calendars",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+      "query": {
+       "maxResults": 250
+      }
+     },
+     "response": {
+      "json": {
+       "items": [
+        {
+         "id": "ana@example.com",
+         "summary": "Ana",
+         "primary": true,
+         "accessRole": "owner"
+        }
+       ],
+       "nextPageToken": "p2"
+      }
+     }
+    },
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+      "query": {
+       "maxResults": 250,
+       "pageToken": "p2"
+      }
+     },
+     "response": {
+      "json": {
+       "items": [
+        {
+         "id": "team@group.calendar.google.com",
+         "summary": "Team",
+         "accessRole": "reader"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "ana@example.com",
+      "primary": true
+     },
+     {
+      "id": "team@group.calendar.google.com"
+     }
+    ],
+    "more": false
+   }
+  },
+  {
+   "name": "list a day's events in the order they start",
+   "action": "list_events",
+   "args": {
+    "calendar": "primary",
+    "time_min": "2026-12-30T00:00:00Z",
+    "time_max": "2026-12-31T00:00:00Z"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+      "query": {
+       "timeMin": "2026-12-30T00:00:00Z",
+       "timeMax": "2026-12-31T00:00:00Z",
+       "singleEvents": "true",
+       "orderBy": "startTime",
+       "maxResults": 250
+      }
+     },
+     "response": {
+      "json": {
+       "items": [
+        {
+         "id": "ev1",
+         "status": "confirmed",
+         "summary": "Review",
+         "start": {
+          "dateTime": "2026-12-30T10:00:00+01:00"
+         },
+         "end": {
+          "dateTime": "2026-12-30T11:00:00+01:00"
+         },
+         "htmlLink": "https://www.google.com/calendar/event?eid=ZXYx",
+         "etag": "\"1\""
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "ev1",
+      "summary": "Review"
+     }
+    ],
+    "more": false
+   }
+  },
+  {
+   "name": "read an event of a shared calendar",
+   "action": "get_event",
+   "args": {
+    "calendar": "team@group.calendar.google.com",
+    "event_id": "ev1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/team%40group.calendar.google.com/events/ev1"
+     },
+     "response": {
+      "json": {
+       "id": "ev1",
+       "status": "confirmed",
+       "summary": "Review",
+       "start": {
+        "dateTime": "2026-12-30T10:00:00+01:00"
+       },
+       "end": {
+        "dateTime": "2026-12-30T11:00:00+01:00"
+       },
+       "htmlLink": "https://www.google.com/calendar/event?eid=ZXYx",
+       "etag": "\"1\""
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "ev1"
+   }
+  },
+  {
+   "name": "create an event with guests and invitations",
+   "action": "create_event",
+   "args": {
+    "calendar": "primary",
+    "summary": "Review",
+    "start": "2026-12-30T10:00:00+01:00",
+    "end": "2026-12-30T11:00:00+01:00",
+    "attendees": [
+     {
+      "email": "bo@example.com"
+     }
+    ],
+    "send_updates": "all"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+      "query": {
+       "sendUpdates": "all"
+      },
+      "json": {
+       "summary": "Review",
+       "start": {
+        "dateTime": "2026-12-30T10:00:00+01:00"
+       },
+       "end": {
+        "dateTime": "2026-12-30T11:00:00+01:00"
+       },
+       "attendees": [
+        {
+         "email": "bo@example.com"
+        }
+       ]
+      }
+     },
+     "response": {
+      "json": {
+       "id": "ev1",
+       "status": "confirmed",
+       "summary": "Review",
+       "start": {
+        "dateTime": "2026-12-30T10:00:00+01:00"
+       },
+       "end": {
+        "dateTime": "2026-12-30T11:00:00+01:00"
+       },
+       "htmlLink": "https://www.google.com/calendar/event?eid=ZXYx",
+       "etag": "\"1\""
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "ev1",
+    "htmlLink": "https://www.google.com/calendar/event?eid=ZXYx"
+   }
+  },
+  {
+   "name": "an all-day event takes days",
+   "action": "create_event",
+   "args": {
+    "calendar": "primary",
+    "summary": "Holiday",
+    "start_date": "2026-12-31",
+    "end_date": "2027-01-01"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+      "query": {},
+      "json": {
+       "summary": "Holiday",
+       "start": {
+        "date": "2026-12-31"
+       },
+       "end": {
+        "date": "2027-01-01"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "id": "ev1",
+       "status": "confirmed",
+       "summary": "Holiday",
+       "start": {
+        "dateTime": "2026-12-30T10:00:00+01:00"
+       },
+       "end": {
+        "dateTime": "2026-12-30T11:00:00+01:00"
+       },
+       "htmlLink": "https://www.google.com/calendar/event?eid=ZXYx",
+       "etag": "\"1\""
+      }
+     }
+    }
+   ],
+   "expect": {
+    "summary": "Holiday"
+   }
+  },
+  {
+   "name": "update an event's place",
+   "action": "update_event",
+   "args": {
+    "calendar": "primary",
+    "event_id": "ev1",
+    "location": "Room 4"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/ev1",
+      "query": {},
+      "json": {
+       "location": "Room 4"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "ev1",
+       "status": "confirmed",
+       "summary": "Review",
+       "start": {
+        "dateTime": "2026-12-30T10:00:00+01:00"
+       },
+       "end": {
+        "dateTime": "2026-12-30T11:00:00+01:00"
+       },
+       "htmlLink": "https://www.google.com/calendar/event?eid=ZXYx",
+       "etag": "\"1\""
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "ev1"
+   }
+  },
+  {
+   "name": "move an event",
+   "action": "move_event",
+   "args": {
+    "calendar": "primary",
+    "event_id": "ev1",
+    "start": "2026-12-30T14:00:00+01:00",
+    "end": "2026-12-30T15:00:00+01:00"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/ev1",
+      "query": {},
+      "json": {
+       "start": {
+        "dateTime": "2026-12-30T14:00:00+01:00"
+       },
+       "end": {
+        "dateTime": "2026-12-30T15:00:00+01:00"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "id": "ev1",
+       "status": "confirmed",
+       "summary": "Review",
+       "start": {
+        "dateTime": "2026-12-30T10:00:00+01:00"
+       },
+       "end": {
+        "dateTime": "2026-12-30T11:00:00+01:00"
+       },
+       "htmlLink": "https://www.google.com/calendar/event?eid=ZXYx",
+       "etag": "\"1\""
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "ev1"
+   }
+  },
+  {
+   "name": "delete an event",
+   "action": "delete_event",
+   "args": {
+    "calendar": "primary",
+    "event_id": "ev1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/ev1",
+      "query": {}
+     },
+     "response": {
+      "status": 204
+     }
+    }
+   ],
+   "expect": {
+    "value": null
+   }
+  },
+  {
+   "name": "a refused call gives Google's message",
+   "action": "delete_event",
+   "args": {
+    "calendar": "primary",
+    "event_id": "gone"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "DELETE",
+      "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events/gone",
+      "query": {}
+     },
+     "response": {
+      "json": {
+       "error": {
+        "code": 410,
+        "message": "Resource has been deleted"
+       }
+      },
+      "status": 410
+     }
+    }
+   ],
+   "error": "410: Resource has been deleted"
+  },
+  {
+   "name": "find busy times",
+   "action": "free_busy",
+   "args": {
+    "time_min": "2026-12-30T08:00:00Z",
+    "time_max": "2026-12-30T18:00:00Z",
+    "calendars": [
+     {
+      "id": "ana@example.com"
+     },
+     {
+      "id": "bo@example.com"
+     }
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://www.googleapis.com/calendar/v3/freeBusy",
+      "json": {
+       "timeMin": "2026-12-30T08:00:00Z",
+       "timeMax": "2026-12-30T18:00:00Z",
+       "items": [
+        {
+         "id": "ana@example.com"
+        },
+        {
+         "id": "bo@example.com"
+        }
+       ]
+      }
+     },
+     "response": {
+      "json": {
+       "kind": "calendar#freeBusy",
+       "calendars": {
+        "ana@example.com": {
+         "busy": [
+          {
+           "start": "2026-12-30T09:00:00Z",
+           "end": "2026-12-30T10:00:00Z"
+          }
+         ]
+        },
+        "bo@example.com": {
+         "busy": []
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "ana@example.com": {
+     "busy": [
+      {
+       "start": "2026-12-30T09:00:00Z"
+      }
+     ]
+    },
+    "bo@example.com": {
+     "busy": []
+    }
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "the calendar's own updated time is the next cursor; cancelled events are not events",
+   "trigger": "new_event",
+   "inputs": {
+    "calendar": "primary"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+       },
+       "response": {
+        "json": {
+         "updated": "2026-12-24T09:00:00.000Z",
+         "items": []
+        }
+       }
+      }
+     ],
+     "ids": [],
+     "next_cursor": "2026-12-24T09:00:00.000Z"
+    },
+    {
+     "cursor": "2026-12-24T09:00:00.000Z",
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+        "query": {
+         "updatedMin": "2026-12-24T09:00:00.000Z",
+         "showDeleted": "false",
+         "maxResults": 250
+        }
+       },
+       "response": {
+        "json": {
+         "updated": "2026-12-24T10:30:00.000Z",
+         "items": [
+          {
+           "id": "ev2",
+           "status": "confirmed",
+           "updated": "2026-12-24T10:00:00.000Z"
+          },
+          {
+           "id": "ev3",
+           "status": "cancelled",
+           "updated": "2026-12-24T10:30:00.000Z"
+          },
+          {
+           "id": "ev1",
+           "status": "confirmed",
+           "updated": "2026-12-24T09:30:00.000Z"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "ev1",
+      "ev2"
+     ],
+     "next_cursor": "2026-12-24T10:30:00.000Z"
+    }
+   ]
+  }
+ ]
+}

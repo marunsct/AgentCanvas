@@ -1,0 +1,483 @@
+{
+ "connector": "linear",
+ "params": {},
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {}
+      },
+      "content_has": [
+       "viewer"
+      ]
+     },
+     "response": {
+      "json": {
+       "data": {
+        "viewer": {
+         "id": "u1",
+         "name": "Ana",
+         "email": "ana@example.com"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "u1",
+    "name": "Ana"
+   }
+  },
+  {
+   "name": "list teams",
+   "action": "list_teams",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {}
+      },
+      "content_has": [
+       "teams"
+      ]
+     },
+     "response": {
+      "json": {
+       "data": {
+        "teams": {
+         "nodes": [
+          {
+           "id": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d",
+           "key": "ENG",
+           "name": "Engineering"
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d",
+      "key": "ENG"
+     }
+    ]
+   }
+  },
+  {
+   "name": "list a team's workflow states",
+   "action": "list_states",
+   "args": {
+    "team_id": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {
+        "team": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "data": {
+        "team": {
+         "states": {
+          "nodes": [
+           {
+            "id": "s1",
+            "name": "Todo",
+            "type": "unstarted",
+            "position": 1
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "s1",
+      "name": "Todo"
+     }
+    ]
+   }
+  },
+  {
+   "name": "search issues",
+   "action": "search_issues",
+   "args": {
+    "term": "checkout",
+    "limit": 5
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {
+        "term": "checkout",
+        "first": 5
+       }
+      },
+      "content_has": [
+       "searchIssues"
+      ]
+     },
+     "response": {
+      "json": {
+       "data": {
+        "searchIssues": {
+         "nodes": [
+          {
+           "id": "i1",
+           "identifier": "ENG-1",
+           "title": "Checkout fails",
+           "url": "https://linear.app/acme/issue/ENG-1"
+          }
+         ]
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "identifier": "ENG-1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read an issue by its identifier",
+   "action": "get_issue",
+   "args": {
+    "id": "ENG-1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {
+        "id": "ENG-1"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "data": {
+        "issue": {
+         "id": "i1",
+         "identifier": "ENG-1",
+         "title": "Checkout fails",
+         "state": {
+          "id": "s1",
+          "name": "Todo"
+         }
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "identifier": "ENG-1",
+    "state": {
+     "name": "Todo"
+    }
+   }
+  },
+  {
+   "name": "create an issue sends only what was given",
+   "action": "create_issue",
+   "args": {
+    "team_id": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d",
+    "title": "Checkout fails",
+    "priority": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {
+        "input": {
+         "teamId": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d",
+         "title": "Checkout fails",
+         "priority": 2
+        }
+       }
+      },
+      "content_has": [
+       "issueCreate"
+      ]
+     },
+     "response": {
+      "json": {
+       "data": {
+        "issueCreate": {
+         "success": true,
+         "issue": {
+          "id": "i2",
+          "identifier": "ENG-2",
+          "title": "Checkout fails",
+          "url": "https://linear.app/acme/issue/ENG-2"
+         }
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "success": true,
+    "issue": {
+     "identifier": "ENG-2"
+    }
+   }
+  },
+  {
+   "name": "a GraphQL error is a failed call, though the status is 200",
+   "action": "create_issue",
+   "args": {
+    "team_id": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d",
+    "title": "x"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {
+        "input": {
+         "teamId": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d",
+         "title": "x"
+        }
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "data": null,
+       "errors": [
+        {
+         "message": "Entity not found: Team",
+         "extensions": {
+          "code": "INVALID_INPUT"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "error": "refused the call: Entity not found: Team"
+  },
+  {
+   "name": "move an issue to another state",
+   "action": "update_issue",
+   "args": {
+    "id": "ENG-2",
+    "state_id": "5e1b0c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {
+        "id": "ENG-2",
+        "input": {
+         "stateId": "5e1b0c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d"
+        }
+       }
+      },
+      "content_has": [
+       "issueUpdate"
+      ]
+     },
+     "response": {
+      "json": {
+       "data": {
+        "issueUpdate": {
+         "success": true,
+         "issue": {
+          "id": "i2",
+          "identifier": "ENG-2",
+          "state": {
+           "name": "Done"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "success": true
+   }
+  },
+  {
+   "name": "comment on an issue",
+   "action": "add_comment",
+   "args": {
+    "issue_id": "ENG-2",
+    "body": "Fixed"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.linear.app/graphql",
+      "json_subset": {
+       "variables": {
+        "input": {
+         "issueId": "ENG-2",
+         "body": "Fixed"
+        }
+       }
+      },
+      "content_has": [
+       "commentCreate"
+      ]
+     },
+     "response": {
+      "json": {
+       "data": {
+        "commentCreate": {
+         "success": true,
+         "comment": {
+          "id": "c1",
+          "url": "https://linear.app/acme/issue/ENG-2#comment-c1"
+         }
+        }
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "success": true,
+    "comment": {
+     "id": "c1"
+    }
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "the first poll reads the newest issues; later ones those created after the cursor",
+   "trigger": "new_issue",
+   "inputs": {
+    "team_id": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "POST",
+        "url": "https://api.linear.app/graphql",
+        "json_subset": {
+         "variables": {
+          "team": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d",
+          "since": "1970-01-01T00:00:00.000Z"
+         }
+        }
+       },
+       "response": {
+        "json": {
+         "data": {
+          "issues": {
+           "nodes": [
+            {
+             "id": "i2",
+             "createdAt": "2026-12-02T00:00:00.000Z"
+            },
+            {
+             "id": "i1",
+             "createdAt": "2026-12-01T00:00:00.000Z"
+            }
+           ]
+          }
+         }
+        }
+       }
+      }
+     ],
+     "ids": [
+      "i1",
+      "i2"
+     ],
+     "next_cursor": "2026-12-02T00:00:00.000Z"
+    },
+    {
+     "cursor": "2026-12-02T00:00:00.000Z",
+     "exchanges": [
+      {
+       "request": {
+        "method": "POST",
+        "url": "https://api.linear.app/graphql",
+        "json_subset": {
+         "variables": {
+          "team": "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d",
+          "since": "2026-12-02T00:00:00.000Z"
+         }
+        }
+       },
+       "response": {
+        "json": {
+         "data": {
+          "issues": {
+           "nodes": [
+            {
+             "id": "i3",
+             "createdAt": "2026-12-03T00:00:00.000Z"
+            }
+           ]
+          }
+         }
+        }
+       }
+      }
+     ],
+     "ids": [
+      "i3"
+     ],
+     "next_cursor": "2026-12-03T00:00:00.000Z"
+    }
+   ]
+  }
+ ]
+}

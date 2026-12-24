@@ -1,0 +1,172 @@
+{
+  "id": "asana",
+  "title": "Asana",
+  "description": "Create, list, read, update and complete tasks, comment on them, list workspaces and projects, and react to new tasks in a project.",
+  "category": "Project management",
+  "icon": "check-square",
+  "docs": "https://developers.asana.com/reference/rest-api-reference",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://app.asana.com",
+    "authorize_url": "https://app.asana.com/-/oauth_authorize",
+    "token_url": "https://app.asana.com/-/oauth_token",
+    "revoke_url": "https://app.asana.com/-/oauth_revoke",
+    "help": "Create an app in the Asana developer console (app.asana.com/0/my-apps), add the redirect address shown under OAuth, choose the scopes listed here (not full permissions), and copy its client id and client secret here."
+  },
+  "base_url": "https://app.asana.com/api/1.0",
+  "allowed_hosts": ["app.asana.com"],
+  "test": "who_am_i",
+  "actions": [
+    {
+      "name": "who_am_i",
+      "title": "Check the connection",
+      "description": "The Asana user the connection signs in as.",
+      "effect": "read",
+      "scopes": ["users:read"],
+      "request": {"method": "GET", "path": "/users/me", "query": {"opt_fields": "name,email"}},
+      "output": {"path": "data", "fields": ["gid", "name", "email"]}
+    },
+    {
+      "name": "list_workspaces",
+      "title": "List workspaces",
+      "description": "The workspaces (organisations) the account belongs to, with their ids.",
+      "effect": "read",
+      "scopes": ["workspaces:read"],
+      "request": {"method": "GET", "path": "/workspaces", "query": {"limit": 100}},
+      "output": {"path": "data", "fields": ["gid", "name"]}
+    },
+    {
+      "name": "list_projects",
+      "title": "List projects",
+      "description": "The projects of a workspace that are not archived.",
+      "effect": "read",
+      "scopes": ["projects:read"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"workspace": {"type": "string", "pattern": "^[0-9]{1,30}$"}},
+        "required": ["workspace"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/projects", "query": {"workspace": "{{ args.workspace }}", "archived": "false", "limit": 100}},
+      "items_path": "data",
+      "paginate": {"style": "cursor", "cursor_path": "next_page.offset", "cursor_param": "offset", "max_pages": 5},
+      "output": {"fields": ["gid", "name"]}
+    },
+    {
+      "name": "list_tasks",
+      "title": "List a project's tasks",
+      "description": "The tasks of a project; with open_only, only those not completed.",
+      "effect": "read",
+      "scopes": ["tasks:read"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "project": {"type": "string", "pattern": "^[0-9]{1,30}$"},
+          "open_only": {"type": "boolean"}
+        },
+        "required": ["project"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/tasks", "query": {"project": "{{ args.project }}", "completed_since": "{{ 'now' if args.open_only is defined and args.open_only else '' }}", "opt_fields": "name,completed,assignee.name,due_on,permalink_url,created_at", "limit": 100}},
+      "items_path": "data",
+      "paginate": {"style": "cursor", "cursor_path": "next_page.offset", "cursor_param": "offset", "max_pages": 5},
+      "output": {"fields": ["gid", "name", "completed", "assignee", "due_on", "permalink_url", "created_at"]}
+    },
+    {
+      "name": "get_task",
+      "title": "Read a task",
+      "description": "One task with its notes, assignee, due date and projects.",
+      "effect": "read",
+      "scopes": ["tasks:read"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"task": {"type": "string", "pattern": "^[0-9]{1,30}$"}},
+        "required": ["task"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/tasks/{{ args.task }}", "query": {"opt_fields": "name,notes,completed,assignee.name,due_on,permalink_url,projects.name,created_at,modified_at"}},
+      "output": {"path": "data"}
+    },
+    {
+      "name": "create_task",
+      "title": "Create a task",
+      "description": "Create a task in a project. The assignee is a user id or an e-mail address (or me); the due date is YYYY-MM-DD.",
+      "effect": "write",
+      "scopes": ["tasks:write"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "project": {"type": "string", "pattern": "^[0-9]{1,30}$"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "notes": {"type": "string", "maxLength": 65536},
+          "assignee": {"type": "string", "pattern": "^([0-9]{1,30}|me|[^@\\s]{1,64}@[^@\\s]{1,255})$"},
+          "due_on": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+        },
+        "required": ["project", "name"],
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/tasks", "body": {"data": {"projects": ["{{ args.project }}"], "name": "{{ args.name }}", "notes": "{{ args.notes }}", "assignee": "{{ args.assignee }}", "due_on": "{{ args.due_on }}"}}},
+      "output": {"path": "data", "fields": ["gid", "name", "permalink_url"]}
+    },
+    {
+      "name": "update_task",
+      "title": "Update or complete a task",
+      "description": "Change a task's name, notes, assignee or due date, or mark it completed (completed: true).",
+      "effect": "write",
+      "scopes": ["tasks:write"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "task": {"type": "string", "pattern": "^[0-9]{1,30}$"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "notes": {"type": "string", "maxLength": 65536},
+          "completed": {"type": "boolean"},
+          "assignee": {"type": "string", "pattern": "^([0-9]{1,30}|me|[^@\\s]{1,64}@[^@\\s]{1,255})$"},
+          "due_on": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+        },
+        "required": ["task"],
+        "minProperties": 2,
+        "additionalProperties": false
+      },
+      "request": {"method": "PUT", "path": "/tasks/{{ args.task }}", "body": {"data": {"name": "{{ args.name }}", "notes": "{{ args.notes }}", "completed": "{{ args.completed }}", "assignee": "{{ args.assignee }}", "due_on": "{{ args.due_on }}"}}},
+      "output": {"path": "data", "fields": ["gid", "name", "completed", "permalink_url"]}
+    },
+    {
+      "name": "add_comment",
+      "title": "Comment on a task",
+      "description": "Add a comment to a task.",
+      "effect": "write",
+      "scopes": ["stories:write"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "task": {"type": "string", "pattern": "^[0-9]{1,30}$"},
+          "text": {"type": "string", "minLength": 1, "maxLength": 65536}
+        },
+        "required": ["task", "text"],
+        "additionalProperties": false
+      },
+      "request": {"method": "POST", "path": "/tasks/{{ args.task }}/stories", "body": {"data": {"text": "{{ args.text }}"}}},
+      "output": {"path": "data", "fields": ["gid", "text", "created_at"]}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_task",
+      "title": "New task in a project",
+      "description": "A task added to a project (its id, from List projects).",
+      "scopes": ["tasks:read"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"project": {"type": "string", "pattern": "^[0-9]{1,30}$"}},
+        "required": ["project"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/tasks", "query": {"project": "{{ args.project }}", "modified_since": "{{ cursor or now }}", "opt_fields": "name,notes,completed,assignee.name,due_on,permalink_url,created_at", "limit": 100}},
+      "items_path": "data",
+      "id_path": "gid",
+      "cursor": {"field": "created_at", "param": "modified_since", "start_now": true},
+      "sample": {"gid": "1204567890123456", "name": "Prepare the quarterly report", "notes": "Numbers from finance", "completed": false, "assignee": {"gid": "120000000001", "name": "Ana"}, "due_on": "2026-12-31", "permalink_url": "https://app.asana.com/0/1200000000000/1204567890123456", "created_at": "2026-12-24T09:00:00.000Z"}
+    }
+  ]
+}

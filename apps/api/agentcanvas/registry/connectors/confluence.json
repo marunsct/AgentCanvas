@@ -1,0 +1,221 @@
+{
+  "id": "confluence",
+  "title": "Confluence",
+  "description": "Search, read, create and update pages, comment on them, react to new pages in a space, and keep a knowledge base in step with a space.",
+  "category": "Knowledge",
+  "icon": "book-open",
+  "docs": "https://developer.atlassian.com/cloud/confluence/rest/v2/intro/",
+  "auth": {
+    "type": "oauth2",
+    "issuer": "https://auth.atlassian.com",
+    "authorize_url": "https://auth.atlassian.com/authorize",
+    "token_url": "https://auth.atlassian.com/oauth/token",
+    "scopes": ["offline_access"],
+    "pkce": false,
+    "authorize_params": {"audience": "api.atlassian.com", "prompt": "consent"},
+    "help": "Create an OAuth 2.0 (3LO) integration at developer.atlassian.com/console/myapps, add the Confluence API with the scopes listed here (granular scopes, and search:confluence among the classic ones), and register the redirect address shown as its callback URL. One integration can serve Jira and Confluence: enter the same client id and secret for each."
+  },
+  "params": [
+    {
+      "name": "site",
+      "title": "Site",
+      "required": false,
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "example": "acme",
+      "description": "Only when people reach several Confluence sites: the one to use, as in <site>.atlassian.net."
+    }
+  ],
+  "base_url": "https://api.atlassian.com/ex/confluence",
+  "allowed_hosts": ["api.atlassian.com"],
+  "hooks": ["after_connect", "shape"],
+  "test": "list_spaces",
+  "actions": [
+    {
+      "name": "list_spaces",
+      "title": "List spaces",
+      "description": "The Confluence spaces the account can see.",
+      "effect": "read",
+      "scopes": ["read:space:confluence"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "keys": {"type": "string", "pattern": "^[A-Za-z0-9~_,]{1,500}$", "description": "only these space keys, comma-separated"}
+        },
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/spaces", "query": {"keys": "{{ args.keys }}", "limit": 250}},
+      "output": {"path": "results", "fields": ["id", "key", "name", "type", "status"]}
+    },
+    {
+      "name": "search",
+      "title": "Search",
+      "description": "Find pages and blog posts with CQL, Confluence's query language (for example: type = page and space = ENG and text ~ \"onboarding\").",
+      "effect": "read",
+      "scopes": ["search:confluence"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "cql": {"type": "string", "minLength": 1, "maxLength": 2000},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        },
+        "required": ["cql"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/rest/api/search", "query": {"cql": "{{ args.cql }}", "limit": "{{ args.limit }}"}},
+      "output": {"path": "results", "fields": ["content", "title", "excerpt", "url", "lastModified"]}
+    },
+    {
+      "name": "list_pages",
+      "title": "List a space's pages",
+      "description": "The pages of a space (its id, from List spaces), newest first.",
+      "effect": "read",
+      "scopes": ["read:page:confluence"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "space_id": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "title": {"type": "string", "maxLength": 255, "description": "only the page with this exact title"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 250}
+        },
+        "required": ["space_id"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/spaces/{{ args.space_id }}/pages", "query": {"title": "{{ args.title }}", "sort": "-created-date", "limit": "{{ args.limit }}"}},
+      "output": {"path": "results", "fields": ["id", "title", "status", "parentId", "createdAt", "version"]}
+    },
+    {
+      "name": "get_page",
+      "title": "Read a page",
+      "description": "A page with its body (HTML, in Confluence's storage format) and its version number, which an update needs.",
+      "effect": "read",
+      "scopes": ["read:page:confluence"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"page_id": {"type": "string", "pattern": "^[0-9]{1,20}$"}},
+        "required": ["page_id"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/pages/{{ args.page_id }}", "query": {"body-format": "storage"}},
+      "output": {"fields": ["id", "title", "spaceId", "parentId", "status", "version", "body", "_links"]}
+    },
+    {
+      "name": "create_page",
+      "title": "Create a page",
+      "description": "Create a page in a space, optionally under another page. The body is HTML (Confluence's storage format), e.g. <p>Hello</p>.",
+      "effect": "write",
+      "scopes": ["write:page:confluence"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "space_id": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 255},
+          "body": {"type": "string", "maxLength": 1000000},
+          "parent_id": {"type": "string", "pattern": "^[0-9]{1,20}$"}
+        },
+        "required": ["space_id", "title", "body"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{{ connection.cloud_id }}/wiki/api/v2/pages",
+        "body": {"spaceId": "{{ args.space_id }}", "status": "current", "title": "{{ args.title }}", "parentId": "{{ args.parent_id }}", "body": {"representation": "storage", "value": "{{ args.body }}"}}
+      },
+      "output": {"fields": ["id", "title", "spaceId", "version", "_links"]}
+    },
+    {
+      "name": "update_page",
+      "title": "Update a page",
+      "description": "Replace a page's title and body. Confluence asks for the new version number: the page's current one (Read a page) plus one.",
+      "effect": "write",
+      "scopes": ["write:page:confluence"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page_id": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 255},
+          "body": {"type": "string", "maxLength": 1000000},
+          "version": {"type": "integer", "minimum": 2, "description": "the page's current version number plus one"},
+          "message": {"type": "string", "maxLength": 500, "description": "what changed, shown in the page's history"}
+        },
+        "required": ["page_id", "title", "body", "version"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/{{ connection.cloud_id }}/wiki/api/v2/pages/{{ args.page_id }}",
+        "body": {"id": "{{ args.page_id }}", "status": "current", "title": "{{ args.title }}", "body": {"representation": "storage", "value": "{{ args.body }}"}, "version": {"number": "{{ args.version }}", "message": "{{ args.message }}"}}
+      },
+      "output": {"fields": ["id", "title", "version", "_links"]}
+    },
+    {
+      "name": "add_comment",
+      "title": "Comment on a page",
+      "description": "Add a comment at the foot of a page. The comment is HTML (storage format), e.g. <p>Looks good</p>.",
+      "effect": "write",
+      "scopes": ["write:comment:confluence"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page_id": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "body": {"type": "string", "minLength": 1, "maxLength": 100000}
+        },
+        "required": ["page_id", "body"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/{{ connection.cloud_id }}/wiki/api/v2/footer-comments",
+        "body": {"pageId": "{{ args.page_id }}", "body": {"representation": "storage", "value": "{{ args.body }}"}}
+      },
+      "output": {"fields": ["id", "pageId", "version", "_links"]}
+    }
+  ],
+  "triggers": [
+    {
+      "name": "new_page",
+      "title": "New page in a space",
+      "description": "A page created in a space (its id, from List spaces).",
+      "scopes": ["read:page:confluence"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"space_id": {"type": "string", "pattern": "^[0-9]{1,20}$"}},
+        "required": ["space_id"],
+        "additionalProperties": false
+      },
+      "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/spaces/{{ args.space_id }}/pages", "query": {"sort": "-created-date", "limit": 100}},
+      "items_path": "results",
+      "id_path": "id",
+      "cursor": {"field": "createdAt", "param": "since"},
+      "sample": {"id": "65601", "status": "current", "title": "Onboarding checklist", "spaceId": "98306", "parentId": "65537", "authorId": "557058:aaaa", "createdAt": "2026-12-24T09:00:00.000Z", "version": {"number": 1, "createdAt": "2026-12-24T09:00:00.000Z"}, "_links": {"webui": "/spaces/ENG/pages/65601/Onboarding+checklist"}}
+    }
+  ],
+  "knowledge": {
+    "config_schema": {
+      "type": "object",
+      "properties": {"space_id": {"type": "string", "pattern": "^[0-9]{1,20}$", "description": "the space to follow"}},
+      "required": ["space_id"],
+      "additionalProperties": false
+    },
+    "browse": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/spaces", "query": {"limit": 250, "status": "current"}},
+    "browse_items_path": "results",
+    "browse_id_path": "id",
+    "browse_title_path": "name",
+    "browse_path_pattern": "^[0-9]{1,20}$",
+    "changes": {
+      "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/spaces/{{ args.space_id }}/pages", "query": {"status": "current", "limit": 250, "cursor": "{{ cursor }}"}},
+      "items_path": "results",
+      "id_path": "id",
+      "rev_path": "version.number",
+      "title_path": "title",
+      "next_cursor_path": "next",
+      "mime_path": "mime",
+      "url_path": "url"
+    },
+    "fetch": {
+      "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/api/v2/pages/{{ item.id }}", "query": {"body-format": "storage"}},
+      "kind": "html",
+      "content_path": "body.storage.value"
+    },
+    "scopes": ["read:space:confluence", "read:page:confluence"]
+  }
+}

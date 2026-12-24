@@ -1,0 +1,472 @@
+{
+ "connector": "confluence",
+ "params": {},
+ "connect": [
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://api.atlassian.com/oauth/token/accessible-resources"
+   },
+   "response": {
+    "json": [
+     {
+      "id": "11223344-a1b2-c3d4-e5f6-77889900aabb",
+      "url": "https://acme.atlassian.net",
+      "name": "acme",
+      "scopes": [
+       "read:jira-work"
+      ]
+     },
+     {
+      "id": "55667788-aaaa-bbbb-cccc-ddddeeeeffff",
+      "url": "https://acme.atlassian.net",
+      "name": "acme",
+      "scopes": [
+       "read:page:confluence",
+       "search:confluence"
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "actions": [
+  {
+   "name": "list spaces",
+   "action": "list_spaces",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/spaces",
+      "query": {
+       "limit": 250
+      }
+     },
+     "response": {
+      "json": {
+       "results": [
+        {
+         "id": "98306",
+         "key": "ENG",
+         "name": "Engineering",
+         "type": "global",
+         "status": "current",
+         "homepageId": "1"
+        }
+       ],
+       "_links": {}
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "98306",
+      "key": "ENG",
+      "name": "Engineering",
+      "type": "global",
+      "status": "current"
+     }
+    ]
+   }
+  },
+  {
+   "name": "search with CQL",
+   "action": "search",
+   "args": {
+    "cql": "type = page and text ~ \"onboarding\"",
+    "limit": 10
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/rest/api/search",
+      "query": {
+       "cql": "type = page and text ~ \"onboarding\"",
+       "limit": 10
+      }
+     },
+     "response": {
+      "json": {
+       "results": [
+        {
+         "content": {
+          "id": "65601",
+          "type": "page"
+         },
+         "title": "Onboarding checklist",
+         "excerpt": "First day...",
+         "url": "/spaces/ENG/pages/65601",
+         "lastModified": "2026-12-20T10:00:00.000Z",
+         "score": 1.2
+        }
+       ],
+       "size": 1
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "title": "Onboarding checklist",
+      "url": "/spaces/ENG/pages/65601"
+     }
+    ]
+   }
+  },
+  {
+   "name": "list a space's pages",
+   "action": "list_pages",
+   "args": {
+    "space_id": "98306",
+    "limit": 5
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/spaces/98306/pages",
+      "query": {
+       "sort": "-created-date",
+       "limit": 5
+      }
+     },
+     "response": {
+      "json": {
+       "results": [
+        {
+         "id": "65601",
+         "title": "Onboarding checklist",
+         "status": "current",
+         "parentId": "1",
+         "createdAt": "2026-12-20T10:00:00.000Z",
+         "version": {
+          "number": 2
+         },
+         "authorId": "x"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "65601",
+      "title": "Onboarding checklist",
+      "version": {
+       "number": 2
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "read a page with its body",
+   "action": "get_page",
+   "args": {
+    "page_id": "65601"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/pages/65601",
+      "query": {
+       "body-format": "storage"
+      }
+     },
+     "response": {
+      "json": {
+       "id": "65601",
+       "title": "Onboarding checklist",
+       "spaceId": "98306",
+       "status": "current",
+       "version": {
+        "number": 2
+       },
+       "body": {
+        "storage": {
+         "representation": "storage",
+         "value": "<p>First day</p>"
+        }
+       },
+       "_links": {
+        "webui": "/spaces/ENG/pages/65601"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "65601",
+    "version": {
+     "number": 2
+    },
+    "body": {
+     "storage": {
+      "value": "<p>First day</p>"
+     }
+    }
+   }
+  },
+  {
+   "name": "create a page",
+   "action": "create_page",
+   "args": {
+    "space_id": "98306",
+    "title": "Release notes",
+    "body": "<p>Version 2</p>"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/pages",
+      "json": {
+       "spaceId": "98306",
+       "status": "current",
+       "title": "Release notes",
+       "body": {
+        "representation": "storage",
+        "value": "<p>Version 2</p>"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "id": "65700",
+       "title": "Release notes",
+       "spaceId": "98306",
+       "version": {
+        "number": 1
+       },
+       "_links": {
+        "webui": "/spaces/ENG/pages/65700"
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "65700",
+    "version": {
+     "number": 1
+    }
+   }
+  },
+  {
+   "name": "update a page with its next version number",
+   "action": "update_page",
+   "args": {
+    "page_id": "65601",
+    "title": "Onboarding",
+    "body": "<p>Day one</p>",
+    "version": 3,
+    "message": "shorter"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/pages/65601",
+      "json": {
+       "id": "65601",
+       "status": "current",
+       "title": "Onboarding",
+       "body": {
+        "representation": "storage",
+        "value": "<p>Day one</p>"
+       },
+       "version": {
+        "number": 3,
+        "message": "shorter"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "id": "65601",
+       "title": "Onboarding",
+       "version": {
+        "number": 3
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "version": {
+     "number": 3
+    }
+   }
+  },
+  {
+   "name": "an out-of-date version number is refused with Confluence's words",
+   "action": "update_page",
+   "args": {
+    "page_id": "65601",
+    "title": "Onboarding",
+    "body": "<p>x</p>",
+    "version": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/pages/65601",
+      "json": {
+       "id": "65601",
+       "status": "current",
+       "title": "Onboarding",
+       "body": {
+        "representation": "storage",
+        "value": "<p>x</p>"
+       },
+       "version": {
+        "number": 2
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "errors": [
+        {
+         "status": 409,
+         "code": "CONFLICT",
+         "title": "Version must be incremented on update. Current version is: 2"
+        }
+       ]
+      },
+      "status": 409
+     }
+    }
+   ],
+   "error": "409: CONFLICT"
+  },
+  {
+   "name": "comment on a page",
+   "action": "add_comment",
+   "args": {
+    "page_id": "65601",
+    "body": "<p>Looks good</p>"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/footer-comments",
+      "json": {
+       "pageId": "65601",
+       "body": {
+        "representation": "storage",
+        "value": "<p>Looks good</p>"
+       }
+      }
+     },
+     "response": {
+      "json": {
+       "id": "70001",
+       "pageId": "65601",
+       "version": {
+        "number": 1
+       }
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "70001"
+   }
+  }
+ ],
+ "triggers": [
+  {
+   "name": "new pages in a space, newest first, are events oldest first",
+   "trigger": "new_page",
+   "inputs": {
+    "space_id": "98306"
+   },
+   "polls": [
+    {
+     "cursor": null,
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/spaces/98306/pages",
+        "query": {
+         "sort": "-created-date",
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "results": [
+          {
+           "id": "2",
+           "createdAt": "2026-12-02T00:00:00.000Z"
+          },
+          {
+           "id": "1",
+           "createdAt": "2026-12-01T00:00:00.000Z"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "1",
+      "2"
+     ],
+     "next_cursor": "2026-12-02T00:00:00.000Z"
+    },
+    {
+     "cursor": "2026-12-02T00:00:00.000Z",
+     "exchanges": [
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://api.atlassian.com/ex/confluence/55667788-aaaa-bbbb-cccc-ddddeeeeffff/wiki/api/v2/spaces/98306/pages",
+        "query": {
+         "sort": "-created-date",
+         "limit": 100
+        }
+       },
+       "response": {
+        "json": {
+         "results": [
+          {
+           "id": "4",
+           "createdAt": "2026-12-04T00:00:00.000Z"
+          },
+          {
+           "id": "3",
+           "createdAt": "2026-12-03T00:00:00.000Z"
+          },
+          {
+           "id": "2",
+           "createdAt": "2026-12-02T00:00:00.000Z"
+          }
+         ]
+        }
+       }
+      }
+     ],
+     "ids": [
+      "3",
+      "4"
+     ],
+     "next_cursor": "2026-12-04T00:00:00.000Z"
+    }
+   ]
+  }
+ ]
+}
