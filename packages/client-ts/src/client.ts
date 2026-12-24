@@ -1672,7 +1672,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Your own data as JSON (GDPR Art. 15 and 20): your account and memberships, and in this organisation your API
    * tokens (never the secret), app-connector sign-ins, Copilot chats, the conversations you started with each run's
-   * input, answer and steps, your decisions, long-term memories, files and audit entries. Audited.
+   * input, answer and steps, your decisions, long-term memories, files, bulk runs with each row's input and audit
+   * entries. Audited.
    */
   exportMe(options: CallOptions = {}): Promise<unknown> {
     return this.request("GET", "/v1/me/export", { ...options });
@@ -1683,8 +1684,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A member's data in this organisation as JSON (GDPR Art. 15 and 20): their account, membership, API tokens
    * (never the secret), app-connector sign-ins, Copilot chats, the conversations they started with each run's input,
-   * answer and steps, their decisions, long-term memories, files and audit entries. Admins; audited. Also for
-   * someone already removed who belongs nowhere else.
+   * answer and steps, their decisions, long-term memories, files, bulk runs with each row's input and audit entries.
+   * Admins; audited. Also for someone already removed who belongs nowhere else.
    */
   exportMember(userId: string, options: CallOptions = {}): Promise<unknown> {
     return this.request("GET", "/v1/org/members/{user_id}/export", { ...options, path: { user_id: userId } });
@@ -2020,7 +2021,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Get Manifest (`GET /v1/projects/{project_id}/manifest`).
    *
-   * The project as files: agentcanvas.yaml (variables, secret names, deployment pins), and per workflow its
+   * The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library
+   * version it pins), and per workflow its
    * draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
    * for those who manage them. Never a secret's value, a trigger's secret, token or address.
    */

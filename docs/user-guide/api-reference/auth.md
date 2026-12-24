@@ -218,7 +218,8 @@ The signed-in user, the organisation this request acts in and their role there.
 
 Your own data as JSON (GDPR Art. 15 and 20): your account and memberships, and in this organisation your API
 tokens (never the secret), app-connector sign-ins, Copilot chats, the conversations you started with each run's
-input, answer and steps, your decisions, long-term memories, files and audit entries. Audited.
+input, answer and steps, your decisions, long-term memories, files, bulk runs with each row's input and audit
+entries. Audited.
 
 - **Sign-in:** any signed-in person or token, for themselves
 - **Clients:** Python `export_me`, TypeScript `exportMe`

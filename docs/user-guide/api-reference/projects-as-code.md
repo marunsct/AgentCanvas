@@ -40,7 +40,8 @@ deleted again and the error says what.
 
 ## `GET /v1/projects/{project_id}/manifest` { #get_manifest }
 
-The project as files: agentcanvas.yaml (variables, secret names, deployment pins), and per workflow its
+The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library
+version it pins), and per workflow its
 draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
 for those who manage them. Never a secret's value, a trigger's secret, token or address.
 

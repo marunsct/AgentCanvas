@@ -125,7 +125,9 @@ Tools, scripts and custom blocks your organisation shares between projects live 
 files are copied into the project's `org/` folder as one change in the workspace's history, and its blocks appear in
 the palette under **Organisation library**. The panel says when a newer version is out (**Pin v3**), when the pinned
 one was removed from the library (the project keeps its copy), and which Python packages the library's code needs
-that the project's `requirements.txt` does not list yet. **Unpin** removes the `org/` folder.
+that the project's `requirements.txt` does not list yet. **Unpin** removes the `org/` folder. The project's
+[manifest](projects-as-code.md) names the pinned version (`library: v2` in `agentcanvas.yaml`), so `agentcanvas pull`
+and `push` carry it.
 
 The files in `org/` are read-only: they change only when another version is pinned. A workflow uses them like the
 project's own code, with `org.` in front:

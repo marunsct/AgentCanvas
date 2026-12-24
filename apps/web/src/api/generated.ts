@@ -4350,7 +4350,7 @@ export type Action6 = "create" | "update" | "delete" | "none";
 export type Path8 = string;
 export type Diff = ManifestDiffOut[];
 /**
- * variable, secret, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
+ * variable, secret, prompt, library, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
  */
 export type Kind23 = string;
 /**
