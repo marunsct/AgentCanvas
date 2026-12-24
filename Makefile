@@ -2,7 +2,7 @@
 .PHONY: help setup crewai framework mastra infra dev-api dev-fake dev-web docker-up docker-matura docker-matura-down \
   docker-matura-logs docker-matura-backup docker-matura-restore docker-down docker-logs docker-doctor backup restore \
   docker-dumps test test-api test-web e2e copilot-evals framework-versions framework-bump screenshots demo lint fmt \
-  schema migrate check ci ci-full hooks docs
+  schema clients migrate check ci ci-full hooks docs
 
 help:       ## show targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -99,7 +99,7 @@ test-api:
 	cd apps/api && uv run pytest -q
 
 test-web:
-	cd apps/web && pnpm test
+	cd apps/web && pnpm test && pnpm exec vitest run --root ../../packages/client-ts
 
 e2e:        ## Playwright end-to-end (starts servers itself)
 	cd apps/web && pnpm e2e
@@ -128,22 +128,28 @@ demo:       ## record the README's demo, docs/assets/demo.gif and demo.mp4 (fake
 	  DEMO=1 E2E_PROD=1 npx playwright test e2e/demo.spec.ts --trace off --output "$$d/out" \
 	  && ../../scripts/demo-gif.sh "$$d/out/demo-demo/video.webm"; rc=$$?; rm -rf "$$d"; exit $$rc
 
-lint:       ## ruff, pyright, import contracts, tsc, oxlint
+lint:       ## ruff, pyright, import contracts, tsc, oxlint (the API clients in packages/client-* too)
 	cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run lint-imports
-	cd apps/web && pnpm typecheck && pnpm lint
+	cd apps/api && uv run ruff check ../../packages/client-python --config pyproject.toml && uv run pyright -p ../../packages/client-python
+	cd apps/web && pnpm typecheck && pnpm lint && pnpm exec tsc -p ../../packages/client-ts
 
 fmt:        ## format Python
 	cd apps/api && uv run ruff format . && uv run ruff check --fix .
 
-schema:     ## export IR JSON Schema + node manifests to packages/ir-schema
+schema:     ## export IR JSON Schema + node manifests to packages/ir-schema, then the API clients from its openapi.json
 	cd apps/api && uv run python scripts/export_ir_schema.py
+	$(MAKE) clients
+
+clients:    ## the Python and TypeScript API clients (packages/client-python, packages/client-ts) from packages/ir-schema/openapi.json
+	cd apps/api && uv run python scripts/gen_clients.py
 
 migrate:    ## apply database migrations (DATABASE_URL)
 	cd apps/api && uv run alembic upgrade head
 
 # what `make schema` and `pnpm gen` write from a source (tests/test_generated_copies.py compares two of them too)
 GENERATED := packages/ir-schema apps/web/src/api/generated.ts apps/web/src/ir/generated.ts \
-  apps/web/src/help/diagnostics.generated.json apps/api/agentcanvas/copilot/knowledge/user-guide
+  apps/web/src/help/diagnostics.generated.json apps/api/agentcanvas/copilot/knowledge/user-guide \
+  packages/client-python packages/client-ts
 check:      ## every CI gate except e2e and the docs build (lint, formats, types, contracts, schema/type drift, tests, build)
 	$(MAKE) lint
 	$(MAKE) schema
