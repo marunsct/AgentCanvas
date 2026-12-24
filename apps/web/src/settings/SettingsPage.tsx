@@ -30,6 +30,7 @@ import { StopRuns } from "./StopRuns";
 import { KnowledgeSettings } from "./KnowledgeSettings";
 import { ProjectMembers } from "./ProjectMembers";
 import { ProjectSettings } from "./ProjectSettings";
+import { OrgRunQueue, ProjectRunLimit } from "./RunQueue";
 import { ProjectSpending } from "./ProjectSpending";
 import { SandboxSettings } from "./SandboxSettings";
 import { SecretsSettings } from "./SecretsSettings";
@@ -52,7 +53,7 @@ interface Section {
 }
 
 export const SECTIONS: Section[] = [
-  { id: "general", group: "Project", label: "General", render: () => <ProjectSettings /> },
+  { id: "general", group: "Project", label: "General", render: () => <><ProjectSettings /><ProjectRunLimit /></> },
   { id: "models", group: "Project", label: "Models", render: () => <><ModelSettings /><ModelDefaults /></> },
   { id: "copilot", group: "Project", label: "Copilot", render: () => <CopilotSettings /> },
   { id: "secrets", group: "Project", label: "Secrets", render: () => <SecretsSettings /> },
@@ -63,7 +64,7 @@ export const SECTIONS: Section[] = [
   { id: "observability", group: "Project", label: "Observability", render: () => <TraceExportSettings /> },
   { id: "project-members", group: "Project", label: "Members", render: () => <ProjectMembers /> },
   { id: "project-spending", group: "Project", label: "Spending", read: "admin", render: () => <ProjectSpending /> },
-  { id: "organisation", group: "Organisation", label: "General", render: () => <><OrgSettings /><OrgLimits /><StopRuns /><OrgData /></> },
+  { id: "organisation", group: "Organisation", label: "General", render: () => <><OrgSettings /><OrgLimits /><OrgRunQueue /><StopRuns /><OrgData /></> },
   { id: "security", group: "Organisation", label: "Security", render: () => <OrgSecurity /> },
   { id: "safety", group: "Organisation", label: "Safety", render: () => <OrgSafety /> },
   { id: "members", group: "Organisation", label: "Members", render: () => <MembersPage /> },

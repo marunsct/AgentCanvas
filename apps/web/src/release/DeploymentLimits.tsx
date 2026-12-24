@@ -1,10 +1,11 @@
 /** Limits for each end user of a deployment (AIQ-09): calls a minute, runs a day and USD a day, for each person who
  * calls its API (by the `user_id` they pass or their OAuth sign-in) and each visitor of its share link. The
- * deployment's own rate limit still holds for everyone together. Builders only. */
+ * deployment's own rate limit still holds for everyone together. Builders only. Also its runs at once, for everyone
+ * together (OPS-4): more wait in the run queue. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
-import type { DeploymentOut, EndUserLimits } from "../api/generated";
+import type { DeploymentOut, EndUserLimits, RunLimit } from "../api/generated";
 
 type Field = keyof EndUserLimits;
 const FIELDS: { key: Field; label: string; step: string }[] = [
@@ -23,7 +24,11 @@ export function DeploymentLimits({ deployment }: { deployment: DeploymentOut }) 
   const qc = useQueryClient();
   const queryKey = ["deployment-limits", deployment.id];
   const limits = useQuery({ queryKey, queryFn: () => apiFetch<EndUserLimits>(`/deployments/${deployment.id}/limits`) });
+  const runKey = ["deployment-run-limit", deployment.id];
+  const runLimit = useQuery({ queryKey: runKey, queryFn: () => apiFetch<RunLimit>(`/deployments/${deployment.id}/run-limit`) });
   const [form, setForm] = useState<Record<Field, string>>({ requests_per_minute: "", runs_per_day: "", usd_per_day: "" });
+  const [atOnce, setAtOnce] = useState("");
+  useEffect(() => { if (runLimit.data) setAtOnce(runLimit.data.max_concurrent_runs?.toString() ?? ""); }, [runLimit.data]);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     if (!limits.data) return;
@@ -34,14 +39,21 @@ export function DeploymentLimits({ deployment }: { deployment: DeploymentOut }) 
     });
   }, [limits.data]);
   const save = useMutation({
-    mutationFn: () => apiFetch<EndUserLimits>(`/deployments/${deployment.id}/limits`, {
-      method: "PUT",
-      json: Object.fromEntries(FIELDS.map((f) => [f.key, limitOf(form[f.key])])),
-    }),
-    onSuccess: (out) => { qc.setQueryData(queryKey, out); setNote("Saved."); },
+    mutationFn: async () => {
+      const out = await apiFetch<EndUserLimits>(`/deployments/${deployment.id}/limits`, {
+        method: "PUT",
+        json: Object.fromEntries(FIELDS.map((f) => [f.key, limitOf(form[f.key])])),
+      });
+      const n = limitOf(atOnce);
+      const run = await apiFetch<RunLimit>(`/deployments/${deployment.id}/run-limit`, {
+        method: "PUT", json: { max_concurrent_runs: n === null ? null : Math.floor(n) },
+      });
+      return { out, run };
+    },
+    onSuccess: ({ out, run }) => { qc.setQueryData(queryKey, out); qc.setQueryData(runKey, run); setNote("Saved."); },
   });
-  const set = Object.values(limits.data ?? {}).some((v) => v != null);
-  const error = (limits.error ?? save.error) as Error | null;
+  const set = Object.values(limits.data ?? {}).some((v) => v != null) || runLimit.data?.max_concurrent_runs != null;
+  const error = (limits.error ?? runLimit.error ?? save.error) as Error | null;
   return (
     <details className="connect small" data-testid={`limits-${deployment.environment}`}>
       <summary>Limits for each end user{set ? ": on" : ""}</summary>
@@ -60,6 +72,10 @@ export function DeploymentLimits({ deployment }: { deployment: DeploymentOut }) 
                 onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />
             </label>
           ))}
+          <label title="The most of its runs that go at once, for everyone together; more wait in the run queue">Runs at once
+            <input type="number" min="0" step="1" value={atOnce} aria-label="Runs at once" placeholder="no limit"
+              onChange={(e) => setAtOnce(e.target.value)} />
+          </label>
           <button type="submit" disabled={save.isPending}>Save limits</button>
         </form>
       )}
