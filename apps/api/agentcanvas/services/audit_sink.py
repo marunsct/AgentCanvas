@@ -67,6 +67,9 @@ SECURITY_ACTIONS = frozenset({
     "put_project_member", "delete_project_member",  # who works in a project, with what role
     "put_org_settings", "create_policy", "replace_policy", "delete_policy",  # organisation settings and policies
     "put_run_policy",  # the approved models and connectors every run start checks
+    # the organisation's guards on every run, and where their outside checking services are (with their keys)
+    "create_org_guard", "replace_org_guard", "delete_org_guard",
+    "create_guard_connection", "update_guard_connection", "delete_guard_connection",
     "put_notifications",  # where approval notifications (and what they say) go
     "delete_project", "delete_workflow", "erase",  # deletions that cannot be undone (memory erasure)
     "connect", "disconnect", "push", "push_to_github",  # workflow code sent to a git remote
