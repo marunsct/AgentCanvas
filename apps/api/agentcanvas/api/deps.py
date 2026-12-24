@@ -551,6 +551,8 @@ ROLE_EXCEPTIONS = {
     ("POST", "/connectors/{connector_id}/test"): "user",
     ("GET", "/connectors/{connector_id}/browse"): "builder",  # a knowledge source's folder (admins: the endpoint)
     ("PUT", "/org/connectors/{connector_id}"): "admin",  # which connectors the organisation uses, and its OAuth apps
+    ("POST", "/org/connectors/from-openapi"): "admin",  # the organisation's own connector, from an OpenAPI document
+    ("DELETE", "/org/connectors/{connector_id}"): "admin",  # and removing it
     ("POST", "/workflows/{wf_id}/copilot/messages"): "viewer",  # Ask mode for everyone; Build checks for builder
     ("POST", "/workflows/{wf_id}/copilot/stop"): "viewer",  # stop your own answer, in either mode
     ("POST", "/projects/{project_id}/runs/ask"): "viewer",  # a question about runs everyone may read; changes nothing
