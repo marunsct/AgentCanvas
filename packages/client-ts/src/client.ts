@@ -1489,9 +1489,19 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Diff Version File (`GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path}`).
+   *
+   * One workspace file as `a` runs it and as `b` does (see the diff's `code`).
+   */
+  diffVersionFile(wfId: string, a: string, b: string, path: string, options: CallOptions = {}): Promise<S.CodeFileDiff> {
+    return this.request("GET", "/v1/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path}", { ...options, path: { wf_id: wfId, a: a, b: b, path: path } });
+  }
+
+  /**
    * Diff Versions (`GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}`).
    *
-   * What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field.
+   * What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field, and
+   * the workspace files that differ between them.
    */
   diffVersions(wfId: string, a: string, b: string, options: CallOptions = {}): Promise<S.DiffOut> {
     return this.request("GET", "/v1/workflows/{wf_id}/versions/{a}/diff/{b}", { ...options, path: { wf_id: wfId, a: a, b: b } });
@@ -3842,7 +3852,8 @@ export class AgentCanvasClient extends BaseClient {
    * Project Live (`GET /v1/projects/{project_id}/live`).
    *
    * Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
-   * triggers (next and last run of a schedule, a webhook's address) and last run. Reads no workflow definitions.
+   * triggers (next and last run of a schedule, a webhook's address) and last run.
+   * Reads a definition only of a published version saved before versions kept their workspace files.
    */
   projectLive(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.WorkflowLiveOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/live", { ...options, path: { project_id: projectId } });

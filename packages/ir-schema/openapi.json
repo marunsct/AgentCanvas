@@ -4444,6 +4444,125 @@
         "title": "ClientsOut",
         "type": "object"
       },
+      "CodeChanges": {
+        "properties": {
+          "added": {
+            "default": 0,
+            "title": "Added",
+            "type": "integer"
+          },
+          "changed": {
+            "default": 0,
+            "title": "Changed",
+            "type": "integer"
+          },
+          "files": {
+            "description": "the first 200, by path",
+            "items": {
+              "$ref": "#/components/schemas/CodeFileChange"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "missing": {
+            "description": "of the two versions, those whose files are not in the workspace's history any more: nothing could be compared",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "removed": {
+            "default": 0,
+            "title": "Removed",
+            "type": "integer"
+          },
+          "unpinned": {
+            "description": "of the two versions, those saved before a version kept its workspace files: their runs load the workspace as it is now, and that is what was compared",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpinned",
+            "type": "array"
+          }
+        },
+        "title": "CodeChanges",
+        "type": "object"
+      },
+      "CodeFileChange": {
+        "properties": {
+          "change": {
+            "enum": [
+              "added",
+              "changed",
+              "removed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "change"
+        ],
+        "title": "CodeFileChange",
+        "type": "object"
+      },
+      "CodeFileDiff": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "none: not a file of the second version",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "none: not a file of the first version",
+            "title": "Before"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the text is left out (too large, not text)",
+            "title": "Note"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "before",
+          "after"
+        ],
+        "title": "CodeFileDiff",
+        "type": "object"
+      },
       "CodeHelpIn": {
         "properties": {
           "action": {
@@ -6895,6 +7014,12 @@
             "title": "Oauth",
             "type": "boolean"
           },
+          "runs_live_code": {
+            "default": false,
+            "description": "its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them",
+            "title": "Runs Live Code",
+            "type": "boolean"
+          },
           "semver": {
             "title": "Semver",
             "type": "string"
@@ -7036,6 +7161,12 @@
               }
             ],
             "title": "Request Id"
+          },
+          "runs_live_code": {
+            "default": false,
+            "description": "the version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now",
+            "title": "Runs Live Code",
+            "type": "boolean"
           },
           "semver": {
             "title": "Semver",
@@ -7261,6 +7392,17 @@
             "title": "Changed",
             "type": "array"
           },
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CodeChanges"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the workspace files that differ between the live version and this one; none: nothing is live, or neither uses workspace code"
+          },
           "copilot": {
             "description": "Copilot proposals accepted for this version",
             "items": {
@@ -7312,6 +7454,17 @@
           },
           "channels": {
             "$ref": "#/components/schemas/ElementDiff"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CodeChanges"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the workspace files that differ between what the two run; none: neither uses workspace code"
           },
           "edges": {
             "$ref": "#/components/schemas/ElementDiff"
@@ -15978,6 +16131,12 @@
             },
             "title": "Policy Drift",
             "type": "array"
+          },
+          "runs_live_code": {
+            "default": false,
+            "description": "its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them",
+            "title": "Runs Live Code",
+            "type": "boolean"
           },
           "semver": {
             "title": "Semver",
@@ -37609,6 +37768,12 @@
       },
       "VersionDetail": {
         "properties": {
+          "code_pinned": {
+            "default": false,
+            "description": "its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again",
+            "title": "Code Pinned",
+            "type": "boolean"
+          },
           "copilot_changes": {
             "description": "the Copilot proposals accepted since the version before, and by whom",
             "items": {
@@ -37763,6 +37928,12 @@
       },
       "VersionOut": {
         "properties": {
+          "code_pinned": {
+            "default": false,
+            "description": "its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again",
+            "title": "Code Pinned",
+            "type": "boolean"
+          },
           "copilot_changes": {
             "description": "the Copilot proposals accepted since the version before, and by whom",
             "items": {
@@ -70561,7 +70732,7 @@
     },
     "/v1/projects/{project_id}/live": {
       "get": {
-        "description": "Every workflow of the project, newest change first, with its deployments (version, addresses, share link),\ntriggers (next and last run of a schedule, a webhook's address) and last run. Reads no workflow definitions.",
+        "description": "Every workflow of the project, newest change first, with its deployments (version, addresses, share link),\ntriggers (next and last run of a schedule, a webhook's address) and last run.\nReads a definition only of a published version saved before versions kept their workspace files.",
         "operationId": "project_live_v1_projects__project_id__live_get",
         "parameters": [
           {
@@ -89861,7 +90032,7 @@
     },
     "/v1/workflows/{wf_id}/versions/{a}/diff/{b}": {
       "get": {
-        "description": "What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field.",
+        "description": "What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field, and\nthe workspace files that differ between them.",
         "operationId": "diff_versions_v1_workflows__wf_id__versions__a__diff__b__get",
         "parameters": [
           {
@@ -89948,6 +90119,109 @@
           }
         ],
         "summary": "Diff Versions",
+        "tags": [
+          "versions"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path}": {
+      "get": {
+        "description": "One workspace file as `a` runs it and as `b` does (see the diff's `code`).",
+        "operationId": "diff_version_file_v1_workflows__wf_id__versions__a__diff__b__files__path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "title": "A",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "b",
+            "required": true,
+            "schema": {
+              "title": "B",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeFileDiff"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Diff Version File",
         "tags": [
           "versions"
         ]
