@@ -21,6 +21,7 @@ import { FineTune } from "./FineTune";
 import { fromRows, OverrideEditor } from "./OverrideEditor";
 import { PageHeader } from "../ui/PageHeader";
 import { NEW_RED_TEAM, RedTeamFields, redTeamBody, type RedTeamDraft } from "./RedTeam";
+import { CALIBRATED_KINDS, CalibrateForm, CalibrationBadge } from "./Calibration";
 
 type Tab = "datasets" | "evaluators" | "experiments" | "gates" | "production" | "queues" | "finetune";
 const TABS: Tab[] = ["datasets", "evaluators", "experiments", "gates", "production", "queues", "finetune"];
@@ -217,6 +218,7 @@ function Evaluators({ wfId }: { wfId: string }) {
     onSuccess: () => { toast("Deleted the evaluator"); void qc.invalidateQueries({ queryKey: key }); },
   });
   const [trying, setTrying] = useState<string | null>(null);
+  const [calibrating, setCalibrating] = useState<string | null>(null);
   const builder = can("builder");
   return (
     <section className="pad">
@@ -228,13 +230,17 @@ function Evaluators({ wfId }: { wfId: string }) {
       <QueryStatus q={list} what="evaluators" empty={<p className="muted">No evaluators yet.</p>} />
       {list.data && list.data.length > 0 && (
         <table className="table" data-testid="evaluators">
-          <thead><tr><th>Name</th><th>Kind</th><th>Settings</th><th>Passes at</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th>Kind</th><th>Settings</th><th>Passes at</th><th>Agreement with people</th><th /></tr></thead>
           <tbody>
             {list.data.map((e) => (
               <tr key={e.id}>
                 <td>{e.name}</td><td>{label(e.kind)}</td><td><code>{short(e.config ?? {})}</code></td><td>{e.effective_threshold}</td>
+                <td>{e.kind !== "pairwise" && <CalibrationBadge c={e.calibration} />}</td>
                 <td className="row gap">
                   <button type="button" className="link small" onClick={() => setTrying(trying === e.id ? null : e.id)}>Try</button>
+                  {builder && e.kind !== "pairwise" && (
+                    <button type="button" className="link small" onClick={() => setCalibrating(calibrating === e.id ? null : e.id)}>Calibrate</button>
+                  )}
                   {builder && <button type="button" className="link small" onClick={() => setForm(e)}>Edit</button>}
                   {builder && <button type="button" className="link small" onClick={async () => {
                     if (await confirmDialog({ title: `Delete the evaluator ${e.name}?`, body: "Experiments that used it keep their scores.", confirm: "Delete", danger: true })) remove.mutate(e.id);
@@ -246,6 +252,9 @@ function Evaluators({ wfId }: { wfId: string }) {
         </table>
       )}
       {trying && <TryEvaluator key={trying} evaluatorId={trying} />}
+      {calibrating && list.data?.some((e) => e.id === calibrating) && (
+        <CalibrateForm key={calibrating} wfId={wfId} evaluator={list.data.find((e) => e.id === calibrating)!} />
+      )}
     </section>
   );
 }
@@ -611,6 +620,7 @@ export function Gates({ wfId }: { wfId: string }) {
   const [dataset, setDataset] = useState("");
   const [mins, setMins] = useState<Record<string, string>>({});
   const [regression, setRegression] = useState("");
+  const [kappa, setKappa] = useState("");
   const save = useMutation({
     mutationFn: () => apiFetch<GateOut>(`/workflows/${wfId}/gates/${environment}`, {
       method: "PUT",
@@ -618,12 +628,15 @@ export function Gates({ wfId }: { wfId: string }) {
         dataset_id: dataset || datasets.data?.[0]?.id,
         min_scores: Object.fromEntries(Object.entries(mins).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])),
         max_regression: regression.trim() ? Number(regression) / 100 : null,
+        judge_min_kappa: kappa.trim() ? Number(kappa) : null,
       },
     }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   });
   const remove = useMutation({ mutationFn: (env: string) => apiFetch(`/workflows/${wfId}/gates/${env}`, { method: "DELETE" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
   const name = (id: string) => datasets.data?.find((d) => d.id === id)?.name ?? id;
+  // the AI judges a gate measures with (its saved copy's names; a gate saved before S13: every judge of the workflow)
+  const judges = (g: GateOut) => (evaluators.data ?? []).filter((e) => CALIBRATED_KINDS.includes(e.kind) && (g.evaluators == null || g.evaluators.includes(e.name)));
   return (
     <section className="pad">
       <p className="small muted">
@@ -635,7 +648,7 @@ export function Gates({ wfId }: { wfId: string }) {
       <QueryStatus q={list} what="release gates" empty={<p className="muted">No release gates: publishing needs no evaluation.</p>} />
       {list.data && list.data.length > 0 && (
         <table className="table" data-testid="gates">
-          <thead><tr><th>Environment</th><th>Dataset</th><th>Minimum mean</th><th>Max drop vs live</th><th /></tr></thead>
+          <thead><tr><th>Environment</th><th>Dataset</th><th>Minimum mean</th><th>Max drop vs live</th><th>AI judges vs people</th><th /></tr></thead>
           <tbody>
             {list.data.map((g) => (
               <tr key={g.id}>
@@ -643,6 +656,11 @@ export function Gates({ wfId }: { wfId: string }) {
                 <td>{name(g.dataset_id)}{g.dataset_version != null && ` v${g.dataset_version}`}{g.evaluators && <span className="muted small"> · {g.evaluators.join(", ")}</span>}</td>
                 <td className="small">{Object.entries(g.min_scores ?? {}).map(([k, v]) => `${k} ≥ ${v}`).join(", ") || "each evaluator's threshold"}</td>
                 <td>{g.max_regression == null ? "—" : pct(g.max_regression)}</td>
+                <td className="small" data-testid="gate-judges">
+                  {g.judge_min_kappa != null && <span>needs κ ≥ {g.judge_min_kappa} </span>}
+                  {judges(g).map((e) => <span key={e.id}>{e.name} <CalibrationBadge c={e.calibration} /></span>)}
+                  {!judges(g).length && g.judge_min_kappa == null && "—"}
+                </td>
                 <td>{can("admin") && (
                   <button type="button" className="link small" onClick={async () => {
                     if (await confirmDialog({
@@ -665,6 +683,7 @@ export function Gates({ wfId }: { wfId: string }) {
               {datasets.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
             <input aria-label="max regression" placeholder="max drop in pass rate, %" value={regression} onChange={(e) => setRegression(e.target.value)} style={{ width: 190 }} />
+            <input aria-label="calibrated judges minimum kappa" title="Every AI judge the gate measures with must be calibrated against people with at least this Cohen's κ (0.6 is a common bar); empty: no such condition" placeholder="calibrated judges, minimum κ" value={kappa} onChange={(e) => setKappa(e.target.value)} style={{ width: 200 }} />
             <button type="submit" disabled={save.isPending || !datasets.data?.length}>Save gate</button>
           </div>
           <div className="row gap small">

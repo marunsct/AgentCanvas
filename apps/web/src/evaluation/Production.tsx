@@ -9,6 +9,7 @@ import { can } from "../api/session";
 import { confirmDialog } from "../ui/dialog";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { fmt, pct } from "./compare";
+import { CalibrationBadge } from "./Calibration";
 import { ScoreBadge } from "./ScoreBadge";
 
 const usd = (v: number) => (v ? `$${v.toFixed(v < 0.01 ? 4 : 2)}` : "—");
@@ -81,6 +82,11 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
   const backfill = useMutation({
     mutationFn: () => apiFetch<BackfillOut>(`/deployments/${dep.id}/scores/backfill`, { method: "POST", json: { days: 7 } }),
   });
+  // how far each evaluator's scores agree with people's (AIQ-08b): worth knowing before acting on a drift alert
+  const calibrated = (name: string) => {
+    const e = evaluators.data?.find((x) => x.name === name);
+    return e && e.kind !== "pairwise" ? <CalibrationBadge c={e.calibration} /> : null;
+  };
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const describe = (o: OnlineOut) => {
     const parts = [o.filter?.status?.join("/"), ...Object.entries(o.filter?.metadata ?? {}).map(([k, v]) => `${k}=${v}`)].filter(Boolean);
@@ -101,7 +107,7 @@ function DeploymentScores({ wfId, dep }: { wfId: string; dep: DeploymentOut }) {
           <tbody>
             {list.data.map((o) => (
               <tr key={o.id}>
-                <td>{o.evaluator}</td>
+                <td>{o.evaluator} {calibrated(o.evaluator)}</td>
                 <td>{pct(o.sampling ?? 1)}</td>
                 <td className="small">{describe(o)}</td>
                 <td className="small">{rules(o)} <span className="muted">({o.window_minutes} min, ≥ {o.min_samples} runs)</span></td>
