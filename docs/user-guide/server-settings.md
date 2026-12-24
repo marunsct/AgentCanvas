@@ -73,6 +73,8 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_SANDBOX_URL` |  | "remote": the sandbox service (`agentcanvas.sandbox.service`), e.g. http://sandbox:8090 |
 | `AGENTCANVAS_SANDBOX_TOKEN` |  | the bearer token the service expects |
 | `AGENTCANVAS_SANDBOX_IMAGE` | `"python:3.12-slim"` | "docker": the image workspace code runs in |
+| `AGENTCANVAS_SANDBOX_DOCKER_RUNTIME` | `""` | "docker": the container runtime each sandbox container runs with, e.g. runsc (gVisor) or kata, which the Docker daemon must know (its "runtimes"); empty: the daemon's default (runc) |
+| `AGENTCANVAS_SANDBOX_DOCKER_SECCOMP` | `""` | "docker": the seccomp profile of each sandbox container: empty for Docker's default, "agentcanvas" for the one AgentCanvas ships (Docker's, less ptrace, other processes' memory, io_uring and new namespaces), or a file's path |
 | `AGENTCANVAS_SANDBOX_MCP` | `False` | local (stdio) app connectors run in the sandbox instead of on the API server: a sandbox of their own for each run (or conversation), with the project's sandbox.json egress list and limits. Needs script execution docker or remote, and AGENTCANVAS_ALLOW_LOCAL_MCP; the hosted edition allows only the gallery's connectors marked to run in the sandbox |
 | `AGENTCANVAS_SANDBOX_MCP_IMAGE` |  | "docker": the image connectors run in (unset: AGENTCANVAS_SANDBOX_IMAGE); it needs Python 3 and the programs the connectors start, such as the API image built with WITH_BROWSER=true |
 | `AGENTCANVAS_SANDBOX_MCP_URL` |  | "remote": a sandbox service for connectors (unset: AGENTCANVAS_SANDBOX_URL) |
@@ -188,4 +190,5 @@ These are read where they are used rather than through the server's settings:
 | `AGENTCANVAS_NODE` | `agentcanvas/adapters/mastra/__init__.py` |
 | `AGENTCANVAS_PERSISTENCE_POOL_SIZE` | `agentcanvas/adapters/langchain/persistence.py` |
 | `AGENTCANVAS_SANDBOX_CONCURRENCY` | `agentcanvas/sandbox/service.py` |
+| `AGENTCANVAS_SANDBOX_METRICS_PORT` | `agentcanvas/sandbox/service.py` |
 | `AGENTCANVAS_SANDBOX_SWEEP` | `agentcanvas/sandbox/service.py` |

@@ -13,7 +13,12 @@ files it was sent and the hosts its project allows. Run it as:
 (`agentcanvas.sandbox.mcp`): the first message says what to start, then binary frames carry its stdin and stdout.
 It takes the same slot as a call, so a connector and other code never share this container at the same moment.
 
-Only the standard library, FastAPI and `runners` are used: no settings, no database.
+`/readyz` answers 503 while the slot is taken, so Kubernetes sends new calls only to replicas that can take them at
+once, and a busy replica answers a call that may not wait (`X-Sandbox-Wait: 0`, as the API sends) with 503 at once:
+the API tries again, perhaps reaching a free one (OPS-9). With AGENTCANVAS_SANDBOX_METRICS_PORT, Prometheus reads the
+slots on that port (`agentcanvas_sandbox_slots_busy`), which the chart's autoscaler follows.
+
+Only the standard library, FastAPI, prometheus_client and `runners` are used: no settings, no database.
 """
 
 from __future__ import annotations
@@ -30,12 +35,15 @@ import signal
 import sys
 import tarfile
 import tempfile
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 from pydantic import BaseModel, Field, ValidationError
 
 from agentcanvas.log import get_logger
@@ -45,9 +53,11 @@ from agentcanvas.sandbox.runners import (
     MEMORY_MB,
     QUEUE_WAIT_S,
     TIMEOUT_S,
+    WAIT_HEADER,
     ScriptError,
     _exchange,
     _tasks_of_this_user,
+    clear_signal_mask,
 )
 
 log = get_logger(__name__)
@@ -158,6 +168,7 @@ def _connector_limits(cpu_s: int, processes: int | None) -> Callable[[], None]:
     def apply() -> None:  # pragma: no cover - runs in the child before exec
         import resource
 
+        clear_signal_mask()
         resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s + 1))
         resource.setrlimit(resource.RLIMIT_NOFILE, (4096, 4096))
         if processes is not None:
@@ -323,10 +334,13 @@ def _restart(left: list[int]) -> None:
     os._exit(70)
 
 
-def sweep(tmp: Path | None = None, give_up: Callable[[list[int]], None] = _restart) -> tuple[int, int]:
+def sweep(
+    tmp: Path | None = None, give_up: Callable[[list[int]], None] = _restart, ipc: bool = False
+) -> tuple[int, int]:
     """After a call (one at a time): kill every process it left behind and remove everything in the temporary
-    folder, so the next call, perhaps another project's, finds nothing of it (2026-10-29 review, S-2). Returns
-    (processes killed, entries removed).
+    folder, and with `ipc` what it left in shared memory and message queues (`clear_ipc`), so the next call, perhaps
+    another project's, finds nothing of it (2026-10-29 review, S-2; SEC-9). Returns (processes killed, entries
+    removed).
 
     Round after round until no process of the call is left, dead or alive: the processes /proc shows are frozen
     (SIGSTOP: a frozen process cannot fork) and then killed, and the dead are collected (this service is their
@@ -371,7 +385,50 @@ def sweep(tmp: Path | None = None, give_up: Callable[[list[int]], None] = _resta
             removed += 1
         except OSError:
             pass
+    if ipc:
+        removed += clear_ipc()
     return len(killed), removed
+
+
+SHARED_DIRS = (Path("/dev/shm"), Path("/dev/mqueue"))
+SYSV_IPC = Path("/proc/sysvipc")
+IPC_RMID = 0
+
+
+def clear_ipc(dirs: Iterable[Path] = SHARED_DIRS, sysvipc: Path = SYSV_IPC) -> int:
+    """What a call left that outlives its processes, removed (SEC-9): POSIX shared memory and named semaphores
+    (/dev/shm), POSIX message queues (/dev/mqueue) and System V shared memory, semaphore sets and message queues (as
+    `ipcrm` does; Linux). The service does it only as its container's PID 1, where the container has an IPC
+    namespace of its own (Docker, compose and Kubernetes give it one; the chart sets hostIPC false): elsewhere these
+    belong to the whole machine. Returns the objects removed."""
+    removed = 0
+    for folder in dirs:
+        for entry in folder.iterdir() if folder.is_dir() else []:
+            try:
+                shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
+                removed += 1
+            except OSError:
+                pass
+    if sys.platform != "linux":
+        return removed
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    remove = {
+        "shm": lambda ident: libc.shmctl(ident, IPC_RMID, None),
+        "sem": lambda ident: libc.semctl(ident, 0, IPC_RMID),
+        "msg": lambda ident: libc.msgctl(ident, IPC_RMID, None),
+    }
+    for kind, rmid in remove.items():
+        try:  # a header line, then one object a line: key, id, ...
+            rows = (sysvipc / kind).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields = row.split()
+            if len(fields) > 1 and fields[1].isdigit() and rmid(int(fields[1])) == 0:
+                removed += 1
+    return removed
 
 
 def _reap(me: int, wait_s: float) -> None:
@@ -400,6 +457,106 @@ def hide_from_children() -> None:
         raise OSError(ctypes.get_errno(), "prctl(PR_SET_DUMPABLE, 0) failed: the service would expose its token")
 
 
+SHIELDED = (signal.SIGTERM, signal.SIGINT)  # what the service (uvicorn) stops on
+
+
+def shield_from_children() -> None:
+    """Workspace code runs as this service's own user, so it may signal this process: a SIGTERM to PID 1 stopped the
+    replica (SEC-9). The signals the service stops on are blocked in every thread and taken by one thread of their
+    own, which passes on only those sent from outside the container (the kubelet, `docker stop`: a sender not in this
+    PID namespace is pid 0 here), by the service's parent or by itself; any other sender, which is code the service
+    runs, is logged and ignored. Signals the service has no handler for, SIGKILL and SIGSTOP included, never reach a
+    container's PID 1 from inside it (the kernel's rule): the service must be its container's PID 1, with no init
+    before it. Each child starts with no signal blocked (`runners.clear_signal_mask`). Call it before any thread
+    starts; Linux only."""
+    if sys.platform != "linux":
+        return
+    signal.pthread_sigmask(signal.SIG_BLOCK, SHIELDED)
+    threading.Thread(target=_take_signals, args=(os.getpid(),), name="sandbox-signals", daemon=True).start()
+
+
+def _take_signals(me: int) -> None:
+    while True:
+        info = signal.sigwaitinfo(SHIELDED)
+        if info.si_pid in (0, me, os.getppid()):
+            _pass_on(info.si_signo)
+        else:
+            log.warning("sandbox.signal_ignored", signal=signal.Signals(info.si_signo).name, sender=info.si_pid)
+
+
+def _pass_on(signo: int) -> None:
+    """What the signal would have done: the main thread's handler (uvicorn's: stop taking calls, finish the running
+    one, exit), else the default (exit)."""
+    import _thread
+
+    handler = signal.getsignal(signo)
+    if handler is signal.SIG_IGN:
+        return
+    if callable(handler):
+        _thread.interrupt_main(signal.Signals(signo))
+    else:
+        os._exit(128 + signo)
+
+
+def _is_pid_1() -> bool:
+    return os.getpid() == 1
+
+
+class Slots:
+    """The calls (or connectors) this replica runs at once (AGENTCANVAS_SANDBOX_CONCURRENCY, 1 by default), and what
+    Prometheus reads of them: slots in use, how long calls waited for one here, calls answered busy."""
+
+    def __init__(self, size: int, registry: CollectorRegistry) -> None:
+        self.size, self.used = size, 0
+        self._free = asyncio.Semaphore(size)
+        self._busy = Gauge("agentcanvas_sandbox_slots_busy", "Slots of this sandbox replica in use", registry=registry)
+        Gauge("agentcanvas_sandbox_slots", "Calls this sandbox replica runs at once", registry=registry).set(size)
+        self._waited = Histogram(
+            "agentcanvas_sandbox_slot_wait_seconds", "How long a call waited here for this replica's slot",
+            buckets=(0.01, 0.1, 0.5, 1, 5, 15, 30, 60), registry=registry,
+        )  # fmt: skip
+        self._rejected = Counter(
+            "agentcanvas_sandbox_rejections_total", "Calls this replica answered busy (the API tries again)",
+            registry=registry,
+        )  # fmt: skip
+
+    def free(self) -> bool:
+        return not self._free.locked()
+
+    async def take(self, wait_s: float) -> bool:
+        """A slot, waiting up to `wait_s` for one (0: only if one is free now); False when none came."""
+        started = time.monotonic()
+        try:
+            if wait_s <= 0:
+                if self._free.locked():
+                    raise TimeoutError
+                await self._free.acquire()
+            else:
+                await asyncio.wait_for(self._free.acquire(), wait_s)
+        except TimeoutError:
+            self._rejected.inc()
+            return False
+        self.used += 1
+        self._busy.set(self.used)
+        self._waited.observe(time.monotonic() - started)
+        return True
+
+    def release(self) -> None:
+        self.used -= 1
+        self._busy.set(self.used)
+        self._free.release()
+
+
+def _wait_of(headers: Mapping[str, str]) -> float:
+    """How long a call waits here for the slot: what it asks (WAIT_HEADER; the API asks 0 and tries again), never
+    more than QUEUE_WAIT_S, which is also the wait of a caller that does not say (an API from before it asked)."""
+    try:
+        asked = float(headers.get(WAIT_HEADER.lower(), QUEUE_WAIT_S))
+    except ValueError:
+        asked = QUEUE_WAIT_S
+    return min(max(asked, 0.0), QUEUE_WAIT_S) if math.isfinite(asked) else QUEUE_WAIT_S
+
+
 def create_service(token: str | None = None, run: Callable[..., Any] = _exchange) -> FastAPI:
     secret = token if token is not None else os.environ.get("AGENTCANVAS_SANDBOX_TOKEN", "")
     if len(secret) < 16:
@@ -409,11 +566,15 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
     # one call at a time by default: calls of different projects then never run side by side as the same user, and
     # the sweep after each (AGENTCANVAS_SANDBOX_SWEEP, set in the containers) leaves nothing for the next to find
     concurrency = int(os.environ.get("AGENTCANVAS_SANDBOX_CONCURRENCY", "1"))
-    slots = asyncio.Semaphore(concurrency)
+    registry = CollectorRegistry()
+    slots = Slots(concurrency, registry)
     sweeping = os.environ.get("AGENTCANVAS_SANDBOX_SWEEP") == "1" and concurrency == 1
     if sweeping:
         _become_subreaper()
+    ipc = sweeping and _is_pid_1()  # the container's own IPC namespace (`clear_ipc`)
     app = FastAPI(title="AgentCanvas sandbox", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.metrics = registry
+    app.state.slots = slots
 
     def authorised(request: Request) -> None:
         sent = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
@@ -422,7 +583,16 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
+        """Liveness: the service answers, busy or not."""
         return {"status": "ok"}
+
+    @app.get("/readyz")
+    async def readyz() -> JSONResponse:
+        """Readiness: a slot is free. Kubernetes takes a busy replica out of its Service until the call ends, so new
+        calls go to replicas that can take them at once (OPS-9)."""
+        if slots.free():
+            return JSONResponse({"status": "ready"})
+        return JSONResponse({"status": "busy"}, status_code=503)
 
     @app.websocket("/mcp")
     async def mcp_session(ws: WebSocket) -> None:
@@ -442,11 +612,11 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
                 await ws.send_json({"error": f"bad request: {str(exc)[:300]}"})
                 await ws.close(code=1003)
             return
-        try:  # one call or connector at a time, like /run
-            await asyncio.wait_for(slots.acquire(), QUEUE_WAIT_S)
-        except TimeoutError:
-            await ws.send_json({"error": f"every sandbox was busy for {QUEUE_WAIT_S} s; add sandbox replicas"})
-            await ws.close(code=1013)
+        wait = _wait_of(ws.headers)
+        if not await slots.take(wait):  # one call or connector at a time, like /run
+            with contextlib.suppress(Exception):
+                await ws.send_json({"error": f"busy: no free slot within {wait:g} s", "busy": True})
+                await ws.close(code=1013)
             return
         work = Path(tempfile.mkdtemp(prefix="ac-mcp-"))
         try:
@@ -460,7 +630,7 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
         finally:
             shutil.rmtree(work, ignore_errors=True)
             if sweeping:
-                await asyncio.to_thread(sweep)
+                await asyncio.to_thread(sweep, ipc=ipc)
             slots.release()
 
     @app.post("/run", dependencies=[Depends(authorised)])
@@ -473,10 +643,9 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
                 raise ValueError("the workspace is too large")
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
-        try:  # one call at a time: wait a while for this sandbox, then let the API say they are all busy
-            await asyncio.wait_for(slots.acquire(), QUEUE_WAIT_S)
-        except TimeoutError:
-            raise HTTPException(503, f"busy: no free slot within {QUEUE_WAIT_S} s") from None
+        wait = _wait_of(request.headers)
+        if not await slots.take(wait):  # one call at a time: busy, the API tries again (perhaps another replica)
+            raise HTTPException(503, f"busy: no free slot within {wait:g} s")
         try:
             work = Path(tempfile.mkdtemp(prefix="ac-run-"))
             job: asyncio.Future[Any] | None = None
@@ -505,17 +674,28 @@ def create_service(token: str | None = None, run: Callable[..., Any] = _exchange
                     await asyncio.gather(job, return_exceptions=True)
                 shutil.rmtree(work, ignore_errors=True)
                 if sweeping:
-                    await asyncio.to_thread(sweep)
+                    await asyncio.to_thread(sweep, ipc=ipc)
         finally:
             slots.release()
 
     return app
 
 
+def serve_metrics(app: FastAPI, port: int, addr: str = "0.0.0.0") -> Any:
+    """The replica's metrics for Prometheus on a port of their own (AGENTCANVAS_SANDBOX_METRICS_PORT), which a
+    NetworkPolicy can open to the scraper without opening /run; nothing there but the slots' figures."""
+    from prometheus_client import start_http_server
+
+    return start_http_server(port, addr=addr, registry=app.state.metrics)
+
+
 def __getattr__(name: str) -> Any:  # `uvicorn agentcanvas.sandbox.service:app` builds the app on first use
     if name == "app":
         hide_from_children()  # the service itself (tests build theirs with create_service)
+        shield_from_children()  # before any thread starts: each inherits the blocked signals
         app = create_service()
+        if port := os.environ.get("AGENTCANVAS_SANDBOX_METRICS_PORT"):
+            serve_metrics(app, int(port))
         globals()["app"] = app
         return app
     raise AttributeError(name)
