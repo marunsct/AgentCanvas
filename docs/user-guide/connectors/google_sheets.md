@@ -23,6 +23,7 @@ Scopes it asks for when someone connects:
 
 - `openid`
 - `email`
+- `https://www.googleapis.com/auth/drive.metadata.readonly`: the list of spreadsheets under **Choose…** (files' names and details, never what is in them)
 - `https://www.googleapis.com/auth/spreadsheets`: Describe a spreadsheet, Read a range, Read rows as records, Add a row, Update cells, New row in a sheet
 
 ## Set up the app in Google (an admin, once)
@@ -56,7 +57,9 @@ Actions that change something ask a person first by default.
 
 ## Good to know
 
-- A spreadsheet's id is the long part of its address, between `/d/` and `/edit`.
+- **Choose…** under *spreadsheet* lists the account's spreadsheets. It needs the **Google Drive API** switched on in
+  step 2. A connection made before this list existed keeps working, and connecting again adds the list.
+- A spreadsheet's id is the long part of its address, between `/d/` and `/edit`; pasting the address works too.
 - Ranges are in A1 notation: `Sheet1!A1:D20`, or a sheet's name for all of it. A sheet name with spaces is fine in
   **Read rows as records** and **New row in a sheet**, which take the name alone; in a range, quote it as Google
   does (`'Q4 leads'!A1:D20`).

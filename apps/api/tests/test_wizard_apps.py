@@ -364,6 +364,18 @@ async def test_without_the_app_the_wizard_says_who_to_ask_and_the_checklist_keep
     assert ran.json()["passed"] == 1, ran.text
 
 
+async def test_a_trigger_its_app_switched_off_is_said_after_the_connection_works_again(app, cclient, monkeypatch):  # noqa: F811
+    await setup(cclient, monkeypatch, "zendesk")
+    out = await apply(cclient, "ticket_drafts")
+    async with app.state.db.sessionmaker() as s:
+        t = (await s.scalars(select(Trigger).where(Trigger.workflow_id == out["workflow_id"]))).one()
+        t.last_error = "switched off: Zendesk's service connection needs Reconnect"
+        await s.commit()
+    apps = (await checks(cclient, out["workflow_id"]))["apps"]
+    assert apps["status"] == "warn" and "was switched off: Zendesk" in apps["why"]
+    assert apps["fix"]["to"] == "publish:triggers"
+
+
 async def test_a_step_that_acts_as_whoever_starts_it_is_fixed_in_one_click(app, cclient, monkeypatch):  # noqa: F811
     """A block made before blocks could choose their account: on a schedule there is nobody whose account it is."""
     await setup(cclient, monkeypatch, "slack", "google_drive")

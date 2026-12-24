@@ -25,6 +25,11 @@ Open it with **✦ Copilot** in the editor's top bar (or the **Copilot** tab on 
    canvas is read-only while you look. **Accept** applies it as one edit (Undo takes it back in one step);
    **Reject** throws it away. If you edit the workflow first, the proposal is still offered when it applies cleanly.
 
+A proposal can also hold what **starts** the workflow: a new item in a business app, a schedule or a form. Untick what
+you do not want. Accepting makes it, switched **off**; you turn it on from the
+[Go-live checklist](publish.md#the-go-live-checklist). An id only you know (a channel, a folder) is left for you to
+choose in the step's panel.
+
 The Copilot tells you what it cannot do for you, such as adding an API key as a [secret](workspace.md) or filling
 a memory space.
 
@@ -155,8 +160,11 @@ cheap after the first message: the cost shown prices cache reads and writes at t
 its problems, read past runs, search this user guide, and list the models and which secrets are set (names only).
 It can also see the project's [secrets](workspace.md) by name (never their values) and which ones the workflow
 needs, its [knowledge bases](knowledge.md) (documents, embedding model, whether one needs reindexing), and what an
-[export](export.md) of the workflow would hold and lack. These are for explaining and pointing you to the right
-page, in either mode: adding a secret or a document, and exporting, stay with you.
+[export](export.md) of the workflow would hold and lack. It sees the project's
+[connections](actions.md#connections) by name and kind, and the [business apps](connectors/index.md): which are
+switched on and connected, and what their actions and triggers are called and take, never anything inside an app. These
+are for explaining and pointing you to the right page, in either mode: adding a secret or a document, connecting an
+app, and exporting, stay with you.
 An answer that used this guide ends with **From: Guide › page › section** links, which open the section in the
 app's own copy of the guide. Each answer also shows the tokens it used, and its cost when the model has a price.
 

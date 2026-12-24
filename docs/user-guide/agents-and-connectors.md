@@ -405,6 +405,11 @@ Two blocks in the palette's **Apps** group use them. Both are filled in with lis
   only preview it (`status: "preview"`, *Would post a message in Slack*), a retried run does not repeat it, it counts
   towards the run's limit of actions, **Stop all runs** stops it, and each one is in the audit log.
 
+A field that takes the id of something inside the app (a channel, a folder, a spreadsheet, a project, a board) has
+**Choose…** under it: a list the app itself gives, read with the account the step will use, to search and, for
+folders, to open. Typing the id, pasting the thing's web address (its id is taken out) and inserting data from an
+earlier step stay possible. When the app is not switched on or connected yet, the list says so and where to do it.
+
 Whose account they use is *Acts as*:
 
 - **auto** (new blocks): the organisation's service account in runs nobody starts (a schedule, a webhook, an app
