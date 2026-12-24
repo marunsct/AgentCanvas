@@ -53,8 +53,8 @@ Actions that change something ask a person first by default.
 
 ## Keep a knowledge base in step with a space
 
-In **Knowledge › Sources**, an admin adds a source of type Confluence and picks a space (the space's id, from
-*List spaces*; through the API, `POST /v1/knowledge/{kb_id}/sources` with `{"connector": "confluence", "config":
+In **Knowledge › Sources**, an admin clicks **Add a Confluence space…** and picks one of the spaces the service
+connection sees (through the API, `POST /v1/knowledge/{kb_id}/sources` with `{"connector": "confluence", "config":
 {"space_id": "98306"}}`). Each sync reads the space's current pages with the organisation's service connection, adds
 new ones, reads again those whose version changed and removes those no longer there. Search results link to the page
 on your site. Pages are read as HTML; attachments are not read.

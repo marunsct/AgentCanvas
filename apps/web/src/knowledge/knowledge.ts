@@ -99,7 +99,7 @@ export function sharePointPlace(id: string): { site: true } | { site: false; dri
 
 /** What a knowledge source is, in words. */
 export function sourceKind(connector: string): string {
-  const kinds: Record<string, string> = { s3: "S3 bucket", google_drive: "Google Drive", sharepoint: "SharePoint" };
+  const kinds: Record<string, string> = { s3: "S3 bucket", google_drive: "Google Drive", sharepoint: "SharePoint", confluence: "Confluence" };
   return kinds[connector] ?? connector;
 }
 

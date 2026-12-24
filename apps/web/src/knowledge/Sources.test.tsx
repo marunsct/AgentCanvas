@@ -18,6 +18,7 @@ const apiFetch = vi.fn(async (path: string, init?: { method?: string }): Promise
     if (where === SITE) return [{ id: "b!lib", name: "Documents" }];
     return where === "b!lib" ? [{ id: "b!lib~01POL", name: "Policies" }] : [];
   }
+  if (path === "/connectors/confluence/browse") return [{ id: "98306", name: "People Team" }, { id: "98307", name: "Engineering" }];
   if (path.endsWith("/secrets")) return [{ name: "S3_KEY" }, { name: "S3_SECRET" }];
   if (path.endsWith("/sync")) return last;
   return { id: "s9" };
@@ -113,6 +114,21 @@ describe("Knowledge sources (COMP-6)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a SharePoint library…" }));
     expect(screen.getByRole("status").textContent).toContain("an admin adds it");
     expect(apiFetch.mock.calls.some(([p]) => String(p).includes("/browse"))).toBe(false);
+  });
+
+  it("lets an admin pick a Confluence space and follow it (COMP-9), and tells a builder an admin adds one", async () => {
+    renderSources();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a Confluence space…" }));
+    expect((screen.getByRole("button", { name: "Pick a space" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "People Team" }));
+    fireEvent.click(screen.getByRole("button", { name: "Follow People Team" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources",
+      { method: "POST", json: { connector: "confluence", name: "People Team", config: { space_id: "98306" } } }));
+    cleanup(); apiFetch.mockClear(); admin = false;
+    renderSources();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a Confluence space…" }));
+    expect(screen.getByRole("status").textContent).toContain("an admin adds it");
+    expect(apiFetch.mock.calls.some(([p]) => String(p).startsWith("/connectors/confluence"))).toBe(false);
   });
 
   it("shows nothing to a viewer when the knowledge base follows no source", async () => {
