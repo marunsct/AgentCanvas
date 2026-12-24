@@ -11,6 +11,7 @@ import type { ApproveOut, Check, ReleaseRequestOut } from "../api/generated";
 import { rich, t, useT } from "../i18n";
 import { promptDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
+import { CodeChanges } from "./CodeChanges";
 import { planText, rulesText } from "./rollout";
 
 export const pendingKey = (wfId?: string) => (wfId ? ["release-requests", wfId] : ["release-requests"]);
@@ -128,6 +129,10 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
           {names(t("release.request.breaking"), ev.diff.breaking)}
           {names(t("release.request.copilot"), ev.diff.copilot)}
         </ul>
+        {ev.diff.code && <>
+          <h5>{t("release.code.title")}</h5>
+          <CodeChanges code={ev.diff.code} wfId={req.workflow_id} before={ev.live?.id ?? "draft"} after={req.version_id} />
+        </>}
         <h5>{t("release.request.checklist")}</h5>
         <CheckList checks={ev.checklist} />
         <h5>{t("release.request.gate")}</h5>

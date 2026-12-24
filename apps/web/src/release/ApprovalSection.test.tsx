@@ -57,6 +57,13 @@ it("shows the evidence and approves with a comment", async () => {
   expect(posts).toEqual([{ path: "/release-requests/rrq_1/approve", json: { comment: "fine by me" } }]);
 });
 
+it("shows the approvers which workspace files change", async () => {
+  const code = { added: 0, changed: 1, removed: 0, files: [{ path: "tools/crm.py", change: "changed" }] };
+  show({ ...REQ, evidence: { ...REQ.evidence, diff: { ...REQ.evidence.diff, code } } } as ReleaseRequestOut);
+  expect(screen.getByTestId("release-evidence").textContent).toContain("Workspace files0 added, 1 changed, 0 removed.");
+  expect(screen.getByText("tools/crm.py")).toBeTruthy();
+});
+
 it("says why the requester cannot approve their own release, and lets them withdraw it", async () => {
   show({ ...REQ, may_approve: false, may_reject: false, may_withdraw: true, why_not: "you asked for this release: someone else approves it" });
   expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);

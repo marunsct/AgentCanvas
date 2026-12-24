@@ -7,6 +7,7 @@
     "apps/",
     "inbox/",
     "release/ApprovalSection.tsx",
+    "release/CodeChanges.tsx",
     "release/CopyText.tsx",
     "run/InputForm.tsx",
     "settings/ActionConnections.tsx",
@@ -25,5 +26,5 @@
     "alt", "anyway", "aria-description", "aria-label", "aria-valuetext", "body", "confirm", "description", "label",
     "placeholder", "submitLabel", "text", "title", "what"
   ],
-  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "notify.", "result.", "share.", "summary.", "time.", "voice.", "wizard.", "settings.", "connection.", "input.", "release.request.", "status."]
+  "complete": ["approve.", "app.", "apps.", "bulk.", "common.", "form.", "inbox.", "notify.", "result.", "share.", "summary.", "time.", "voice.", "wizard.", "settings.", "connection.", "input.", "release.request.", "release.code.", "release.unpinned.", "status."]
 }

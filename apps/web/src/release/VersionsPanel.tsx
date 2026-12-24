@@ -7,6 +7,7 @@ import type { DiffOut, ElementDiff, VersionOut } from "../api/generated";
 import { can } from "../api/session";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
+import { CodeChanges } from "./CodeChanges";
 import { ContractSection } from "./ContractSection";
 import { QueryStatus } from "../ui/QueryStatus";
 import { confirmDialog, toast } from "../ui/dialog";
@@ -94,6 +95,7 @@ export function VersionsPanel() {
             ))}
             {(diff.nodes?.removed ?? []).map((id) => <li key={id} className="muted">removed <code>{id}</code></li>)}
           </ul>
+          {diff.code && <CodeChanges code={diff.code} wfId={wf.id} before={diff.a} after={diff.b} />}
         </div>
       )}
       <QueryStatus q={versions} what="versions" />
