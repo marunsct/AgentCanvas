@@ -150,8 +150,8 @@ async def promote(
     checked = await releases.check(
         session, checker(request, session, svc, wf_id, project_id, user), wf_id=wf_id, project_id=project_id,
         org_id=user.org_id, wf=Workflow.model_validate(version.ir), environment=body.to_environment,
-        commit=version.workspace_commit, user_id=user.id, override_reason=body.override_reason,
-        may_override=user.role == "admin",
+        commit=version.workspace_commit, version_id=version.id, user_id=user.id,
+        override_reason=body.override_reason, may_override=user.role == "admin",
     )  # fmt: skip
     if checked.overridden:
         note(request, **checked.overridden)
@@ -245,6 +245,7 @@ async def rollback(
         session, checker(request, session, svc, dep.workflow_id, view.row.project_id, user),
         wf_id=dep.workflow_id, project_id=view.row.project_id, org_id=user.org_id,
         wf=Workflow.model_validate(version.ir), environment=dep.environment, quick=True,
+        version_id=version.id,
     )  # fmt: skip
     checked.refuse_if_failed("rollback")
     was = dep.version_id
@@ -376,6 +377,7 @@ async def approve_release(
             session, checker(request, session, svc, req.workflow_id, view.row.project_id, user),
             wf_id=req.workflow_id, project_id=view.row.project_id, org_id=user.org_id,
             wf=Workflow.model_validate(version.ir), environment=req.environment, quick=True,
+            version_id=version.id,
         )  # fmt: skip
 
     req, dep, key = await rel.approve(

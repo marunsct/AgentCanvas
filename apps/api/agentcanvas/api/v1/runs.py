@@ -11,6 +11,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
@@ -340,6 +341,12 @@ async def _thread_target(
     if runnable:
         return await _runnable_workflow(svc, t.workflow_id), {}
     return (await svc.get(t.workflow_id)).workflow, {}
+
+
+def _code(r: Runner, wf: Workflow, target: dict[str, Any]) -> AbstractAsyncContextManager[None]:
+    """Reading or changing a conversation's saved state builds its graph: with the workspace files of the version it
+    runs, inside this block."""
+    return r.with_code(wf, target.get("version_id"))
 
 
 async def handover_target(
@@ -709,13 +716,15 @@ async def get_thread(
     r: Runner = Depends(runner),
 ) -> dict[str, Any]:
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
-    res = r.resources(thread_id, wf)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
     adapter = r.adapter_for(wf)
     if supports(adapter, "thread_state"):
-        with own.using(await own.of_workflow(session, wf)):
-            state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, res)
+        async with _code(r, wf, target):
+            res = r.resources(thread_id, wf)
+            with own.using(await own.of_workflow(session, wf)):
+                state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, res)
     else:  # S20: a framework without saved state still shows the conversation, without its values
+        res = r.resources(thread_id, wf)
         state = ThreadState(values={}, next=[], interrupts=[], checkpoint_id=None)
     return hide_secrets({
         "id": t.id,
@@ -754,10 +763,11 @@ async def thread_history(
     """The states the conversation went through, newest first. The cursor is a checkpoint's id."""
     limit = pages.limit or 100
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
-    res = r.resources(thread_id, wf)
-    with own.using(await own.of_workflow(session, wf)):
-        found = await _travel(r, wf).history(wf, thread_id, res, limit + 1, include_values, before=pages.cursor)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
+    async with _code(r, wf, target):
+        res = r.resources(thread_id, wf)
+        with own.using(await own.of_workflow(session, wf)):
+            found = await _travel(r, wf).history(wf, thread_id, res, limit + 1, include_values, before=pages.cursor)
     items = pages.page(found, lambda c: c.checkpoint_id)
     out = [{k: v for k, v in c.__dict__.items() if include_values or k != "values"} for c in items]
     return hide_secrets(out, _secrets(res))
@@ -773,10 +783,11 @@ async def thread_checkpoint(
 ) -> dict[str, Any]:
     """The state saved at one checkpoint: the Timeline lists checkpoints without it and reads the one picked."""
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
-    res = r.resources(thread_id, wf)
-    with own.using(await own.of_workflow(session, wf)):
-        state = await _travel(r, wf).get_state(wf, thread_id, res, checkpoint_id)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
+    async with _code(r, wf, target):
+        res = r.resources(thread_id, wf)
+        with own.using(await own.of_workflow(session, wf)):
+            state = await _travel(r, wf).get_state(wf, thread_id, res, checkpoint_id)
     if state.checkpoint_id != checkpoint_id:
         raise NotFound(f"checkpoint '{checkpoint_id}' not found in thread '{thread_id}'")
     out = {"checkpoint_id": state.checkpoint_id, "step": state.step, "next": state.next, "values": state.values}
@@ -793,10 +804,11 @@ async def explain_thread(
 ) -> list[dict[str, Any]]:
     """Explain mode (FR-X-17): what ran at each super-step, what it wrote and why routers chose their route."""
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
-    res = r.resources(thread_id, wf)
-    with own.using(await own.of_workflow(session, wf)):
-        history = await _travel(r, wf).history(wf, thread_id, res, limit, include_values=True)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
+    async with _code(r, wf, target):
+        res = r.resources(thread_id, wf)
+        with own.using(await own.of_workflow(session, wf)):
+            history = await _travel(r, wf).history(wf, thread_id, res, limit, include_values=True)
     return hide_secrets(explain(wf, history), _secrets(res))
 
 
@@ -903,13 +915,14 @@ async def edit_state(
     """Edit the conversation's state (a new checkpoint). A question it was waiting at is then no longer asked: its
     Inbox item is withdrawn (`withdrawn` lists them), and Continue runs the step again, which asks anew."""
     t = await _thread(session, thread_id)
-    wf, _ = await _thread_target(session, settings, t, runnable=False)
+    wf, target = await _thread_target(session, settings, t, runnable=False)
     _idle(r, thread_id)
-    with own.using(await own.of_workflow(session, wf)):
-        cid = await require(r.adapter_for(wf), "thread_state", ThreadStateAbility).update_state(
-            wf, thread_id, r.resources(thread_id, wf), body.values, body.as_node, body.checkpoint_id
-        )
-    withdrawn = await r.withdraw_moved_past(wf, thread_id)
+    async with _code(r, wf, target):
+        with own.using(await own.of_workflow(session, wf)):
+            cid = await require(r.adapter_for(wf), "thread_state", ThreadStateAbility).update_state(
+                wf, thread_id, r.resources(thread_id, wf), body.values, body.as_node, body.checkpoint_id
+            )
+        withdrawn = await r.withdraw_moved_past(wf, thread_id)
     if withdrawn:
         note(request, withdrawn=withdrawn)
     return {"checkpoint_id": cid, "withdrawn": withdrawn}
@@ -944,15 +957,17 @@ async def fork_thread(
             )
         )
         await session.commit()
-        with own.using(await own.of_workflow(session, wf)):
-            checkpoint = await _travel(r, wf).copy_thread(
-                wf, thread_id, target, r.resources(target, wf), body.checkpoint_id
-            )
+        async with _code(r, wf, target_kw):
+            with own.using(await own.of_workflow(session, wf)):
+                checkpoint = await _travel(r, wf).copy_thread(
+                    wf, thread_id, target, r.resources(target, wf), body.checkpoint_id
+                )
     if body.values is not None:
-        with own.using(await own.of_workflow(session, wf)):
-            checkpoint = await _travel(r, wf).update_state(
-                wf, target, r.resources(target, wf), body.values, body.as_node, checkpoint
-            )
+        async with _code(r, wf, target_kw):
+            with own.using(await own.of_workflow(session, wf)):
+                checkpoint = await _travel(r, wf).update_state(
+                    wf, target, r.resources(target, wf), body.values, body.as_node, checkpoint
+                )
     h = await r.start(
         wf,
         thread_id=target,

@@ -248,8 +248,8 @@ class ProjectRegistry:
         events = Path(self.settings.workspaces_dir) / project_id / "events"
         return events.is_dir() and any(p.name != "__init__.py" for p in events.glob("*.py"))
 
-    def catalog(self, project_id: str) -> Catalog:
-        return self._scan(project_id)[1]
+    def catalog(self, project_id: str, code: versions.Code | None = None) -> Catalog:
+        return self._scan(project_id, code)[1]
 
     def registry(self, project_id: str, code: versions.Code | None = None) -> Registry:
         """Built-in node types plus the project's workspace custom nodes (M5-T7), or those of a version's files."""

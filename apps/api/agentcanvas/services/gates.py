@@ -31,7 +31,7 @@ from sqlalchemy import select
 
 from agentcanvas import red_team
 from agentcanvas.db import held
-from agentcanvas.db.models import Evaluator, Experiment, ExperimentResult, ReleaseGate
+from agentcanvas.db.models import Evaluator, Experiment, ExperimentResult, ReleaseGate, WorkflowVersion
 from agentcanvas.errors import Forbidden, InvalidInput
 from agentcanvas.evaluation import (
     CODE_CHANGED,
@@ -45,7 +45,7 @@ from agentcanvas.evaluation import (
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import default_registry
-from agentcanvas.services import calibration, stats
+from agentcanvas.services import calibration, stats, version_code
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.deployments import Check
 from agentcanvas.services.experiments import ExperimentService, TargetSummary, scorers, summary
@@ -212,10 +212,15 @@ def snapshot(evaluators: list[Evaluator], min_scores: dict[str, float], workspac
     return specs
 
 
+def _ran_on(exp: Experiment, target: dict[str, Any]) -> str | None:
+    """The workspace commit whose files an experiment's target ran: its own, or the project's then."""
+    return target.get("commit") or exp.workspace_commit
+
+
 async def _reuse(
     s: Any, gate: ReleaseGate, version: int, specs: list[dict], wanted: str, commit: str | None
 ) -> TargetSummary | None:
-    """The newest finished experiment target that evaluated exactly `wanted` (an IR hash) with the workspace at
+    """The newest finished experiment target that evaluated exactly `wanted` (an IR hash) with the workspace files of
     `commit`, the same way."""
     if commit is None:  # without a workspace head nothing proves the code was the same
         return None
@@ -224,10 +229,9 @@ async def _reuse(
         .where(
             Experiment.workflow_id == gate.workflow_id, Experiment.dataset_id == gate.dataset_id,
             Experiment.dataset_version == version, Experiment.status == "done", Experiment.split.is_(None),
-            Experiment.workspace_commit == commit,
         )
         .order_by(Experiment.id.desc())
-        .limit(20)
+        .limit(40)
     )  # fmt: skip
     for exp in (await s.scalars(q)).all():
         # a simulated user's conversations are not the examples as the gate runs them (the JSON column may hold
@@ -235,7 +239,7 @@ async def _reuse(
         if exp.simulation or any(spec not in exp.evaluators for spec in specs):
             continue
         for i, t in enumerate(exp.targets):
-            if ir_hash(t["ir"]) == wanted:
+            if _ran_on(exp, t) == commit and ir_hash(t["ir"]) == wanted:
                 rows = (await s.scalars(select(ExperimentResult).where(ExperimentResult.experiment_id == exp.id))).all()
                 return summary(exp, list(rows))[i]
     return None
@@ -251,8 +255,12 @@ async def evaluate(
     commit: str | None = None,
 ) -> Check:
     """The `evaluation` checklist item for publishing `candidate` (`live`: the served workflow, version id, semver;
-    `commit`: the project's workspace head being published)."""
+    `commit`: the workspace commit being released). The candidate runs the files `version_code.CURRENT` names, the
+    live version its own."""
+    runs_on = version_code.current_commit()
     async with db.sessionmaker() as s:
+        served = await s.get(WorkflowVersion, live[1]) if live else None
+        live_commit = served.workspace_commit if served is not None and served.code_pinned else None
         if gate.evaluators is not None:  # the copy taken when the gate was saved
             specs = list(gate.evaluators)
             names = [x["name"] for x in specs]
@@ -285,7 +293,7 @@ async def evaluate(
         paired = bool(pairwise) and live is not None
         found = None if paired else await _reuse(s, gate, number, specs, ir_hash(candidate), commit)
         before = (
-            await _reuse(s, gate, number, specs, ir_hash(live[0]), commit)
+            await _reuse(s, gate, number, specs, ir_hash(live[0]), live_commit or commit)
             if regression and live and not paired
             else None
         )
@@ -293,10 +301,10 @@ async def evaluate(
         exp_id = ""
         if found is None:
             targets.append({"label": "candidate", "version": None, "version_id": None, "overrides": {},
-                            "ir": candidate.model_dump(mode="json")})  # fmt: skip
+                            "commit": runs_on, "ir": candidate.model_dump(mode="json")})  # fmt: skip
         if (regression or paired) and live and before is None:
             targets.append({"label": f"v{live[2]} (live)", "version": live[2], "version_id": live[1], "overrides": {},
-                            "ir": live[0].model_dump(mode="json")})  # fmt: skip
+                            "commit": live_commit, "ir": live[0].model_dump(mode="json")})  # fmt: skip
         if targets:
             exp = await ExperimentService(s).create(
                 gate.workflow_id, name=f"release gate: {environment}", dataset_id=gate.dataset_id,

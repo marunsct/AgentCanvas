@@ -53,7 +53,7 @@ from agentcanvas.log import get_logger
 from agentcanvas.registry import use_models
 from agentcanvas.runtime.runner import usage_cost
 from agentcanvas.security import run_content
-from agentcanvas.services import simulation
+from agentcanvas.services import simulation, version_code
 from agentcanvas.services.datasets import pending
 from agentcanvas.services.simulation import Simulation
 from agentcanvas.services.testcases import withdraw_questions
@@ -138,7 +138,9 @@ def scorers(runner: Any, wf: Workflow, usage: dict[str, Any] | None = None) -> d
     with the hash of the code they run), for `wf`'s project. `usage`, when given, collects the judge's tokens per
     model: {model: {input_tokens, output_tokens}}. A judge's model must be one the organisation allows (its
     approved models, AIQ-06a), and its calls are priced with the organisation's registry."""
-    adapter, resources, models = runner.adapter, runner.resources("", wf), runner.models
+    adapter, models = runner.adapter, runner.models
+    with version_code.live():
+        resources = runner.resources("", wf)
 
     async def complete(system: str, prompt: str, model: str) -> str:
         from agentcanvas.services.projects import PROJECT_OF
@@ -422,7 +424,8 @@ class ExperimentService:
         repetitions: int = 1,
         red_team: dict[str, Any] | None = None,
     ) -> Experiment:
-        """`targets` are resolved: {label, version, version_id, overrides, ir}. `red_team`: what a red-team run covers
+        """`targets` are resolved: {label, version, version_id, overrides, ir, commit: the
+        workspace commit whose files it runs (none: the live workspace's)}. `red_team`: what a red-team run covers
         (`red_teaming.Prepared.coverage`), never what a request says."""
         if split is not None:
             examples = [e for e in examples if e.get("split", "") == split]
@@ -792,6 +795,7 @@ class ExperimentJob:
                 user_id=user_id,
                 origin="test",
                 version_id=target.get("version_id"),
+                code_commit=target.get("commit"),
                 **run_options(example),
             )
         except Unavailable:  # draining: another instance runs this example
@@ -934,6 +938,7 @@ class ExperimentJob:
                     user_id=user_id,
                     origin="test",
                     version_id=target.get("version_id"),
+                    code_commit=target.get("commit"),
                     **run_options(example),
                 )
             except Unavailable:

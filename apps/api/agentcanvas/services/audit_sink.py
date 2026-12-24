@@ -62,6 +62,8 @@ audit_log = get_logger("agentcanvas.audit")
 # tests/test_audit_forwarding.py fails when a new write route is neither here nor listed there as routine.
 SECURITY_ACTIONS = frozenset({
     "publish", "unpublish", "rotate_key",  # workflows published to an environment, their keys
+    # a version whose workspace commit is gone from the history: its runs are refused (services/version_code.py)
+    "run_code_missing",
     "create_deployment_key", "revoke_deployment_key",
     "rotate_callback_secret",  # the secret that signs a deployment's run callbacks
     "put_deployment_oauth",  # who may sign in to a deployment's endpoints and API, and with which issuer

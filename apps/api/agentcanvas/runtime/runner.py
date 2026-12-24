@@ -9,11 +9,13 @@ the Inbox (`interrupt_task` rows).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import traceback
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
@@ -643,6 +645,13 @@ class Runner:
         if environment and self.environment_resources is not None:
             return self.environment_resources(thread_id, wf, environment)
         return self.resources_factory(thread_id, wf)
+
+    def with_code(self, wf: Workflow, version_id: str | None) -> AbstractAsyncContextManager[None]:
+        """A block in which `resources` loads the workspace files of the version `version_id` (its commit gone:
+        `CodeMissing`), or the live ones: for reading a conversation's saved state, which builds its graph."""
+        if self.code is None:
+            return contextlib.nullcontext()
+        return self.code.using(wf, None, version_id)
 
     # --------------------------------------------------------------- start ----
     def _busy(self, thread_id: str, workflow_id: str) -> Exception:

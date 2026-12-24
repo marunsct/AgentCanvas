@@ -38,9 +38,11 @@ allows this kind of release), `request()`, `approve()`, `reject()`, `withdraw()`
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -150,6 +152,9 @@ class Checker:
     evaluate: Callable[[ReleaseGate, Workflow, tuple[Workflow, str, str] | None, str | None], Awaitable[Check]]
     # environment -> the project's variable names there (DEV-2); None: no variables
     variables: Callable[[str], set[str]] | None = None
+    # (workflow, version id, commit) -> a block in which everything loads that version's workspace files (or the
+    # commit's, for a version not saved yet); None: the live ones (services/version_code.py)
+    code: Callable[[Workflow, str | None, str | None], AbstractAsyncContextManager[None]] | None = None
 
 
 @dataclass
@@ -242,6 +247,32 @@ async def check(
     override_reason: str | None = None,
     may_override: bool = False,
     quick: bool = False,
+    version_id: str | None = None,
+) -> Checked:
+    """`checklist` with the workspace files the release will run: those of the version `version_id`, or, for a version
+    about to be saved, those of `commit`."""
+    code = checker.code(wf, version_id, None if version_id else commit) if checker.code else contextlib.nullcontext()
+    async with code:
+        return await checklist(
+            s, checker, wf_id=wf_id, project_id=project_id, org_id=org_id, wf=wf, environment=environment,
+            commit=commit, user_id=user_id, override_reason=override_reason, may_override=may_override, quick=quick,
+        )  # fmt: skip
+
+
+async def checklist(
+    s: AsyncSession,
+    checker: Checker,
+    *,
+    wf_id: str,
+    project_id: str,
+    org_id: str,
+    wf: Workflow,
+    environment: str,
+    commit: str | None,
+    user_id: str | None,
+    override_reason: str | None,
+    may_override: bool,
+    quick: bool,
 ) -> Checked:
     """The pre-release checklist of `wf` (the draft, or a pinned version's IR) for `environment`: validation and the
     organisation's policies as they apply there, secrets, model keys, test cases, the contract and the AI-system

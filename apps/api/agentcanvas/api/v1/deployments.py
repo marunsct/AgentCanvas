@@ -60,6 +60,7 @@ from agentcanvas.services import (
     outbound,
     releases,
     rollout,
+    version_code,
 )
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentService
@@ -171,6 +172,7 @@ def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id
     behind every person's run in the run queue: someone waits to publish), and the release gate's evaluation."""
     projects = request.app.state.projects
     tests = TestCaseService(session)
+    codes = request.app.state.version_code
 
     async def run_tests(wf: Workflow) -> list[Any]:
         cases = await tests.list(wf_id)
@@ -182,6 +184,7 @@ def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id
             user_id=user.id,
             priority="normal",
             unattended=True,
+            code_commit=version_code.current_commit(),  # what the release will run, not the live workspace
         )
 
     async def evaluate(gate: Any, wf: Workflow, live: Any, commit: str | None) -> Check:
@@ -191,7 +194,7 @@ def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id
     return releases.Checker(
         workflows=svc, secrets=lambda env: set(projects.secrets_for(project_id, env)),
         variables=lambda env: set(projects.variables_for(project_id, env)), demo=projects.resources_class is not None,
-        run_tests=run_tests, evaluate=evaluate,
+        run_tests=run_tests, evaluate=evaluate, code=lambda wf, vid, commit: codes.using(wf, project_id, vid, commit),
     )  # fmt: skip
 
 

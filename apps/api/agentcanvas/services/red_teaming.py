@@ -510,7 +510,8 @@ class RedTeamScheduler:
                 scorers(self.runner, wf)["complete"], registry=registry, skip_missing=True, name=title,
             )  # fmt: skip
             target = {"label": f"v{version.semver} ({dep.environment})", "version": version.semver,
-                      "version_id": version.id, "overrides": {}, "framework": None, "ir": version.ir}  # fmt: skip
+                      "version_id": version.id, "overrides": {}, "framework": None, "ir": version.ir,
+                      "commit": version.workspace_commit if version.code_pinned else None}  # fmt: skip
             exp = await ExperimentService(s).create(
                 r.workflow_id, name=title, dataset_id=made.dataset_id, dataset_version=made.dataset_version,
                 split=None, examples=made.examples, targets=[target], evaluators=[spec_of(made.evaluator)],

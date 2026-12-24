@@ -19,7 +19,7 @@ import contextlib
 import functools
 import time
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -55,10 +55,27 @@ def scoped[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
     return kept
 
 
+@contextlib.contextmanager
+def live() -> Iterator[None]:
+    """Load the live workspace inside the block, whatever runs around it: evaluators measure a version with the
+    project's evaluators as they are (a release gate pins the hash of theirs), not with the version's own."""
+    token = CURRENT.set(None)
+    try:
+        yield
+    finally:
+        CURRENT.reset(token)
+
+
 def current(project_id: str) -> Code | None:
     """The version's files what runs now loads, when they are this project's."""
     code = CURRENT.get()
     return code if code is not None and code.project_id == project_id else None
+
+
+def current_commit() -> str | None:
+    """The commit whose files what runs now loads (None: the live workspace), for runs it starts to load the same."""
+    code = CURRENT.get()
+    return code.commit if code is not None else None
 
 
 class VersionCode:

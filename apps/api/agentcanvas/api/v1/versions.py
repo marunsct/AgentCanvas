@@ -24,7 +24,7 @@ from agentcanvas.ir.contract import Contract, ContractChange, breaking_changes, 
 from agentcanvas.ir.diff import WorkflowDiff
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.types import REPLAYABLE
-from agentcanvas.services import knowledge, run_archive
+from agentcanvas.services import knowledge, run_archive, version_code
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.services.testcases import CaseResult, Expect, TestCaseService
 from agentcanvas.services.versions import Bump, VersionService
@@ -264,14 +264,18 @@ async def _export(
         for c in await TestCaseService(session).list(wf_id)
     ]
     await remote.fresh(view.row.project_id)
-    name, data = framework_adapter(wf.framework).package(
-        wf,
-        svc.registry(view.row.project_id),
-        workspace=request.app.state.projects.workspace(view.row.project_id).root,
-        test_cases=cases,
-        version=semver,
-        target=target,
-    )
+    projects = request.app.state.projects
+    of = (await VersionService(session).get(wf_id, version)).id if version else None
+    async with request.app.state.version_code.using(wf, view.row.project_id, of):  # a version's own files
+        code = version_code.current(view.row.project_id)
+        name, data = framework_adapter(wf.framework).package(
+            wf,
+            svc.registry(view.row.project_id),
+            workspace=code.root if code is not None else projects.workspace(view.row.project_id).root,
+            test_cases=cases,
+            version=semver,
+            target=target,
+        )
     if used := knowledge.used_knowledge_bases(wf.model_dump(mode="json")):  # S24: ship the knowledge bases it searches
         ks = knowledge.KnowledgeService(session)
         files = {}
@@ -434,9 +438,11 @@ async def run_test_cases(
 ) -> TestRunOut:
     """Run the saved cases against the draft (or a version) and report pass/fail per case."""
     view = await svc.get(wf_id)  # also registers the workflow's project for workspace code
-    wf = view.workflow if body.version is None else await VersionService(session).workflow_at(wf_id, body.version)
+    of = None if body.version is None else await VersionService(session).get(wf_id, body.version)
+    wf = view.workflow if of is None else Workflow.model_validate(of.ir)
     PROJECT_OF[wf.id] = view.row.project_id
-    diagnostics = await svc._validate(wf, view.row.project_id)
+    async with request.app.state.version_code.using(wf, view.row.project_id, of.id if of else None):
+        diagnostics = await svc._validate(wf, view.row.project_id)
     # organisation policies are enforced at publish, not when trying the workflow out
     errors = [d.model_dump() for d in diagnostics if d.severity == "error" and d.code not in POLICY_CODES]
     if errors:
@@ -453,6 +459,7 @@ async def run_test_cases(
         user_id=user.id,
         record=body.version is None,
         outcome=body.outcome,
+        version_id=of.id if of else None,
     )
     passed = sum(r.passed for r in results)
     return TestRunOut(passed=passed, failed=len(results) - passed, results=results)
