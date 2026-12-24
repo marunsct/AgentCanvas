@@ -4,8 +4,9 @@ source, as data (`registry/connectors/<id>.json`, checked against `registry/conn
 Templates are Jinja, rendered in the sandbox the rest of AgentCanvas uses (`expr.render_template`), with these names:
 `args` (an action's arguments), `params` (the organisation's settings for the connector, e.g. a subdomain), `cursor`
 (where a list or poll left off), `item` (a knowledge item being fetched) and `connection` (what a connector's
-`after_connect` hook kept, e.g. Salesforce's instance address), and `now` (the time in UTC, ISO 8601 with `Z`). In a
-request's `path` or `url` every value is percent-encoded first, so an argument cannot step into another path or host.
+`after_connect` hook kept, e.g. Salesforce's instance address), `found` (the answer to an action's `lookup`) and
+`now` (the time in UTC, ISO 8601 with `Z`). In a request's `path` or `url` every value is percent-encoded first, so an
+argument cannot step into another path or host.
 """
 
 from __future__ import annotations
@@ -236,12 +237,22 @@ class Action(_Strict):
     title: str
     description: str
     effect: Literal["read", "write"]
+    opt_in: bool = Field(
+        False,
+        description='offered to an agent only when its block lists it, not by a block that lists none ("every '
+        'action"): for a write action added to a connector already in use, so an upgrade gives no agent a new power',
+    )
     input_schema: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
     request: Request
     output: Output = Output(path=None, fields=None)
     items_path: str | None = Field(None, pattern=PATH, description="with paginate: where each page's items are")
     paginate: Paginate | None = None
     scopes: list[str] = Field(default_factory=list)
+    lookup: Request | None = Field(
+        None,
+        description="a GET made first, whose answer the request's templates read as `found` (the e-mail a reply "
+        "answers); when it fails, the action's own request is not sent",
+    )
 
     @field_validator("input_schema")
     @classmethod
@@ -260,6 +271,8 @@ class Action(_Strict):
             raise ValueError(f"action {self.name}: keep_body needs items_path")
         if self.paginate is not None and self.items_path is None and self.paginate.style != "link":
             raise ValueError(f"action {self.name}: paginate needs items_path")
+        if self.lookup is not None and (self.lookup.method != "GET" or self.paginate is not None):
+            raise ValueError(f"action {self.name}: lookup is one GET, before an action that is not a list")
         return self
 
 

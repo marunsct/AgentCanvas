@@ -131,3 +131,24 @@ def test_a_setting_must_match_its_pattern_before_it_goes_into_a_host():
         connectors.check_params(m, {"other": "x"})
     with pytest.raises(connectors.ConnectorOff):
         connectors.check_params(m, {})
+
+
+def test_an_upgrade_gives_no_agent_a_new_action_that_changes_something():
+    """An app block that lists no actions may take "every action", some without asking a person (`approval: none`): a
+    write action added to a connector in use is offered only to a block that lists it (`opt_in`)."""
+    from pathlib import Path
+
+    from agentcanvas.connectors import blocks
+
+    known = set((Path(__file__).parent / "data" / "connector_writes_by_default.txt").read_text().split())
+    offered = {
+        f"{m.id}.{a.name}"
+        for m in builtin().values()
+        for a in blocks.chosen({"connector": m.id, "approval": "none"})
+        if a.effect == "write"
+    }
+    assert offered == known, "a new write action needs opt_in: true (only a new connector's belong in the list)"
+    github = blocks.chosen({"connector": "github", "approval": "none"})
+    assert "merge_pull_request" not in [a.name for a in github] and "get_pull_request" in [a.name for a in github]
+    listed = {"connector": "github", "actions": ["merge_pull_request"]}
+    assert [a.name for a in blocks.chosen(listed)] == ["merge_pull_request"]

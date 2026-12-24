@@ -306,7 +306,7 @@ class Calls:
         values = self.credential.values if self.credential else {}
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         names = {"params": self.params, "connection": values, "args": {}, "cursor": None, "item": {}, "now": now,
-                 "page": 0}  # fmt: skip
+                 "page": 0, "found": None}  # fmt: skip
         return {**names, **extra}
 
     def check_url(self, url: str) -> str:
@@ -455,6 +455,11 @@ class Calls:
 
     async def action(self, act: Action, args: dict[str, Any], max_items: int | None = None) -> dict[str, Any]:
         names = self.names(args=args)
+        if act.lookup is not None:
+            found = self.parse(await self.send(self.build(act.lookup, names), retry_503=True))
+            if not isinstance(found, dict):
+                raise ConnectorError(f"{self.manifest.title} did not say what '{act.title}' needs to know first")
+            names["found"] = found
         if act.paginate is None:  # a 503 may have done a write: only a read is sent again
             spec = self.build(act.request, names, action=act.name)
             body = self.parse(await self.send(spec, retry_503=act.effect == "read"))

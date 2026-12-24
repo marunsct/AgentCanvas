@@ -344,14 +344,14 @@ Besides MCP servers, AgentCanvas ships its own connectors for common business ap
 
 | App | Actions | Triggers |
 |---|---|---|
-| [Gmail](connectors/gmail.md) | send, search and read e-mail | new e-mail |
+| [Gmail](connectors/gmail.md) | send, answer, draft, search, read and label e-mail | new e-mail |
 | [Google Sheets](connectors/google_sheets.md) | read a range or rows, add a row, update cells | new row |
 | [Google Drive](connectors/google_drive.md) | search, read Docs and text files as text, upload | new file in a folder |
 | [Jira Cloud](connectors/jira.md) | create, update, search (JQL), comment on and move issues | new issue |
 | [HubSpot](connectors/hubspot.md) | find, create and update contacts and deals, link them, add notes | new contact, new deal |
 | [Slack](connectors/slack.md) | post and read messages, react, list channels, find a person | new message |
-| [GitHub](connectors/github.md) | open, list and comment on issues | new issue |
-| [Airtable](connectors/airtable.md) | list and add records | |
+| [GitHub](connectors/github.md) | open, find, change and comment on issues; open, read and merge pull requests | new issue |
+| [Airtable](connectors/airtable.md) | find, read, add, change and delete records | |
 | [Outlook mail](connectors/outlook.md) | send, search, read and reply to e-mail, mark it read | new e-mail |
 | [Excel](connectors/excel.md) | read worksheets, ranges and tables, add table rows, update ranges | |
 | [Microsoft Teams](connectors/microsoft_teams.md) | post and reply in channels, read a channel, list teams and channels | |
@@ -434,7 +434,9 @@ Two blocks in the palette's **Apps** group use them. Both are filled in with lis
 - **Business app** plugs an app into an agent's tools input. Pick the app and tick the actions the agent may take;
   each one becomes a tool named `<block>_<action>` (for example `github_create_issue`). By default the agent **asks a
   person before any action that changes something** in the app (posting, creating, deleting); reading goes ahead.
-  *Ask a person before* changes that: *every action*, or *never* (the editor then warns, W060).
+  *Ask a person before* changes that: *every action*, or *never* (the editor then warns, W060). With nothing ticked the
+  agent may take every action, except those marked *only when ticked*: actions that change something and were added to
+  the app later, so that an upgrade never gives an agent a new power.
 - **Do something in an app** is a step: pick the app and the action, then fill in each field. A field can insert
   data with `{{ state.<field> }}`; a number, a yes/no or a list can be written as JSON (`42`, `true`, `["a", "b"]`).
   The app's answer is saved in the data field you choose. Tick *Ask a person before it runs* to see an approval card

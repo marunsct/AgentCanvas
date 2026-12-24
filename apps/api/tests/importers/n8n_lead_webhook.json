@@ -1,0 +1,202 @@
+{
+ "name": "New lead",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "b0c1d2e3-lead",
+    "authentication": "headerAuth",
+    "responseMode": "onReceived",
+    "options": {}
+   },
+   "id": "lead-form",
+   "name": "Lead form",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   },
+   "webhookId": "b0c1d2e3-lead"
+  },
+  {
+   "parameters": {
+    "operation": "append",
+    "documentId": {
+     "__rl": true,
+     "value": "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+     "mode": "list",
+     "cachedResultName": "Leads 2026"
+    },
+    "sheetName": {
+     "__rl": true,
+     "value": "gid=0",
+     "mode": "list",
+     "cachedResultName": "Leads"
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "Email": "={{ $json.body.email }}",
+      "Name": "={{ $json.body.name }}",
+      "Source": "Website"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "Name",
+       "displayName": "Name",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "Email",
+       "displayName": "Email",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "Source",
+       "displayName": "Source",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "Notes",
+       "displayName": "Notes",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "add-to-sheet",
+   "name": "Add to sheet",
+   "type": "n8n-nodes-base.googleSheets",
+   "typeVersion": 4.5,
+   "position": [
+    220,
+    0
+   ],
+   "credentials": {
+    "googleSheetsOAuth2Api": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "sendTo": "={{ $('Lead form').item.json.body.email }}",
+    "subject": "=Welcome, {{ $('Lead form').item.json.body.name }}",
+    "message": "=<p>Hello {{ $('Lead form').item.json.body.name }},</p><p>thank you for writing.</p>",
+    "options": {
+     "ccList": "sales@example.com, desk@example.com",
+     "appendAttribution": false
+    }
+   },
+   "id": "welcome-mail",
+   "name": "Welcome mail",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    440,
+    0
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "select": "channel",
+    "channelId": {
+     "__rl": true,
+     "value": "C0123456789",
+     "mode": "list",
+     "cachedResultName": "sales"
+    },
+    "text": "=New lead: {{ $('Lead form').item.json.body.name }} ({{ $('Lead form').item.json.headers['x-form'] }}), e-mail {{ $json.id }}",
+    "otherOptions": {
+     "includeLinkToWorkflow": false
+    }
+   },
+   "id": "tell-sales",
+   "name": "Tell sales",
+   "type": "n8n-nodes-base.slack",
+   "typeVersion": 2.3,
+   "position": [
+    660,
+    0
+   ],
+   "credentials": {
+    "slackApi": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Lead form": {
+   "main": [
+    [
+     {
+      "node": "Add to sheet",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Add to sheet": {
+   "main": [
+    [
+     {
+      "node": "Welcome mail",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Welcome mail": {
+   "main": [
+    [
+     {
+      "node": "Tell sales",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ },
+ "pinData": {},
+ "active": true
+}

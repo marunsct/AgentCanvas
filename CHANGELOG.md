@@ -463,6 +463,12 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - **One setting for a strict server**: with `AGENTCANVAS_PROFILE=enterprise` (Helm `config.profile`) API servers and
   workers refuse to start unless sign-in, sessions, encryption, retention, sandbox, addresses and the database role are
   strict, and list every problem at once. `python -m agentcanvas.doctor` says the same before a deploy.
+- Gmail (reply, drafts, conversations, labels), GitHub (change and search issues, pull requests) and Airtable (find,
+  change, add or change, delete records) have 18 more actions. Those that change something are offered to an agent only
+  when its app block lists them.
+- Imports from n8n and Flowise keep app steps, web requests and triggers as working steps where we have the connector
+  (triggers switched off, credentials left out and named in the report); Langflow keeps web requests.
+- The comparison page covers Langflow and names the certifications others hold.
 
 #### Developer platform
 - Environments: secrets and project connections can have their own value per environment; Settings › Variables holds

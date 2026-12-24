@@ -27,7 +27,7 @@ Behind the picture is a real project for **LangGraph** (with LangChain and Deep 
 - **One picture, ten frameworks.** Try the same workflow on LangGraph, CrewAI or Pydantic AI before you commit.
   AgentCanvas says what does not carry over: business app steps, MCP and web API tools, subflows, memory and time
   travel are LangGraph only ([what each framework can do](docs/user-guide/frameworks.md#what-each-framework-can-do)).
-- **Works in your apps.** 22 [business connectors](docs/user-guide/connectors/index.md) with 153 actions, 40 checked
+- **Works in your apps.** 22 [business connectors](docs/user-guide/connectors/index.md) with 150 actions, 40 checked
   MCP servers, your own connector from an OpenAPI document, and any MCP server or web API.
 - **Answers from your documents.** Knowledge bases with citations, kept in step with Google Drive, SharePoint,
   Confluence or S3 ([knowledge](docs/user-guide/knowledge.md)).
@@ -38,8 +38,11 @@ Behind the picture is a real project for **LangGraph** (with LangChain and Deep 
   and tool approvals.
 - **Any model, local ones too.** Claude, GPT, Gemini, Mistral, Groq, DeepSeek, Grok, any OpenAI-compatible API, or
   Ollama, LM Studio, vLLM and llama.cpp on your own machine. No key needed to try it: a demo model runs every template.
-- **Bring your flows.** Import Flowise, Langflow and n8n exports and OpenAI Agents SDK code. Flowise and OpenAI Agent
-  Builder have closed: [here is the way over](docs/user-guide/switching.md#moving-from-flowise-or-openai-agent-builder).
+- **Bring your flows.** Import n8n, Flowise and Langflow exports and OpenAI Agents SDK code. n8n's Slack, Gmail,
+  Google Sheets, Airtable, GitHub and web request nodes keep their settings, its schedules, webhooks and app triggers
+  come along switched off, and a note lists
+  [what stays a placeholder](docs/user-guide/switching.md#what-becomes-what). Flowise and OpenAI Agent Builder have
+  closed: [here is the way over](docs/user-guide/switching.md#moving-from-flowise-or-openai-agent-builder).
 - **Ship it.** Publish a workflow as an app page, a chat page, a website widget, a Slack or Teams bot, an API, an MCP
   server, an A2A agent or an AG-UI endpoint. Start it from a form, an e-mail, a schedule, a webhook or something new in
   an app.

@@ -24,6 +24,12 @@
           "title": "Effect",
           "type": "string"
         },
+        "opt_in": {
+          "default": false,
+          "description": "offered to an agent only when its block lists it, not by a block that lists none (\"every action\"): for a write action added to a connector already in use, so an upgrade gives no agent a new power",
+          "title": "Opt In",
+          "type": "boolean"
+        },
         "input_schema": {
           "additionalProperties": true,
           "title": "Input Schema",
@@ -70,6 +76,18 @@
           },
           "title": "Scopes",
           "type": "array"
+        },
+        "lookup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Request"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "a GET made first, whose answer the request's templates read as `found` (the e-mail a reply answers); when it fails, the action's own request is not sent"
         }
       },
       "required": [

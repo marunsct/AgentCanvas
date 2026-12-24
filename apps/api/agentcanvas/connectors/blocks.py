@@ -65,12 +65,13 @@ def connection_of(config: dict[str, Any]) -> str | None:
 
 
 def chosen(config: dict[str, Any], manifest: Manifest | None = None) -> list[Action]:
-    """The actions a `connector.app` block offers: those it lists (in the manifest's order), or every action."""
+    """The actions a `connector.app` block offers: those it lists (in the manifest's order), or every action but
+    those offered only by name (`opt_in`: added since, and they change something)."""
     m = manifest or manifest_of(config.get("connector"))
     if m is None:
         return []
     wanted = config.get("actions") or []
-    return [a for a in m.actions if not wanted or a.name in wanted]
+    return [a for a in m.actions if (a.name in wanted if wanted else not a.opt_in)]
 
 
 def unknown_actions(config: dict[str, Any], manifest: Manifest) -> list[str]:

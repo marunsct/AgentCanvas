@@ -44,9 +44,21 @@ def test_the_comparison_is_dated_and_sourced():
     assert dated, "the comparison says when it was checked"
     sources = page.split("## Sources", 1)[1]
     assert dated.group(1) in sources
-    for product in ("n8n", "Dify", "Microsoft Copilot Studio", "LangSmith"):
+    table = page.split("## At a glance", 1)[1].split("\n## ", 1)[0]
+    header, _, *rows = [[c.strip() for c in li.strip("|").split("|")] for li in table.splitlines() if li[:1] == "|"]
+    for product in ("n8n", "Dify", "Langflow", "Microsoft Copilot Studio", "LangSmith"):
         line = next((li for li in sources.splitlines() if li.startswith(f"- {product}:")), "")
         assert "](https://" in line, product
+        assert product in header, product
+    for row in rows:  # every cell says something: none sends the reader to look it up
+        assert len(row) == len(header) and not [c for c in row[1:] if not c or "See its documentation" in c], row
+
+
+def test_the_comparison_names_the_certifications_others_have():
+    ahead = (GUIDE / "compare.md").read_text().split("## Where others are ahead", 1)[1].split("\n## ", 1)[0]
+    assert "AgentCanvas has none" in ahead
+    for product in ("n8n", "Dify", "Langflow", "Microsoft Copilot Studio", "LangSmith"):
+        assert f"    - {product}: " in ahead, product
 
 
 def _said(pages: list[Path], what: str) -> dict[str, set[int]]:
@@ -58,7 +70,8 @@ def _said(pages: list[Path], what: str) -> dict[str, set[int]]:
 def test_the_pages_count_what_the_product_ships():
     """The connectors, actions, triggers, MCP servers, templates and frameworks the README and the guide name."""
     connectors = builtin()
-    actions = sum(len(c.actions) for c in connectors.values())
+    # what a person can do with an app: a connector's Check the connection does nothing for a workflow
+    actions = sum(a.title != "Check the connection" for c in connectors.values() for a in c.actions)
     triggers = sum(len(c.triggers) for c in connectors.values())
     servers = len(load_gallery()["connectors"])
     templates = len(list((ROOT / "apps/api/agentcanvas/registry/templates").glob("*.ir.json")))

@@ -36,7 +36,7 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,63}$"
         },
-        "description": "Empty = every action of the app. Each becomes a tool named <block>_<action>"
+        "description": "Empty = every action of the app, except newer ones that change something, which are offered only when chosen. Each becomes a tool named <block>_<action>"
       },
       "identity": {
         "enum": [

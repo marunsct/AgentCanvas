@@ -83,6 +83,17 @@ describe("business app blocks in the Inspector (COMP-3)", () => {
     expect(screen.getByRole("option", { name: "removed-one (not a connector of this server or your organisation)" })).toBeTruthy();
   });
 
+  it("says which actions an agent gets only when they are ticked", async () => {
+    useEditor.setState({ wf: triage(), dispatch: vi.fn() });
+    const before = slack.action_details;
+    slack.action_details = [...before, { ...before[0]!, name: "archive", title: "Archive a channel", effect: "write", opt_in: true } as never];
+    const app = { id: "r", type: "connector.app", name: "slack", config: { connector: "slack" } } as never;
+    render(wrap(<ConfigForm element={app} manifest={manifest("connector.app")} isResource />));
+    expect(await screen.findByRole("checkbox", { name: /Archive a channel.*changes something.*only when ticked/ })).toBeTruthy();
+    expect(screen.getByText(/may take every action, except those marked “only when ticked”/)).toBeTruthy();
+    slack.action_details = before;
+  });
+
   it("ticks the actions an agent may take; none ticked means all", async () => {
     const dispatch = vi.fn();
     useEditor.setState({ wf: triage(), dispatch });

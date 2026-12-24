@@ -85,7 +85,7 @@ export function ConnectorActionsField(props: FieldProps) {
         <label key={a.name} className="row gap">
           <input type="checkbox" checked={chosen.includes(a.name)} disabled={disabled || readonly}
             onChange={(e) => set(e.target.checked ? [...chosen, a.name] : chosen.filter((x) => x !== a.name))} />
-          <span>{a.title}{a.effect === "write" && <small className="muted"> · changes something</small>}</span>
+          <span>{a.title}{a.effect === "write" && <small className="muted"> · changes something{a.opt_in ? ", only when ticked" : ""}</small>}</span>
         </label>
       ))}
       {chosen.filter((n) => app.data && !actions.some((a) => a.name === n)).map((n) => (
@@ -94,7 +94,7 @@ export function ConnectorActionsField(props: FieldProps) {
           {n} (not an action of this app)
         </label>
       ))}
-      {app.data && <p className="small muted">{chosen.length ? `${chosen.length} of ${actions.length} actions` : "None ticked: the agent may take every action."}</p>}
+      {app.data && <p className="small muted">{chosen.length ? `${chosen.length} of ${actions.length} actions` : actions.some((a) => a.opt_in) ? "None ticked: the agent may take every action, except those marked “only when ticked”." : "None ticked: the agent may take every action."}</p>}
     </fieldset>
   );
 }

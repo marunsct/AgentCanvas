@@ -22,7 +22,7 @@ export function useBusinessConnector(id: string | undefined) {
   });
 }
 
-export interface ActionInfo { name: string; title: string; description?: string; effect: "read" | "write"; input_schema?: Record<string, unknown>; picking?: Pickings }
+export interface ActionInfo { name: string; title: string; description?: string; effect: "read" | "write"; opt_in?: boolean; input_schema?: Record<string, unknown>; picking?: Pickings }
 
 /** The actions of an app, with their fields when the detail is loaded. */
 export const actionsOf = (c: ConnectorSummary | ConnectorDetail | undefined): ActionInfo[] =>

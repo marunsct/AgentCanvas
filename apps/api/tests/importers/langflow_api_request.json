@@ -1,0 +1,163 @@
+{
+ "name": "Weather words",
+ "data": {
+  "nodes": [
+   {
+    "id": "APIRequest-a1",
+    "type": "genericNode",
+    "position": {
+     "x": 0,
+     "y": 0
+    },
+    "data": {
+     "id": "APIRequest-a1",
+     "type": "APIRequest",
+     "node": {
+      "display_name": "Weather",
+      "template": {
+       "mode": {
+        "value": "URL",
+        "type": "str"
+       },
+       "method": {
+        "value": "GET",
+        "type": "str"
+       },
+       "url_input": {
+        "value": "https://api.example.com/weather?city=Lisbon&token=PLAIN-URL-KEY-3",
+        "type": "str"
+       },
+       "headers": {
+        "value": [
+         {
+          "key": "User-Agent",
+          "value": "Langflow/1.0"
+         },
+         {
+          "key": "Authorization",
+          "value": "Bearer PLAIN-HEADER-KEY-4"
+         }
+        ],
+        "type": "str"
+       },
+       "body": {
+        "value": [],
+        "type": "str"
+       }
+      }
+     }
+    }
+   },
+   {
+    "id": "Prompt-b2",
+    "type": "genericNode",
+    "position": {
+     "x": 200,
+     "y": 0
+    },
+    "data": {
+     "id": "Prompt-b2",
+     "type": "Prompt",
+     "node": {
+      "display_name": "Prompt",
+      "template": {
+       "template": {
+        "value": "Say this in one sentence: {weather}",
+        "type": "str"
+       }
+      }
+     }
+    }
+   },
+   {
+    "id": "OpenAIModel-c3",
+    "type": "genericNode",
+    "position": {
+     "x": 400,
+     "y": 0
+    },
+    "data": {
+     "id": "OpenAIModel-c3",
+     "type": "OpenAIModel",
+     "node": {
+      "display_name": "OpenAI",
+      "template": {
+       "model_name": {
+        "value": "gpt-4.1-mini",
+        "type": "str"
+       }
+      }
+     }
+    }
+   },
+   {
+    "id": "ChatOutput-d4",
+    "type": "genericNode",
+    "position": {
+     "x": 600,
+     "y": 0
+    },
+    "data": {
+     "id": "ChatOutput-d4",
+     "type": "ChatOutput",
+     "node": {
+      "display_name": "Chat Output",
+      "template": {}
+     }
+    }
+   }
+  ],
+  "edges": [
+   {
+    "id": "APIRequest-a1-Prompt-b2",
+    "source": "APIRequest-a1",
+    "target": "Prompt-b2",
+    "data": {
+     "sourceHandle": {
+      "id": "APIRequest-a1",
+      "name": "data"
+     },
+     "targetHandle": {
+      "id": "Prompt-b2",
+      "fieldName": "weather"
+     }
+    }
+   },
+   {
+    "id": "Prompt-b2-OpenAIModel-c3",
+    "source": "Prompt-b2",
+    "target": "OpenAIModel-c3",
+    "data": {
+     "sourceHandle": {
+      "id": "Prompt-b2",
+      "name": "prompt"
+     },
+     "targetHandle": {
+      "id": "OpenAIModel-c3",
+      "fieldName": "input_value"
+     }
+    }
+   },
+   {
+    "id": "OpenAIModel-c3-ChatOutput-d4",
+    "source": "OpenAIModel-c3",
+    "target": "ChatOutput-d4",
+    "data": {
+     "sourceHandle": {
+      "id": "OpenAIModel-c3",
+      "name": "text_output"
+     },
+     "targetHandle": {
+      "id": "ChatOutput-d4",
+      "fieldName": "input_value"
+     }
+    }
+   }
+  ],
+  "viewport": {
+   "x": 0,
+   "y": 0,
+   "zoom": 1
+  }
+ }
+}

@@ -225,6 +225,7 @@ async def _detail(request: Request, session: AsyncSession, user: CurrentUser, co
         scopes=m.scopes(), auth_help=m.auth.help,
         redirect_uri=request.app.state.oauth.redirect_uri if oauth2 else None, allowed_hosts=m.allowed_hosts,
         action_details=[{"name": a.name, "title": a.title, "description": a.description, "effect": a.effect,
+                         "opt_in": a.opt_in,  # offered to an agent only when its block lists it
                          "input_schema": a.input_schema, "picking": m.picking(a)} for a in m.actions],
         trigger_details=[{"name": t.name, "title": t.title, "description": t.description,
                           "input_schema": t.input_schema, "picking": m.picking(t), "sample": t.sample}

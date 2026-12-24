@@ -8,12 +8,12 @@ from its OpenAPI document; it works on the canvas in the same way.
 
 | App | Id | What it does |
 |---|---|---|
-| [Airtable](airtable.md) | `airtable` | Read and add records in Airtable bases. |
+| [Airtable](airtable.md) | `airtable` | Find, read, add, change and delete records in Airtable bases. |
 | [Asana](asana.md) | `asana` | Create, list, read, update and complete tasks, comment on them, list workspaces and projects, and react to new tasks in a project. |
 | [Confluence](confluence.md) | `confluence` | Search, read, create and update pages, comment on them, react to new pages in a space, and keep a knowledge base in step with a space. |
 | [Excel (Microsoft 365)](excel.md) | `excel` | Read worksheets, ranges and tables of Excel workbooks in OneDrive or SharePoint, add table rows and update ranges. |
-| [GitHub](github.md) | `github` | Open, list and comment on issues, and react to new issues in a repository. |
-| [Gmail](gmail.md) | `gmail` | Send, search and read e-mail, and react to new e-mail in a mailbox. |
+| [GitHub](github.md) | `github` | Work with issues and pull requests, and react to new issues in a repository. |
+| [Gmail](gmail.md) | `gmail` | Send, answer, draft, search, read and label e-mail, and react to new e-mail in a mailbox. |
 | [Google Calendar](google_calendar.md) | `google_calendar` | List calendars and events, create, update and delete events, find free and busy times, and react to new events in a calendar. |
 | [Google Drive](google_drive.md) | `google_drive` | Search for files, read their text, upload files, and react to new files in a folder. |
 | [Google Sheets](google_sheets.md) | `google_sheets` | Read, add and update rows in a spreadsheet, and react to new rows. |

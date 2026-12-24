@@ -1,11 +1,11 @@
 """Langflow flows (the JSON Langflow's Export downloads) as workflows (S31).
 
 A Langflow flow is a data-flow graph of components: Chat Input feeds a Prompt, the Prompt feeds a model, the model
-feeds Chat Output. The importer keeps what does work as steps (models that answer, agents, If-Else routers) and
-folds the rest into them: inputs become the chat or input fields, prompts become the AI step's instructions with
-`{{ state.<field> }}` in place of `{variables}`, model components wired into an agent become its model block, and
-Chat Output marks the field the workflow returns. Components with no counterpart become placeholders, listed in
-the report.
+feeds Chat Output. The importer keeps what does work as steps (models that answer, agents, If-Else routers, API
+requests) and folds the rest into them: inputs become the chat or input fields, prompts become the AI step's
+instructions with `{{ state.<field> }}` in place of `{variables}`, model components wired into an agent become its model
+block, and Chat Output marks the field the workflow returns. Components with no counterpart become placeholders, listed
+in the report.
 """
 
 from __future__ import annotations
@@ -20,10 +20,12 @@ from agentcanvas.importers import (
     Text,
     brace_template,
     compare,
+    jinja_text,
     model_id,
     obj,
     position,
 )
+from agentcanvas.importers.steps import Ref, Request, http_config
 
 INPUTS = {"ChatInput", "TextInput"}
 OUTPUTS = {"ChatOutput", "TextOutput"}
@@ -203,6 +205,8 @@ class _Flow:
                 found = "{{ state." + st.config["output"] + " }}"
             elif st.type == "core.set":
                 found = "{{ state." + next(iter(st.config["values"])) + " }}"
+            elif st.type == "action.http":
+                found = Ref(st.config["output"], ("body",), True).template()
         self._expr[nid] = found
         return found
 
@@ -283,6 +287,8 @@ def read(doc: dict[str, Any], *, wf_id: str, name: str | None = None) -> Builder
                     b.output("messages")
                 elif st is not None and st.type == "core.set":  # a placeholder: its field, once it is replaced
                     b.output(next(iter(st.config["values"])))
+                elif st is not None and st.type == "action.http":
+                    b.output(st.config["output"])
                 elif src in f.nodes and f.kind(src) in ROUTERS:
                     continue
                 else:
@@ -337,8 +343,37 @@ def _step(f: _Flow, nid: str) -> None:
         out = b.channel(f"{label}_reply", io="out")
         b.step(nid, "core.llm", label, {"prompt": prompt, "output": out}, label=label, model=f.model_block(nid),
                position=pos)  # fmt: skip
+    elif k in HTTP_TOOLS:
+        out = b.channel(f"{label}_result", type_={"type": "object"})
+        got = "it is written as a cURL command" if f.value(nid, "mode") == "cURL" else http_config(
+            _request(f, nid), out, lambda line: b.note(f"'{label}': {line}"))  # fmt: skip
+        if isinstance(got, str):
+            b.placeholder(nid, label, f"the Langflow component '{k}'", position=pos, label=label,
+                          instead="an HTTP request step", why=got)  # fmt: skip
+            return
+        b.step(nid, "action.http", label, got, label=label, position=pos)
+        b.note(f"'{label}' became an HTTP request step: a test run only shows what it would send.")
     else:
         b.placeholder(nid, label, f"the Langflow component '{k}'", position=pos, label=label, instead=instead(k))
+
+
+def _request(f: _Flow, nid: str) -> Request:
+    """An API Request component, its address, headers and body typed in it or wired into it."""
+
+    def pairs(field: str) -> dict[str, str]:
+        rows = f.value(nid, field)
+        rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+        return {str(r["key"]): jinja_text(str(r.get("value") or "")) for r in rows if r.get("key")}
+
+    urls = f.value(nid, "urls")  # a list before Langflow 1.4
+    url = f.field_text(nid, "url_input") or (str(urls[0]) if isinstance(urls, list) and urls else "")
+    req = Request(str(f.value(nid, "method") or "GET"), url, headers=pairs("headers"), body=pairs("body"))
+    req.kind = "json" if req.body else "none"
+    for field in ("query_params", "body", "headers"):
+        if f.into(nid, field):
+            f.b.note(f"'{f.label(nid)}': what was wired into its {field.replace('_', ' ')} was left out; fill it in "
+                     "on the step.")  # fmt: skip
+    return req
 
 
 def _field_of(text: str) -> str | None:
@@ -352,7 +387,7 @@ def _field_of(text: str) -> str | None:
 def _tool(f: _Flow, nid: str) -> str | None:
     k, label = f.kind(nid), f.label(nid)
     if k in HTTP_TOOLS:
-        urls = f.value(nid, "urls") or f.value(nid, "url")
+        urls = f.value(nid, "urls") or f.value(nid, "url_input") or f.value(nid, "url")
         url = urls[0] if isinstance(urls, list) and urls else urls
         found = f.b.http_tool(label, str(url or ""), method=str(f.value(nid, "method") or "GET"),
                               description=str(f.value(nid, "tool_description") or ""))  # fmt: skip

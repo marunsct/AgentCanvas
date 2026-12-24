@@ -80,7 +80,10 @@ class AppsAccess:
             ask = await app_states.who_to_ask(s, self.org_id) if state.problem else []
         out: dict[str, Any] = {
             "app": m.id, "title": m.title, "state": state.why,
-            "actions": [{**_named(m, a), "effect": a.effect} for a in m.actions],
+            "actions": [
+                {**_named(m, a), "effect": a.effect, **({"only_when_listed": True} if a.opt_in else {})}
+                for a in m.actions
+            ],
             "triggers": [{**_named(m, t), "item": t.sample} for t in m.triggers],
         }  # fmt: skip
         if state.problem:

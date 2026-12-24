@@ -19,12 +19,13 @@ from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.connectors import own
 from agentcanvas.db.models import CostAlert, Run, SpendArchive, Thread, WorkflowRow
 from agentcanvas.db.retry import retrying
-from agentcanvas.errors import InvalidInput
+from agentcanvas.errors import DomainError, InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import Command
 from agentcanvas.registry.adapters import portability
 from agentcanvas.runtime.runner import periods
 from agentcanvas.services import legal_holds, template_kit
+from agentcanvas.services.triggers import TriggerIn, TriggerService
 from agentcanvas.services.workflows import WorkflowService, WorkflowView, list_templates
 from agentcanvas.settings import Settings
 from agentcanvas.validation import Diagnostic
@@ -450,10 +451,12 @@ async def import_file(
     request: Request,
     response: Response,
     svc: WorkflowService = Depends(service),
+    session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> Imported:
     """A new workflow from another builder's file (Langflow, Flowise, n8n or Open Agent Spec) or OpenAI Agents SDK
-    code, with what changed."""
+    code, with what changed. The schedules, webhooks and app triggers of an n8n or Flowise file are made with it,
+    switched off."""
     wf_id = new_id("wf")
     try:  # off the event loop: a large or strange file must not stop the server answering others
         kind, ir, report, layout = await asyncio.to_thread(
@@ -469,8 +472,12 @@ async def import_file(
             kit = template_kit.kit_of(ir)
         except ValidationError as exc:
             raise InvalidInput(f"the imported code's workspace files are not valid: {exc}") from exc
+    triggers: list[dict[str, Any]] = []
     if isinstance(ir.get("metadata"), dict):
         ir["metadata"].pop(template_kit.KIT, None)
+        found = ir["metadata"].pop(importers.TRIGGERS, None)
+        if kind in ("n8n", "flowise"):  # the importers that make triggers, written by them; never a file's own list
+            triggers = found or []
     written: list[str] = []
     if kit.files:  # code the workflow calls (an Agents SDK file's function tools): into the workspace first
         await svc.projects.require(project_id)
@@ -486,8 +493,16 @@ async def import_file(
             here = request.app.state.projects.workspace(project_id)
             await _off_loop(here, lambda: [here.delete(rel) for rel in written])
         raise
-    response.headers["Location"] = f"/v1/workflows/{view.row.id}"
-    return Imported(**_out(view, response).model_dump(), format=kind, report=report)
+    out = _out(view, response).model_dump()
+    maker = TriggerService(session, request.app.state.keyring)
+    for t in triggers:  # switched off: the Go-live list, or the person, turns them on. A secret made is shown to nobody
+        try:
+            await maker.create(out["id"], TriggerIn(kind=t["kind"], config=t["config"]), enabled=False)
+        except (DomainError, ValidationError) as exc:
+            why = str(exc) if isinstance(exc, DomainError) else "its settings are not valid"
+            report = [*report, f"The trigger '{t['name']}' could not be made: {why}. Add it under Publish > Triggers."]
+    response.headers["Location"] = f"/v1/workflows/{out['id']}"
+    return Imported(**out, format=kind, report=report)
 
 
 # ------------------------------------------------------------------ refactorings (M2-T13) ----

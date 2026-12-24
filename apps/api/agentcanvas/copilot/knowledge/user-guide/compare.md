@@ -16,7 +16,7 @@ you better. If your team writes all its agents in code, an observability and dep
 | You want to | What there is | More |
 |---|---|---|
 | Start a flow from the outside world | A form page, an e-mail that arrives (mailbox, Mailgun, SendGrid or Postmark), a schedule, a signed webhook, or something new in an app (18 app triggers) | [Triggers](publish.md#triggers) |
-| Work in business apps | 22 business connectors with 153 actions (Slack, Microsoft 365, Google Workspace, Salesforce, Jira…), your own from an OpenAPI document, 40 checked MCP servers, any MCP server or web API | [Connectors](connectors/index.md) |
+| Work in business apps | 22 business connectors with 150 actions (Slack, Microsoft 365, Google Workspace, Salesforce, Jira…), your own from an OpenAPI document, 40 checked MCP servers, any MCP server or web API | [Connectors](connectors/index.md) |
 | Send something at the end | **Send email**, **Post message** (Slack, Teams, any webhook), **Add row** and **HTTP request** steps: tests only show what would be sent, a send happens once, a run has a cap | [Steps that act](actions.md) |
 | Answer from your documents | Knowledge bases kept in step with Google Drive, SharePoint or OneDrive, Confluence and S3, with citations, and people finding only what they may open at the source | [Knowledge](knowledge.md) |
 | Keep people in charge | Approvals and questions in an Inbox, by e-mail link, or on buttons in Slack and Teams | [Human decisions](run-and-debug.md#human-decisions) |
@@ -49,17 +49,18 @@ become web API calls with a token you supply.
 
 ## At a glance
 
-| | AgentCanvas | n8n | Dify | Microsoft Copilot Studio | LangSmith |
-|---|---|---|---|---|---|
-| What it is | Visual builder for agents and workflows that compiles to your framework | Workflow automation with AI steps | Visual builder for AI apps and agents | Microsoft's agent builder | Tracing, evaluation and deployment for agents you write in code |
-| Run it yourself | Yes, every edition | Yes (Community Edition; also Business and Enterprise) | Yes (Community and Enterprise) | No: Microsoft runs it | Enterprise plan only |
-| Self-hosted licence | Business Source License 1.1 ([Licensing](licensing.md)) | Sustainable Use License (fair-code) | Dify Open Source License | — | Commercial |
-| Ready-made integrations | 22 business connectors, 40 checked MCP servers, any MCP server or web API | 2,000+ | A marketplace of plugins and templates | 1,500+ connectors, MCP servers | Through your code |
-| Evaluation | Datasets, evaluators, experiments, red team, live scores, and gates that refuse a worse release | Test datasets and metrics | See its documentation | Test sets and scores, safety evaluators, an API to run them from CI | Datasets, evaluators, experiments, online evaluation |
-| Sign-in | OIDC, SAML and SCIM in every edition | SSO and LDAP on Business and Enterprise; audit logs on Enterprise | SSO on Enterprise | See its documentation | Custom SSO on Enterprise |
-| Published price | Free edition; prices for companies are not published yet ([Editions](editions.md)) | Starter €20 and Pro €50 a month (paid yearly); Business €667 a month, self-hosted; Enterprise quoted | Cloud: Professional $590 and Team $1,590 a workspace a year; Enterprise quoted | $200 a month for 25,000 Copilot Credits, or pay as you go | Developer free; Plus $39 a seat a month and usage; Enterprise quoted |
+| | AgentCanvas | n8n | Dify | Langflow | Microsoft Copilot Studio | LangSmith |
+|---|---|---|---|---|---|---|
+| What it is | Visual builder for agents and workflows that compiles to your framework | Workflow automation with AI steps | Visual builder for AI apps and agents | Visual builder for AI agents and workflows, with an API and an MCP server | Microsoft's agent builder | Tracing, evaluation and deployment for agents you write in code |
+| Run it yourself | Yes, every edition | Yes (Community Edition; also Business and Enterprise) | Yes (Community and Enterprise) | Yes (Docker or Python; a desktop app for Windows and macOS) | No: Microsoft runs it | Enterprise plan only |
+| Self-hosted licence | Business Source License 1.1 ([Licensing](licensing.md)) | Sustainable Use License (fair-code) | Dify Open Source License | MIT | — | Commercial |
+| Ready-made integrations | 22 business connectors, 40 checked MCP servers, any MCP server or web API | 2,000+ | A marketplace of plugins and templates | Models, vector databases and AI tools; no number given | 1,500+ connectors, MCP servers | Through your code |
+| Evaluation | Datasets, evaluators, experiments, red team, live scores, and gates that refuse a worse release | Test datasets and metrics | Test questions for a knowledge base's search; app quality through connected tools such as Langfuse, LangSmith or Phoenix | Datasets, scorers (exact, contains, similarity, AI judge, safety), 2 to 8 versions side by side | Test sets and scores, safety evaluators, an API to run them from CI | Datasets, evaluators, experiments, online evaluation |
+| Sign-in | OIDC, SAML and SCIM in every edition | SSO and LDAP on Business and Enterprise; audit logs on Enterprise | SSO on Enterprise | User name and password; accepts an identity provider's OIDC tokens; full SSO through a plugin arranged with its maker | For the people who use an agent: Microsoft Entra ID, another OAuth 2.0 provider, or none | Custom SSO on Enterprise |
+| Published price | Free edition; prices for companies are not published yet ([Editions](editions.md)) | Starter €20 and Pro €50 a month (paid yearly); Business €667 a month, self-hosted; Enterprise quoted | Cloud: Professional $590 and Team $1,590 a workspace a year; Enterprise quoted | Free to run yourself; no price listed for its cloud | $200 a month for 25,000 Copilot Credits, or pay as you go | Developer free; Plus $39 a seat a month and usage; Enterprise quoted |
 
-"See its documentation" means the pages used here do not say; it is not a claim that the product lacks it.
+A cell says what the pages under [Sources](#sources) say. What they do not mention is not a claim that the product
+lacks it.
 
 ## Where AgentCanvas is ahead
 
@@ -70,11 +71,21 @@ become web API calls with a token you supply.
 
 ## Where others are ahead
 
-- **Integration count.** n8n and Copilot Studio list far more ready-made app integrations. A long tail of apps needs an MCP server or a web API here.
-- **Managed service and support.** The others offer a service their maker runs, and paid support. AgentCanvas is
-  self-hosted, and support is through GitHub for now ([Editions](editions.md#support-tiers)).
-- **Licence for companies.** n8n and Dify can be self-hosted in production at no cost under their licences'
-  conditions; AgentCanvas's licence makes production use by companies a paid licence ([Licensing](licensing.md)).
+- **Integration count.** n8n and Copilot Studio list far more ready-made app integrations. A long tail of apps needs an
+  MCP server or a web API here.
+- **Certifications.** AgentCanvas has none. The others' makers publish these; they cover the maker and its cloud
+  service, so ask what applies to a copy you host yourself:
+    - n8n: SOC 2 Type 2 and SOC 3 reports, and a penetration test report
+    - Dify: SOC 2 Type I and II, and ISO 27001:2022; which report you get depends on the plan
+    - Microsoft Copilot Studio: SOC, ISO 27001, HITRUST, FedRAMP and PCI DSS among others, and HIPAA under a
+      business associate agreement
+    - LangSmith: SOC 2 Type II, ISO 27001:2022, ISO/IEC 42001:2023, and HIPAA
+    - Langflow: the pages used here name none
+- **Managed service and support.** The others offer a service their maker runs, and paid support (Langflow's comes from
+  IBM). AgentCanvas is self-hosted, and support is through GitHub for now ([Editions](editions.md#support-tiers)).
+- **Licence for companies.** Langflow is open source under the MIT licence. n8n and Dify can be self-hosted in
+  production at no cost under their licences' conditions. AgentCanvas's licence makes production use by companies a
+  paid licence ([Licensing](licensing.md)).
 
 ## Coming from Flowise or OpenAI Agent Builder
 
@@ -92,17 +103,28 @@ AgentCanvas reads the files of both:
 Checked on 2026-12-25:
 
 - n8n: [n8n.io/pricing](https://n8n.io/pricing/), [n8n.io/integrations](https://n8n.io/integrations/),
-  [evaluations](https://docs.n8n.io/advanced-ai/evaluations/overview/)
-- Dify: [dify.ai/pricing](https://dify.ai/pricing), [marketplace.dify.ai](https://marketplace.dify.ai/)
+  [evaluations](https://docs.n8n.io/advanced-ai/evaluations/overview/), [security](https://n8n.io/legal/security/),
+  [trust centre](https://trust.n8n.io/)
+- Dify: [dify.ai/pricing](https://dify.ai/pricing) (also its certifications),
+  [marketplace.dify.ai](https://marketplace.dify.ai/),
+  [testing a knowledge base](https://docs.dify.ai/en/cloud/use-dify/knowledge-base/test-and-tune),
+  [app monitoring](https://docs.dify.ai/en/cloud/use-dify/monitor/analysis)
+- Langflow: [langflow.org](https://www.langflow.org/), [its repository and licence](https://github.com/langflow-ai/langflow),
+  [evaluations](https://docs.langflow.org/evaluations),
+  [sign-in](https://docs.langflow.org/api-keys-and-authentication) and
+  [outside identity providers](https://docs.langflow.org/external-authentication),
+  [IBM's support](https://www.ibm.com/products/langflow)
 - Microsoft Copilot Studio: [product page](https://www.microsoft.com/en-us/microsoft-copilot/microsoft-copilot-studio),
-  [agent evaluation](https://learn.microsoft.com/en-us/microsoft-copilot-studio/analytics-agent-evaluation-intro)
+  [agent evaluation](https://learn.microsoft.com/en-us/microsoft-copilot-studio/analytics-agent-evaluation-intro),
+  [sign-in](https://learn.microsoft.com/en-us/microsoft-copilot-studio/configuration-end-user-authentication),
+  [certifications](https://learn.microsoft.com/en-us/microsoft-copilot-studio/admin-certification)
 - LangSmith: [langchain.com/pricing](https://www.langchain.com/pricing),
-  [evaluation](https://docs.langchain.com/langsmith/evaluation)
+  [evaluation](https://docs.langchain.com/langsmith/evaluation), [trust centre](https://trust.langchain.com/)
 - OpenAI Agent Builder: [OpenAI's deprecations page](https://developers.openai.com/api/docs/deprecations)
 - Flowise: [the Future of Flowise announcement](https://github.com/FlowiseAI/Flowise/discussions/6727), and its
   [repository](https://github.com/FlowiseAI/Flowise)
-- AgentCanvas: this user guide and the code of the release it describes; a test counts the connectors, actions,
-  triggers, MCP servers and frameworks named here
+- AgentCanvas: this user guide and the code of the release it describes; a test counts the connectors, actions
+  (without each connector's *Check the connection*), triggers, MCP servers and frameworks named here
 
 Checked on 2026-12-24: the licences of [n8n](https://github.com/n8n-io/n8n) and
 [Dify](https://github.com/langgenius/dify).

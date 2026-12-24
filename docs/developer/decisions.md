@@ -17,6 +17,12 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### LAST-C: imported triggers start switched off, new write actions are opted into
+An imported trigger never runs before someone switches it on, and a webhook gets a new secret address. An app step with a
+missing setting stays an app step (E062) instead of a TODO. A write action added to a connector already in use carries
+`opt_in`: an app block without a list keeps the powers it had, even with "never ask" (a test holds the list). "Check the
+connection" is not counted as an action. Reverse: `opt_in` in the manifests, `importers/`.
+
 ### LAST-O: one container at a time, a pooler the run store bypasses
 A Compose upgrade replaces one API container at a time instead of doubling them, because `max_connections=200` fits three
 API replicas. The optional PgBouncer serves the API's queries only: the run store keeps a direct connection, as it holds
