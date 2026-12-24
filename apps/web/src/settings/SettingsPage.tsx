@@ -20,6 +20,7 @@ import { NotificationSettings } from "./NotificationSettings";
 import { OrgWebhooks } from "./OrgWebhooks";
 import { OrgLimits } from "./OrgLimits";
 import { OrgSecurity } from "./OrgSecurity";
+import { OrgSafety } from "./OrgSafety";
 import { OrgSettings } from "./OrgSettings";
 import { MyData, OrgData } from "./OrgData";
 import { StopRuns } from "./StopRuns";
@@ -55,6 +56,7 @@ export const SECTIONS: Section[] = [
   { id: "project-spending", group: "Project", label: "Spending", read: "admin", render: () => <ProjectSpending /> },
   { id: "organisation", group: "Organisation", label: "General", render: () => <><OrgSettings /><OrgLimits /><StopRuns /><OrgData /></> },
   { id: "security", group: "Organisation", label: "Security", render: () => <OrgSecurity /> },
+  { id: "safety", group: "Organisation", label: "Safety", render: () => <OrgSafety /> },
   { id: "members", group: "Organisation", label: "Members", render: () => <MembersPage /> },
   { id: "policies", group: "Organisation", label: "Policies", render: () => <PoliciesPage /> },
   { id: "connectors", group: "Organisation", label: "Connectors", render: () => <ConnectorsSettings /> },
