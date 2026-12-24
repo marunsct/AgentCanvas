@@ -671,8 +671,33 @@ Under **Publish › Triggers & schedules**:
   (the operator's `AGENTCANVAS_RATE_LIMIT_PER_FORM_CLIENT`); a form whose workflow's new runs are on hold says it
   is not taking answers. Do not ask for passwords or card numbers on a form.
 
-  A workflow with an AI step that an e-mail or form trigger starts reads text anyone can write. The trigger warns
-  until the workflow checks its input with **Check for prompt injection** before the AI step reads it.
+- **When something happens in an app** starts a run for each new item in an app the organisation connected: a new
+  e-mail in Gmail, a new row in a Google Sheet, a new file in a Drive folder, a new issue in GitHub or Jira, a new
+  contact or deal in HubSpot, a new message in a Slack channel. An admin first switches the app on and connects it
+  for the organisation under **Settings › Connectors** ([Connectors](connectors/index.md)): the trigger always reads
+  the app with that service connection, since no person starts its runs. Pick the app, the event, and the event's
+  settings (the repository, the sheet, the channel…). **Choose what fills each field** shows an item as the app
+  sends it: pick an input field and click the value that should fill it, as for webhooks; without a choice the item
+  itself is the input.
+  - The app is read about once a minute (the operator's `AGENTCANVAS_APP_TRIGGER_INTERVAL_S`), by one server at a
+    time. **The first read starts nothing**: it notes where the app is, so only items that arrive after it start
+    runs. Switching the trigger off and on again, or changing its settings, starts afresh the same way.
+  - Each new item starts one run, oldest first, at most 25 each read (`AGENTCANVAS_APP_TRIGGER_MAX_ITEMS`; the rest
+    come in the next reads), and never twice: its id is remembered for 30 days, however many servers read the app.
+  - **Read now** reads the app at once (and keeps the newest item, encrypted, for a day, so its real fields can be
+    picked). On a trigger that is switched off it only fetches that sample and starts nothing (**Fetch a sample**).
+  - A run that cannot start is not lost: the item is tried again at the next read, and the trigger shows why (a
+    refusal, such as an unpublished deployment or a policy, also goes to its "could not start" alerts). After five
+    refused tries the item is skipped, so one item cannot hold back the rest. An item whose fields cannot fill the
+    input is skipped and the trigger says so. While new runs are held, items are skipped, not failed.
+  - If the organisation's connection stops working (the app refused it and renewing failed, or it was never
+    made), the trigger **switches itself off** and says so, its "could not start" alerts go out, and the
+    `trigger.disabled` event is sent. Connect the app again, then switch the trigger on. Other failures (the app
+    answered with an error, too many requests, the app switched off by an admin) are shown on the trigger and the
+    next read tries again.
+
+  A workflow with an AI step that an e-mail, form or app trigger starts reads text anyone can write. The trigger
+  warns until the workflow checks its input with **Check for prompt injection** before the AI step reads it.
 
 A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft: the panel warns
 when nothing is published, and marks each trigger that runs the draft, since every edit changes what it runs. For starting
