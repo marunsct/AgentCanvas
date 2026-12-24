@@ -63,6 +63,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_AUDIT_FORWARD_ALL` | `False` | forward every audit entry (every change anyone makes), not only the security-relevant ones |
 | `AGENTCANVAS_AUDIT_FORWARD_MAX_ATTEMPTS` | `24` | a delivery that keeps failing is retried with a growing delay (up to an hour) this many times, about 15 hours in all with the default, then kept as undelivered (dead) for an operator to retry |
 | `AGENTCANVAS_AUDIT_FORWARD_INTERVAL_S` | `2.0` | how often each server looks for entries to deliver |
+| `AGENTCANVAS_AUDIT_READS` | `"off"` | which reads go to the audit log: off, sensitive (run details and traces, conversation state, file downloads, exports, the audit log, tokens, keys and secret names) or all; a person's repeats within a minute count once. The least for every organisation: an organisation may record more, not less |
 | `AGENTCANVAS_MATURA_SYNC_INTERVAL_S` | `3600` | how often the change feed is read (webhooks bring changes in between) |
 | `AGENTCANVAS_BOOTSTRAP_ADMIN_EMAILS` | `[]` | emails that become admins of the default organisation on first sign-in (bootstraps an empty install) |
 | `AGENTCANVAS_OPERATOR_EMAILS` | `[]` | the operators of this service (OPS-7a): people whose verified email is listed here may use /v1/operator (every organisation's usage, quotas, suspension, support access) when signed in, never with an API token. Empty: nobody |

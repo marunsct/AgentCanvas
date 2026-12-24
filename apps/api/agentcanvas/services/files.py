@@ -282,11 +282,12 @@ async def forget_deleted_blobs(session: AsyncSession) -> None:
     await blob.delete_quietly(blob.current(), keys)
 
 
-async def expire_files(session: AsyncSession, org_id: str, before: datetime) -> int:
-    """Delete the organisation's files no run has used since `before` (the retention job). Does not commit; their
-    blobs go with `forget_deleted_blobs` after the commit."""
+async def expire_files(session: AsyncSession, org_id: str, before: datetime, *also: Any) -> int:
+    """Delete the organisation's files no run has used since `before` (the retention job), of those `also` (further
+    conditions: what no legal hold keeps) allows. Does not commit; their blobs go with `forget_deleted_blobs` after
+    the commit."""
     projects = select(Project.id).where(Project.org_id == org_id)
-    return await delete_files(session, StoredFile.project_id.in_(projects), StoredFile.last_used_at < before)
+    return await delete_files(session, StoredFile.project_id.in_(projects), StoredFile.last_used_at < before, *also)
 
 
 class FileStore:

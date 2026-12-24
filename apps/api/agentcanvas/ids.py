@@ -66,6 +66,7 @@ PREFIXES = {
     "rnt",  # one result message or failure alert to send (HELP-2)
     "acn",  # a project's action connection: where its Send email and HTTP request steps send from (HELP-1a)
     "rhd",  # a hold on new runs (SEC-10)
+    "lgh",  # a legal hold (SEC-6a)
     "tbl",  # a project's table, which Add row steps fill (HELP-1b)
     "trw",  # a row of a project's table (HELP-1b)
     "gcn",  # a guard connection: an outside safety-checking service the organisation uses (AIQ-02)

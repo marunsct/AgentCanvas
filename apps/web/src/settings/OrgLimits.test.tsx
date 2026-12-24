@@ -41,6 +41,18 @@ describe("Settings › Organisation › Limits", () => {
     expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { mcp_registry: "off" } } });
   });
 
+  it("records more reads than the server, never fewer", async () => {
+    apiFetch.mockImplementationOnce(async () => ({
+      limits: { own: none, server: { ...server, audit_reads: "sensitive" }, effective: { ...server, audit_reads: "sensitive" } },
+    }));
+    renderIt();
+    const pick = await screen.findByLabelText("Reads in the audit log") as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.value)).toEqual(["", "sensitive", "all"]); // not "off": below the server's
+    fireEvent.change(pick, { target: { value: "all" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { audit_reads: "all" } } });
+  });
+
   it("sends only what changed, and shows what applies afterwards", async () => {
     renderIt();
     const project = await screen.findByLabelText("Runs per project") as HTMLInputElement;

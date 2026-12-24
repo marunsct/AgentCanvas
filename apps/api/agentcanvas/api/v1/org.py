@@ -192,6 +192,7 @@ class ErasedMemberOut(BaseModel):
     copilot_conversations: int
     conversations: int = Field(0, description="conversations deleted (with `conversations: true`)")
     files: int = Field(0, description="files they attached, deleted (with `conversations: true`)")
+    held: int = Field(0, description="conversations and files kept because a legal hold covers them (SEC-6a)")
     account_erased: bool = Field(
         description="their email and name were removed; false when they still belong to another organisation"
     )
@@ -232,6 +233,7 @@ class ErasedEndUserOut(BaseModel):
     conversations: int
     memories: int = Field(description="long-term memories deleted")
     files: int = Field(description="files given to the deployment that their runs used")
+    held: int = Field(0, description="conversations and files kept because a legal hold covers them (SEC-6a)")
 
 
 def end_user_ref(user_id: str) -> str:

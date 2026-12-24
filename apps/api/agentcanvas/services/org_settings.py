@@ -16,7 +16,9 @@ server later tightens every organisation too):
   never shorter: the log is how the operator and the organisation answer for changes;
 - `memory_retention_days`: any number of days (0, forever, included): deleting sooner is the privacy-friendly way;
 - `mcp_registry`: who may browse the MCP registry (off < approved < open): an organisation may narrow it, never widen
-  it past the server's.
+  it past the server's;
+- `audit_reads`: which reads the audit log records (off < sensitive < all, SEC-6a): an organisation may record more
+  than the server does, never less.
 
 Conversation retention (`Organization.retention_days`) was already an organisation setting and has no ceiling.
 
@@ -59,7 +61,9 @@ CHOICES = ("cost_warn_percent", "rotation_reminder_days")  # any value: the serv
 NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of the server's, never add
 # choices in order, from the narrowest: the organisation may pick one up to the server's, never past it
 LEVELS: dict[str, tuple[str, ...]] = {"mcp_registry": ("off", "approved", "open")}
-FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED, *LEVELS)
+# choices in order, from the least: the organisation may pick the server's or more, never less
+FLOORS: dict[str, tuple[str, ...]] = {"audit_reads": ("off", "sensitive", "all")}
+FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED, *LEVELS, *FLOORS)
 OPERATOR = "operator"  # Organization.settings: the service operator's own values (services/operator.py)
 UNITS = {"max_concurrent_runs": " runs at once", "max_run_seconds": " seconds a run", "max_token_days": " days",
          "max_cost_usd_day": " USD a day", "max_cost_usd_month": " USD a month",
@@ -125,6 +129,11 @@ class OrgLimits(BaseModel):
         description="who may browse the MCP registry: open = every remote server, approved = only those the "
         "approved connectors allow, off = nobody",
     )
+    audit_reads: Literal["off", "sensitive", "all"] | None = Field(
+        None,
+        description="which reads the audit log records: sensitive = run details and traces, conversation state, "
+        "downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's",
+    )
 
 
 def stored(org_settings: dict[str, Any] | None) -> dict[str, Any]:
@@ -180,7 +189,22 @@ def effective(server: Settings, org_settings: dict[str, Any] | None) -> dict[str
     for key, order in LEVELS.items():
         if own.get(key) in order and order.index(own[key]) < order.index(getattr(server, key)):
             out[key] = own[key]
+    for key in FLOORS:
+        out[key] = floor_level(server, key, own)
     return out
+
+
+def floor_level(server: Settings, key: str, own: dict[str, Any] | None) -> str:
+    """A `FLOORS` choice that applies: the organisation's when it is the server's or more, else the server's."""
+    order, least, mine = FLOORS[key], getattr(server, key), (own or {}).get(key)
+    if mine in order and least in order and order.index(mine) > order.index(least):
+        return mine
+    return least
+
+
+def audit_reads(server: Settings, own: dict[str, Any] | None) -> str:
+    """Which reads the organisation's audit log records (on every read request: no other setting is worked out)."""
+    return floor_level(server, "audit_reads", own)
 
 
 def within(domain: str, domains: list[str]) -> bool:
@@ -227,6 +251,13 @@ def check(server: Settings, changes: dict[str, Any], org_settings: dict[str, Any
             raise InvalidInput(
                 f"the server sets this to {widest} (AGENTCANVAS_{key.upper()}): an organisation may narrow it, not "
                 "widen it"
+            )
+    for key, order in FLOORS.items():
+        value, least = changes.get(key), getattr(server, key)
+        if value in order and order.index(value) < order.index(least):
+            raise InvalidInput(
+                f"the server sets this to {least} (AGENTCANVAS_{key.upper()}): an organisation may record more, not "
+                "less"
             )
     days = changes.get("audit_retention_days")
     floor = server.audit_retention_days

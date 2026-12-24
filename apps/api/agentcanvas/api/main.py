@@ -54,7 +54,16 @@ from agentcanvas.runtime.paused import DatabasePaused, DatabaseReplies, MemoryPa
 from agentcanvas.runtime.runner import Runner, StartCheck
 from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import audit_sink, dispatch, knowledge_rerank, oauth, routing, run_hold, secret_refs
+from agentcanvas.services import (
+    audit_sink,
+    dispatch,
+    knowledge_rerank,
+    oauth,
+    read_audit,
+    routing,
+    run_hold,
+    secret_refs,
+)
 from agentcanvas.services import projects as projects_module
 from agentcanvas.services.actions import ActionService
 from agentcanvas.services.callbacks import CallbackJob
@@ -522,6 +531,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )  # fmt: skip
             if settings.env != "test" and destinations:
                 app.state.audit_forward.start()
+            # reads, bearer sign-ins and refused sign-ins, noted by requests and written in batches (SEC-6a)
+            app.state.read_audit = read_audit.ReadAudit(db)
+            if settings.env != "test":
+                app.state.read_audit.start()
             if settings.env in ("staging", "prod") and not os.getenv("LANGGRAPH_AES_KEY"):
                 log.warning("checkpoints.unencrypted", hint="set LANGGRAPH_AES_KEY (16, 24 or 32 characters)")
             log.info(
@@ -573,6 +586,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.loop_lag.stop()
                 await asyncio.to_thread(app.state.trace_export.exporter.shutdown)  # flushes queued traces
                 await app.state.projects.aclose()
+                await app.state.read_audit.aclose()  # what requests noted, written before the forwarder stops
                 await app.state.audit_forward.aclose()
                 audit_sink.install(audit_sink.Forwarding())
                 if app.state.blobs is not None:

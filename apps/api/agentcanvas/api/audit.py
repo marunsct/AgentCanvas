@@ -1,9 +1,14 @@
 """Audit log (M7-T4): who changed what, when and from where.
 
 Every successful request that changes something is recorded: edits, publishes, approvals, secret writes,
-member and trigger changes. Reads are not. Routes add specifics through `request.state.audit` (for
+member and trigger changes. Routes add specifics through `request.state.audit` (for
 example the hash of an approval's payload). High-volume public run calls are skipped; the decisions
 callers make on those runs (resume) are kept.
+
+Reads are recorded as the organisation's `audit_reads` setting asks (SEC-6a): `off` (the default), `sensitive`
+(`AUDITED_READS`: run details and traces, conversation state, downloads, exports, the log itself, tokens and secret
+names) or `all`. A read is noted, not written on the request's path: `services/read_audit.py` writes them in
+batches, and a person reading the same thing again within a minute counts once. Its entry has `detail.read`.
 """
 
 from __future__ import annotations
@@ -20,6 +25,10 @@ from agentcanvas.db.models import AuditLog
 from agentcanvas.db.repositories import AuditRepo, ScopeRepo
 from agentcanvas.log import get_logger, redact_path
 from agentcanvas.observability import route_label
+from agentcanvas.services import org_settings, read_audit
+from agentcanvas.services.audit_sink import AUDITED_READS
+
+__all__ = ["AUDITED_READS", "note", "note_read", "record", "record_read"]
 
 log = get_logger(__name__)
 READS = {"GET", "HEAD", "OPTIONS"}
@@ -112,6 +121,9 @@ async def record(request: Request, response: Response) -> None:
     """Write the audit row of a finished request, if it changed something."""
     route = request.scope.get("route")
     name = getattr(route, "name", None)
+    if request.method in READS and name is not None and 200 <= response.status_code < 300:
+        note_read(request, response, name)
+        return
     if request.method in READS or name is None or name in SKIPPED or not 200 <= response.status_code < 300:
         return
     if name in NOTED_ONLY and not getattr(request.state, "audit", None):
@@ -162,6 +174,30 @@ async def record(request: Request, response: Response) -> None:
                 await AuditRepo(s).add(row)
     except Exception:
         log.exception("audit.write_failed", action=name, target=target)
+
+
+def note_read(request: Request, response: Response, name: str) -> None:
+    """Note a signed-in read for the audit log, when the organisation's `audit_reads` covers it: no database work
+    here (`services/read_audit.py` writes it within seconds)."""
+    user = getattr(request.state, "user", None)
+    noted = read_audit.of(request.app.state)
+    if user is None or noted is None or not request.url.path.startswith("/v1/"):
+        return  # public reads (share links, deployment keys) are the deployment's callers', not people's
+    found = getattr(request.state, "org_state", None)
+    own = found[1][0] if found is not None and found[0] == user.org_id else None
+    level = org_settings.audit_reads(request.app.state.settings, own)
+    if level == "off" or (level == "sensitive" and name not in AUDITED_READS):
+        return
+    params = {k: str(v) for k, v in request.path_params.items()}
+    target = next((f"{k}={params[k]}" for k in TARGETS if k in params), request.url.path)
+    actor = user.id if user.role != "api" else None
+    detail: dict[str, Any] = {"read": True, "method": request.method, "path": request.url.path,
+                              "status": response.status_code, **caller_of(user)}  # fmt: skip
+    if params:
+        detail["params"] = params
+    row = AuditLog(org_id=user.org_id, actor_id=actor, action=name, target=target, detail=detail,
+                   ip=request.client.host if request.client else None)  # fmt: skip
+    noted.note(("read", user.org_id, actor, getattr(user, "token_id", None), name, target), row)
 
 
 async def record_read(request: Request, action: str, target: str, **detail: Any) -> None:

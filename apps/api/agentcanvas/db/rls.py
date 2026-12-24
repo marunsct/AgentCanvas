@@ -68,6 +68,7 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "org_connector": ("org_id", None),
     "org_role": ("org_id", None),
     "run_hold": ("org_id", None),
+    "legal_hold": ("org_id", None),
     "guard_connection": ("org_id", None),
     "org_guard": ("org_id", None),
     "guard_event": ("org_id", None),
@@ -164,6 +165,7 @@ BACKGROUND_JOBS: dict[str, str] = {
     "incidents": "services/incidents.py IncidentJob: guard spikes of high-risk systems, drafted as AI incidents",
     "secrets": "services/secrets.py: each project's secrets, kept in step across servers",
     "audit_forward": "services/audit_sink.py AuditForwarder: the audit outbox, to its destinations",
+    "read_audit": "services/read_audit.py ReadAudit: reads and refused sign-ins noted by requests, written in batches",
     "matura_feed": "services/matura.py MaturaFeed: Matura's change feed (organisations, members, workspaces)",
     "startup": "api/main.py lifespan: migrations, seed data, paused runs and A2A replies kept across restarts",
 }

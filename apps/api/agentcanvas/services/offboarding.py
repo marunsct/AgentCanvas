@@ -15,6 +15,10 @@ period, the job deletes it as above, and afterwards the app tells Matura (`place
 organisation's people from the `matura_*` contract tables. Matura waits for that call before it destroys the
 organisation's keys.
 
+A legal hold (`services/legal_holds.py`) comes first: an organisation with any hold on cannot be deleted (409), and
+one whose deletion was already due waits, suspended, until its last hold is released (the job skips it and logs
+`offboarding.held`), whether an admin or Matura asked for the deletion.
+
 Every API replica runs the job. One replica at a time works on an organisation (a lease on its row, renewed while
 it works); the steps can be repeated, so a replica that stops half-way leaves the rest to the next one.
 """
@@ -40,6 +44,7 @@ from agentcanvas.db.models import (
     AuditLog,
     DigestNotice,
     InterruptTask,
+    LegalHold,
     Membership,
     OAuthClient,
     OAuthConnection,
@@ -63,7 +68,7 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import Conflict, Forbidden
 from agentcanvas.log import get_logger
-from agentcanvas.services import matura
+from agentcanvas.services import legal_holds, matura
 from agentcanvas.workspace import remote
 
 log = get_logger(__name__)
@@ -170,6 +175,7 @@ async def request_deletion(session: AsyncSession, org_id: str, user_id: str, gra
         raise Conflict(f"organisation '{org_id}' was deleted")
     if org.suspended_at is not None:
         raise Conflict(f"organisation '{org_id}' is already being deleted, on {org.delete_after}")
+    (await legal_holds.held(session, org_id)).refuse_any("the organisation cannot be deleted")
     now = datetime.now(UTC)
     org.suspended_at, org.delete_after = now, now + timedelta(days=grace_days)
     org.deletion_requested_by = user_id
@@ -316,7 +322,13 @@ class OffboardingJob:
             await s.commit()
 
     async def purge(self, org_id: str, now: datetime) -> dict[str, int] | None:
-        """Delete everything the organisation holds; None when it is not due or another replica is on it."""
+        """Delete everything the organisation holds; None when it is not due, a legal hold keeps it, or another
+        replica is on it."""
+        async with self.db.sessionmaker() as s:
+            held = await legal_holds.held(s, org_id)
+        if held.any:
+            log.info("offboarding.held", org_id=org_id, holds=[h.id for h in held.holds])
+            return None
         if not await self._claim(org_id, now):
             return None
         log.info("offboarding.purge_started", org_id=org_id)
@@ -427,7 +439,7 @@ class OffboardingJob:
         async with self.db.sessionmaker() as s:
             for table in (PersonalToken, OAuthConnection, OAuthFlow, OAuthClient, OrgConnector, OrgPolicy, ScimGroup,
                           OrgDataKey, OrgExport, SpendCapAlert, OrgNotifier, ApprovalNotice, DigestNotice,
-                          RunHold, Membership):  # fmt: skip
+                          RunHold, LegalHold, Membership):  # fmt: skip
                 await s.execute(delete(table).where(table.org_id == org_id))
             now = datetime.now(UTC)
             await s.execute(
