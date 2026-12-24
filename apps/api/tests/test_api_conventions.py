@@ -125,6 +125,7 @@ KEYED = {
     ("post", "/v1/projects/import"),
     ("post", "/v1/apps/{app_id}/batches"),  # a bulk run of an app (HELP-7)
     ("post", "/v1/projects/{project_id}/recipes/{recipe_key}/apply"),  # a wizard's workflow and trigger (HELP-8)
+    ("post", "/v1/deployments/{dep_id}/scores/backfill"),  # past runs queued to be scored (AIQ-08a)
 }
 # the calls counted against a deployment's or a webhook's rate limit
 COUNTED_PREFIXES = ("/v1/deployments/{dep_id}/runs", "/v1/deployments/{dep_id}/threads", "/v1/hooks/")

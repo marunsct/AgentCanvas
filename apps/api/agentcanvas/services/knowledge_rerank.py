@@ -201,10 +201,17 @@ async def rerank(
 
 
 def project_model(runner: Callable[[], Any], resources: Callable[[str], Any]) -> Complete:
-    """The model service's call for model rerankers: the organisation's approved models apply, as to AI judges."""
+    """The model service's call for model rerankers: the organisation's approved models apply, as to AI judges, and
+    its calls are spent like any model call. In a run (a Search knowledge step) the call is one of the run's own: the
+    run's usage callbacks count its tokens and cost, so its budget and the spending caps see it. Outside runs (the
+    knowledge page's search) it is recorded like an AI judge's (`model_spend`, kind "rerank"), and a scope at a
+    spending cap reranks no more (the search keeps its own order). Either way a model without a price is refused where
+    the organisation refuses those under a cap."""
 
     async def complete(project_id: str, system: str, prompt: str, model: str) -> str:
         from agentcanvas.registry import use_models
+        from agentcanvas.runtime.identity import CURRENT
+        from agentcanvas.runtime.runner import usage_cost
 
         r = runner()
         registry = getattr(r, "org_models", None)
@@ -213,7 +220,19 @@ def project_model(runner: Callable[[], Any], resources: Callable[[str], Any]) ->
             overlay, lists = await registry.of_project(project_id)
             if why := lists.refuses(model):
                 raise ValueError(f"{why}, so a reranker cannot use it")
-        with use_models(overlay):
-            return await r.models.complete(resources(project_id), model, system, prompt)
+            await registry.refuse_unpriced(project_id, model, overlay)
+        ident = CURRENT.get()
+        in_run = ident is not None and ident.run_id is not None
+        caps = None if in_run else getattr(r, "caps", None)
+        if caps is not None:
+            await caps.refuse(project_id)  # at a cap: refused, and the search keeps its order
+        spent: dict[str, int] = {}
+        try:
+            with use_models(overlay):
+                return await r.models.complete(resources(project_id), model, system, prompt, usage=spent)
+        finally:
+            if caps is not None and spent:
+                await caps.record(project_id, "rerank", usage_cost(model, spent, overlay),
+                                  spent.get("input_tokens", 0), spent.get("output_tokens", 0))  # fmt: skip
 
     return complete

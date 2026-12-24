@@ -192,7 +192,10 @@ class ErasedMemberOut(BaseModel):
     copilot_conversations: int
     conversations: int = Field(0, description="conversations deleted (with `conversations: true`)")
     files: int = Field(0, description="files they attached, deleted (with `conversations: true`)")
-    held: int = Field(0, description="conversations and files kept because a legal hold covers them (SEC-6a)")
+    batches: int = Field(0, description="bulk runs of apps they started, deleted with each row's input (HELP-7)")
+    held: int = Field(
+        0, description="conversations, files and bulk runs kept because a legal hold covers them (SEC-6a)"
+    )
     account_erased: bool = Field(
         description="their email and name were removed; false when they still belong to another organisation"
     )
@@ -207,9 +210,9 @@ async def erase_member(
     user: CurrentUser = Depends(current_user),
 ) -> dict[str, Any]:
     """Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their
-    long-term memories and Copilot chats, and, when asked, the conversations they started. Their account's email and
-    name are removed when they belong to no other organisation; audit entries keep their id. Also for someone already
-    removed who belongs nowhere else. Admins, with a real sign-in."""
+    long-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they
+    started. Their account's email and name are removed when they belong to no other organisation; audit entries keep
+    their id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in."""
     from agentcanvas.services import data_subjects
 
     refuse_token(user, "erase people")

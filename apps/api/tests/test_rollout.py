@@ -219,6 +219,10 @@ async def test_where_the_rule_asks_for_approval_the_rollout_waits_for_it(app, ap
     assert early.status_code == 409 and "approved" in early.json()["detail"]
     req = (await api_client.get(f"/v1/release-requests/{ro['release_request_id']}")).json()
     assert req["action"] == "rollout" and req["version_id"] == v2
+    # its approvers see what approving starts (FIX-1: the Inbox reads it)
+    plan = {k: req["rollout"][k] for k in ("id", "mode", "steps", "percent", "status")}
+    assert plan == {"id": ro["id"], "mode": "canary", "steps": [100], "percent": 100, "status": "pending"}
+    assert req["rollout"]["rules"]["min_runs"] == ro["rules"]["min_runs"]
 
     as_user("admin", "usr_ann")
     ok = await api_client.post(f"/v1/release-requests/{req['id']}/approve", json={})

@@ -9,13 +9,16 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters.spi import MemoryAbility, require
 from agentcanvas.api.audit import note
-from agentcanvas.api.deps import CurrentUser, current_user
+from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.runs import runner
 from agentcanvas.errors import Forbidden, InvalidInput
 from agentcanvas.runtime.runner import Runner
+from agentcanvas.services import legal_holds
+from agentcanvas.services.data_subjects import NAMESPACES
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -61,6 +64,19 @@ def _memory(r: Runner) -> MemoryAbility:
     return require(r.adapter, "memory_store", MemoryAbility)
 
 
+async def _refuse_held(session: AsyncSession, memory: MemoryAbility, org_id: str, prefix: tuple[str, ...]) -> None:
+    """Deleting memories a legal hold keeps is refused (409 `legal-hold`), as erasing a held member or end user is:
+    an organisation-wide hold keeps every memory, a member or end user hold the namespaces that name them. Erasing a
+    prefix touches every namespace under it, so each is checked."""
+    held = await legal_holds.held(session, org_id)
+    what = "these memories cannot be deleted"
+    held.refuse_org(what)
+    if not (held.users or held.end_users):
+        return
+    for ns in [prefix, *[tuple(n) for n in await memory.memory_namespaces(prefix, limit=NAMESPACES)]]:
+        held.refuse(what, held.covering_namespace(ns))
+
+
 @router.get("/namespaces", response_model=list[NamespaceOut])
 async def namespaces(
     prefix: str = "", r: Runner = Depends(runner), user: CurrentUser = Depends(current_user)
@@ -94,17 +110,29 @@ async def delete_item(
     request: Request,
     r: Runner = Depends(runner),
     user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> Response:
-    await _memory(r).memory_delete(_parse(namespace, user), key)
+    """Delete one memory. Refused (409 `legal-hold`) while a legal hold keeps its namespace."""
+    ns = _parse(namespace, user)
+    held = await legal_holds.held(session, user.org_id)
+    held.refuse("this memory cannot be deleted", held.covering_namespace(ns))
+    await _memory(r).memory_delete(ns, key)
     note(request, target=f"namespace={namespace}", key=key)
     return Response(status_code=204)
 
 
 @router.delete("/namespaces")
 async def erase(
-    namespace: str, request: Request, r: Runner = Depends(runner), user: CurrentUser = Depends(current_user)
+    namespace: str,
+    request: Request,
+    r: Runner = Depends(runner),
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Delete every memory under a namespace prefix (e.g. all of one user's memories)."""
-    deleted = await _memory(r).memory_erase(_parse(namespace, user))
+    """Delete every memory under a namespace prefix (e.g. all of one user's memories). Refused (409 `legal-hold`)
+    while a legal hold keeps any namespace under it: the whole organisation, or a member or end user it names."""
+    prefix = _parse(namespace, user)
+    await _refuse_held(session, _memory(r), user.org_id, prefix)
+    deleted = await _memory(r).memory_erase(prefix)
     note(request, target=f"namespace={namespace}", deleted=deleted)
     return {"deleted": deleted}

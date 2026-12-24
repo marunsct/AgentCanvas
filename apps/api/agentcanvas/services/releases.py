@@ -51,6 +51,7 @@ from agentcanvas.db.models import (
     AppUser,
     Deployment,
     DeploymentRelease,
+    DeploymentRollout,
     EnvironmentRule,
     Project,
     ReleaseGate,
@@ -65,6 +66,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.services import incidents, outbound, system_record
 from agentcanvas.services.deployments import Check, DeploymentService
+from agentcanvas.services.rollout import RolloutRules
 from agentcanvas.services.system_record import ExperimentEvidence
 from agentcanvas.services.triggers import sign
 from agentcanvas.services.versions import VersionService
@@ -706,6 +708,17 @@ class ApprovalOut(BaseModel):
     comment: str = ""
 
 
+class RolloutPlan(BaseModel):
+    """What approving a rollout request starts (AIQ-03), for its approvers."""
+
+    id: str
+    mode: Literal["canary", "shadow"]
+    steps: list[int] = Field(description="canary: the shares of new conversations it moves through")
+    percent: int = Field(description="canary: the share it starts at; shadow: the share of live runs mirrored")
+    rules: RolloutRules = Field(description="when it is rolled back on its own")
+    status: str = Field(description="the rollout's own status (pending until the request is approved)")
+
+
 class ReleaseRequestOut(BaseModel):
     id: str
     workflow_id: str
@@ -739,6 +752,7 @@ class ReleaseRequestOut(BaseModel):
     why_not: str | None = Field(description="why the caller may not approve it (none: they may)")
     may_reject: bool = Field(description="the caller is one of its approvers and it still waits")
     may_withdraw: bool = Field(description="the caller asked for it (or is an admin) and it still waits")
+    rollout: RolloutPlan | None = Field(None, description="action rollout: the staged rollout approving it starts")
 
 
 class ReleasePendingOut(BaseModel):
@@ -764,6 +778,19 @@ async def request_out(
     people = {req.requested_by or "", *(str(a.get("user_id")) for a in approvals)}
     found = known if known is not None and people <= set(known) else await emails(s, people)
     why = ReleaseService.why_not(req, user_id, role, approves)
+    plan = None
+    if req.action == "rollout":  # by its candidate (indexed), then the request
+        ro = await s.scalar(
+            select(DeploymentRollout)
+            .where(DeploymentRollout.candidate_version_id == req.version_id, DeploymentRollout.request_id == req.id)
+            .order_by(DeploymentRollout.created_at.desc())
+            .limit(1)
+        )
+        if ro is not None:
+            plan = RolloutPlan(
+                id=ro.id, mode=ro.mode, steps=[int(p) for p in ro.steps or []],  # type: ignore[arg-type]
+                percent=ro.percent, rules=RolloutRules.model_validate(ro.rules or {}), status=ro.status,
+            )  # fmt: skip
     return ReleaseRequestOut(
         id=req.id, workflow_id=wf.id, workflow_name=wf.name, project_id=wf.project_id,
         project_name=project.name if project else "", version_id=version.id, semver=version.semver,
@@ -778,7 +805,7 @@ async def request_out(
         decision_comment=req.decision_comment, deployment_id=req.deployment_id, expires_at=req.expires_at,
         created_at=req.created_at, may_approve=why is None, why_not=why,
         may_reject=req.status == "pending" and (approves or role in ("admin", *(req.approver_roles or []))),
-        may_withdraw=req.status == "pending" and (user_id == req.requested_by or role == "admin"),
+        may_withdraw=req.status == "pending" and (user_id == req.requested_by or role == "admin"), rollout=plan,
     )  # fmt: skip
 
 

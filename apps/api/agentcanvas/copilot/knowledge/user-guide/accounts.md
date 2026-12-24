@@ -172,7 +172,8 @@ has signed in.
 Removing someone keeps their account (name and email) and what they made. To **erase** a person instead (a request
 under GDPR Art. 17), an admin clicks **Erase…** next to them, gives the request as the reason and says whether
 their conversations go too (`POST /v1/org/members/{user_id}/erase`, signed in: an API token cannot): they are removed, their API tokens and app-connector sign-ins go, and so do their
-long-term memories (every memory namespace that carries their user id) and Copilot chats. With
+long-term memories (every memory namespace that carries their user id), Copilot chats and the bulk runs they started
+on apps, with each row's input (one in a deployment a legal hold covers stays). With
 `"conversations": true` the conversations they started and the files they attached go too; otherwise those stay
 with the project. When they belong to no other organisation their account is pseudonymised: email, name and
 preferences are removed and their next sign-in makes a new account. The audit log keeps their user id, which then

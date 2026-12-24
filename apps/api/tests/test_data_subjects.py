@@ -65,7 +65,7 @@ async def test_erasing_a_member_removes_what_they_left_and_pseudonymises_them(ap
     assert r.status_code == 200, r.text
     assert r.json() == {
         "tokens": 1, "connections": 1, "memories": 1, "copilot_conversations": 1, "conversations": 1, "files": 1,
-        "held": 0, "account_erased": True,
+        "batches": 0, "held": 0, "account_erased": True,
     }  # fmt: skip
     async with app.state.db.sessionmaker() as s:
         ana = await s.get(AppUser, ANA)

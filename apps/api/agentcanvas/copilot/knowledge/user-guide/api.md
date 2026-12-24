@@ -159,6 +159,7 @@ same request (method, address and body) answers the first answer again, with the
 | `POST /v1/hooks/{trigger_id}` and `/v1/hooks/{trigger_id}/{token}` | A webhook delivery (its signature is checked first, every time) |
 | `POST /v1/projects/{project_id}/events` | Send an event |
 | `POST /v1/workflows/{wf_id}/publish`, `.../promote`, `POST /v1/deployments/{dep_id}/rollback` | Release a version |
+| `POST /v1/deployments/{dep_id}/scores/backfill` | Queue a deployment's past runs to be scored by its online evaluators |
 
 - The same key with another request answers `422` (`idempotency-key-reused`): use a new key for a new request.
 - While the first request is still being done, a retry answers `409` (`idempotency-key-in-use`) with

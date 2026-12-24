@@ -257,3 +257,37 @@ async def test_a_held_organisation_is_not_deleted_and_a_scheduled_deletion_waits
     assert (await api_client.get(HOLDS)).status_code == 200
     await release(api_client, late["id"])  # the matter closed: the deletion goes ahead
     assert await app.state.offboarding.tick(due) == [ORG]
+
+
+async def test_the_memory_inspector_does_not_delete_what_a_hold_keeps(app, api_client):
+    """FIX-1: the memory inspector's erase and delete routes were not hold-checked (sec6a follow-up)."""
+    store = app.state.runner.adapter.store
+    ana, bob, dev = ("memories", "user", ANA), ("memories", "user", "api:dep_x:bob"), ("memories", "user", "usr_dev")
+    for ns in (ana, bob, dev):
+        await store.aput((f"org:{ORG}", *ns), "tea", {"value": "green"})
+    async with app.state.db.sessionmaker() as s:
+        s.add(AppUser(id=ANA, oidc_subject="oidc:ana", email="ana@example.com"))
+        await s.flush()
+        s.add(Membership(org_id=ORG, user_id=ANA, role="builder"))
+        await s.commit()
+
+    async def erase(ns: tuple[str, ...]):
+        return await api_client.delete("/v1/memory/namespaces", params={"namespace": "/".join(ns)})
+
+    h = await hold(api_client, "user", ANA)
+    e = await hold(api_client, "end_user", "bob")
+    for ns in (ana, bob, ("memories",)):  # the held one, or a prefix over it
+        r = await erase(ns)
+        assert r.status_code == 409, r.text
+        assert r.json()["type"].endswith("/legal-hold")
+    r = await api_client.delete("/v1/memory/items", params={"namespace": "/".join(ana), "key": "tea"})
+    assert r.status_code == 409 and h["id"] in r.json()["detail"], r.text
+    assert await store.aget((f"org:{ORG}", *ana), "tea") is not None
+    assert await store.aget((f"org:{ORG}", *bob), "tea") is not None
+    assert (await erase(dev)).json() == {"deleted": 1}  # nobody holds the dev admin's
+    o = await hold(api_client, "org")
+    await store.aput((f"org:{ORG}", *dev), "tea", {"value": "black"})
+    assert (await erase(dev)).status_code == 409  # an organisation hold keeps every memory
+    for x in (h, e, o):
+        await release(api_client, x["id"])
+    assert (await erase(("memories",))).json() == {"deleted": 3}

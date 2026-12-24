@@ -1,5 +1,6 @@
 /** Publish (M6-T4): pre-publish checklist, the API key (shown once), deployments with their keys (E-8), rotate /
- * unpublish, the secret that signs their run callbacks (shown once) and their AI-system records (E-13). Their share
+ * unpublish, the secret that signs their run callbacks (shown once), their staged rollouts (AIQ-03) and their
+ * AI-system records (E-13). Their share
  * links (S23) are the Publish drawer's own tab. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,6 +18,7 @@ import { DeploymentKeys } from "./DeploymentKeys";
 import { DeploymentLimits } from "./DeploymentLimits";
 import { DeploymentOAuth } from "./DeploymentOAuth";
 import { EnvironmentLadder } from "./EnvironmentLadder";
+import { RolloutSection } from "./RolloutSection";
 import { SystemRecordSection } from "./SystemRecordSection";
 import { confirmDialog, promptDialog } from "../ui/dialog";
 
@@ -171,6 +173,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
             {d.active && can("builder") && <DeploymentKeys deployment={d} onNewKey={(k) => setKey({ deployment: d.id, key: k })} />}
             {d.active && can("builder") && <DeploymentOAuth deployment={d} />}
             {d.active && can("builder") && <DeploymentLimits deployment={d} />}
+            {d.active && <RolloutSection deployment={d} wfId={wfId} />}
             {d.active && <ConnectSection deployment={d} apiKey={key?.deployment === d.id ? key.key : undefined} />}
             <SystemRecordSection deployment={d} />
           </li>

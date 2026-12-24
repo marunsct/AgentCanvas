@@ -488,8 +488,8 @@ export class AgentCanvasClient extends BaseClient {
    * out): the runs are queued, and workers score them like new ones. Asking again queues only what is neither
    * scored nor waiting.
    */
-  backfillScores(depId: string, body: S.BackfillIn, options: CallOptions = {}): Promise<S.BackfillOut> {
-    return this.request("POST", "/v1/deployments/{dep_id}/scores/backfill", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+  backfillScores(depId: string, body: S.BackfillIn, options: KeyedOptions = {}): Promise<S.BackfillOut> {
+    return this.request("POST", "/v1/deployments/{dep_id}/scores/backfill", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true });
   }
 
   /**
@@ -1116,7 +1116,11 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("DELETE", "/v1/org/guard-connections/{conn_id}", { ...options, path: { conn_id: connId } });
   }
 
-  /** Delete Item (`DELETE /v1/memory/items`). */
+  /**
+   * Delete Item (`DELETE /v1/memory/items`).
+   *
+   * Delete one memory. Refused (409 `legal-hold`) while a legal hold keeps its namespace.
+   */
   deleteItem(options: CallOptions & { query: { namespace: string; key: string } }): Promise<null> {
     return this.request("DELETE", "/v1/memory/items", { ...options });
   }
@@ -1464,7 +1468,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Erase (`DELETE /v1/memory/namespaces`).
    *
-   * Delete every memory under a namespace prefix (e.g. all of one user's memories).
+   * Delete every memory under a namespace prefix (e.g. all of one user's memories). Refused (409 `legal-hold`)
+   * while a legal hold keeps any namespace under it: the whole organisation, or a member or end user it names.
    */
   erase(options: CallOptions & { query: { namespace: string } }): Promise<{ [key: string]: unknown }> {
     return this.request("DELETE", "/v1/memory/namespaces", { ...options });
@@ -1486,9 +1491,9 @@ export class AgentCanvasClient extends BaseClient {
    * Erase Member (`POST /v1/org/members/{user_id}/erase`).
    *
    * Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their
-   * long-term memories and Copilot chats, and, when asked, the conversations they started. Their account's email and
-   * name are removed when they belong to no other organisation; audit entries keep their id. Also for someone already
-   * removed who belongs nowhere else. Admins, with a real sign-in.
+   * long-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they
+   * started. Their account's email and name are removed when they belong to no other organisation; audit entries keep
+   * their id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in.
    */
   eraseMember(userId: string, body: S.EraseMemberIn, options: CallOptions = {}): Promise<S.ErasedMemberOut> {
     return this.request("POST", "/v1/org/members/{user_id}/erase", { ...options, path: { user_id: userId }, body, bodyKind: "json" });

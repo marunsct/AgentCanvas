@@ -675,6 +675,11 @@ td.status-handled { color: var(--ok); }
 .connect code { display: block; overflow-wrap: anywhere; }
 .connect pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .connect-label { margin: 10px 0 3px; font-weight: 600; }
+/* staged rollouts (release/RolloutSection.tsx): the start form's groups, and the candidate against live */
+.rollout-form fieldset { border: 0; padding: 0; margin: 6px 0; }
+.rollout-form legend { padding: 0; margin-bottom: 3px; }
+.rollout-form .row.gap > label { min-width: 9rem; }
+.rollout-form .rollout-mode > label { flex: none; min-width: 0; }
 summary h4 { display: inline; }
 .failures { margin: 4px 0 0 16px; padding: 0; }
 .diff-box { border: 1px dashed var(--warn); border-radius: var(--radius); padding: 8px 10px; margin: 8px 0; }

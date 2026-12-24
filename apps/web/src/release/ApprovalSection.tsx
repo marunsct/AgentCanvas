@@ -1,6 +1,7 @@
 /** Release approval (DEV-1, AIQ-04): a release into an environment whose rule asks for approvals waits as a release
  * request, with the evidence the approvers decide on: what changed against the live version, the checklist, the
- * release gate, the latest red-team run and any override. Shown in the Publish drawer (this workflow's) and in the
+ * release gate, the latest red-team run and any override. A staged rollout's request (AIQ-03) says what approving it
+ * starts: approving it does not release the version yet. Shown in the Publish drawer (this workflow's) and in the
  * Inbox (every project's). */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -9,6 +10,7 @@ import { apiFetch } from "../api/client";
 import type { ApproveOut, Check, ReleaseRequestOut } from "../api/generated";
 import { promptDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
+import { planText, rulesText } from "./rollout";
 
 export const pendingKey = (wfId?: string) => (wfId ? ["release-requests", wfId] : ["release-requests"]);
 
@@ -42,6 +44,8 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ev = req.evidence;
+  const plan = req.action === "rollout" ? req.rollout ?? null : null;
+  const rollout = req.action === "rollout";
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["release-requests"] });
     void qc.invalidateQueries({ queryKey: ["deployments", req.workflow_id] });
@@ -52,8 +56,10 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
       comment = await promptDialog({
         title: what === "approve" ? `Approve v${req.semver} for ${req.environment}?` : `Reject v${req.semver} for ${req.environment}?`,
         body: what === "approve"
-          ? "When this is the last approval it needs, the version goes live at once. The comment goes to the audit log."
-          : "The version does not go live. The person who asked sees your comment.",
+          ? rollout
+            ? "When this is the last approval it needs, the staged rollout starts at once: part of the traffic first. The comment goes to the audit log."
+            : "When this is the last approval it needs, the version goes live at once. The comment goes to the audit log."
+          : rollout ? "The rollout does not start. The person who asked sees your comment." : "The version does not go live. The person who asked sees your comment.",
         confirm: what === "approve" ? "Approve" : "Reject", danger: what === "reject",
         input: { label: "Comment (optional)", value: "" },
       });
@@ -67,7 +73,9 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
       });
       if (what === "approve") {
         const a = out as ApproveOut;
-        toast(a.deployment ? `Approved: v${req.semver} is live in ${req.environment}` : "Approved: it needs more approvals");
+        toast(a.deployment ? `Approved: v${req.semver} is live in ${req.environment}`
+          : rollout && a.request?.status === "approved" ? `Approved: the rollout of v${req.semver} to ${req.environment} has started`
+            : "Approved: it needs more approvals");
       } else toast(what === "reject" ? "Rejected" : "Withdrawn");
       done();
     } catch (e) {
@@ -81,13 +89,19 @@ export function ReleaseRequestCard({ req, showWorkflow = false, highlighted = fa
       <header className="row gap">
         {showWorkflow && <Link to={`/workflows/${req.workflow_id}`}>{req.workflow_name}</Link>}
         <b>v{req.semver} → {req.environment}</b>
-        <span className="badge">{req.action === "promote" ? `promoted from ${req.from_environment ?? "a version"}` : "publish"}</span>
+        <span className="badge">{rollout ? `staged rollout${plan ? `: ${plan.mode}` : ""}` : req.action === "promote" ? `promoted from ${req.from_environment ?? "a version"}` : "publish"}</span>
         <small className="muted">
           asked by {req.requested_by_email ?? req.requested_by ?? "someone"} · <span title={exact(req.created_at)}>{ago(req.created_at)}</span>
           {" "}· expires <span title={exact(req.expires_at)}>{ago(req.expires_at)}</span>
         </small>
       </header>
       {req.message && <p className="small">{req.message}</p>}
+      {rollout && (
+        <p className="callout small" data-testid="release-rollout">
+          {plan ? planText(plan, req.semver, ev.live?.semver ?? null) : "Approving starts a staged rollout of this version: part of the traffic first."}
+          {plan && <> {rulesText(plan.rules, plan.mode)}</>}
+        </p>
+      )}
       <p className="small" data-testid="release-approvals">
         {req.approvals.length} of {req.required_approvals} approval(s)
         {req.approvals.length > 0 && <> — {req.approvals.map((a) => a.email ?? a.user_id).join(", ")}</>}

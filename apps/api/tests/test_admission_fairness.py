@@ -130,3 +130,46 @@ async def test_a_deployment_limit_holds_its_runs_for_everyone_together(app, api_
     assert (await asyncio.wait_for(app.state.runner.wait(second["run_id"]), 10)).status == "success"
     [entry, *_] = (await api_client.get("/v1/org/audit", params={"action": "put_deployment_run_limit"})).json()
     assert entry["detail"]["max_concurrent_runs"] == 1
+
+
+class _Worker:
+    """A worker's runner as the dispatch job sees it: room for `room` runs, and the runs it adopted."""
+
+    def __init__(self, room: int):
+        self.room_left, self.adopted, self.draining = room, [], False
+
+    def room(self) -> int:
+        return self.room_left
+
+    async def adopt(self, run_id: str) -> None:
+        self.adopted.append(run_id)
+        self.room_left -= 1
+
+
+async def test_workers_take_dispatched_runs_round_the_projects_too(app, api_client):
+    """FIX-1 (OPS-2b follow-up): a worker claims dispatched runs in the admission queue's fair order, not priority
+    then age: a project with many waiting runs does not hold the others back."""
+    from agentcanvas.db.models import Run, Thread
+    from agentcanvas.services.dispatch import DispatchJob
+
+    a = await make(api_client, SLOW)  # in prj_default
+    b = await _make_in(api_client, await _project(api_client, "Other team"), "theirs")
+
+    async def dispatched(run_id: str, wf: str, priority: int = 0, **row) -> None:
+        async with app.state.db.sessionmaker() as s:
+            s.add(Thread(id=f"th_{run_id}", workflow_id=wf, status="running"))
+            await s.flush()
+            s.add(Run(id=run_id, thread_id=f"th_{run_id}", ir_hash="x", status="running", priority=priority,
+                      **({"handover": True, "queued": True} | row)))  # fmt: skip
+            await s.commit()
+
+    for run_id, wf, priority in (("run_01a", a, 0), ("run_02a", a, 0), ("run_03a", a, 0), ("run_04b", b, 0),
+                                 ("run_05a", a, 1), ("run_06b", b, 0)):  # fmt: skip
+        await dispatched(run_id, wf, priority)
+    worker = _Worker(room=4)
+    # high first; then each project's oldest; then each one's second oldest (priority then age took a's three first)
+    assert await DispatchJob(app.state.db, worker).tick() == ["run_05a", "run_01a", "run_04b", "run_02a"]
+    await dispatched("run_07a", a)
+    await dispatched("run_08b", b)
+    worker = _Worker(room=2)  # a has three runs going now, b one: b's two come first
+    assert await DispatchJob(app.state.db, worker).tick() == ["run_06b", "run_08b"]

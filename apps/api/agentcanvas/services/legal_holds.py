@@ -10,14 +10,15 @@ and both are audited. While a hold is on:
   checkpoints) of a held project, workflow or deployment, started by a held member or of a held end user; the files
   of a held project or member (with an end user held, every file given to a deployment); the event log of a held
   project; guard decisions of a held project, workflow or deployment; long-term memories in a namespace that names a
-  held member or end user. The organisation's audit log is not expired at all while any hold is on, and an
+  held member or end user The organisation's audit log is not expired at all while any hold is on, and an
   organisation-wide hold stops every deletion retention would make in it;
 - **data-subject erasure** (`services/data_subjects.py`) of a held member or end user, or in a held organisation, is
   refused (409 `legal-hold`); erasing someone else keeps their conversations and files a hold covers, and says how
   many were kept;
-- **deleting** a held project, workflow or conversation (or one in a held scope) is refused (409), and so is
-  deleting the organisation while any hold is on; a deletion already scheduled waits (`services/offboarding.py`
-  skips the organisation) until the last hold is released.
+- **deleting** a held project, workflow or conversation (or one in a held scope), or held memories in the memory
+  inspector (`api/v1/memory.py`), is refused (409), and so is deleting the organisation while any hold is on; a
+  deletion already scheduled waits (`services/offboarding.py` skips the organisation) until the last hold is
+  released.
 
 Holds change no access and stop no runs: new data keeps arriving and is held too.
 """
@@ -135,6 +136,18 @@ class Held:
         """A long-term memory namespace that names a held member or end user."""
         labels = namespace[1:]
         return any(u in labels for u in self.users) or any(_is_end_user(lb, u) for lb in labels for u in self.end_users)
+
+    def covering_namespace(self, namespace: tuple[str, ...]) -> LegalHold | None:
+        """The first hold that keeps the memories of `namespace` (with the organisation's root), or None."""
+        if self.org:
+            return self.first("org")
+        labels = namespace[1:]
+        return next(
+            (h for h in self.holds if h.target_id is not None and (
+                (h.scope == "user" and h.target_id in labels)
+                or (h.scope == "end_user" and any(_is_end_user(lb, h.target_id) for lb in labels)))),
+            None,
+        )  # fmt: skip
 
     # ----------------------------------------------------------------------------------------- what is refused ----
     def refuse(self, what: str, hold: LegalHold | None) -> None:
