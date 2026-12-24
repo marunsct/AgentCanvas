@@ -42,6 +42,7 @@ TABLES = [
     "event_log",
     "audit_outbox",
     "audit_anchor",
+    "audit_checkpoint",
     "audit_log",
     "interrupt_task",
     "a2a_reply",

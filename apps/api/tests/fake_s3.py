@@ -1,9 +1,12 @@
 """An S3-compatible store and AWS STS in-process, for `httpx.MockTransport`: objects in a dict, ListObjectsV2 with
 pages, and every request's Signature Version 4 checked against the secret it knows (computed here on its own, not
-with agentcanvas/storage/sigv4.py), so a wrongly signed request is refused as S3 would refuse it."""
+with agentcanvas/storage/sigv4.py), so a wrongly signed request is refused as S3 would refuse it. With
+`object_lock`, the bucket has S3 Object Lock on: a write may lock its object (it needs Content-MD5, as S3 wants), and
+a locked object can be neither replaced nor deleted until its date (S3 keeps a new version instead; here, refused)."""
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 from datetime import UTC, datetime, timedelta
@@ -36,6 +39,8 @@ class FakeS3:
         self.sts_calls: list[dict[str, str]] = []
         self.sts_expires_in = timedelta(hours=1)
         self.down = False
+        self.object_lock = False
+        self.locks: dict[str, tuple[str, datetime]] = {}  # key -> (mode, retain until)
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self)
@@ -111,8 +116,23 @@ class FakeS3:
         if not key:
             if request.method != "GET":
                 return _error(405, "MethodNotAllowed")
+            if "object-lock" in request.url.params:
+                if not self.object_lock:
+                    return _error(404, "ObjectLockConfigurationNotFoundError")
+                return httpx.Response(200, content=b"<ObjectLockConfiguration><ObjectLockEnabled>Enabled"
+                                                   b"</ObjectLockEnabled></ObjectLockConfiguration>")  # fmt: skip
             return self._list(dict(request.url.params))
+        if (held := self.locks.get(key)) and held[1] > datetime.now(UTC) and request.method in ("PUT", "DELETE"):
+            return _error(403, "AccessDenied")  # S3 would keep the locked version and add another
         if request.method == "PUT":
+            if mode := request.headers.get("x-amz-object-lock-mode"):
+                if not self.object_lock:
+                    return _error(400, "InvalidRequest")
+                md5 = base64.b64encode(hashlib.md5(request.content).digest()).decode()
+                if request.headers.get("content-md5") != md5:
+                    return _error(400, "InvalidDigest" if "content-md5" in request.headers else "InvalidRequest")
+                until = request.headers["x-amz-object-lock-retain-until-date"]
+                self.locks[key] = (mode, datetime.fromisoformat(until.replace("Z", "+00:00")))
             self.objects[key] = (request.content, datetime.now(UTC))
             return httpx.Response(200, headers={"ETag": '"x"'})
         if request.method == "GET":

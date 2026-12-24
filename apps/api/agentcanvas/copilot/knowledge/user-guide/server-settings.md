@@ -60,6 +60,26 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_AUDIT_SINK_SECRET` |  | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_AUDIT_SPLUNK_HEC_URL` |  | security-relevant audit entries, also sent to Splunk's HTTP Event Collector: the full URL (e.g. https://splunk.example.com:8088/services/collector/event) and an HEC token, needed with the URL |
 | `AGENTCANVAS_AUDIT_SPLUNK_HEC_TOKEN` |  | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_SYSLOG_ADDRESS` |  | security-relevant audit entries, also sent to a syslog receiver (RFC 5424 over TCP, octet-counted): tls://host:port (e.g. tls://siem.example.com:6514) or tcp://host:port, which staging and prod accept only to this host itself (a local relay). The message is CEF (ArcSight, QRadar, most SIEMs) or the entry as JSON; a CA file for a receiver whose certificate a private CA signed; the syslog facility (13 = log audit) |
+| `AGENTCANVAS_AUDIT_SYSLOG_FORMAT` | `"cef"` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_SYSLOG_CA_FILE` |  | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_SYSLOG_FACILITY` | `13` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_SENTINEL_ENDPOINT` |  | security-relevant audit entries, also sent to Microsoft Sentinel (Azure Monitor's Logs Ingestion API): the data collection endpoint (https://<name>.<region>.ingest.monitor.azure.com), the data collection rule's immutable id (dcr-...) and its stream. Signs in with AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET (or AZURE_FEDERATED_TOKEN_FILE, or a managed identity), as Azure Key Vault keys do |
+| `AGENTCANVAS_AUDIT_SENTINEL_DCR_ID` |  | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_SENTINEL_STREAM` | `"Custom-AgentCanvasAudit_CL"` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_DATADOG_API_KEY` |  | security-relevant audit entries, also sent to Datadog Logs: an API key, and the Datadog site (datadoghq.com, datadoghq.eu, us3.datadoghq.com, us5.datadoghq.com, ap1.datadoghq.com, ddog-gov.com) |
+| `AGENTCANVAS_AUDIT_DATADOG_SITE` | `"datadoghq.com"` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_S3_BUCKET` |  | security-relevant audit entries, also written to a bucket of Amazon's object storage or one that speaks its protocol (one JSON-lines file per organisation and batch), reached with the AGENTCANVAS_BLOB_S3_* address and credentials; a folder in it; days each file is locked (Object Lock, compliance mode: the bucket must have Object Lock on; 0 = not locked) |
+| `AGENTCANVAS_AUDIT_S3_PREFIX` | `"audit"` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_S3_RETENTION_DAYS` | `0` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET` |  | tamper-evident checkpoints of each organisation's audit hash chain: every hour, the chain's last entry and the number of entries, signed, written to such a bucket with Object Lock on (reached with the AGENTCANVAS_BLOB_S3_* address and credentials), where nobody can change or delete them until their retention ends. Unset = none. python -m agentcanvas.audit verify --checkpoints compares the database with them |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_S3_PREFIX` | `"audit-checkpoints"` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_S3_LOCK_MODE` | `"compliance"` | checkpoints: compliance (nobody can shorten the lock, the bucket's root account neither), governance (accounts allowed to bypass governance retention can), or bucket (send no lock: the bucket's default retention applies) |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_S3_RETENTION_DAYS` | `400` | how long each checkpoint is locked |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_INTERVAL_S` | `3600.0` | seconds between an organisation's checkpoints |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_HMAC_KEY` |  | checkpoints: the key their HMAC (SHA-256) is made with (32 characters or more; needed with the bucket), and optionally an Ed25519 private key (PEM, or the 32-byte seed in base64) that also signs them, so whoever holds only its public key (AGENTCANVAS_AUDIT_CHECKPOINT_ED25519_PUBLIC_KEY, PEM or base64) can check them |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_ED25519_KEY` |  | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_AUDIT_CHECKPOINT_ED25519_PUBLIC_KEY` |  | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_AUDIT_FORWARD_ALL` | `False` | forward every audit entry (every change anyone makes), not only the security-relevant ones |
 | `AGENTCANVAS_AUDIT_FORWARD_MAX_ATTEMPTS` | `24` | a delivery that keeps failing is retried with a growing delay (up to an hour) this many times, about 15 hours in all with the default, then kept as undelivered (dead) for an operator to retry |
 | `AGENTCANVAS_AUDIT_FORWARD_INTERVAL_S` | `2.0` | how often each server looks for entries to deliver |

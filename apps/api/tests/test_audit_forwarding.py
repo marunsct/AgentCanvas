@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from fake_s3 import ACCESS_KEY, SECRET_KEY, FakeS3
 from fastapi.routing import iter_route_contexts
 from sqlalchemy import select, update
 
@@ -17,6 +18,7 @@ from agentcanvas.db.models import AuditLog, AuditOutbox
 from agentcanvas.services import audit_sink
 from agentcanvas.services.audit_sink import SECURITY_ACTIONS, AuditForwarder
 from agentcanvas.settings import Settings
+from agentcanvas.storage.blob import BlobError
 from agentcanvas.vendor.matura.signatures import verify
 
 SECRET = "audit-sink-secret-0123456789"
@@ -327,3 +329,271 @@ def test_retry_delays_double_up_to_an_hour():
     assert 4 <= audit_sink.retry_delay(1) <= 6
     assert 8 <= audit_sink.retry_delay(2) <= 12
     assert 2880 <= audit_sink.retry_delay(30) <= 4320
+
+
+# ------------------------------------------------------------------------- SIEM destinations (SEC-6b) ----
+def _event(**over) -> audit_sink.AuditEvent:
+    base = {
+        "org_id": "org_default", "actor_id": "usr_1", "action": "put_secret", "target": "name=API|KEY",
+        "detail": {"note": "a=b\nc", "n": 1}, "ip": "203.0.113.9", "at": datetime(2026, 12, 24, 10, 0, tzinfo=UTC),
+        "id": 41, "prev_hash": "a" * 64, "row_hash": "b" * 64,
+    }  # fmt: skip
+    return audit_sink.AuditEvent(**(base | over))
+
+
+def test_cef_carries_the_entry_escaped_and_ranked():
+    line = audit_sink.cef(_event(), host="api-1")
+    *head, ext = line.split("|", 7)
+    assert head == ["CEF:0", "AgentCanvas", "AgentCanvas", audit_sink.version.VERSION, "put_secret", "audit put_secret",
+                    "5"]  # a security event; a high one is 8, a sensitive read 3, the rest 1  # fmt: skip
+    assert "rt=1798106400000 externalId=41 act=put_secret suser=usr_1 src=203.0.113.9 dvchost=api-1" in ext
+    assert r"cs2=name\=API|KEY" in ext  # `=` escaped in a field; `|` only in the header
+    assert r'cs3={"note":"a\=b\\nc","n":1}' in ext and "\n" not in line
+    assert f"cs4Label=rowHash cs4={'b' * 64} cs5Label=prevHash cs5={'a' * 64}" in ext
+    assert r"|x\|y|audit x\|y|" in audit_sink.cef(_event(action="x|y"))
+    assert "src=" not in audit_sink.cef(_event(ip="not an address"))
+    ranked = [audit_sink.severity(a) for a in ("stop_all_runs", "put_secret", "get_run", "create_workflow")]
+    assert ranked == [8, 5, 3, 1]
+
+
+class FakeSyslog:
+    """A syslog receiver's end of the connection: what was written, and whether it closed."""
+
+    def __init__(self):
+        self.connects: list[tuple] = []
+        self.data = b""
+        self.closed_by_peer = False
+        self.fail_writes = 0
+
+    async def connect(self, host, port, context, server_hostname):
+        self.connects.append((host, port, context is not None, server_hostname))
+        fake = self
+
+        class Reader:
+            def at_eof(self):
+                return fake.closed_by_peer
+
+        class Writer:
+            closing = False
+
+            def write(self, data):
+                if fake.fail_writes:
+                    fake.fail_writes -= 1
+                    raise ConnectionResetError("reset by peer")
+                fake.data += data
+
+            async def drain(self):
+                return None
+
+            def is_closing(self):
+                return self.closing
+
+            def close(self):
+                self.closing = True
+
+            async def wait_closed(self):
+                return None
+
+        self.closed_by_peer = False
+        return Reader(), Writer()
+
+    def frames(self) -> list[bytes]:
+        out, rest = [], self.data
+        while rest:
+            n, _, rest = rest.partition(b" ")
+            out.append(rest[: int(n)])
+            rest = rest[int(n) :]
+        return out
+
+
+async def test_syslog_sends_rfc5424_frames_with_cef_over_one_connection_and_reconnects():
+    fake = FakeSyslog()
+    dest = audit_sink.SyslogDestination("tls://siem.example.com:6514", connect=fake.connect, host="api-1")
+    await dest.send_batch([_event(), _event(id=42, action="stop_all_runs")])
+    await dest.send(_event(id=43, action="get_run"))
+    assert fake.connects == [("siem.example.com", 6514, True, "siem.example.com")]  # TLS, the name checked
+    first, second, third = fake.frames()
+    # facility 13 (log audit) x 8 + notice (5), warning (4) for a high one, informational (6) for a read
+    assert first.startswith(b"<109>1 2026-12-24T10:00:00.000000Z api-1 agentcanvas ")
+    assert b" audit - CEF:0|AgentCanvas|" in first
+    assert second.startswith(b"<108>1 ") and third.startswith(b"<110>1 ")
+    fake.closed_by_peer = True  # the receiver restarted: the next batch goes on a new connection
+    await dest.send(_event(id=44))
+    fake.fail_writes = 1  # a connection that broke since: once more, on another
+    await dest.send(_event(id=45))
+    assert len(fake.connects) == 3 and len(fake.frames()) == 5
+    fake.fail_writes = 2
+    with pytest.raises(ConnectionResetError):
+        await dest.send(_event(id=46))
+    plain = audit_sink.SyslogDestination("tcp://127.0.0.1:514", fmt="json", connect=FakeSyslog().connect)
+    assert json.loads(plain.message(_event()).split(b" audit - ", 1)[1])["row_hash"] == "b" * 64
+    assert plain.context is None
+
+
+async def test_syslog_never_connects_to_a_metadata_address():
+    from agentcanvas.adapters.langchain.pinned import RefusedAddress
+
+    with pytest.raises(RefusedAddress):
+        await audit_sink._open("169.254.169.254", 514, None, None)
+
+
+def test_syslog_addresses_and_clear_text_in_production():
+    for bad in ("udp://siem:514", "siem:514", "tls://siem", "tls://siem:99999"):
+        with pytest.raises(ValueError, match="tls://host:port"):
+            audit_sink.syslog_address(bad)
+    assert audit_sink.syslog_address("tls://[2001:db8::1]:6514") == ("tls", "2001:db8::1", 6514)
+    with pytest.raises(ValueError, match="in clear"):
+        audit_sink.destinations_for(Settings(env="prod", audit_syslog_address="tcp://siem.example.com:514"))
+    for ok in ("tcp://127.0.0.1:514", "tcp://localhost:514", "tls://siem.example.com:6514"):
+        [d] = audit_sink.destinations_for(Settings(env="prod", audit_syslog_address=ok))
+        assert d.name == "syslog"
+
+
+class FakeAzure:
+    def __init__(self):
+        self.scopes: list[str] = []
+
+    def token(self, scope: str) -> str:
+        self.scopes.append(scope)
+        return "entra-token"
+
+
+DCR = "dcr-" + "0123456789abcdef" * 2
+
+
+async def test_sentinel_posts_a_batch_to_the_rule_s_stream_with_an_entra_token():
+    rec, azure = Receiver(204), FakeAzure()
+    dest = audit_sink.SentinelDestination(
+        "https://ac-dce.westeurope-1.ingest.monitor.azure.com", DCR, "Custom-AgentCanvasAudit_CL", credential=azure,
+        client=rec.client(),
+    )  # fmt: skip
+    await dest.send_batch([_event(), _event(id=42)])
+    [req] = rec.requests
+    assert str(req.url) == (
+        f"https://ac-dce.westeurope-1.ingest.monitor.azure.com/dataCollectionRules/{DCR}/streams/"
+        "Custom-AgentCanvasAudit_CL?api-version=2023-01-01"
+    )
+    assert req.headers["authorization"] == "Bearer entra-token"
+    assert azure.scopes == ["https://monitor.azure.com//.default"]
+    rows = json.loads(req.content)
+    assert [r["AuditId"] for r in rows] == [41, 42]
+    assert rows[0]["TimeGenerated"] == "2026-12-24T10:00:00+00:00" and rows[0]["Detail"] == {"note": "a=b\nc", "n": 1}
+    assert rows[0]["RowHash"] == "b" * 64 and rows[0]["Severity"] == 5
+    rec.status = 403
+    with pytest.raises(httpx.HTTPStatusError):
+        await dest.send(_event())
+
+
+def test_sentinel_sends_its_token_only_to_azure_monitor():
+    for endpoint in ("https://evil.example.com", "http://ac.westeurope-1.ingest.monitor.azure.com"):
+        with pytest.raises(ValueError, match="data collection endpoint"):
+            audit_sink.SentinelDestination(endpoint, DCR, "Custom-X_CL", credential=FakeAzure())
+    with pytest.raises(ValueError, match="immutable id"):
+        audit_sink.SentinelDestination("https://a.westeurope-1.ingest.monitor.azure.com", "my-rule", "Custom-X_CL",
+                                       credential=FakeAzure())  # fmt: skip
+    with pytest.raises(ValueError, match="go together"):
+        audit_sink.destinations_for(Settings(audit_sentinel_dcr_id=DCR))
+
+
+async def test_datadog_posts_a_batch_to_the_site_s_intake_tagged_by_organisation():
+    rec = Receiver(202)
+    dest = audit_sink.DatadogDestination("dd-key", "datadoghq.eu", env="prod", client=rec.client())
+    await dest.send_batch([_event(), _event(id=42, action="stop_all_runs", org_id="org with space")])
+    [req] = rec.requests
+    assert str(req.url) == "https://http-intake.logs.datadoghq.eu/api/v2/logs"
+    assert req.headers["dd-api-key"] == "dd-key"
+    first, second = json.loads(req.content)
+    assert first["ddsource"] == "agentcanvas" and first["ddtags"] == "org_id:org_default,action:put_secret,env:prod"
+    assert first["audit"]["id"] == 41 and first["status"] == "info"
+    assert second["ddtags"].startswith("org_id:org_with_space,") and second["status"] == "warn"
+    with pytest.raises(ValueError, match="Datadog site"):
+        audit_sink.DatadogDestination("k", "logs.example.com")
+
+
+def s3_store(fake: FakeS3, prefix: str = "audit"):
+    from agentcanvas.storage.blob import CredentialChain, S3BlobStore
+
+    creds = CredentialChain("eu-west-1", ACCESS_KEY, SECRET_KEY, environ={})
+    return S3BlobStore("https://s3.example.com", fake.bucket, "eu-west-1", prefix, creds,
+                       transport=fake.transport())  # fmt: skip
+
+
+def _sent(fake: FakeS3, key: str) -> httpx.Request:
+    return [r for r in fake.requests if r.method == "PUT" and r.url.path.endswith(key)][-1]
+
+
+async def test_s3_writes_a_locked_json_lines_file_per_organisation_and_batch():
+    fake = FakeS3("audit-bucket")
+    fake.object_lock = True
+    dest = audit_sink.S3Destination(s3_store(fake), retention_days=30)
+    await dest.send_batch([_event(), _event(id=42, org_id="org_b"), _event(id=43), _event(id=44, org_id=None)])
+    assert sorted(fake.objects) == [
+        "audit/_server/2026/12/24/000000000044-000000000044.jsonl",
+        "audit/org_b/2026/12/24/000000000042-000000000042.jsonl",
+        "audit/org_default/2026/12/24/000000000041-000000000043.jsonl",
+    ]
+    key = "audit/org_default/2026/12/24/000000000041-000000000043.jsonl"
+    body = fake.objects[key][0]
+    assert [json.loads(line)["id"] for line in body.splitlines()] == [41, 43]
+    sent = _sent(fake, key).headers  # the fake checked the signature, the lock's headers in it
+    mode, until = fake.locks[key]
+    assert mode == "COMPLIANCE" and timedelta(days=29) < until - datetime.now(UTC) <= timedelta(days=30)
+    assert "content-md5" in sent["authorization"] and "x-amz-object-lock-mode" in sent["authorization"]
+    with pytest.raises(BlobError, match="AccessDenied"):  # locked: nobody replaces it before its date
+        await dest.store.put(key.removeprefix("audit/"), b"rewritten")
+    plain = FakeS3("audit-bucket")
+    await audit_sink.S3Destination(s3_store(plain)).send(_event())
+    assert plain.locks == {} and len(plain.objects) == 1
+
+
+async def test_a_batch_destination_gets_the_rows_at_once_and_its_failure_counts_once(app, api_client):
+    fake = FakeS3("audit-bucket")
+    s3 = audit_sink.S3Destination(s3_store(fake))
+    fwd = AuditForwarder(app.state.db, [s3])
+    audit_sink.install(audit_sink.Forwarding(("s3",)))
+    try:
+        for name in ("A1", "A2", "A3"):
+            assert (
+                await api_client.put(f"/v1/projects/prj_default/secrets/{name}", json={"value": "s3cret-value"})
+            ).status_code == 204
+        fake.down = True
+        assert await fwd.drain() == 0
+        rows = sorted((r for r in await outbox(app) if r.destination == "s3"), key=lambda r: r.id)
+        assert [r.attempts for r in rows] == [1, 0, 0] and (rows[0].last_error or "").startswith("BlobError: s3 PUT")
+        fake.down = False
+        await fwd.drain(datetime.now(UTC) + timedelta(minutes=1))
+        assert [r for r in await outbox(app) if r.destination == "s3"] == []
+        [(obj, _)] = fake.objects.values()  # one file for the three
+        assert [json.loads(line)["action"] for line in obj.splitlines()] == ["put_secret"] * 3
+    finally:
+        audit_sink.install(audit_sink.Forwarding())
+
+
+def test_every_destination_is_made_from_the_settings_and_reached_through_the_pinned_client():
+    settings = Settings(
+        audit_sink_url="https://siem.example.com/ingest", audit_sink_secret=SECRET,
+        audit_syslog_address="tls://siem.example.com:6514", audit_sentinel_endpoint=(
+            "https://ac.westeurope-1.ingest.monitor.azure.com"), audit_sentinel_dcr_id=DCR,
+        audit_datadog_api_key="dd-key", audit_s3_bucket="audit-bucket", blob_s3_endpoint="https://s3.example.com",
+        blob_s3_access_key_id="AKID", blob_s3_secret_access_key="secret",
+    )  # fmt: skip
+    made = audit_sink.destinations_for(settings)
+    assert [d.name for d in made] == ["webhook", "syslog", "sentinel", "datadog", "s3"]
+    from agentcanvas.adapters.langchain.pinned import RefusedAddress
+
+    for d in made:  # each HTTP one connects through the checked network backend
+        client = getattr(d, "client", None) or getattr(getattr(d, "store", None), "_client", None)
+        if client is not None:
+            pool = client._transport._pool
+            assert type(pool._network_backend).__name__ == "PublicOnly", d.name
+    with pytest.raises(ValueError, match="BLOB_S3_ENDPOINT"):
+        audit_sink.destinations_for(Settings(audit_s3_bucket="audit-bucket"))
+    assert RefusedAddress
+
+
+async def test_the_pinned_client_refuses_a_metadata_address():
+    from agentcanvas.adapters.langchain.pinned import RefusedAddress
+
+    async with audit_sink.http_client() as client:
+        with pytest.raises((RefusedAddress, httpx.ConnectError)):
+            await client.post("http://169.254.169.254/latest/meta-data/", content=b"{}")

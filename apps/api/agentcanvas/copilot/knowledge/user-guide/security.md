@@ -186,8 +186,9 @@ killed loses at most those two seconds of reads; one that stops normally writes 
 is always recorded, before the data is sent. Admins read it under **Settings › Audit log** ([Audit log](accounts.md#audit-log)); rows are kept 400
 days by default (`AGENTCANVAS_AUDIT_RETENTION_DAYS`). Security-relevant entries (publishing, keys, share links,
 secrets, approvals, members, settings and policies, the kill switch, deletions), or every entry, can also be
-forwarded (with the sensitive reads and the sign-ins) to your SIEM as signed CloudEvents or to Splunk's HTTP Event Collector, reliably: they are queued in the
-database with the entry and retried until delivered
+forwarded (with the sensitive reads and the sign-ins) to your SIEM: as signed CloudEvents, to Splunk's HTTP Event
+Collector, to a syslog receiver over TLS (CEF or JSON), to Microsoft Sentinel, to Datadog Logs or to an S3 bucket
+(optionally under Object Lock), reliably: they are queued in the database with the entry and retried until delivered
 ([Security events and audit forwarding](deploy.md#security-events-and-audit-forwarding)).
 
 The audit log is tamper-evident. Each organisation's entries form a hash chain: every entry stores the SHA-256 hash
@@ -202,6 +203,11 @@ the database itself refuses to let the API change or delete audit entries; reten
 function that can do only that. Forwarded entries
 carry their `row_hash` and `prev_hash`, so the copy in your SIEM also shows if someone with full database access
 rewrote the whole chain; compare the `head_hash` that verifying reports with the last forwarded entry's `row_hash`.
+Every hour, each organisation's chain head and number of entries can also be signed (HMAC-SHA256, and Ed25519 so
+auditors can check with a public key alone) and written to an S3 bucket under Object Lock, where nobody can change or
+delete them, the database's owner included; `python -m agentcanvas.audit verify --checkpoints` then also finds a
+chain rewritten from an entry on, or its newest entries cut off
+([Tamper-evident checkpoints](deploy.md#tamper-evident-checkpoints)).
 
 ## Steps that act
 
