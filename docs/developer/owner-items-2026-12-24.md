@@ -100,7 +100,7 @@ scopes per action; these are all of them.
 - [ ] **Slack**: `channels:history`, `channels:read`, `chat:write`, `reactions:write`, `users:read`,
   `users:read.email` (no PKCE). [slack.md](../user-guide/connectors/slack.md)
 - [ ] **GitHub**: `repo` (PKCE assumed: confirm). [github.md](../user-guide/connectors/github.md)
-- [ ] **Google** (one client can serve Gmail, Sheets, Drive and Calendar): Gmail `gmail.readonly`, `gmail.send`;
+- [ ] **Google** (one client can serve Gmail, Sheets, Drive and Calendar): Gmail `gmail.readonly`, `gmail.send`, `gmail.modify`;
   Sheets `spreadsheets`, `openid`, `email`; Drive `drive.readonly`, `drive.file`; Calendar `calendar.readonly`,
   `calendar.events`. Gmail and `drive.readonly` are restricted scopes: the app needs Google's verification before
   people outside the project can connect. [gmail.md](../user-guide/connectors/gmail.md),

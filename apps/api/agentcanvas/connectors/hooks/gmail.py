@@ -1,5 +1,6 @@
-"""Gmail: the MIME message `send_email` sends (Gmail takes it base64url-encoded in `raw`), a message's parts decoded
-into plain fields for `read_email`, and the mailbox history flattened into one item per new message for the
+"""Gmail: the MIME message `send_email`, `create_draft` and `reply` send (Gmail takes it base64url-encoded in `raw`;
+a reply's addresses, subject and thread headers come from the e-mail it answers), a message's parts decoded into plain
+fields for `read_email` and `read_thread`, and the mailbox history flattened into one item per new message for the
 `new_email` trigger (the first poll reads the mailbox's profile, which says only where history stands now)."""
 
 from __future__ import annotations
@@ -10,14 +11,19 @@ import html
 import re
 from email.message import EmailMessage
 from email.policy import SMTP
+from email.utils import getaddresses
 from typing import Any
 
 from agentcanvas.errors import InvalidInput
 
-BUILT = {"send_email"}  # the actions whose body this module builds (an export leaves them out)
-SHAPED = {"read_email"}
+BUILT = {"send_email", "create_draft", "reply"}  # the actions whose body this module builds (an export leaves them out)
+SHAPED = {"read_email", "read_thread"}
 MAX_TEXT = 100_000  # characters of a message's text given back; the rest is cut (an agent reads, it does not archive)
+MAX_THREAD_TEXT = 20_000  # the same, for each message of a conversation
+MAX_REFERENCES = 20  # Message-IDs a reply names: the first and the latest ones (RFC 5322 lets a long list be cut)
 _ADDRESS = re.compile(r"^[^\s@<>,;:\"()\[\]\\]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)+$")
+
+_MESSAGE_ID = re.compile(r"^<[^<>\s]{1,900}>$")
 
 
 def _addresses(args: dict[str, Any], key: str) -> list[str]:
@@ -52,7 +58,7 @@ def message(args: dict[str, Any]) -> bytes:
     msg["Subject"] = _line(args, "subject")
     if reply_to := _line(args, "in_reply_to"):
         msg["In-Reply-To"] = reply_to
-        msg["References"] = reply_to
+        msg["References"] = _line(args, "references") or reply_to
     text = str(args.get("text") or "")
     msg.set_content(text)
     if args.get("html"):
@@ -62,11 +68,46 @@ def message(args: dict[str, Any]) -> bytes:
     return msg.as_bytes()
 
 
+def _headers(payload: Any) -> dict[str, str]:
+    rows = payload.get("headers") if isinstance(payload, dict) else None
+    return {str(h.get("name", "")).lower(): str(h.get("value") or "") for h in rows or [] if isinstance(h, dict)}
+
+
+def reply_to(original: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
+    """`message`'s arguments for an answer to `original` (a message in `format=metadata`): to whoever sent it (or
+    where they asked for answers; for one this mailbox sent itself, to those it went to), in its conversation."""
+    headers = _headers(original.get("payload"))
+    sent = "SENT" in (original.get("labelIds") or [])
+    whom = headers.get("to") if sent else headers.get("reply-to") or headers.get("from")
+    to = [a for _, a in getaddresses([whom or ""]) if _ADDRESS.match(a)]
+    if not to:
+        raise InvalidInput("reply: the e-mail names nobody to answer")
+    subject = " ".join((headers.get("subject") or "").split())
+    ids = [i for i in (headers.get("message-id") or "").split() if _MESSAGE_ID.match(i)][:1]
+    before = [i for i in (headers.get("references") or "").split() if _MESSAGE_ID.match(i) and i not in ids]
+    if len(before) >= MAX_REFERENCES:
+        before = [before[0], *before[-(MAX_REFERENCES - 2) :]]
+    return {
+        "to": to, "subject": subject if subject.lower().startswith("re:") else f"Re: {subject}".strip(),
+        "text": args.get("text"), "html": args.get("html"),
+        **({"in_reply_to": ids[0], "references": " ".join([*before, *ids])} if ids else {}),
+    }  # fmt: skip
+
+
 def build_body(action: str, args: dict[str, Any], body: Any) -> Any:
-    if action != "send_email":
+    if action not in BUILT:
         return body
+    out = dict(body or {})
+    if action == "reply":
+        original = out.pop("original", None)
+        if not isinstance(original, dict):  # a preview: the e-mail answered is not read
+            return {**out, "raw": "<the reply, once the e-mail it answers is read>"}
+        args = reply_to(original, args)
+        out["threadId"] = original.get("threadId")
     raw = base64.urlsafe_b64encode(message(args)).decode().rstrip("=")
-    return {**(body or {}), "raw": raw}
+    if action == "create_draft":
+        return {"message": {**(out.get("message") or {}), "raw": raw}}
+    return {**out, "raw": raw}
 
 
 # --- answers ---------------------------------------------------------------------------------------------------------
@@ -105,10 +146,10 @@ def _plain(markup: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+", " ", text)).strip()
 
 
-def read(body: dict[str, Any]) -> dict[str, Any]:
+def read(body: dict[str, Any], limit: int = MAX_TEXT) -> dict[str, Any]:
     """A message in `format=full` as fields an agent can read."""
     payload = body.get("payload") or {}
-    headers = {str(h.get("name", "")).lower(): h.get("value") for h in payload.get("headers") or []}
+    headers = _headers(payload)
     found: dict[str, Any] = {"text": "", "html": "", "attachments": []}
     _walk(payload, found)
     text = found["text"] or _plain(found["html"])
@@ -116,8 +157,8 @@ def read(body: dict[str, Any]) -> dict[str, Any]:
         "id": body.get("id"), "thread_id": body.get("threadId"), "label_ids": body.get("labelIds") or [],
         "from": headers.get("from"), "to": headers.get("to"), "cc": headers.get("cc"),
         "subject": headers.get("subject"), "date": headers.get("date"), "message_id": headers.get("message-id"),
-        "snippet": html.unescape(body.get("snippet") or ""), "text": text[:MAX_TEXT],
-        "truncated": len(text) > MAX_TEXT, "attachments": found["attachments"],
+        "snippet": html.unescape(body.get("snippet") or ""), "text": text[:limit],
+        "truncated": len(text) > limit, "attachments": found["attachments"],
     }  # fmt: skip
 
 
@@ -155,6 +196,9 @@ def shape(kind: str, name: str, body: Any) -> Any:
         return body
     if kind == "action" and name == "read_email":
         return read(body)
+    if kind == "action" and name == "read_thread":
+        found = [read(m, MAX_THREAD_TEXT) for m in body.get("messages") or [] if isinstance(m, dict)]
+        return {"id": body.get("id"), "messages": found}
     if kind == "trigger" and name == "new_email":
         return new_messages(body)
     return body

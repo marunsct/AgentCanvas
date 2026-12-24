@@ -1,10 +1,10 @@
 {
   "id": "github",
   "title": "GitHub",
-  "description": "Open, list and comment on issues, and react to new issues in a repository.",
+  "description": "Work with issues and pull requests, and react to new issues in a repository.",
   "category": "Development",
   "icon": "github",
-  "docs": "https://docs.github.com/en/rest/issues",
+  "docs": "https://docs.github.com/en/rest",
   "auth": {
     "type": "oauth2",
     "issuer": "https://github.com",
@@ -100,6 +100,186 @@
         "body": {"body": "{{ args.body }}"}
       },
       "output": {"fields": ["id", "html_url"]}
+    },
+    {
+      "name": "get_issue",
+      "title": "Read an issue",
+      "description": "One issue or pull request: its title, text, state, labels, assignees and dates.",
+      "effect": "read",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "number": {"type": "integer", "minimum": 1, "description": "the issue's number"}
+        },
+        "required": ["owner", "repo", "number"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/issues/{{ args.number }}",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+      },
+      "output": {"fields": ["number", "title", "state", "html_url", "body", "user", "labels", "assignees", "comments", "created_at", "updated_at", "closed_at"]}
+    },
+    {
+      "name": "update_issue",
+      "title": "Change an issue",
+      "description": "Change an issue's title, text or state (closed or open again), its labels or who it is assigned to. Labels and assignees given replace all it had; what is left out stays.",
+      "effect": "write",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "number": {"type": "integer", "minimum": 1, "description": "the issue's number"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 256},
+          "body": {"type": "string", "maxLength": 65536},
+          "state": {"enum": ["open", "closed"]},
+          "state_reason": {"enum": ["completed", "not_planned", "reopened"], "description": "why the state changes"},
+          "labels": {"type": "array", "items": {"type": "string", "maxLength": 50}, "maxItems": 100, "description": "label names"},
+          "assignees": {"type": "array", "items": {"type": "string", "maxLength": 39}, "maxItems": 10, "description": "GitHub user names"}
+        },
+        "required": ["owner", "repo", "number"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PATCH",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/issues/{{ args.number }}",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "body": {"title": "{{ args.title }}", "body": "{{ args.body }}", "state": "{{ args.state }}", "state_reason": "{{ args.state_reason }}", "labels": "{{ args.labels }}", "assignees": "{{ args.assignees }}"}
+      },
+      "output": {"fields": ["number", "html_url", "title", "state"]}
+    },
+    {
+      "name": "search_issues",
+      "title": "Search issues and pull requests",
+      "description": "Issues or pull requests that match a GitHub search, as typed in GitHub's search box, e.g. repo:acme/app is:issue is:open label:bug. Say is:issue or is:pull-request.",
+      "effect": "read",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string", "minLength": 1, "maxLength": 1000}
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/search/issues",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "query": {"q": "{{ args.query }}", "per_page": 100}
+      },
+      "items_path": "items",
+      "paginate": {"style": "link", "max_pages": 3},
+      "output": {"fields": ["number", "title", "state", "html_url", "repository_url", "created_at"]}
+    },
+    {
+      "name": "list_pull_requests",
+      "title": "List pull requests",
+      "description": "A repository's pull requests, newest first.",
+      "effect": "read",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "state": {"enum": ["open", "closed", "all"], "description": "open when left out"},
+          "base": {"type": "string", "minLength": 1, "maxLength": 255, "description": "only those into this branch"}
+        },
+        "required": ["owner", "repo"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/pulls",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "query": {"state": "{{ args.state }}", "base": "{{ args.base }}", "per_page": 100}
+      },
+      "paginate": {"style": "link", "max_pages": 5},
+      "output": {"fields": ["number", "title", "state", "draft", "html_url", "user", "created_at", "updated_at", "merged_at"]}
+    },
+    {
+      "name": "get_pull_request",
+      "title": "Read a pull request",
+      "description": "One pull request: its title, text, branches, state, whether it can be merged, and how much it changes.",
+      "effect": "read",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "pull_number": {"type": "integer", "minimum": 1, "description": "the pull request's number"}
+        },
+        "required": ["owner", "repo", "pull_number"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "GET",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/pulls/{{ args.pull_number }}",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+      },
+      "output": {"fields": ["number", "title", "state", "draft", "html_url", "user", "created_at", "updated_at", "merged_at", "body", "head", "base", "merged", "mergeable", "commits", "additions", "deletions", "changed_files"]}
+    },
+    {
+      "name": "create_pull_request",
+      "title": "Open a pull request",
+      "description": "Ask for a branch to be merged into another.",
+      "effect": "write",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 256},
+          "head": {"type": "string", "minLength": 1, "maxLength": 255, "description": "the branch with the changes (user:branch for a fork)"},
+          "base": {"type": "string", "minLength": 1, "maxLength": 255, "description": "the branch they go into, e.g. main"},
+          "body": {"type": "string", "maxLength": 65536},
+          "draft": {"type": "boolean", "description": "open it as a draft"}
+        },
+        "required": ["owner", "repo", "title", "head", "base"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "POST",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/pulls",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "body": {"title": "{{ args.title }}", "head": "{{ args.head }}", "base": "{{ args.base }}", "body": "{{ args.body }}", "draft": "{{ args.draft }}"}
+      },
+      "output": {"fields": ["number", "html_url", "title", "state", "draft"]}
+    },
+    {
+      "name": "merge_pull_request",
+      "title": "Merge a pull request",
+      "description": "Merge a pull request into its base branch. GitHub refuses when its rules (checks, reviews) are not met.",
+      "effect": "write",
+      "scopes": ["repo"],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+          "repo": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
+          "pull_number": {"type": "integer", "minimum": 1, "description": "the pull request's number"},
+          "merge_method": {"enum": ["merge", "squash", "rebase"], "description": "merge when left out"},
+          "commit_title": {"type": "string", "maxLength": 256}
+        },
+        "required": ["owner", "repo", "pull_number"],
+        "additionalProperties": false
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/repos/{{ args.owner }}/{{ args.repo }}/pulls/{{ args.pull_number }}/merge",
+        "headers": {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        "body": {"merge_method": "{{ args.merge_method }}", "commit_title": "{{ args.commit_title }}"}
+      },
+      "output": {"fields": ["merged", "message", "sha"]}
     }
   ],
   "triggers": [
@@ -136,11 +316,16 @@
   "pickers": {
     "owner": {"title": "an owner", "action": "list_repositories", "value": "owner.login", "label": "owner.login"},
     "repository": {"title": "a repository", "action": "list_repositories", "value": "name", "label": "full_name", "detail": "description", "sets": {"owner": "owner.login"}},
-    "issue": {"title": "an issue", "action": "list_issues", "value": "number", "label": "title", "detail": "number", "needs": ["owner", "repo"]}
+    "issue": {"title": "an issue", "action": "list_issues", "value": "number", "label": "title", "detail": "number", "needs": ["owner", "repo"]},
+    "pull_request": {"title": "a pull request", "action": "list_pull_requests", "value": "number", "label": "title", "detail": "number", "needs": ["owner", "repo"], "address": "/pull/([0-9]+)"}
   },
   "options_from": {
     "owner": "owner",
     "repo": "repository",
-    "number": "issue"
+    "number": "issue",
+    "pull_number": "pull_request"
+  },
+  "typed": {
+    "base": "The branch's name, as GitHub shows it, e.g. main"
   }
 }

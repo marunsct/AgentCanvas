@@ -1,6 +1,6 @@
 # Airtable
 
-List and add records in Airtable bases.
+Find, read, add, change and delete records in Airtable bases.
 
 ## What it can do
 
@@ -9,6 +9,11 @@ List and add records in Airtable bases.
 | **Check the connection** (`who_am_i`) | no | The Airtable user the token belongs to. |
 | **List records** (`list_records`) | no | Records of a table, optionally through a view or a formula filter. |
 | **Add a record** (`create_record`) | yes | Add a record to a table; field names as in the table. |
+| **Read a record** (`get_record`) | no | One record by its id. |
+| **Find records** (`find_records`) | no | Records whose field has exactly this value, e.g. Email is ana@example.com. |
+| **Change a record** (`update_record`) | yes | Change some fields of a record; the fields left out stay as they are. |
+| **Add or change a record** (`upsert_record`) | yes | Change the record that has the same value in the field to match on, or add one when there is none. Airtable refuses when several match. |
+| **Delete a record** (`delete_record`) | yes | Delete a record. |
 
 ## Set up (each person, or an admin for the service account)
 
@@ -30,4 +35,8 @@ Actions that change something ask a person first by default.
 ## Good to know
 
 - Bases and tables are named by id (`app…`, `tbl…`) or, for tables, by name.
+- **Find records** looks for one exact value in one field (a number is compared as its text). For anything else, give
+  **List records** a formula.
+- **Change a record** and **Add or change a record** leave the fields you do not name as they are. Airtable matches on
+  text, number, date and select fields, and refuses when several records match.
 - If Airtable refuses the token (it was deleted or lost access), the connection shows *expired*: paste a new one.

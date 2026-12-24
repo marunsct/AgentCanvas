@@ -1,6 +1,6 @@
 # Gmail
 
-Send, search and read e-mail from a Gmail or Google Workspace mailbox, and start a workflow when an
+Send, answer, draft, search, read and label e-mail in a Gmail or Google Workspace mailbox, and start a workflow when an
 e-mail arrives. Each person connects their own mailbox (or an admin connects a shared one as the service account).
 
 ## What it can do
@@ -11,6 +11,12 @@ e-mail arrives. Each person connects their own mailbox (or an admin connects a s
 | **Send an e-mail** (`send_email`) | yes | Send a plain-text e-mail (with an optional HTML version) from the connected mailbox. To reply in a conversation, give its thread_id and the Message-ID of the message answered as in_reply_to. |
 | **Search e-mail** (`search_emails`) | no | Messages matching a Gmail search, newest first, as ids (read each with Read an e-mail). The query is what you would type in Gmail's search box, e.g. from:ana@example.com is:unread newer_than:7d. |
 | **Read an e-mail** (`read_email`) | no | One message: who sent it, to whom, its subject, date, text (HTML turned into text when there is no plain version) and its attachments' names. |
+| **Reply to an e-mail** (`reply`) | yes | Answer an e-mail by its id: the reply goes to whoever sent it, in the same conversation, with its subject. The e-mail is read first. |
+| **Write a draft** (`create_draft`) | yes | Put an e-mail in the mailbox's drafts without sending it, for a person to check and send in Gmail. To draft an answer in a conversation, give its thread_id and the Message-ID of the message answered as in_reply_to. |
+| **Read a conversation** (`read_thread`) | no | Every message of a conversation, oldest first: who sent each one, its subject, date, text and attachments' names (long texts are cut). |
+| **Add a label** (`add_label`) | yes | Put a label on an e-mail (STARRED and IMPORTANT are labels too). |
+| **Remove a label** (`remove_label`) | yes | Take a label off an e-mail. Taking INBOX off archives it. |
+| **Mark as read** (`mark_as_read`) | yes | Mark an e-mail as read. |
 
 Triggers (checked on a schedule, for workflows that start when something happens in the app):
 
@@ -20,8 +26,9 @@ Triggers (checked on a schedule, for workflows that start when something happens
 
 Scopes it asks for when someone connects:
 
-- `https://www.googleapis.com/auth/gmail.send`: Send an e-mail
-- `https://www.googleapis.com/auth/gmail.readonly`: Search e-mail, Read an e-mail, New e-mail
+- `https://www.googleapis.com/auth/gmail.send`: Send an e-mail, Reply to an e-mail
+- `https://www.googleapis.com/auth/gmail.readonly`: Search e-mail, Read an e-mail, Reply to an e-mail, Read a conversation, New e-mail
+- `https://www.googleapis.com/auth/gmail.modify`: Write a draft, Add a label, Remove a label, Mark as read
 
 ## Set up the app in Google (an admin, once)
 
@@ -41,7 +48,7 @@ one client per sign-in server, so entering a different client on one Google conn
 AgentCanvas asks Google for offline access, so a connection keeps working after the first hour; it renews its token
 by itself.
 
-`gmail.readonly` is a **restricted** scope. An **Internal** app needs nothing more. An **External** app stays in
+`gmail.readonly` and `gmail.modify` are **restricted** scopes. An **Internal** app needs nothing more. An **External** app stays in
 *Testing* (only the test users you list can connect, and their connections expire after 7 days) until Google has
 verified it, which for restricted scopes includes a security assessment. Send only (`gmail.send`) is a sensitive
 scope, with a lighter review.
@@ -60,11 +67,18 @@ Actions that change something ask a person first by default.
   addresses must be plain addresses (`ana@example.com`, not `Ana <ana@example.com>`), and the subject one line. To
   answer in a conversation, give the `thread_id` and the original's `Message-ID` (from **Read an e-mail**) as
   `in_reply_to`.
+- **Reply to an e-mail** needs only the e-mail's id and the text: it reads the e-mail first, answers whoever sent it
+  (or the address they asked for answers at) with its subject, and keeps the conversation together. It answers one
+  side only: to write to everyone, use **Send an e-mail** with the `thread_id`.
+- **Write a draft** never sends: the draft waits in Gmail for a person. Drafts, labels and **Mark as read** need the
+  `gmail.modify` scope. If Gmail was set up before these actions came, add the scope in step 3, then connect again
+  (yourself, or the service account); until then they answer *insufficient authentication scopes* and everything else
+  goes on working.
 - **Search e-mail** takes what you would type in Gmail's search box (`from:billing@example.com is:unread`) and
   returns message ids; **Read an e-mail** gives one message's sender, recipients, subject, date and text (an
   HTML-only message is turned into text; very long text is cut at 100,000 characters) and its attachments' names.
 - **New e-mail** follows the mailbox's history: its first check only notes where the mailbox is, and each later
   check gives the messages added with the label since (the inbox unless you name another label id). It gives each
   message's id; add a **Read an e-mail** step to get its content.
-- In an export, *Send an e-mail* is left out (its message is built by AgentCanvas) and *Read an e-mail* returns
-  Gmail's raw answer; both are listed in `GAPS.md`.
+- In an export, *Send an e-mail*, *Reply to an e-mail* and *Write a draft* are left out (their messages are built by
+  AgentCanvas), and *Read an e-mail* and *Read a conversation* return Gmail's raw answer; all are listed in `GAPS.md`.

@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agentcanvas.connectors.manifest import Manifest, builtin, parse
+from agentcanvas.connectors.manifest import Action, Manifest, builtin, parse
 from agentcanvas.errors import InvalidInput
 
 # OAuth providers with no scopes: what a connection reaches is what the person picks when they connect
@@ -60,7 +60,8 @@ def review(m: Manifest) -> list[str]:
     problems: list[str] = []
     for a in [*m.actions, *m.lists, *m.triggers]:
         declared = set(a.input_schema.get("properties", {}))
-        used = {u for s in _strings(a.request.model_dump()) for u in re.findall(r"args\.([A-Za-z0-9_]+)", s)}
+        asked = [a.request.model_dump(), a.lookup.model_dump() if isinstance(a, Action) and a.lookup else None]
+        used = {u for s in _strings(asked) for u in re.findall(r"args\.([A-Za-z0-9_]+)", s)}
         if used - declared:
             problems.append(f"{a.name} uses arguments it does not declare: {', '.join(sorted(used - declared))}")
         if m.auth.type == "oauth2" and a.name != m.test and m.id not in NO_SCOPES and not a.scopes:

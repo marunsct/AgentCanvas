@@ -207,6 +207,9 @@ def _http_config(
     if act.name in hooks.built(m):
         notes.append(f"{label} is built or signed by AgentCanvas code, which an export cannot carry: left out.")
         return None
+    if act.lookup is not None:
+        notes.append(f"{label} asks {m.title} for something first, which one web request cannot: left out.")
+        return None
     if "connection." in str(act.request.model_dump()):
         notes.append(f"{label} needs what AgentCanvas finds when you connect (e.g. which site), which an export "
                      "cannot look up: left out.")  # fmt: skip

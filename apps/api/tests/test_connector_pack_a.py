@@ -20,7 +20,7 @@ from agentcanvas.connectors import executor, hooks
 from agentcanvas.connectors import lower as lowering
 from agentcanvas.connectors.executor import Calls, Credential
 from agentcanvas.connectors.hooks import gmail, google_drive, google_sheets, jira
-from agentcanvas.connectors.manifest import builtin
+from agentcanvas.connectors.manifest import builtin, parse
 from agentcanvas.db.models import OAuthClient
 from agentcanvas.errors import InvalidInput
 
@@ -95,6 +95,70 @@ def test_gmail_history_is_one_item_per_new_message_and_a_partial_page_gives_no_n
     assert [(m["id"], m["history_id"]) for m in got["messages"]] == [("m1", 7), ("m2", 7)]
     assert got["history_id"] == 20
     assert "history_id" not in gmail.new_messages({**page, "nextPageToken": "x"})
+
+
+def _message(raw: str) -> email.message.EmailMessage:
+    return email.message_from_bytes(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)), policy=default_policy)
+
+
+def _received(labels: list[str] | None = None, **headers: str) -> dict:
+    rows = [{"name": k.replace("_", "-"), "value": v} for k, v in headers.items()]
+    return {"id": "m1", "threadId": "t1", "labelIds": labels or ["INBOX"], "payload": {"headers": rows}}
+
+
+def test_a_gmail_reply_goes_where_the_e_mail_asks_and_keeps_its_conversation():
+    asked = _received(From='"Lee, Ana" <ana@example.com>', Reply_To="Desk <desk@example.com>", Subject="RE: Hello",
+                      Message_ID="<b@x.example>", References="<a@x.example> <b@x.example> junk")  # fmt: skip
+    body = gmail.build_body("reply", {"id": "m1", "text": "Thanks"}, {"raw": "", "original": asked})
+    assert set(body) == {"raw", "threadId"} and body["threadId"] == "t1"  # what was read is not sent
+    msg = _message(body["raw"])
+    assert msg["To"] == "desk@example.com" and msg["Subject"] == "RE: Hello"
+    assert msg["In-Reply-To"] == "<b@x.example>" and msg["References"] == "<a@x.example> <b@x.example>"
+    mine = _received(["SENT"], From="me@example.com", To="ana@example.com, bo@example.com", Subject="Hello")
+    msg = _message(gmail.build_body("reply", {"text": "One more thing"}, {"original": mine})["raw"])
+    assert msg["To"] == "ana@example.com, bo@example.com" and msg["Subject"] == "Re: Hello"
+    assert msg["In-Reply-To"] is None
+
+
+def test_an_e_mail_cannot_put_headers_into_its_reply():
+    hostile = _received(From="ana@example.com", Subject="Hi\r\nBcc: eve@example.com",
+                        Message_ID="<a@b>\r\nX-Evil: 1", References="<c@d>\r\nBcc: eve@example.com")  # fmt: skip
+    msg = _message(gmail.build_body("reply", {"text": "x"}, {"original": hostile})["raw"])
+    assert msg["Bcc"] is None and msg["X-Evil"] is None and msg["Subject"] == "Re: Hi Bcc: eve@example.com"
+    with pytest.raises(InvalidInput, match="nobody to answer"):
+        gmail.build_body("reply", {"text": "x"}, {"original": _received(From="undisclosed-recipients:;")})
+
+
+async def test_an_action_that_looks_something_up_sends_nothing_when_that_fails():
+    m = builtin()["gmail"]
+    sent: list[str] = []
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        sent.append(r.method)
+        return httpx.Response(200, json=[])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        calls = Calls(m, {}, Credential("oauth2", "t"), client)
+        with pytest.raises(executor.ConnectorError, match="needs to know first"):
+            await calls.action(m.action("reply"), {"id": "m1", "text": "Hi"})
+    assert sent == ["GET"]
+    shown = Calls(m, {}, None).build(m.action("reply").request, Calls(m, {}, None).names(args={"text": "Hi"}),
+                                     action="reply")  # fmt: skip
+    assert shown.body == {"raw": "<the reply, once the e-mail it answers is read>"}  # a preview asks nothing
+
+
+@pytest.mark.parametrize("change", [{"lookup": {"method": "POST", "path": "/x"}}, {"paginate": {"style": "link"}}])
+def test_a_lookup_is_one_get_before_an_action_that_is_not_a_list(change):
+    doc = builtin()["gmail"].model_dump(mode="json", exclude_none=True)
+    next(a for a in doc["actions"] if a["name"] == "reply").update(change)
+    with pytest.raises(InvalidInput, match="lookup is one GET"):
+        parse(doc)
+
+
+def test_gmail_cuts_each_message_of_a_conversation():
+    part = {"mimeType": "text/plain", "body": {"data": _b64("a" * (gmail.MAX_THREAD_TEXT + 1))}}
+    got = gmail.shape("action", "read_thread", {"id": "t1", "messages": [{"id": "m1", "payload": part}]})
+    assert len(got["messages"][0]["text"]) == gmail.MAX_THREAD_TEXT and got["messages"][0]["truncated"] is True
 
 
 # --- Google Sheets ----------------------------------------------------------------------------------------------------
@@ -215,6 +279,7 @@ def _exported(cid: str, action: str) -> tuple[dict | None, list[str]]:
 def test_an_export_keeps_plain_requests_and_says_what_it_cannot_carry():
     assert _exported("gmail", "send_email")[0] is None  # its MIME message is built in code
     assert _exported("gmail", "search_emails")[0] is not None
+    assert _exported("gmail", "reply")[0] is None and _exported("gmail", "create_draft")[0] is None
     config, notes = _exported("gmail", "read_email")
     assert config is not None and any("raw answer" in n for n in notes)
     config, notes = _exported("jira", "create_issue")
