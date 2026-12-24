@@ -59,6 +59,19 @@ describe("fields to send", () => {
     expect(onChange).toHaveBeenLastCalledWith({ labels: "{{ state.tags }}" }, ["body"]);
   });
 
+  it("fills data fields for Set values: names are data fields to pick, values text or a data field (HELP-10)", () => {
+    const onChange = vi.fn();
+    wrap(<KeyValuesField {...({ formData: { summary: "Ticket: {{ state.reply }}" }, onChange, fieldPathId: { $id: "v", path: ["values"] },
+      schema: { title: "Values", propertyNames: { pattern: "^[a-z][a-z0-9_]*$" } } } as unknown as FieldProps)} />);
+    expect(screen.getByRole("columnheader", { name: "Data field" })).toBeTruthy();
+    const name = screen.getByLabelText("name 1") as HTMLInputElement;
+    expect([...(name.list?.options ?? [])].map((o) => o.value)).toEqual(["reply", "tags"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add a data field" }));
+    fireEvent.change(screen.getByLabelText("name 2"), { target: { value: "tags" } });
+    fireEvent.change(screen.getByLabelText("value 2"), { target: { value: "urgent" } });
+    expect(onChange).toHaveBeenLastCalledWith({ summary: "Ticket: {{ state.reply }}", tags: "urgent" }, ["values"]);
+  });
+
   it("shows a whole data field as picked", () => {
     field({ labels: "{{ state.tags }}" });
     expect((screen.getByLabelText("data field for labels") as HTMLSelectElement).value).toBe("tags");
