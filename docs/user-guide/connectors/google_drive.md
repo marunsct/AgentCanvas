@@ -67,7 +67,9 @@ Actions that change something ask a person first by default.
   instead).
 - A **knowledge source** (Knowledge › Sources) follows a folder and the folders inside it with the organisation's
   service connection (`drive.readonly`): an admin connects it and picks the folder. Docs are read as Markdown,
-  Sheets as CSV, Slides as text.
+  Sheets as CSV, Slides as text. With **Mirror permissions** on, each sync also reads each file's sharing (people,
+  groups, a domain or anyone, inherited sharing included), so a run finds only what its person may open
+  ([permission mirroring](../knowledge.md#who-finds-a-synced-file-permission-mirroring)).
 - **Upload a file** creates a file from text. With `convert`, a text file becomes a Google Doc and a CSV a Google
   Sheet. In an export it is left out (AgentCanvas builds the upload), as `GAPS.md` says.
 - **New file in a folder** fires for files created in the folder after its first check. A file moved in from
