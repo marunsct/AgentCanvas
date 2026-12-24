@@ -34,6 +34,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note, payload_hash
+from agentcanvas.api.conventions import RATE_LIMITED
 from agentcanvas.api.deps import get_session, get_settings_dep
 from agentcanvas.api.urls import api_base, api_url
 from agentcanvas.api.v1 import mcp_input
@@ -644,7 +645,7 @@ async def mcp_server_card(dep_id: str, request: Request, session: AsyncSession =
     return _card_response(request, card, SERVER_CARD_TYPE, cors=True)
 
 
-@router.post("/deployments/{dep_id}/mcp", name="mcp_endpoint")
+@router.post("/deployments/{dep_id}/mcp", name="mcp_endpoint", responses=RATE_LIMITED)
 async def mcp_endpoint(
     dep_id: str,
     request: Request,
@@ -1151,7 +1152,7 @@ async def _a2a_v1(
     raise RpcError(UNSUPPORTED_OPERATION, f"{method} is not supported by this agent (see its card's capabilities)")
 
 
-@router.post("/deployments/{dep_id}/a2a", name="a2a_endpoint")
+@router.post("/deployments/{dep_id}/a2a", name="a2a_endpoint", responses=RATE_LIMITED)
 async def a2a_endpoint(
     dep_id: str,
     request: Request,

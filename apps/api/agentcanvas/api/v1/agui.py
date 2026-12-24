@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters.spi import supports
 from agentcanvas.api.audit import note, payload_hash
+from agentcanvas.api.conventions import RATE_LIMITED
 from agentcanvas.api.deps import get_session
 from agentcanvas.api.v1 import mcp_input
 from agentcanvas.api.v1.deployments import (
@@ -251,7 +252,7 @@ def _interrupt(i: dict[str, Any], wf: Workflow) -> Interrupt:
 
 
 # ------------------------------------------------------------------------------------------- endpoint ----
-@router.post("/deployments/{dep_id}/ag-ui", name="api_ag_ui", response_class=StreamingResponse)
+@router.post("/deployments/{dep_id}/ag-ui", name="api_ag_ui", response_class=StreamingResponse, responses=RATE_LIMITED)
 async def api_ag_ui(
     body: RunAgentInput,
     request: Request,

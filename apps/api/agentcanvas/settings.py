@@ -218,6 +218,10 @@ class Settings(BaseSettings):
     # share links: requests per minute from one client address to one link, on top of the deployment's and
     # project's limits, so one anonymous visitor cannot use up a deployment's whole budget
     rate_limit_per_share_client: int = 30
+    # requests per minute one API token (a person's act_… or a service account's acs_…) may send to the signed-in
+    # API, counted across instances; past it 429 with Retry-After, and every answer carries RateLimit-* headers.
+    # 0 (the default) = no limit
+    api_token_rate_per_minute: int = Field(default=0, ge=0)
     # runs in flight at once in one organisation, across every server; past it a run waits in the organisation's
     # queue (highest priority, then oldest, first). 50 by default, so one organisation cannot pile runs onto the API
     # servers' event loops; raise it with more replicas. 0 = no limit. An organisation may set a lower one.
