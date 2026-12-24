@@ -556,8 +556,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.read_audit = read_audit.ReadAudit(db)
             if settings.env != "test":
                 app.state.read_audit.start()
+            # with run content encrypted (SEC-8), checkpoints are encrypted with each organisation's key instead
             if settings.env in ("staging", "prod") and not os.getenv("LANGGRAPH_AES_KEY"):
-                log.warning("checkpoints.unencrypted", hint="set LANGGRAPH_AES_KEY (16, 24 or 32 characters)")
+                if not settings.encrypt_run_content:
+                    log.warning("checkpoints.unencrypted", hint="set LANGGRAPH_AES_KEY (16, 24 or 32 characters)")
             log.info(
                 "api.started", version=version.VERSION, commit=version.COMMIT, env=settings.env,
                 edition=settings.edition, auth=settings.auth_mode, database=db.engine.dialect.name,

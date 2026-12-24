@@ -11,7 +11,7 @@ type Value = number | boolean | string | string[] | null;
 type Own = Record<string, Value>;
 
 /** `kind`: how the server's value limits the organisation's. */
-const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "lower" | "longer" | "any" | "within" | "level" | "atleast" }[] = [
+const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "on" | "lower" | "longer" | "any" | "within" | "level" | "atleast" }[] = [
   { key: "allow_local_mcp", label: "Local MCP servers", env: "AGENTCANVAS_ALLOW_LOCAL_MCP", kind: "switch" },
   { key: "approve_own_runs", label: "Approving your own runs", env: "AGENTCANVAS_APPROVE_OWN_RUNS", kind: "switch" },
   { key: "rate_limit_per_deployment", label: "Calls per deployment", env: "AGENTCANVAS_RATE_LIMIT_PER_DEPLOYMENT", unit: "a minute", kind: "lower" },
@@ -30,6 +30,8 @@ const ROWS: { key: string; label: string; env: string; unit?: string; kind: "swi
   { key: "action_email_domains", label: "Send email only to", env: "AGENTCANVAS_ACTION_EMAIL_DOMAINS", unit: "domains, e.g. example.com (empty: any)", kind: "within" },
   { key: "mcp_registry", label: "MCP registry browser", env: "AGENTCANVAS_MCP_REGISTRY", kind: "level" },
   { key: "audit_reads", label: "Reads in the audit log", env: "AGENTCANVAS_AUDIT_READS", kind: "atleast" },
+  // SEC-8: the organisation may switch it on, never off when the server has it on
+  { key: "encrypt_run_content", label: "Encrypt run content", env: "AGENTCANVAS_ENCRYPT_RUN_CONTENT", kind: "on" },
 ];
 
 /** A choice from the narrowest: the organisation may pick one up to the server's (COMP-2). */
@@ -50,7 +52,7 @@ const LEVELS: Record<string, { value: string; label: string }[]> = {
 const shown = (key: string, v: Value | undefined) =>
   typeof v === "string" ? (LEVELS[key]?.find((l) => l.value === v)?.label ?? v)
     : Array.isArray(v) ? (v.length ? v.join(", ") : "any domain")
-    : typeof v === "boolean" ? (v ? "allowed" : "not allowed")
+    : typeof v === "boolean" ? (key === "encrypt_run_content" ? (v ? "on" : "off") : v ? "allowed" : "not allowed")
     : key.endsWith("_days") ? (v === 0 ? (key === "max_token_days" ? "no limit" : key === "rotation_reminder_days" ? "no reminders" : "forever") : `${v} days`)
     : v === 0 ? "no limit" : key === "max_concurrent_runs" ? `${v} at once`
     : key === "max_run_seconds" ? `${v} seconds a run` : key === "max_actions_per_run" ? `${v} a run`
@@ -85,7 +87,8 @@ export function OrgLimits() {
         switch local MCP servers or approving your own runs off but not on, lower a rate limit, the longest API
         token lifetime, how long a sign-in lasts or the actions a run may make but not raise them, keep its audit log
         longer but not shorter than the server does, record more reads in it but not fewer, send e-mail to some of the
-        server's domains only, and narrow the MCP registry browser (to approved connectors, or off) but not widen it.
+        server's domains only, narrow the MCP registry browser (to approved connectors, or off) but not widen it, and
+        encrypt its runs' content with its own data key when the server does not already.
       </p>
       <table className="table org-limits">
         <thead><tr><th>Setting</th><th>Server</th><th>This organisation</th><th>Applies now</th></tr></thead>
@@ -118,6 +121,12 @@ export function OrgLimits() {
                       {LEVELS[key].slice(Math.max(0, LEVELS[key].findIndex((l) => l.value === server[key]))).map((l) => (
                         <option key={l.value} value={l.value}>{l.label}</option>
                       ))}
+                    </select>
+                  ) : kind === "on" ? (
+                    <select aria-label={label} value={draft[key] === true ? "on" : ""} disabled={!admin || server[key] === true}
+                      onChange={(e) => set(key, e.target.value === "on" ? true : null)}>
+                      <option value="">{server[key] === true ? "On for every organisation" : "Like the server"}</option>
+                      {server[key] !== true && <option value="on">On</option>}
                     </select>
                   ) : kind === "switch" ? (
                     <select aria-label={label} value={draft[key] === false ? "off" : ""} disabled={!admin || forbidden}

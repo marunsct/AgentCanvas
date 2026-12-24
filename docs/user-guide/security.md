@@ -76,9 +76,27 @@ providers use TLS as you configure them (`sslmode` in `DATABASE_URL`; providers'
   module. Where validation is required, keep the master key in a FIPS 140-validated KMS or HSM (AWS KMS, Google Cloud
   KMS, Azure Key Vault Premium or Managed HSM, Vault Enterprise with a validated seal) and build the API image on a
   base whose OpenSSL runs in FIPS mode.
+- **Run content** (off by default). With `AGENTCANVAS_ENCRYPT_RUN_CONTENT=true`, or when an organisation switches
+  it on for itself (Settings › Organisation, **Encrypt run content**; `PUT /v1/org/settings` with
+  `{"limits": {"encrypt_run_content": true}}`), what runs are given and make is encrypted with the organisation's
+  data key before it is stored: runs' input and context, answers and pauses, step-by-step events and recordings, the
+  start arguments a queued run waits with, the shared live event stream, approvals' questions and answers, share-link
+  transcripts, bulk-run rows, the event log, experiment outputs, remote agents' replies, cached model answers,
+  conversation titles and paused state, the run search's text, and conversation checkpoints. An organisation may
+  switch it on, never off when the server has it on. The same key controls it: **revoking an organisation's own key
+  makes its run content unreadable too**, and stops its runs (503) until access is restored.
+  Rows written before stay readable; to encrypt them, run `python -m agentcanvas.security.run_content seal` (add
+  `--org <id>` for one organisation, `--dry-run` to count first). It goes through each table in order and
+  remembers how far it got, so it can be stopped and run again. Some data stays plain because the server filters or
+  totals it in the database, or because it is not run content: ids, statuses, times, token counts and costs, the
+  tags (`labels`) a caller gives a run, error messages, scores and reviewers' comments, embedding vectors,
+  workflows, test cases, datasets, project data tables, knowledge bases, Copilot chats, attached files' bytes (use
+  the blob store's own encryption) and organisation exports. An encrypted value cannot be searched in the database:
+  finding an end user's conversations for a data-subject request uses the end user each conversation records.
 - **Conversation checkpoints** (the saved state a paused run continues from) are encrypted with AES when
   `LANGGRAPH_AES_KEY` is set. The production compose file refuses to start without it, and a staging or production
-  server without it says so in its log.
+  server without it says so in its log. When run content is encrypted, checkpoints of that organisation's runs are
+  encrypted with its data key instead.
 - **Keys and tokens people present** are stored only as hashes (SHA-256), found by their hash and compared in
   constant time: deployment API keys, personal API tokens, the SCIM token, web sessions, webhook secret addresses,
   export download links, share links and form links. A share link's or form link's token is also kept encrypted
@@ -90,8 +108,8 @@ providers use TLS as you configure them (`sslmode` in `DATABASE_URL`; providers'
   what the API server can reach. Test buttons are rate-limited (10 a minute per person and project) and refused at a
   spending cap.
 
-**At rest, by you.** Everything else in the database (workflows, run inputs and outputs, memory, knowledge, files)
-and the workspaces volume are not encrypted by AgentCanvas. Use your database's and your disks' encryption (every
+**At rest, by you.** Everything else in the database (workflows, run inputs and outputs unless run content is
+encrypted, memory, knowledge, files) and the workspaces volume are not encrypted by AgentCanvas. Use your database's and your disks' encryption (every
 managed Postgres offers it), and protect the backups the same way.
 
 ## Organisations and isolation

@@ -87,9 +87,16 @@ async def test_checkpoints_are_encrypted_with_the_organisations_key(app, api_cli
     api, wf = triage_api, triage_api.wf_id
     r = await api.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"ticket": SECRET}, "thread_id": "th_cp"})
     assert events(r.text)[-1]["status"] == "interrupted", r.text
-    with sqlite3.connect(_sqlite_path(app.state.settings.database_url)) as db:
-        blobs = db.execute("SELECT type, checkpoint FROM checkpoints").fetchall()
-        writes = db.execute("SELECT type, value FROM writes").fetchall()
+    if app.state.db.is_postgres:  # checkpoints' values are in checkpoint_blobs (the checkpoint row holds versions)
+        async with app.state.db.engine.connect() as c:
+            blobs = (await c.execute(text("SELECT type, blob FROM checkpoint_blobs WHERE type <> 'empty'"))).all()
+            writes = (await c.execute(text("SELECT type, blob FROM checkpoint_writes"))).all()
+            rows = " ".join(str(r) for r in (await c.execute(text("SELECT checkpoint::text FROM checkpoints"))).all())
+        assert SECRET not in rows
+    else:
+        with sqlite3.connect(_sqlite_path(app.state.settings.database_url)) as db:
+            blobs = db.execute("SELECT type, checkpoint FROM checkpoints").fetchall()
+            writes = db.execute("SELECT type, value FROM writes").fetchall()
     assert blobs and all(f"+acorg:{ORG}" in t for t, _ in blobs)
     assert not any(SECRET.encode() in bytes(v) for _, v in [*blobs, *writes] if v)
     state = (await api.get("/v1/threads/th_cp")).json()  # read back with the key
