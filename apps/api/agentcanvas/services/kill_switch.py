@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.db.models import InterruptTask, Project, Run, Thread, WorkflowRow
 from agentcanvas.runtime.runner import STOPPED_BY_ADMIN
+from agentcanvas.services import dispatch
 from agentcanvas.services.timers import end_waits
 
 MAX_RUNS = 10_000  # runs marked by one press; a press again marks the rest
@@ -57,11 +58,14 @@ async def stop_runs(
     rows = (await session.execute(q)).all()
     running = [r for r, _, status in rows if status == "running"]
     waiting = [(r, t) for r, t, status in rows if status != "running"]
+    # dispatched to a worker that has not taken them yet (AGENTCANVAS_ROLE=api): nobody else would stop them
+    handed = await dispatch.end_unclaimed(session, running, STOPPED_BY_ADMIN)
+    running = [r for r in running if r not in handed]
     if running:
         await session.execute(
             update(Run).where(Run.id.in_(running)).values(stop_requested=True, stop_reason=STOPPED_BY_ADMIN)
         )
-    handed: list[str] = []
+        await dispatch.notify(session, "stop")  # workers stop theirs at once, not at their next heartbeat
     for run_id, thread_id in waiting:  # not running anywhere: nothing else would stop it
         res = await session.execute(
             update(Run)

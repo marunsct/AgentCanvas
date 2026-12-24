@@ -53,6 +53,15 @@ RUNS_QUEUED = Gauge("agentcanvas_runs_queued", "Runs of this process waiting for
 OLDEST_RUN = Gauge(
     "agentcanvas_oldest_run_seconds", "How long the oldest running run of this process has run, from its slot (0: none)"
 )
+# the worker tier (services/dispatch.py): runs no server has begun yet, across every server and organisation (each
+# worker reports the same figure; scale workers on its max), and the runs this process may still take on
+RUN_QUEUE_DEPTH = Gauge(
+    "agentcanvas_run_queue_depth",
+    "Runs waiting for a worker or for a slot in the run queue, across every server (read by the workers)",
+)
+RUN_ROOM = Gauge(
+    "agentcanvas_run_room", "Runs this process may still take on (AGENTCANVAS_MAX_RUNS_PER_SERVER; -1: no limit)"
+)
 RUNS_OVERDUE = Gauge(
     "agentcanvas_runs_overdue",
     "Runs of this process still going more than the close timeout and a minute past their time limit (stuck)",

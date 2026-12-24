@@ -13,6 +13,11 @@ Postgres the pass holds a transaction-scoped advisory lock per organisation, so 
 last slot, and no row is locked (an organisation row lock would hold up every insert that references it). A pass
 runs when a run of the server ends and otherwise every `poll_s`, jittered so servers do not go in step.
 
+A server may also have a limit of its own (`AGENTCANVAS_MAX_RUNS_PER_SERVER`, `cap`): it begins no more runs at once
+than that, whatever their organisation, so a pass gives out no more slots than the server has room for. A run that
+the server alone holds back (its organisation has a slot for it) and that waited `move_after_s` moves on: it ends here
+like a drained run, with its start arguments kept, and a server with room continues it (services/redeploy.py).
+
 A waiting run is `running` for everything else (its thread is taken, the kill switch and a person's stop reach it),
 and its server's heartbeat keeps it fresh: one whose server died stops counting, ahead or in flight, after
 `orphan_after_s`, and the hand-over sweep deals with it as with any orphaned run. A run that waits longer than
@@ -54,13 +59,25 @@ class QueueTimeout(Exception):
     """A run waited longer than the server allows for a slot."""
 
 
+class PodFull(Exception):
+    """A run waited for room on this server (`AGENTCANVAS_MAX_RUNS_PER_SERVER`) long enough: another server continues
+    it."""
+
+
+MOVED = (
+    "moved to another server: this one is at its limit of runs at once (AGENTCANVAS_MAX_RUNS_PER_SERVER); it continues "
+    "automatically"
+)
+
+
 @dataclass
 class _Waiter:
     run_id: str
     project_id: str | None
     on_queued: Callable[[dict[str, Any]], Awaitable[None]]
     admitted: asyncio.Future[None] = field(default_factory=lambda: asyncio.get_running_loop().create_future())
-    shown: int | None = None  # the place it was last told
+    shown: tuple[int, bool] | None = None  # the place it was last told (and whether this server's limit held it)
+    full_since: float | None = None  # since when only this server's own limit has held it back
 
 
 class Admission:
@@ -82,11 +99,29 @@ class Admission:
         self._passes: dict[str, asyncio.Task[None]] = {}  # organisation -> the task making its admission passes
         self._wake: dict[str, asyncio.Event] = {}
         self._locks: dict[str, asyncio.Lock] = {}  # one pass per organisation at a time in this process
-        # told when a run leaves the queue: (seconds waited, "slot" | "gave_up" | "stopped") (metrics)
+        # told when a run leaves the queue: (seconds waited, "slot" | "gave_up" | "stopped" | "moved") (metrics)
         self.left_hooks: list[Callable[[float, str], None]] = []
+        # this server's own limit of runs begun at once (0: none), the runs holding one of its slots, and how long a
+        # run the server alone holds back waits before it moves to another server (0: it waits here)
+        self.cap = 0
+        self.move_after_s = 0.0
+        self._local: set[str] = set()
 
-    def freed(self) -> None:
-        """A run of this server ended: every organisation's waiting runs look again at once."""
+    def room(self) -> int | None:
+        """How many more runs this server may begin now; None without a limit of its own."""
+        return max(self.cap - len(self._local), 0) if self.cap else None
+
+    def _take(self, run_id: str) -> bool:
+        """A slot of this server for the run, if one is free (no await: two runs cannot both take the last)."""
+        if self.cap and len(self._local) >= self.cap:
+            return False
+        self._local.add(run_id)
+        return True
+
+    def freed(self, run_id: str | None = None) -> None:
+        """A run of this server ended (its slot here is free): every organisation's waiting runs look again at once."""
+        if run_id is not None:
+            self._local.discard(run_id)
         for wake in self._wake.values():
             wake.set()
 
@@ -128,9 +163,13 @@ class Admission:
         slot."""
         if org_id is None:
             return
-        if await self.limit_of(project_id) <= 0:
+        limit = await self.limit_of(project_id)
+        if limit <= 0 and not self.cap:
             return
+        # within its caller's slot: it takes no slot of the organisation's nor of this server's (its caller waits)
         if caller is not None and await self._holds_slot(caller, org_id):
+            return
+        if limit <= 0 and self._take(run_id):  # no organisation limit and room on this server
             return
         kept = pending() if pending else None
         async with self.db.sessionmaker() as s:
@@ -148,6 +187,9 @@ class Admission:
             if w.admitted.done():  # given its slot as it was stopped, it never began: still a waiting run
                 await self._requeue(run_id, kept)
             raise
+        except PodFull:
+            outcome = "moved"
+            raise
         except TimeoutError:
             outcome = "gave_up"
             await self._leave(run_id)
@@ -157,6 +199,8 @@ class Admission:
             ) from None
         finally:
             self._waiting.get(org_id, {}).pop(run_id, None)
+            if w.admitted.done() and not w.admitted.cancelled():
+                w.admitted.exception()  # read: a move nobody waited for is not reported as never retrieved
             for hook in self.left_hooks:
                 try:
                     hook(time.perf_counter() - began, outcome)
@@ -218,8 +262,10 @@ class Admission:
                 return
             limit = await self.limit_of(next(iter(mine.values())).project_id) or 0
             places: dict[str, int] = {}
+            moving: list[str] = []
+            held: list[str] = []
             async with self.db.sessionmaker() as s:
-                if limit <= 0:  # the limit was lifted while they waited: all go
+                if limit <= 0:  # no organisation limit (or it was lifted while they waited): all go
                     go = list(mine)
                 else:
                     await self.lock(s, org_id)
@@ -236,19 +282,52 @@ class Admission:
                     # the free slots go to the head of the queue; a run of this server there takes its slot, and
                     # one that is no longer waiting (stopped, swept) has nothing to wait for
                     go = [r for r in mine if r not in places or places[r] <= free]
+                go, held, moving = self._room_for(go, places, mine, by_org=limit > 0)
                 if go:
                     await s.execute(
                         update(Run).where(Run.id.in_(go), Run.queued.is_(True)).values(queued=False, pending=None)
                     )
                 await s.commit()
         for run_id in go:
+            self._local.add(run_id)
             mine[run_id].admitted.set_result(None)
+        for run_id in moving:  # it stays queued with its start arguments: the hand-over starts it elsewhere
+            mine[run_id].admitted.set_exception(PodFull(MOVED))
+        notices: dict[str, dict[str, Any]] = {
+            run_id: {"position": i + 1, "limit": self.cap, "server": True} for i, run_id in enumerate(held)
+        }  # its organisation has a slot for it, this server not
         for run_id, place in places.items():
+            if run_id not in go and run_id not in moving and run_id not in notices:
+                notices[run_id] = {"position": place, "limit": limit}
+        for run_id, value in notices.items():
             w = mine[run_id]
-            if run_id in go or w.shown == place:
+            shown = (value["position"], bool(value.get("server")))
+            if w.shown == shown:
                 continue
-            w.shown = place
+            w.shown = shown
             try:
-                await w.on_queued({"position": place, "limit": limit})
+                await w.on_queued(value)
             except Exception:
                 log.exception("admission.notify_failed", run_id=run_id)
+
+    def _room_for(
+        self, wanted: list[str], places: dict[str, int], mine: dict[str, _Waiter], *, by_org: bool
+    ) -> tuple[list[str], list[str], list[str]]:
+        """Of the runs the organisation lets go (`wanted`): those this server has room for, those it holds back, and
+        of these the ones that waited for room long enough to move to another server. A run no longer waiting
+        (stopped, swept) always goes: it has nothing to wait for and ends at once."""
+        room = self.room()
+        if room is None:
+            return wanted, [], []
+        gone = [r for r in wanted if by_org and r not in places]
+        rest = sorted((r for r in wanted if r not in gone), key=lambda r: places.get(r, 0))
+        go, held = rest[:room], rest[room:]
+        now, moving = time.perf_counter(), []
+        for run_id, w in mine.items():
+            if run_id not in held:
+                w.full_since = None
+                continue
+            w.full_since = w.full_since or now
+            if self.move_after_s and now - w.full_since >= self.move_after_s:
+                moving.append(run_id)
+        return gone + go, [r for r in held if r not in moving], moving

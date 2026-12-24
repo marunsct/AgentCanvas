@@ -215,7 +215,7 @@ async def test_a_handed_over_run_is_not_held(app):
     wf = Workflow.model_validate({"id": "wf_x", "name": "x", "nodes": [], "edges": []})
     check = StartCheck(workflow=wf, run_id="run_x", org_id="org_default", project_id=None, deployment_id=None,
                        origin="user", handed_over=True, resume=False)  # fmt: skip
-    held, _gate = app.state.runner.start_checks
+    held = app.state.runner.start_checks[0]  # the hold comes first (then the policy gate and the guards)
     assert await held(check) == []
     with pytest.raises(run_hold.RunsHeld):
         await held(StartCheck(**{**check.__dict__, "handed_over": False}))

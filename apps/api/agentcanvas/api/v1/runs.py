@@ -45,7 +45,7 @@ from agentcanvas.runtime.runner import CANCELLED_BY_USER, RunHandle, Runner
 from agentcanvas.runtime.tracing import web_url
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import ResumeSpec, ThreadState, is_tool_recording
-from agentcanvas.services import approvers, org_settings, timers
+from agentcanvas.services import approvers, dispatch, org_settings, timers
 from agentcanvas.services.explain import explain
 from agentcanvas.services.redeploy import thread_version
 from agentcanvas.services.run_search import RunSearchResult, RunSearchService
@@ -441,7 +441,7 @@ async def run_events(
 ) -> Response:
     """Follow a run's events. The replica running a run keeps them, and requests are spread over the replicas: on
     another one this answers 404 with the conversation to read instead (`GET /v1/threads/{id}`)."""
-    if run_id not in r.handles:  # a 404 now, not a 200 stream that fails once the response has started
+    if run_id not in r.handles and run_id not in r.remote:  # a 404 now, not a 200 stream that fails once it started
         row = (await session.execute(select(Run.status, Run.thread_id).where(Run.id == run_id))).first()
         if row is not None and row.status == "running":
             raise NotFound(
@@ -464,16 +464,21 @@ async def cancel_run(
 
 async def stop_run(session: AsyncSession, r: Runner, run_id: str) -> dict[str, Any]:
     """Stop a run wherever it runs (see `cancel_run`): {cancelled, pending}."""
-    if await r.cancel(run_id):
+    if run_id not in r.remote and await r.cancel(run_id):  # a run dispatched from here is stopped below, like any
         return {"cancelled": True, "pending": False}
     if (h := r.handles.get(run_id)) is not None and not h.done.is_set():  # here, saving its outcome: let it
         return {"cancelled": False, "pending": False}
+    # dispatched to a worker that has not taken it yet (AGENTCANVAS_ROLE=api): it ends here, at once
+    if await dispatch.end_unclaimed(session, [run_id], CANCELLED_BY_USER):
+        await session.commit()
+        return {"cancelled": True, "pending": False}
     asked = await session.execute(
         update(Run)
         .where(Run.id == run_id, Run.status == "running")
         .values(stop_requested=True, stop_reason=func.coalesce(Run.stop_reason, CANCELLED_BY_USER))
     )
     if asked.rowcount == 1:  # type: ignore[attr-defined]
+        await dispatch.notify(session, "stop")  # a worker running it stops it at once, not at its next heartbeat
         await session.commit()
         return {"cancelled": True, "pending": True}
     # paused by a redeploy and waiting to be continued on another instance: cancelled here, so none continues it

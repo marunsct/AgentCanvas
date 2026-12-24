@@ -178,7 +178,12 @@ class HandoverJob:
                 "mocks", "dry_run", "user_id", "service_connection")  # fmt: skip
         out = {k: pending[k] for k in keep if k in pending}
         out["resume"] = (
-            ResumeSpec(value=resume["value"], interrupt_id=resume.get("interrupt_id"), wake=bool(resume.get("wake")))
+            ResumeSpec(
+                value=resume["value"],
+                interrupt_id=resume.get("interrupt_id"),
+                wake=bool(resume.get("wake")),
+                by_id=bool(resume.get("by_id")),
+            )
             if resume
             else None
         )
@@ -188,7 +193,12 @@ class HandoverJob:
     async def sweep(self, now: datetime | None = None) -> list[str]:
         """Hand over the runs whose instance stopped without draining; returns their ids."""
         cutoff = (now or datetime.now(UTC)) - timedelta(seconds=self.orphan_after_s)
-        stale = (Run.status == "running", func.coalesce(Run.heartbeat_at, Run.started_at) < cutoff)
+        # a dispatched run no worker took yet (`running` and `handover`) has no server to lose: it waits for one
+        stale = (
+            Run.status == "running",
+            Run.handover.is_(False),
+            func.coalesce(Run.heartbeat_at, Run.started_at) < cutoff,
+        )
         mine = set(self.runner.active())
         swept: list[str] = []
         async with self.db.sessionmaker() as s:
@@ -229,6 +239,9 @@ class HandoverJob:
         if not self.runner.draining:
             await self.sweep()
         started: list[str] = []
+        room = self.runner.room()  # AGENTCANVAS_MAX_RUNS_PER_SERVER: a full server continues none (another one will)
+        if room == 0:
+            return started
         async with self.db.sessionmaker() as s:
             rows = (
                 await s.execute(
@@ -243,11 +256,14 @@ class HandoverJob:
                         Run.origin,
                         Run.event_depth,
                     )
-                    .where(Run.handover.is_(True), Run.stop_requested.is_(False))
-                    .limit(BATCH)
+                    # `running` ones were dispatched by an API server: services/dispatch.py takes them
+                    .where(Run.handover.is_(True), Run.stop_requested.is_(False), Run.status != "running")
+                    .limit(min(room or BATCH, BATCH))
                 )
             ).all()
         for run_id, thread_id, version_id, priority, queued, pending, queue_key, origin, depth in rows:
+            if self.runner.room() == 0:
+                break
             if self.runner.draining or not await self._mark(run_id, False):  # another instance claimed it
                 continue
             if origin == "test":  # handed over by a server that still did that: see `sweep`
