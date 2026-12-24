@@ -145,8 +145,11 @@ worker:
   # for room moves to another worker. 0 = no limit (then scale on CPU)
   maxRunsPerServer: 8
   # replicas follow the runs waiting for a worker and going (runsPerWorker each) and the workers' CPU: a
-  # HorizontalPodAutoscaler on the external metric agentcanvas_run_queue_depth (served by an adapter such as
-  # prometheus-adapter), or with keda.enabled a KEDA ScaledObject reading Prometheus itself (needs KEDA)
+  # HorizontalPodAutoscaler on the external metric agentcanvas_run_queue_depth and the pods metric
+  # agentcanvas_runs_active (served by an adapter such as prometheus-adapter: docs/user-guide/operations.md has its
+  # rules), or with keda.enabled a KEDA ScaledObject reading Prometheus itself (needs KEDA). Keep runsPerWorker below
+  # maxRunsPerServer (about half to two thirds): with the HorizontalPodAutoscaler, workers that are full ask for more
+  # only then
   autoscaling:
     enabled: false
     minReplicas: 2

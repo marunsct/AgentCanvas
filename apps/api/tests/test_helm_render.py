@@ -270,6 +270,10 @@ def test_the_worker_tier_runs_the_runs_the_api_pods_start():
     external = next(m for m in hpa["spec"]["metrics"] if m["type"] == "External")
     assert external["external"]["metric"]["name"] == "agentcanvas_run_queue_depth"
     assert external["external"]["target"]["averageValue"] == "3"
+    # full of runs that wait for a model: no queue, little CPU. The runs going keep those workers, as KEDA's query does
+    going = next(m for m in hpa["spec"]["metrics"] if m["type"] == "Pods")
+    assert going["pods"]["metric"]["name"] == "agentcanvas_runs_active"
+    assert going["pods"]["target"] == {"type": "AverageValue", "averageValue": "3"}
     assert find(docs, "PodDisruptionBudget", "-worker")
 
 
@@ -280,6 +284,7 @@ def test_keda_scales_the_workers_on_the_queue():
     assert scaled and not find(docs, "HorizontalPodAutoscaler", "-worker")  # KEDA makes its own
     (trigger,) = scaled["spec"]["triggers"]
     assert trigger["type"] == "prometheus" and "agentcanvas_run_queue_depth" in trigger["metadata"]["query"]
+    assert "agentcanvas_runs_active" in trigger["metadata"]["query"]
     assert find(docs, "PodMonitor", "-worker")
     api = find(docs, "Deployment", "-api")
     assert api and _env(api)["AGENTCANVAS_ROLE"] == "all" and _env(api)["AGENTCANVAS_MAX_RUNS_PER_SERVER"] == "4"

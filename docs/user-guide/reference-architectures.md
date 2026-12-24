@@ -66,11 +66,14 @@ no longer runs the runs you have.
 
 Where to start sizing it (measure your own load and adjust):
 
-| Size | Runs at once | API | Workers | Sandbox | Database |
+| Size | Runs at once (8 per worker, the default) | API | Workers | Sandbox | Database |
 |---|---|---|---|---|---|
-| Small | up to 20 | 2 × 0.5 CPU, 1 GiB | 2 × 1 CPU, 2 GiB | 4 pods | 2 vCPU, 8 GiB |
-| Medium | up to 100 | 3 × 1 CPU, 2 GiB | 4–10, autoscaled on the queue | 8–20, autoscaled | 4 vCPU, 16 GiB |
-| Large | several hundred | 4–6, autoscaled | 10–30, autoscaled | 20+, autoscaled | 8+ vCPU, 32+ GiB, a read replica |
+| Small | up to 16 | 2 × 0.5 CPU, 1 GiB | 2 × 1 CPU, 2 GiB | 4 pods | 2 vCPU, 8 GiB |
+| Medium | up to 80 | 3 × 1 CPU, 2 GiB | 4–10, autoscaled on the runs | 8–20, autoscaled | 4 vCPU, 16 GiB |
+| Large | up to 240 | 4–6, autoscaled | 10–30, autoscaled | 20+, autoscaled | 8+ vCPU, 32+ GiB, a read replica |
+
+Workers whose runs mostly wait for a model hold about 50 each (`worker.maxRunsPerServer: 50`), six times as many:
+[Sizing](sizing.md) has the arithmetic, database connections included.
 
 ### With Terraform
 

@@ -44,8 +44,11 @@ What that says:
 - **Real models change the picture.** A model call of several seconds holds the run's slot that long, so the limit
   becomes runs in flight, not runs a second: runs in flight = runs a second × run duration. The run queue holds runs
   past `AGENTCANVAS_MAX_CONCURRENT_RUNS` (50) per organisation and `AGENTCANVAS_MAX_RUNS_PER_SERVER` per process.
-  *Estimate:* a process spends most of a slow run waiting, so 50 to 100 runs in flight per process is reasonable;
-  measure your own workflows before going further.
+  *Estimate:* a process spends most of a slow run waiting, so plan on 50 runs in flight per process, and measure your
+  own workflows before going further.
+- **The chart's defaults are smaller than that:** `worker.maxRunsPerServer` is 8, so two workers hold 16 runs and the
+  ten the autoscaler allows hold 80. That suits runs that keep a core busy (workspace code, large documents). For runs
+  that mostly wait for a model, raise it as below.
 
 ## Three sizes
 
@@ -55,26 +58,59 @@ measured one; divide by your workflows' share of model time if they are longer.
 
 | | S: one team | M: a department | L: a company or a hosted service |
 |---|---|---|---|
-| Expected load | up to 5 runs a second, 100 runs in flight, a few hundred users | up to 30 runs a second, 1,000 in flight | 100 runs a second and more, several thousand in flight |
+| Expected load | up to 5 runs a second, 100 in flight, a few hundred users | up to 30 runs a second, 300 in flight | up to 100 runs a second, 1,500 in flight |
 | [Architecture](reference-architectures.md) | Compose, one host | Kubernetes, one region, HA | Kubernetes, several zones, warm standby |
-| API | 2 replicas (the Compose default) | 3 pods, autoscaling 3 to 6 | 4 to 12 pods (`api.role: api`) |
-| Run workers | none (the API pods run the runs) | 2 to 6 workers (`worker.enabled`), scaled on `agentcanvas_run_queue_depth` | 6 to 30 workers, `worker.maxRunsPerServer` set |
-| CPU and memory per process | 1 vCPU, 1 to 2 GB | 1 vCPU request, 1 GiB request, 2 GiB limit (chart defaults) | as M; more memory for large conversations |
+| API | 2 replicas (the Compose default) | 3 to 6 pods, autoscaled | 4 to 12 pods, autoscaled (`api.role: api`) |
+| Run workers | none (the API pods run the runs) | 3 to 6 (`worker.enabled`, `worker.autoscaling`) | 10 to 30, autoscaled |
+| Runs at once per process | 50 (`AGENTCANVAS_MAX_RUNS_PER_SERVER=50`) | `worker.maxRunsPerServer: 50`, `worker.autoscaling.runsPerWorker: 30` | as M |
+| CPU and memory per process | 1 vCPU, 1 to 2 GB | 1 vCPU request, 1 GiB request, 2 GiB limit | as M; more memory for large conversations |
 | Host or nodes | 4 vCPU, 8 GB, SSD (Postgres on the same host) | 3 nodes of 4 vCPU, 16 GB | 6 or more nodes of 8 vCPU, 32 GB, over three zones |
-| Postgres | in Compose; `max_connections` 200 | managed, 4 vCPU, 16 GB, 100 GB SSD; `max_connections` 400 or a pooler in session mode | managed, 8 to 16 vCPU, 64 GB, a read replica (`AGENTCANVAS_DATABASE_READ_URL`); a pooler |
+| Postgres | in Compose; `max_connections` 200 | managed, 4 vCPU, 16 GB, 100 GB SSD; `max_connections` 700 | managed, 8 to 16 vCPU, 64 GB, a read replica (`readReplica.enabled`); `max_connections` 2,300, or 1,200 with [a pooler](#a-connection-pooler) |
 | Sandbox (workspace code) | 1 to 2 replicas | 2 to 6, `sandbox.autoscaling` | 4 to 20, `sandbox.autoscaling` |
 | Storage | a local volume | object storage for files and workspaces (`AGENTCANVAS_BLOB_STORE=s3`, `workspaces.storage: object`) | as M, and old runs archived (`AGENTCANVAS_RUN_ARCHIVE_DAYS`) |
 | Run events | in memory | shared (`AGENTCANVAS_RUN_EVENTS=shared`, set by the chart) | shared |
 
 How to read a size against your own load:
 
+Each row follows from the per-process figures: M's 6 workers at 50 runs each hold 300 and at 10 runs a second finish
+60; L's 30 hold 1,500. For more in flight, add a worker for every 50 (`worker.autoscaling.maxReplicas`) and its
+connections. With the HorizontalPodAutoscaler keep `runsPerWorker` below `maxRunsPerServer`, or full workers do not
+ask for more.
+
 1. **Runs a second at peak.** From your current traffic, or users × runs per user per hour ÷ 3,600, times 3 for the
    peak. Divide by about 10 for the number of run-executing processes (API pods with no worker tier, else workers).
 2. **Runs in flight.** Runs a second × your workflows' typical duration. Keep each process under
    `AGENTCANVAS_MAX_RUNS_PER_SERVER` (set it: 50 is a sound start) and each organisation under its runs-at-once limit.
-3. **Database connections.** Processes × 50 (the pools' maximum) must fit `max_connections`, or put a pooler in front.
+3. **Database connections.** Processes × 52 must fit `max_connections`, with 10 to spare for migrations and backups: each
+   API or worker process opens at most 10 + 20 to the control database, 20 for the run store, and 2 that listen for
+   notices. M at its largest is 12 processes, 634; L is 42, 2,194. The most measured from one process is 27, so the
+   usual figure is about half. With a read replica each process may open 30 more, there.
 4. **Check after a week**: the [SLO](slo.md) row of the dashboard, the run queue (`agentcanvas_run_queue_depth`), the
    processes' CPU and `agentcanvas_event_loop_lag_seconds`. A process near a full core is the first thing to fix.
+
+## A connection pooler
+
+You need none until the sum above passes what your Postgres takes; try a larger `max_connections` or smaller pools
+(`AGENTCANVAS_DB_POOL_SIZE`, `AGENTCANVAS_DB_MAX_OVERFLOW`, `AGENTCANVAS_PERSISTENCE_POOL_SIZE`) first. The chart ships
+no pooler. PgBouncer 1.21 or later works in **transaction mode for the control database only**:
+
+| What the API uses | Transaction mode | Why |
+|---|---|---|
+| Row-level security settings | safe | a request's organisation is set for one transaction (`set_config(…, true)`), so it never reaches the next user of the connection. The background work's `agentcanvas.all_tenants=on` cannot be a startup option there: set it on the API's role, or in PgBouncer's `connect_query`. The API refuses to start without it |
+| Locks (run queue, workspaces) | safe | they last for one transaction |
+| Other settings (`SET LOCAL`) | safe | they last for one transaction |
+| Prepared statements | safe with `max_prepared_statements = 200` | PgBouncer keeps track of them |
+| `LISTEN` | does nothing | notices do not arrive, so workers take new runs by polling (`AGENTCANVAS_DISPATCH_POLL_S`, 2 s) and a run streamed from another server is up to 250 ms behind |
+| The run store (`AGENTCANVAS_PERSISTENCE_URL`) | **do not** | it holds a session lock while it upgrades its tables: point it at Postgres itself |
+| Migrations, backups, restores | **do not** | `MIGRATE_DATABASE_URL` goes to Postgres itself |
+
+**Session mode** is safe for everything, notices too, but saves little: the API's own pools keep their connections
+open, and each holds one of Postgres's. **Statement mode** does not work: the API needs transactions. The settings are
+in the [runbook](operations.md#runbooks) (DB connection exhaustion).
+
+With a pooler of 200 connections, L needs 42 × 20 for the run store, 200 and 10: about 1,050. Checked with PgBouncer
+1.26 in transaction mode: 60 tasks of three kinds (two organisations and background work) over two server connections
+each saw exactly their own rows.
 
 ## Measure your own
 
