@@ -131,8 +131,9 @@ groups:
           summary: "A run is still going well past its time limit on {{ $labels.instance }} (agentcanvas_oldest_run_seconds says how long)"
           runbook: docs/user-guide/operations.md#runbooks
       - alert: AgentCanvasAuditForwardingFailing
-        # a SIEM destination (webhook, Splunk, Matura) refuses or does not answer: entries wait in the outbox and are
-        # retried with a growing delay, and given up on (dead) after AGENTCANVAS_AUDIT_FORWARD_MAX_ATTEMPTS
+        # a SIEM destination (webhook, Splunk, Matura, syslog, Sentinel, Datadog, S3) refuses or does not answer:
+        # entries wait in the outbox and are retried with a growing delay, and given up on (dead) after
+        # AGENTCANVAS_AUDIT_FORWARD_MAX_ATTEMPTS
         expr: |
           sum by (destination) (increase(agentcanvas_audit_forward_failed_total[15m])) > 0
             unless sum by (destination) (increase(agentcanvas_audit_forwarded_total[15m])) > 0
