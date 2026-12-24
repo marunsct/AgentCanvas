@@ -262,6 +262,21 @@ CREATE SEQUENCE public.audit_anchor_id_seq
 ALTER SEQUENCE public.audit_anchor_id_seq OWNED BY public.audit_anchor.id;
 
 --
+-- Name: audit_checkpoint; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.audit_checkpoint (
+    org_id character varying NOT NULL,
+    through_id bigint NOT NULL,
+    head_hash character varying(64) NOT NULL,
+    entries bigint NOT NULL,
+    object_key text NOT NULL,
+    written_at timestamp with time zone NOT NULL
+);
+
+ALTER TABLE ONLY public.audit_checkpoint FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: audit_log; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -901,6 +916,7 @@ CREATE TABLE public.experiment_result (
     repetition integer DEFAULT 0 NOT NULL,
     CONSTRAINT experiment_result_status CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'done'::text])))
 );
+
 ALTER TABLE ONLY public.experiment_result FORCE ROW LEVEL SECURITY;
 
 --
@@ -2442,6 +2458,13 @@ ALTER TABLE ONLY public.approval_notice
 
 ALTER TABLE ONLY public.audit_anchor
     ADD CONSTRAINT audit_anchor_pkey PRIMARY KEY (id);
+
+--
+-- Name: audit_checkpoint audit_checkpoint_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_checkpoint
+    ADD CONSTRAINT audit_checkpoint_pkey PRIMARY KEY (org_id);
 
 --
 -- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4389,6 +4412,13 @@ ALTER TABLE ONLY public.audit_anchor
     ADD CONSTRAINT audit_anchor_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id);
 
 --
+-- Name: audit_checkpoint audit_checkpoint_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_checkpoint
+    ADD CONSTRAINT audit_checkpoint_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
 -- Name: audit_log audit_log_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5601,6 +5631,12 @@ CREATE POLICY agentcanvas_tenant ON public.approval_notice USING (((current_sett
 CREATE POLICY agentcanvas_tenant ON public.audit_anchor USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
+-- Name: audit_checkpoint agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.audit_checkpoint USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: audit_log agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6271,6 +6307,12 @@ ALTER TABLE public.approval_notice ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.audit_anchor ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: audit_checkpoint; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.audit_checkpoint ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: audit_log; Type: ROW SECURITY; Schema: public; Owner: -
