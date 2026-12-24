@@ -262,16 +262,20 @@ async def test_the_sweep_deletes_blobs_no_row_names_after_a_grace_period(fs_app,
     await store.put("files/prj_gone/fil_orphan", b"left behind")
     await store.put("files/prj_gone/fil_young", b"its row is being committed")
     await store.put("exports/exp_gone/000000", b"old export")
+    await store.put("gallery/org_gone/gal_gone", b"a pack of a gallery entry removed (COMP-10)")
     import os
 
     old = (datetime.now(UTC) - timedelta(days=1)).timestamp()
-    for key in ("files/prj_gone/fil_orphan", "exports/exp_gone/000000", f"files/prj_default/{ref['id']}"):
+    for key in ("files/prj_gone/fil_orphan", "exports/exp_gone/000000", f"files/prj_default/{ref['id']}",
+                "gallery/org_gone/gal_gone"):  # fmt: skip
         os.utime(tmp_path / "blobs" / key, (old, old))
-    assert await rows.sweep_orphans(fs_app.state.db, store) == {"files": 1, "exports": 1, "workspaces": 0}
+    swept = await rows.sweep_orphans(fs_app.state.db, store)
+    assert swept == {"files": 1, "exports": 1, "gallery": 1, "workspaces": 0}
     left = {b.key async for b in store.list("")}
     assert left == {f"files/prj_default/{ref['id']}", "files/prj_gone/fil_young"}
     # the retention job sweeps once a day
-    assert await fs_app.state.retention.sweep_blobs(datetime.now(UTC)) == {"files": 0, "exports": 0, "workspaces": 0}
+    swept = await fs_app.state.retention.sweep_blobs(datetime.now(UTC))
+    assert swept == {"files": 0, "exports": 0, "gallery": 0, "workspaces": 0}
     assert await fs_app.state.retention.sweep_blobs(datetime.now(UTC)) == {}
 
 

@@ -110,7 +110,8 @@ PERMISSIONS: dict[str, Permission] = dict(
             "policies.manage",
             "admin",
             "Manage policies",
-            "policies, approved models and connectors, release gates, environment rules and run holds",
+            "policies, approved models and connectors, release gates, environment rules, run holds and the "
+            "organisation's gallery",
         ),
         _p("runs.stop", "admin", "Stop all runs", "stop every run of the organisation at once"),
         _p(
@@ -273,6 +274,7 @@ _ORG_WRITES: tuple[tuple[str, str], ...] = (
     ("/org/guards", "policies.manage"),  # the organisation's guards: rules every run gets, like its policies
     ("/org/models", "policies.manage"),  # the model registry: approved and blocked models, prices budgets count
     ("/org/incidents", "policies.manage"),  # the AI incident register (AIQ-11): open, dismiss, close, report
+    ("/org/gallery", "policies.manage"),  # the organisation's gallery: the packs everyone is offered (COMP-10)
 )
 # requests that need something other than their area's permission
 ROUTES: dict[tuple[str, str], str | None] = {
@@ -289,6 +291,7 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("DELETE", "/workflows/{wf_id}/copilot/threads/{conv_id}"): "workspace.read",
     ("POST", "/workflows/{wf_id}/presence"): "workspace.read",
     ("POST", "/projects/{project_id}/manifest/plan"): "workspace.read",  # projects as code: a plan changes nothing
+    ("POST", "/projects/{project_id}/packs/inspect"): "workspace.read",  # what a pack holds (COMP-10): changes nothing
     ("DELETE", "/workflows/{wf_id}/presence/{session_id}"): "workspace.read",
     # each person's own app sign-ins (the endpoints check whose they are)
     ("POST", "/connections/authorize"): None,

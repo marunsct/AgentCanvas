@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import func, select, tuple_, update
 from sqlalchemy.orm import undefer
 
-from agentcanvas.db.models import OrgExportPart, StoredFile
+from agentcanvas.db.models import GalleryItem, OrgExportPart, StoredFile
 from agentcanvas.log import get_logger
 from agentcanvas.storage import blob
 
@@ -29,6 +29,11 @@ def part_key(export_id: str, seq: int) -> str:
     return f"exports/{export_id}/{seq:06d}"
 
 
+def gallery_key(org_id: str, item_id: str) -> str:
+    """A pack in an organisation's gallery (COMP-10)."""
+    return f"gallery/{org_id}/{item_id}"
+
+
 async def _named(db: Any, column: Any, keys: list[str]) -> set[str]:
     async with db.sessionmaker() as s:
         return {k for k in (await s.scalars(select(column).where(column.in_(keys)))).all() if k}
@@ -37,7 +42,9 @@ async def _named(db: Any, column: Any, keys: list[str]) -> set[str]:
 async def sweep_orphans(db: Any, store: blob.BlobStore, grace: timedelta = SWEEP_GRACE) -> dict[str, int]:
     """Delete the blobs no row names any more (their project, deployment or organisation was deleted)."""
     out = {}
-    for prefix, column in (("files/", StoredFile.blob_key), ("exports/", OrgExportPart.blob_key)):
+    for prefix, column in (
+        ("files/", StoredFile.blob_key), ("exports/", OrgExportPart.blob_key), ("gallery/", GalleryItem.blob_key),
+    ):  # fmt: skip
         out[prefix.rstrip("/")] = await blob.sweep(
             store, prefix, lambda keys, c=column: _named(db, c, keys), grace=grace
         )

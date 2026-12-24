@@ -47,6 +47,7 @@ ROUTINE = {
     "create_table", "update_table", "delete_table", "clear_table_rows", "delete_table_row",
     "index_runs",
     "plan_manifest",  # what applying a project's manifest would change: reads only
+    "inspect_pack",  # what a pack holds before importing it (COMP-10): reads only
     # running, conversations, feedback (approvals are security events, above)
     "start_run", "cancel_run", "api_run_cancel", "continue_thread", "fork_thread", "delete_thread", "api_feedback",
     "api_upload",

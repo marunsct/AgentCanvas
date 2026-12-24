@@ -98,6 +98,8 @@ SECURITY_ACTIONS = frozenset({
     "create_org_guard", "replace_org_guard", "delete_org_guard",
     "create_guard_connection", "update_guard_connection", "delete_guard_connection",
     "put_notifications",  # where approval notifications (and what they say) go
+    # outside code and workflows coming in (a pack's import), and the packs the whole organisation is offered
+    "import_pack", "add_gallery_item", "delete_gallery_item",
     "delete_project", "delete_workflow", "erase",  # deletions that cannot be undone (memory erasure)
     "connect", "disconnect", "push", "push_to_github",  # workflow code sent to a git remote
     "set_gate", "delete_gate",  # release gates
@@ -154,6 +156,7 @@ AUDITED_READS = frozenset({
     "audit_log",  # the audit log (its export reads it a page at a time)
     "org_tokens", "list_service_account_tokens", "list_deployment_keys",  # who holds which credential
     "list_secrets",  # the names of a project's secrets
+    "export_pack", "download_gallery_pack",  # a workflow with its code and dataset leaving as a file (COMP-10)
 })  # fmt: skip
 
 FORWARDED, FORWARD_FAILED, FORWARD_DEAD, OUTBOX = (

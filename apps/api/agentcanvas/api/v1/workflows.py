@@ -131,21 +131,25 @@ async def create_with_kit(
     template: str | None,
     user_id: str | None,
     doc: dict[str, Any] | None = None,
+    *,
+    wf_id: str | None = None,
+    keep_models: bool = False,
 ) -> tuple[WorkflowView, template_kit.KitOut]:
-    """A workflow from a template (or `doc`, a template's document already changed) and its kit: all of it or,
-    when any part fails, none of it."""
+    """A workflow from a template (or `doc`, a template's document already changed, or a pack's) and its kit: all
+    of it or, when any part fails, none of it. `wf_id`: the id `doc` was made for (a pack names its folder);
+    `keep_models`: see WorkflowService.create."""
     if doc is None and template:
         doc = list_templates(svc.settings).get(template)
     kit = template_kit.kit_of(doc)
     template_kit.check(kit)
-    wf_id = new_id("wf")
+    wf_id = wf_id or new_id("wf")
     added = template_kit.KitOut()
     if kit.files:  # before the workflow, so its custom blocks are known when it is checked
         await svc.projects.require(project_id)
         ws = request.app.state.projects.workspace(project_id)
         added = await _off_loop(ws, lambda: template_kit.write_files(ws, kit, wf_id, str(template or name)))
     try:
-        view = await svc.create(project_id, name, template, user_id, wf_id=wf_id, doc=doc)
+        view = await svc.create(project_id, name, template, user_id, wf_id=wf_id, doc=doc, keep_models=keep_models)
         if kit.dataset or kit.evaluators or kit.tests or kit.triggers:
             added = await template_kit.add_records(svc.repo.s, kit, wf_id, user_id, added)
     except Exception:  # the kit's services commit as they go: undo all of it, never a workflow with half a kit

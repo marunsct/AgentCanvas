@@ -83,6 +83,7 @@ PREFIXES = {
     "kmq",  # a question a knowledge search found nothing for (AIQ-07)
     "bat",  # a bulk run: a CSV of inputs run through an app, a run a row (HELP-7)
     "rsl",  # a link to one run's summary page (HELP-7)
+    "gal",  # a pack in an organisation's own gallery (COMP-10)
 }
 
 

@@ -123,6 +123,22 @@ def no_real_mcp_registry(monkeypatch):
     mcp_registry.forget()
 
 
+@pytest.fixture(autouse=True)
+def no_real_gallery(monkeypatch):
+    """No test reaches a public gallery index or its packs; tests that browse one give a fake (tests/test_packs.py)."""
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"tests do not reach {request.url.host}", request=request)
+
+    monkeypatch.setattr(
+        "agentcanvas.services.packs.client_factory",
+        lambda public_only=False: httpx.AsyncClient(transport=httpx.MockTransport(refuse)),
+    )
+    from agentcanvas.services import packs
+
+    packs.forget()
+
+
 @pytest.fixture
 def triage() -> Workflow:
     return Workflow.model_validate(json.loads((ROOT / "examples/support_triage.ir.json").read_text()))
