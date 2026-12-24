@@ -51,13 +51,20 @@ nav:
           - Business connectors:
               - Overview: user-guide/connectors/index.md
               - Airtable: user-guide/connectors/airtable.md
+              - Excel: user-guide/connectors/excel.md
               - GitHub: user-guide/connectors/github.md
               - Gmail: user-guide/connectors/gmail.md
               - Google Drive: user-guide/connectors/google_drive.md
               - Google Sheets: user-guide/connectors/google_sheets.md
               - HubSpot: user-guide/connectors/hubspot.md
               - Jira Cloud: user-guide/connectors/jira.md
+              - Microsoft Teams: user-guide/connectors/microsoft_teams.md
+              - Outlook: user-guide/connectors/outlook.md
+              - Salesforce: user-guide/connectors/salesforce.md
+              - ServiceNow: user-guide/connectors/servicenow.md
+              - SharePoint and OneDrive: user-guide/connectors/sharepoint.md
               - Slack: user-guide/connectors/slack.md
+              - Zendesk: user-guide/connectors/zendesk.md
           - Export and deploy: user-guide/export.md
           - Projects as code: user-guide/projects-as-code.md
           - Command line: user-guide/cli.md

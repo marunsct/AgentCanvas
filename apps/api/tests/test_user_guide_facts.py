@@ -112,3 +112,12 @@ def test_the_guide_states_the_licence_the_repository_publishes():
     page = (GUIDE / "licensing.md").read_text()
     assert "Every company, whatever its size" in licence and "A company of any size" in page
     assert "250" not in page and "fewer than 250" not in licence
+
+
+def test_every_connector_page_is_on_the_site():
+    """A connector pack added seven pages and left them out of the site's navigation, where nobody could find them."""
+    nav = str(yaml.safe_load((ROOT / "mkdocs.yml").read_text().replace("!!python", "#"))["nav"])
+    missing = [
+        p.name for p in sorted((GUIDE / "connectors").glob("*.md")) if f"user-guide/connectors/{p.name}" not in nav
+    ]
+    assert not missing, f"add these connector pages to mkdocs.yml's nav: {missing}"
