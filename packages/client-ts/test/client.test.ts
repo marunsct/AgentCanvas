@@ -1,0 +1,201 @@
+// The generated TypeScript client against scripted answers (a fetch that records each request): the API's
+// conventions as the Python client's tests check them against the real API (apps/api/tests/test_client_python.py).
+import { describe, expect, test } from "vitest";
+import { AgentCanvasClient, ApiError, SseParser, type ServerEvent } from "../src/index.ts";
+
+type Answer = Response | Error;
+
+function scripted(answers: Answer[], options: Partial<ConstructorParameters<typeof AgentCanvasClient>[0]> = {}) {
+  const seen: Request[] = [];
+  const waits: number[] = [];
+  const client = new AgentCanvasClient({
+    baseUrl: "https://ac.example/api/",
+    token: "act_secret",
+    fetch: async (input, init) => {
+      seen.push(new Request(input, init));
+      const next = answers.shift();
+      if (!next) throw new Error("no answer left");
+      if (next instanceof Error) throw next;
+      return next;
+    },
+    sleep: async (ms) => void waits.push(ms),
+    ...options,
+  });
+  return { client, seen, waits };
+}
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+const problem = (status: number, code: string, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify({ type: `https://agentcanvas.dev/errors/${code}`, title: code, status, detail: "d" }), {
+    status,
+    headers: { "content-type": "application/problem+json", ...headers },
+  });
+
+describe("requests", () => {
+  test("path, query, headers and body are sent as the API reads them", async () => {
+    const { client, seen } = scripted([json(200, []), json(200, { id: "wf" })], { orgId: "org_2" });
+    await client.listVersions("wf/1", { query: { limit: 5, cursor: null } });
+    const url = new URL(seen[0].url);
+    expect(url.pathname).toBe("/api/v1/workflows/wf%2F1/versions");
+    expect([...url.searchParams]).toEqual([["limit", "5"]]);
+    expect(seen[0].headers.get("authorization")).toBe("Bearer act_secret");
+    expect(seen[0].headers.get("x-org-id")).toBe("org_2");
+
+    await client.replaceWorkflow("wf", { ir: {} }, { ifMatch: "3" });
+    expect(seen[1].method).toBe("PUT");
+    expect(seen[1].headers.get("if-match")).toBe("3");
+    expect(seen[1].headers.get("content-type")).toBe("application/json");
+    expect(await seen[1].json()).toEqual({ ir: {} });
+  });
+
+  test("a token can be a function, asked for each request", async () => {
+    let n = 0;
+    const { client, seen } = scripted([json(200, {}), json(200, {})], { token: () => `acs_${++n}` });
+    await client.getWorkflow("a");
+    await client.getWorkflow("b");
+    expect(seen.map((r) => r.headers.get("authorization"))).toEqual(["Bearer acs_1", "Bearer acs_2"]);
+  });
+
+  test("answers that are not JSON", async () => {
+    const zip = new Response(new Uint8Array([80, 75, 3, 4]), { headers: { "content-type": "application/zip" } });
+    const { client } = scripted([zip, new Response(null, { status: 204 }), new Response(null, { status: 307, headers: { location: "https://trace" } })]);
+    const manifest = await client.getManifest("prj");
+    expect(manifest).toBeInstanceOf(Blob);
+    expect(await client.deleteWorkflow("wf")).toBeNull();
+    expect(await client.openTrace("run")).toBe("https://trace");
+  });
+});
+
+describe("retries", () => {
+  test("a rate-limited run is sent again after Retry-After, with the same Idempotency-Key", async () => {
+    const { client, seen, waits } = scripted([
+      problem(429, "rate-limited", { "retry-after": "2", "ratelimit-remaining": "0" }),
+      problem(409, "idempotency-key-in-use", { "retry-after": "1" }),
+      json(200, { status: "success" }, { "ratelimit-limit": "60", "ratelimit-remaining": "59", "ratelimit-reset": "30" }),
+    ]);
+    expect(await client.apiRunWait("dep_1", { input: {} })).toEqual({ status: "success" });
+    const keys = new Set(seen.map((r) => r.headers.get("idempotency-key")));
+    expect(seen.length).toBe(3);
+    expect(keys.size).toBe(1);
+    expect([...keys][0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(waits).toEqual([2000, 1000]);
+    expect(client.rateLimit).toEqual({ limit: 60, remaining: 59, reset: 30 });
+  });
+
+  test("the caller's own key is sent", async () => {
+    const { client, seen } = scripted([json(200, {})]);
+    await client.publish("wf", {}, { idempotencyKey: "mine" });
+    expect(seen[0].headers.get("idempotency-key")).toBe("mine");
+  });
+
+  test("only what is safe to repeat is sent again", async () => {
+    let s = scripted([problem(503, "unavailable")]);
+    await expect(s.client.createWorkflow("prj", { name: "x" })).rejects.toMatchObject({ status: 503, code: "unavailable" });
+    expect(s.seen.length).toBe(1);
+
+    s = scripted([problem(503, "unavailable"), new TypeError("fetch failed"), json(200, { id: "wf" })]);
+    expect(await s.client.getWorkflow("wf")).toEqual({ id: "wf" });
+    expect(s.seen.length).toBe(3);
+
+    s = scripted([new TypeError("fetch failed")]);
+    await expect(s.client.createWorkflow("prj", { name: "x" })).rejects.toThrow("fetch failed");
+  });
+
+  test("retries stop at their limit and at a Retry-After longer than the longest wait", async () => {
+    let s = scripted(Array.from({ length: 3 }, () => problem(429, "rate-limited", { "retry-after": "1" })), {
+      retry: { attempts: 2 },
+    });
+    const error = await s.client.getWorkflow("wf").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).retryAfter).toBe(1);
+    expect(s.seen.length).toBe(3);
+
+    s = scripted([problem(429, "rate-limited", { "retry-after": "3600" })]);
+    await expect(s.client.getWorkflow("wf")).rejects.toBeInstanceOf(ApiError);
+    expect(s.waits).toEqual([]);
+  });
+
+  test("an error that is not a problem document is still an ApiError", async () => {
+    const html = () => new Response("<html>bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } });
+    const { client } = scripted([html(), html(), html(), html()]);
+    await expect(client.getWorkflow("wf")).rejects.toMatchObject({ status: 502, detail: expect.stringContaining("bad gateway") });
+  });
+});
+
+describe("pages", () => {
+  test("the iterators follow X-Next-Cursor and next_cursor", async () => {
+    const { client, seen } = scripted([
+      json(200, [{ id: 1 }, { id: 2 }], { "x-next-cursor": "c2" }),
+      json(200, [{ id: 3 }]),
+      json(200, { items: [{ id: "a" }], next_cursor: "n" }),
+      json(200, { items: [{ id: "b" }], next_cursor: null }),
+    ]);
+    const versions: unknown[] = [];
+    for await (const v of client.iterListVersions("wf", { query: { limit: 2 } })) versions.push(v.id);
+    const workflows: unknown[] = [];
+    for await (const w of client.iterListWorkflows("prj", { query: { limit: 1 } })) workflows.push(w.id);
+    expect(versions).toEqual([1, 2, 3]);
+    expect(workflows).toEqual(["a", "b"]);
+    expect(seen.map((r) => new URL(r.url).searchParams.get("cursor"))).toEqual([null, "c2", null, "n"]);
+  });
+});
+
+describe("events", () => {
+  test("an event stream is read event by event", async () => {
+    const chunks = [': hello\n\nid: 1\ndata: {"type": "RUN_', 'STARTED"}\r\n\r\nevent: note\ndata: one\ndata: two\n\n', 'data: {"type": "RUN_FINISHED"}'];
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const chunk of chunks) c.enqueue(new TextEncoder().encode(chunk));
+        c.close();
+      },
+    });
+    const sse = new Response(body, { headers: { "content-type": "text/event-stream", "x-run-id": "run_1" } });
+    const { client } = scripted([sse]);
+    const stream = await client.apiRunStream("dep", { input: {} });
+    const events: ServerEvent[] = [];
+    for await (const ev of stream) events.push(ev);
+    expect(stream.runId).toBe("run_1");
+    expect(events.map((e) => [e.event, e.id])).toEqual([["message", "1"], ["note", "1"], ["message", "1"]]);
+    expect(events[0].json()).toEqual({ type: "RUN_STARTED" });
+    expect(events[1].data).toBe("one\ntwo");
+    expect(events[2].json<{ type: string }>().type).toBe("RUN_FINISHED");
+  });
+
+  test("a run asked not to stream answers JSON, kept as the result", async () => {
+    const { client } = scripted([json(202, { run_id: "run_2", thread_id: "t" })]);
+    const stream = await client.startRun("wf", { input: {}, stream: false });
+    expect(stream.result).toEqual({ run_id: "run_2", thread_id: "t" });
+    const events: ServerEvent[] = [];
+    for await (const ev of stream) events.push(ev);
+    expect(events).toEqual([]);
+  });
+
+  test("the parser follows the event-stream format", () => {
+    const p = new SseParser();
+    const lines = ["retry: 1500", "data:no-space", "", "", "id: bad\0id", "data: x", ""];
+    const events = lines.map((l) => p.feed(l)).filter((e): e is ServerEvent => e !== null);
+    expect(events.map((e) => [e.data, e.retry, e.id])).toEqual([["no-space", 1500, null], ["x", 1500, null]]);
+  });
+});
+
+test("the address and the token come from the environment when not given", () => {
+  const env = process.env;
+  const saved = { url: env.AGENTCANVAS_URL, token: env.AGENTCANVAS_TOKEN };
+  try {
+    delete env.AGENTCANVAS_URL;
+    expect(() => new AgentCanvasClient({})).toThrow("AGENTCANVAS_URL");
+    env.AGENTCANVAS_URL = "https://env.example/api/";
+    env.AGENTCANVAS_TOKEN = "acs_from_env";
+    const client = new AgentCanvasClient();
+    expect([client.baseUrl, client.token]).toEqual(["https://env.example/api", "acs_from_env"]);
+  } finally {
+    for (const [k, v] of [["AGENTCANVAS_URL", saved.url], ["AGENTCANVAS_TOKEN", saved.token]] as const) {
+      if (v === undefined) delete env[k];
+      else env[k] = v;
+    }
+  }
+});
