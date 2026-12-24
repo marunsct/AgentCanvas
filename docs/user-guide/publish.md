@@ -522,7 +522,8 @@ runs are not, like the other run calls.
 
 Through the web server (production setups) the same paths are under `/api/`. The public API is rate-limited per
 key, per webhook and per project (`429` with `Retry-After` when exceeded). Errors, versioning and where to get the
-full OpenAPI reference (production included): [API reference](api.md).
+full OpenAPI document (production included): [API conventions](api.md); every endpoint:
+[API reference](api-reference/index.md); whole tasks in code: the [cookbook](cookbook.md).
 
 ## Share as an app or a chat widget
 
