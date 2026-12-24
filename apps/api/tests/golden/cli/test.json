@@ -13,6 +13,7 @@
           "failures": [],
           "id": "<id>",
           "name": "hello",
+          "outcome": null,
           "passed": true,
           "route": [
             "n_g"
@@ -26,6 +27,7 @@
           "failures": [],
           "id": "<id>",
           "name": "another",
+          "outcome": null,
           "passed": true,
           "route": [
             "n_g"

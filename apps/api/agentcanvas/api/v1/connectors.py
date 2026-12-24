@@ -523,6 +523,8 @@ async def list_service_connections(
     _settings_on(request)
     if user.org_role != "admin":
         raise Forbidden("only an admin manages the organisation's service connections")
+    if connector_id not in builtin() and await session.get(OrgConnector, (user.org_id, connector_id)) is None:
+        raise NotFound(f"no connector '{connector_id[:100]}'")
     return await _listed(session, user, connector_id)
 
 

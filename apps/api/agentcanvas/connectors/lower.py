@@ -124,6 +124,8 @@ def _lower_step(
     n: dict[str, Any], params: dict[str, dict[str, str]], notes: list[str], taken: set[str]
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     cfg = dict(n.get("config") or {})
+    if not isinstance(cfg.get("arguments") or {}, dict):
+        raise InvalidInput(f"'{n['name']}' needs its fields as names and values (`arguments`)")
     m = blocks.manifest_of(cfg.get("connector"))
     act = m.action(str(cfg.get("action") or "")) if m else None
     http = None
