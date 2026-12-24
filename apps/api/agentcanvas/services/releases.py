@@ -129,10 +129,12 @@ class Checker:
     """What the checklist needs from the running server; the API builds it (api/v1/deployments.checker)."""
 
     workflows: Any  # WorkflowService: validation with the organisation's policies for an environment
-    secrets: set[str]  # the project's secret names
+    secrets: Callable[[str], set[str]]  # environment -> the project's secret names there (every environment's too)
     demo: bool  # every model answers on this server: none needs a key
     run_tests: Callable[[Workflow], Awaitable[list[Any]]]  # the workflow's test cases against an IR
     evaluate: Callable[[ReleaseGate, Workflow, tuple[Workflow, str, str] | None, str | None], Awaitable[Check]]
+    # environment -> the project's variable names there (DEV-2); None: no variables
+    variables: Callable[[str], set[str]] | None = None
 
 
 @dataclass
@@ -221,8 +223,9 @@ async def check(
         return await checker.run_tests(wf)
 
     checks = await DeploymentService(s).checklist(
-        wf, errors, checker.secrets, None if quick else tests, policies=broken, demo=checker.demo
-    )
+        wf, errors, checker.secrets(environment), None if quick else tests, policies=broken, demo=checker.demo,
+        project_variables=checker.variables(environment) if checker.variables else set(), environment=environment,
+    )  # fmt: skip
     checks.append(await contract_check(s, wf_id, environment, wf))
     if (record := await record_check(s, wf_id, environment, wf, org_id)) is not None:
         checks.append(record)

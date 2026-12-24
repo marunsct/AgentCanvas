@@ -61,14 +61,20 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def secret_refs(value: Any) -> set[str]:
+def secret_refs(value: Any, key: str = "$secret") -> set[str]:
+    """The names of every `{"$secret": NAME}` (or, with `key` "$var", `{"$var": NAME}`) reference in `value`."""
     if isinstance(value, dict):
-        if isinstance(value.get("$secret"), str):
-            return {value["$secret"]}
-        return set().union(set(), *(secret_refs(v) for v in value.values()))
+        if isinstance(value.get(key), str):
+            return {value[key]}
+        return set().union(set(), *(secret_refs(v, key) for v in value.values()))
     if isinstance(value, list):
-        return set().union(set(), *(secret_refs(v) for v in value))
+        return set().union(set(), *(secret_refs(v, key) for v in value))
     return set()
+
+
+def var_refs(value: Any) -> set[str]:
+    """The names of every `{"$var": NAME}` reference in `value` (DEV-2)."""
+    return secret_refs(value, "$var")
 
 
 class DeploymentService:
@@ -98,9 +104,13 @@ class DeploymentService:
         run_tests: Callable[[], Any] | None,
         policies: list[str] | None = None,
         demo: bool = False,
+        project_variables: set[str] | None = None,
+        environment: str | None = None,
     ) -> list[Check]:
         """`demo`: every model answers on this server (the key-less demo server), so none needs a key. `run_tests`
-        None: the test cases are not run (a rollback to a version that passed them when it went live)."""
+        None: the test cases are not run (a rollback to a version that passed them when it went live).
+        `project_secrets` and `project_variables`: the names `environment` has, every environment's included
+        (DEV-2): a reference only another environment can resolve fails here."""
         broken = policies or []
         checks = [
             Check(name="validation", ok=not errors, detail=f"{len(errors)} error(s)" if errors else "no errors",
@@ -108,11 +118,19 @@ class DeploymentService:
             Check(name="policies", ok=not broken, items=broken[:10],
                   detail=f"{len(broken)} violation(s)" if broken else "every organisation policy holds"),
         ]  # fmt: skip
-        missing = sorted(secret_refs(wf.model_dump(mode="json")) - project_secrets)
+        ir = wf.model_dump(mode="json")
+        where = f" (in {environment})" if environment else ""
+        missing = sorted(secret_refs(ir) - project_secrets)
         checks.append(
             Check(name="secrets", ok=not missing, items=missing,
-                  detail=f"missing: {', '.join(missing)}" if missing else "every $secret reference resolves")
+                  detail=f"missing: {', '.join(missing)}{where}" if missing else "every $secret reference resolves")
         )  # fmt: skip
+        if used := var_refs(ir):
+            unset = sorted(used - (project_variables or set()))
+            checks.append(
+                Check(name="variables", ok=not unset, items=unset,
+                      detail=f"missing: {', '.join(unset)}{where}" if unset else "every $var reference resolves")
+            )  # fmt: skip
         checks.append(await self._model_keys(wf, project_secrets, demo))
         if errors:  # a workflow with errors cannot run its tests
             checks.append(Check(name="tests", ok=False, detail="not run: fix the validation errors first"))
