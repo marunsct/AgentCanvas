@@ -28,8 +28,10 @@ from agentcanvas.adapters.langchain import interop
 from agentcanvas.adapters.langchain.answer_cache import DatabaseAnswerCache
 from agentcanvas.adapters.langchain.persistence import MemoryEmbedding
 from agentcanvas.adapters.spi import MemoryAbility, require
+from agentcanvas.api import idempotency
 from agentcanvas.api.audit import log_refusal
 from agentcanvas.api.audit import record as audit_record
+from agentcanvas.api.conventions import ConventionHeaders, conventions_openapi
 from agentcanvas.api.deps import release_sessions
 from agentcanvas.api.limits import BodyLimit, RefuseClients
 from agentcanvas.api.problems import install_problem_handlers, problem_responses, unexpected_error
@@ -135,8 +137,15 @@ def plain_openapi(app: FastAPI) -> dict[str, Any]:
                 return [clean(v) for v in node]
             return node
 
-        app.openapi_schema = problem_responses(cast("dict[str, Any]", clean(doc)))
+        app.openapi_schema = conventions_openapi(problem_responses(cast("dict[str, Any]", clean(doc))))
     return app.openapi_schema
+
+
+# what a browser's script may read of an answer (CORS): the API's conventions (api/conventions.py) travel in these
+EXPOSED_HEADERS = [
+    "ETag", "Location", "x-request-id", "Link", "X-Next-Cursor", "Retry-After", "RateLimit-Limit",
+    "RateLimit-Remaining", "RateLimit-Reset", "Idempotency-Replayed", "Deprecation", "Sunset",
+]  # fmt: skip
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -533,6 +542,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.openapi = lambda: plain_openapi(app)  # type: ignore[method-assign]
     install_problem_handlers(app)
     observability.setup_tracing(app)
+    idempotency.install(app)  # Idempotency-Key on the requests that start or release something (DEV-3)
+    app.add_middleware(ConventionHeaders)  # RateLimit-* after a counted request, Deprecation on a deprecated route
     app.add_middleware(BodyLimit)  # 413 for bodies over 20 MB, whoever reaches the API
     if settings.refuse_clients:
         app.add_middleware(RefuseClients, networks=settings.refuse_clients)
@@ -541,7 +552,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["ETag", "Location", "x-request-id"],
+        expose_headers=EXPOSED_HEADERS,
     )
 
     @app.middleware("http")

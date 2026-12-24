@@ -1,0 +1,163 @@
+"""Idempotency-Key on the requests that start or release something (DEV-3, api/idempotency.py)."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import func, select
+from test_publish import bearer, make_greeter
+from test_triggers import signed
+
+from agentcanvas.api import idempotency
+from agentcanvas.db.models import IdempotencyKey, Run, Thread
+from agentcanvas.errors import Conflict
+
+P = "/v1/projects/prj_default"
+
+
+async def runs_of(app, dep_id: str) -> int:
+    async with app.state.db.sessionmaker() as s:
+        q = select(func.count()).select_from(Run).join(Thread, Thread.id == Run.thread_id)
+        return await s.scalar(q.where(Thread.deployment_id == dep_id)) or 0
+
+
+async def published(api_client) -> tuple[str, dict[str, str]]:
+    wf = await make_greeter(api_client)
+    pub = (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).json()
+    return pub["deployment"]["id"], bearer(pub["api_key"])
+
+
+async def test_a_retried_run_is_started_once_and_answers_the_first_answer(app, api_client):
+    dep, key = await published(api_client)
+    call, body = f"/v1/deployments/{dep}/runs/wait", {"input": {"who": "Ada"}}
+    first = await api_client.post(call, json=body, headers={**key, "Idempotency-Key": "k-1"})
+    assert first.status_code == 200 and "idempotency-replayed" not in first.headers
+    again = await api_client.post(call, json=body, headers={**key, "Idempotency-Key": "k-1"})
+    assert again.status_code == 200 and again.headers["idempotency-replayed"] == "true"
+    assert again.json() == first.json()
+    assert again.headers["x-ai-generated"] == "true"  # the answer's own headers come back too
+    assert await runs_of(app, dep) == 1
+
+    # the same key with another request is a mistake, not a replay
+    other = await api_client.post(call, json={"input": {"who": "Bo"}}, headers={**key, "Idempotency-Key": "k-1"})
+    assert other.status_code == 422 and other.json()["type"].endswith("/errors/idempotency-key-reused")
+    # without a key, every call runs
+    for _ in range(2):
+        assert (await api_client.post(call, json=body, headers=key)).status_code == 200
+    assert await runs_of(app, dep) == 3
+
+
+async def test_the_start_endpoint_replays_its_location(app, api_client):
+    dep, key = await published(api_client)
+    call = f"/v1/deployments/{dep}/runs"
+    headers = {**key, "Idempotency-Key": "start-1"}
+    first = await api_client.post(call, json={"input": {"who": "Ada"}}, headers=headers)
+    again = await api_client.post(call, json={"input": {"who": "Ada"}}, headers=headers)
+    assert first.status_code == again.status_code == 202
+    assert again.json()["run_id"] == first.json()["run_id"]
+    assert again.headers["location"] == first.headers["location"]
+    assert await runs_of(app, dep) == 1
+
+
+async def test_keys_belong_to_their_caller(app, api_client):
+    """Another deployment's key holders using the same key start their own run: keys never cross callers."""
+    (dep_a, key_a), (dep_b, key_b) = await published(api_client), await published(api_client)
+    body = {"input": {"who": "Ada"}}
+    a = await api_client.post(f"/v1/deployments/{dep_a}/runs/wait", json=body, headers={**key_a, "Idempotency-Key": "x"})
+    b = await api_client.post(f"/v1/deployments/{dep_b}/runs/wait", json=body, headers={**key_b, "Idempotency-Key": "x"})
+    assert a.status_code == b.status_code == 200 and "idempotency-replayed" not in b.headers
+    assert a.json()["run_id"] != b.json()["run_id"]
+
+
+async def test_publish_is_done_once_and_its_key_is_kept_encrypted(app, api_client):
+    wf = await make_greeter(api_client)
+    headers = {"Idempotency-Key": "publish-1"}
+    first = await api_client.post(f"/v1/workflows/{wf}/publish", json={}, headers=headers)
+    again = await api_client.post(f"/v1/workflows/{wf}/publish", json={}, headers=headers)
+    assert first.status_code == again.status_code == 200, first.text
+    assert again.headers["idempotency-replayed"] == "true"
+    assert again.json()["deployment"]["version_id"] == first.json()["deployment"]["version_id"]
+    assert again.json()["api_key"] == first.json()["api_key"]  # the caller lost the first answer: it gets it again
+    versions = (await api_client.get(f"/v1/workflows/{wf}/versions")).json()
+    assert len(versions) == 1
+    async with app.state.db.sessionmaker() as s:
+        row = await s.scalar(select(IdempotencyKey).where(IdempotencyKey.key == "publish-1"))
+    assert row is not None and row.state == "done" and row.scope.startswith("user:")
+    assert first.json()["api_key"].encode() not in (row.body_enc or b"")  # never kept in clear
+
+
+async def test_an_error_is_not_kept_and_the_retry_runs_again(app, api_client):
+    headers = {"Idempotency-Key": "event-1"}
+    bad = await api_client.post(f"{P}/events", json={"type": "Not An Event"}, headers=headers)
+    assert bad.status_code == 422
+    good = await api_client.post(f"{P}/events", json={"type": "crm.lead.created"}, headers=headers)
+    assert good.status_code == 200 and "idempotency-replayed" not in good.headers
+    again = await api_client.post(f"{P}/events", json={"type": "crm.lead.created"}, headers=headers)
+    assert again.headers["idempotency-replayed"] == "true" and again.json() == good.json()
+    log = (await api_client.get(f"{P}/events")).json()
+    assert [e["type"] for e in log] == ["crm.lead.created"]  # delivered once
+
+
+async def test_a_key_must_be_printable_and_short(api_client):
+    for bad in ("x" * 256, "naïve".encode("latin-1")):
+        r = await api_client.post(f"{P}/events", json={"type": "crm.lead.created"}, headers={"Idempotency-Key": bad})
+        assert r.status_code == 422, bad
+
+
+async def test_a_webhook_delivery_with_a_key_starts_one_run(app, api_client):
+    wf = await make_greeter(api_client)
+    hook = (await api_client.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}})).json()
+    body = json.dumps({"who": "Ada"}).encode()
+    first = await api_client.post(hook["url"], content=body, headers={**signed(hook["secret"], body), "Idempotency-Key": "h"})
+    # a sender retrying signs again (a new timestamp): the same key and body answer the first run
+    again = await api_client.post(hook["url"], content=body, headers={**signed(hook["secret"], body), "Idempotency-Key": "h"})
+    assert first.status_code == again.status_code == 202, first.text
+    assert again.headers["idempotency-replayed"] == "true" and again.json()["run_id"] == first.json()["run_id"]
+    unsigned = await api_client.post(hook["url"], content=body, headers={"Idempotency-Key": "h"})
+    assert unsigned.status_code == 401  # the signature comes first: a key never answers a stranger
+
+
+# ---------------------------------------------------------------------------------------------- the store ----
+@pytest.fixture
+def store(app) -> idempotency.IdempotencyStore:
+    return idempotency.store_of(app)
+
+
+async def test_a_request_still_being_done_answers_409_until_it_is_stale(store):
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    claim = await store.claim("org_default", "user:u", "k", "h1", now=now)
+    with pytest.raises(idempotency.KeyInUse) as busy:
+        await store.claim("org_default", "user:u", "k", "h1", now=now + timedelta(seconds=5))
+    assert busy.value.status == 409 and busy.value.extra["retry_after"] == 1
+    # its server stopped: after STALE a retry takes the request over
+    taken = await store.claim("org_default", "user:u", "k", "h1", now=now + idempotency.STALE + timedelta(seconds=1))
+    assert taken.row_id == claim.row_id
+
+
+async def test_a_kept_answer_expires_after_a_day(store):
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    claim = await store.claim("org_default", "user:u", "day", "h1", now=now)
+    await store.finish(claim, 200, {"content-type": "application/json"}, b'{"ok": true}')
+    with pytest.raises(idempotency.Replayed) as kept:
+        await store.claim("org_default", "user:u", "day", "h1", now=now + timedelta(hours=23))
+    assert kept.value.response.body == b'{"ok": true}'
+    fresh = await store.claim("org_default", "user:u", "day", "h2", now=now + idempotency.KEEP_FOR)
+    assert fresh.row_id != claim.row_id  # a new request with the key: it was forgotten
+
+
+async def test_an_answer_too_large_to_keep_is_not_done_again(store):
+    claim = await store.claim("org_default", "user:u", "big", "h1")
+    await store.finish(claim, 200, {}, None)
+    with pytest.raises(Conflict, match="too large"):
+        await store.claim("org_default", "user:u", "big", "h1")
+
+
+async def test_expired_keys_are_swept(app, store):
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    await store.claim("org_default", "user:u", "old", "h1", now=now)
+    store._swept = None
+    await store.sweep(now + idempotency.KEEP_FOR + timedelta(seconds=1))
+    async with app.state.db.sessionmaker() as s:
+        assert await s.scalar(select(func.count()).select_from(IdempotencyKey)) == 0

@@ -72,6 +72,7 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "org_guard": ("org_id", None),
     "guard_event": ("org_id", None),
     "org_model": ("org_id", None),
+    "idempotency_key": ("org_id", None),
     "workflow": ("project_id", "project"),
     "secret": ("project_id", "project"),
     "connection": ("project_id", "project"),

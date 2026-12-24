@@ -6,11 +6,12 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import EventLog
 from agentcanvas.db.repositories import ProjectRepo
@@ -42,7 +43,7 @@ async def _deliver(
     return asdict(result)
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(idempotency.for_user)])
 async def send_event(
     project_id: str,
     body: EventIn,
@@ -69,27 +70,34 @@ async def dry_run(
 @router.get("", response_model=list[EventLogOut])
 async def event_log(
     project_id: str,
+    request: Request,
+    response: Response,
     limit: int = Query(50, ge=1, le=500),
-    before: str | None = Query(None, description="the id of the last event of the previous page: older ones follow"),
+    cursor: str | None = paging.cursor_query(),
+    before: str | None = Query(
+        None, deprecated=True, description="the id of the last event of the previous page: use `cursor`"
+    ),
     type: str | None = Query(None, description="only events of this type"),
     status: str | None = None,
     session: AsyncSession = Depends(get_session),
 ) -> list[EventLogOut]:
-    """The project's events, newest first, a page at a time."""
+    """The project's events, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`, `Link`)."""
+    before = cursor or before
     q = select(EventLog).where(EventLog.project_id == project_id)
     if type:
         q = q.where(EventLog.type == type)
     if status:
         q = q.where(EventLog.status == status)
     if before:
-        cursor = await session.get(EventLog, before)
-        if cursor is None or cursor.project_id != project_id:  # another project's event is unknown here too
+        last = await session.get(EventLog, before)
+        if last is None or last.project_id != project_id:  # another project's event is unknown here too
             raise InvalidInput(f"unknown event '{before}'")
         # compared in SQL: SQLite keeps CURRENT_TIMESTAMP as text a bound datetime never equals
         at = select(EventLog.created_at).where(EventLog.id == before).scalar_subquery()
         q = q.where(or_(EventLog.created_at < at, and_(EventLog.created_at == at, EventLog.id < before)))
     q = q.order_by(EventLog.created_at.desc(), EventLog.id.desc())
-    rows = (await session.scalars(q.limit(limit))).all()
+    rows, next_cursor = paging.page((await session.scalars(q.limit(limit + 1))).all(), limit, lambda r: r.id)
+    paging.next_link(request, response, next_cursor)
     return [
         EventLogOut(
             id=r.id,

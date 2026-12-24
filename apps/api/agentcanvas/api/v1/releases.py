@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import (
     CurrentUser,
@@ -115,7 +116,12 @@ class RuleIn(BaseModel):
 
 
 # ------------------------------------------------------------------------------------------- promotion ----
-@router.post("/workflows/{wf_id}/promote", response_model=PublishOut, responses=PENDING)  # type: ignore[arg-type]
+@router.post(
+    "/workflows/{wf_id}/promote",
+    response_model=PublishOut,
+    responses=PENDING,  # type: ignore[arg-type]
+    dependencies=[Depends(idempotency.for_user)],
+)
 async def promote(
     wf_id: str,
     body: PromoteIn,
@@ -196,14 +202,25 @@ async def _release_outs(
 
 
 @router.get("/deployments/{dep_id}/releases", response_model=list[DeploymentReleaseOut])
-async def list_releases(dep_id: str, session: AsyncSession = Depends(get_session)) -> list[DeploymentReleaseOut]:
-    """The deployment's releases (publish, promote, rollback), newest first."""
+async def list_releases(
+    dep_id: str,
+    request: Request,
+    response: Response,
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: all of them)"),
+    cursor: str | None = paging.cursor_query(),
+    session: AsyncSession = Depends(get_session),
+) -> list[DeploymentReleaseOut]:
+    """The deployment's releases (publish, promote, rollback), newest first; a page at a time with `limit` and
+    `cursor` (`X-Next-Cursor`, `Link`)."""
     dep = await DeploymentService(session).require(dep_id)
     rows = await ReleaseService(session).history(dep_id)
-    return await _release_outs(session, rows, dep.environment, dep.version_id, dep.active)
+    outs = await _release_outs(session, rows, dep.environment, dep.version_id, dep.active)
+    found, next_cursor = paging.window(outs, limit, cursor, lambda r: r.id)
+    paging.next_link(request, response, next_cursor)
+    return found
 
 
-@router.post("/deployments/{dep_id}/rollback", response_model=RollbackOut)
+@router.post("/deployments/{dep_id}/rollback", response_model=RollbackOut, dependencies=[Depends(idempotency.for_user)])
 async def rollback(
     dep_id: str,
     request: Request,
@@ -288,17 +305,22 @@ async def delete_rule(
 @router.get("/release-requests", response_model=list[ReleaseRequestOut])
 async def list_release_requests(
     request: Request,
+    response: Response,
     status: Literal["pending", "approved", "rejected", "withdrawn", "expired"] | None = Query(None),
     workflow_id: str | None = Query(None),
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: all of them)"),
+    cursor: str | None = paging.cursor_query(),
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> list[ReleaseRequestOut]:
     """Release requests in the projects the caller sees, newest first; each says whether the caller may approve it.
-    The Inbox shows the pending ones."""
+    The Inbox shows the pending ones. A page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`)."""
     access = await project_access(request, session, user)
-    found = await ReleaseService(session).requests(
+    every = await ReleaseService(session).requests(
         user.org_id, access.project_filter(), status=status, workflow_id=workflow_id
     )
+    found, next_cursor = paging.window(every, limit, cursor, lambda found: found[0].id)
+    paging.next_link(request, response, next_cursor)
     people = {r.requested_by or "" for r, *_ in found} | {str(a.get("user_id")) for r, *_ in found for a in r.approvals}
     known = await releases.emails(session, people)
     out = []
