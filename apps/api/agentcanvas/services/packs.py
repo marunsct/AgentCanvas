@@ -174,9 +174,9 @@ def strip_secrets(doc: Any, path: str = "") -> tuple[Any, list[str]]:
 
 
 def code_of(ir: dict[str, Any], files: dict[str, str], kit: template_kit.Kit) -> list[str]:
-    """What in a pack runs code: workspace Python files, Python evaluators, app connectors that start a program on
-    the server, and framework agents."""
-    out = [f"workspace/{p}" for p in sorted(files) if p.endswith(".py")]
+    """What in a pack runs code: workspace Python and JavaScript files, Python evaluators, app connectors that start
+    a program on the server, and framework agents."""
+    out = [f"workspace/{p}" for p in sorted(files) if p.endswith((".py", ".mjs"))]
     out += [f"evaluator '{e.name}' (Python)" for e in kit.evaluators if e.kind == "code"]
     for item in _blocks(ir):
         given = item.get("config")

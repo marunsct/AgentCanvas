@@ -334,7 +334,13 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
         elif n.type in GUARDS:
             fn = guard_node(n, cfg, wired("model"), resources)
         elif n.type == "core.script":
-            fn = ac.script_node(import_path=cfg["import_path"], resources=resources)
+            language = cfg.get("language", "python")
+            if language == "javascript" and resources.script_runner is None:  # E086 says so in the editor
+                raise RuntimeError(
+                    f"'{n.name}' runs JavaScript, which this server runs only in a sandbox container: set "
+                    "AGENTCANVAS_SCRIPT_EXECUTION to docker or remote"
+                )
+            fn = ac.script_node(import_path=cfg["import_path"], resources=resources, language=language)
         elif n.type == "agent.framework":
             if resources.script_runner is not None:  # E041 refuses it; this holds for versions validation skipped
                 raise RuntimeError(

@@ -22,7 +22,7 @@ WORKFLOWS_DIR = "flows"
 WORKFLOW_CODE_DIRS = ("scripts", "tools", "nodes")
 _KEY = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 HIDDEN = {".git", "__pycache__", ".venv", ".agentcanvas", ".ruff_cache"}
-TEXT_SUFFIXES = {".py", ".json", ".md", ".txt", ".toml", ".yaml", ".yml", ".jinja", ".j2", ".gitignore"}
+TEXT_SUFFIXES = {".py", ".mjs", ".json", ".md", ".txt", ".toml", ".yaml", ".yml", ".jinja", ".j2", ".gitignore"}
 
 
 REVISION_TTL_S = 1.0
@@ -198,7 +198,7 @@ class Workspace:
             base = self.root / d
             if base.is_dir():
                 for p in sorted(base.rglob("*")):
-                    if p.suffix in (".py", ".json") and "__pycache__" not in p.parts:
+                    if p.suffix in (".py", ".mjs", ".json") and "__pycache__" not in p.parts:
                         st = p.stat()
                         h.update(f"{p}:{st.st_mtime_ns}:{st.st_size}".encode())
         return h.hexdigest()[:16]

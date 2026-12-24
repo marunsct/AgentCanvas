@@ -183,7 +183,8 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> str:
             f"  return run.ask(state, {{ prompt: {_text(c['prompt'])}, output: {_js(c['output'])}{schema} }});\n}}"
         )
     if n.type == "core.script":
-        return head + f"  return await run.script({_js(c['import_path'])}, state);\n}}"
+        language = ', "javascript"' if c.get("language") == "javascript" else ""
+        return head + f"  return await run.script({_js(c['import_path'])}, state{language});\n}}"
     if n.type == "knowledge.search":
         opts: dict[str, Any] = {"output": c.get("output", "passages")}
         if c.get("mode", "hybrid") != "hybrid":

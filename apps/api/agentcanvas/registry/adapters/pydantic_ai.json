@@ -38,7 +38,7 @@
     "core.join": "the flow engine waits for every branch before the block runs",
     "core.approval": "the run pauses and is saved as JSON; it continues from that step when a person answers",
     "core.human_input": "the run pauses and asks again when an answer does not fit",
-    "core.script": "your workspace function is called from the flow",
+    "core.script": "your workspace function is called from the flow; JavaScript code steps do not carry over (LangGraph and Mastra take them)",
     "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "core.llm": "a Pydantic AI Agent with the block's model, asked once with agent.run",
     "core.agent": "a Pydantic AI Agent (instructions, model, tools, NativeOutput); tools named in 'Ask before using' are Tool(requires_approval=True): the run pauses on DeferredToolRequests and continues from the saved message history with DeferredToolResults",

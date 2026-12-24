@@ -509,6 +509,11 @@ class Settings(BaseSettings):
         return self.run_events == "shared" or self.run_role != "all"
 
     @property
+    def runs_javascript(self) -> bool:
+        """JavaScript code steps run here: only in a sandbox container (docker, or the sandbox service)."""
+        return self.script_execution in ("docker", "remote")
+
+    @property
     def isolates_workspace_code(self) -> bool:
         """Workspace code runs outside the API process (a sandbox), so blocks that would import it into the API are
         refused (E041). Staging and prod count as isolating unless the operator trusts every builder (S-8)."""

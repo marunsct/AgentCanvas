@@ -100,7 +100,7 @@ def {{ fn }}(resources: ac.Resources | None = None, checkpointer=None, store=Non
     builder.add_node({{ n.name | py }}, ac.schema_guard_node({{ common }}, schema={{ c["schema"] | pp }}, model={{ model }}, repair={{ c.get("repair", False) | py }}, on_fail={{ c.get("on_fail", "stop") | py }}, output={{ c.get("output") | py }}), {{ meta }})
 {%- endif %}
 {%- elif n.type == "core.script" %}
-    builder.add_node({{ n.name | py }}, ac.script_node(import_path={{ n.config.import_path | py }}), {{ meta }})
+    builder.add_node({{ n.name | py }}, ac.script_node(import_path={{ n.config.import_path | py }}{% if n.config.get("language") == "javascript" %}, language="javascript"{% endif %}), {{ meta }})
 {%- elif n.type == "agent.framework" %}
     builder.add_node({{ n.name | py }}, interop.framework_agent_node(node_id={{ n.id | py }}, name={{ n.name | py }}, framework={{ n.config.framework | py }}, import_path={{ n.config.import_path | py }}, prompt={{ n.config.get("prompt", "") | py }}, output={{ n.config.output | py }}, approve={{ n.config.get("approve", False) | py }}), {{ meta }})
 {%- elif n.type == "agent.a2a" %}

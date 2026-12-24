@@ -313,7 +313,8 @@ export type Host = {
   tools(resources: string[], step: string): ToolSpec[];
   search(knowledgeBase: string, query: string, opts: { mode: string; top_k: number; min_score: number }):
     Promise<Record<string, any>[]>;
-  script(importPath: string, state: State): Promise<Update>;
+  /** A code step: Python, or JavaScript (a `.mjs` file) with `language` "javascript". */
+  script(importPath: string, state: State, language?: string): Promise<Update>;
   /** Aborted when the run is cancelled (model calls stop with it). */
   signal?: AbortSignal;
 };
@@ -564,8 +565,8 @@ export class Run {
     return out;
   }
 
-  async script(importPath: string, state: State): Promise<Update> {
-    return { ...((await this.host.script(importPath, copy(state))) ?? {}) };
+  async script(importPath: string, state: State, language: string = "python"): Promise<Update> {
+    return { ...((await this.host.script(importPath, copy(state), language)) ?? {}) };
   }
 
   // ---- answers ----

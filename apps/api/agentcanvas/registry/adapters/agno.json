@@ -38,7 +38,7 @@
     "core.join": "the flow engine waits for every branch before the block runs",
     "core.approval": "the run pauses and is saved as JSON; it continues from that step when a person answers",
     "core.human_input": "the run pauses and asks again when an answer does not fit",
-    "core.script": "your workspace function is called from the flow",
+    "core.script": "your workspace function is called from the flow; JavaScript code steps do not carry over (LangGraph and Mastra take them)",
     "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "core.llm": "an Agno Agent with the block's model, asked once with agent.arun",
     "core.agent": "an Agno Agent (instructions, model, tools, output_schema); tools named in 'Ask before using' use @tool(requires_confirmation=True): the run pauses, its RunOutput is saved, and acontinue_run goes on once a person confirms, edits or rejects each call",

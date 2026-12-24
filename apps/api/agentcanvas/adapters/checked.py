@@ -8,9 +8,19 @@ caller has validated (`validated=True`).
 
 from __future__ import annotations
 
-from agentcanvas.errors import WorkflowHasErrors
-from agentcanvas.ir.models import Workflow
+from agentcanvas.errors import InvalidInput, WorkflowHasErrors
+from agentcanvas.ir.models import Node, Workflow
 from agentcanvas.registry import Registry, default_registry
+
+
+def python_only(node: Node, framework: str) -> None:
+    """A JavaScript code step carries over to LangGraph (Node.js per call) and Mastra (natively) only: the other
+    frameworks' flows call Python, so generating code for one is refused rather than left to fail as it runs."""
+    if node.type == "core.script" and node.config.get("language") == "javascript":
+        raise InvalidInput(
+            f"'{node.name}' is a JavaScript code step, which does not carry over to {framework}: run the workflow on "
+            "LangGraph or Mastra, or write the step in Python"
+        )
 
 
 def require_valid(wf: Workflow, registry: Registry | None = None) -> None:

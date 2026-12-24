@@ -38,7 +38,7 @@
     "core.join": "the flow engine waits for every branch before the block runs",
     "core.approval": "the run pauses and is saved as JSON; it continues from that step when a person answers",
     "core.human_input": "the run pauses and asks again when an answer does not fit",
-    "core.script": "your workspace function is called from the flow",
+    "core.script": "your workspace function is called from the flow; JavaScript code steps do not carry over (LangGraph and Mastra take them)",
     "knowledge.search": "the flow searches the knowledge base; exports search its file with the built-in embedder; its metadata filter and the reranker apply on LangGraph only",
     "core.llm": "an Agent Framework Agent with the block's model, asked once with agent.run",
     "core.agent": "an Agent Framework Agent (instructions, chat client, tools, a response_format in default_options); tools named in 'Ask before using' use @tool(approval_mode=\"always_require\"): the run pauses, its AgentSession and the approval requests are saved, and the agent continues in that session once a person approves, edits or rejects each call (a rejected call's reason is the framework's own message)",

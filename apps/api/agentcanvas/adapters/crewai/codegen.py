@@ -14,7 +14,7 @@ import keyword
 import re
 
 from agentcanvas import designs
-from agentcanvas.adapters.checked import require_valid
+from agentcanvas.adapters.checked import python_only, require_valid
 from agentcanvas.adapters.langchain.codegen import doc_line, one_line
 from agentcanvas.adapters.openai_agents.codegen import _camel, _lit, _py, model_settings
 from agentcanvas.ir.contract import output_names
@@ -229,6 +229,7 @@ def _step(wf: Workflow, n: Node, fn: str, names: _Names) -> tuple[str, str, str]
         schema = f", schema={_py(c['response_schema'])}" if c.get("response_schema") else ""
         return "", f"return run.ask(prompt={_py(c['prompt'])}, output={_py(c['output'])}{schema})", ""
     if n.type == "core.script":
+        python_only(n, "CrewAI")
         return "", f"return await run.script({_py(c['import_path'])})", ""
     if n.type == "knowledge.search":
         kw = [f"output={_py(c.get('output', 'passages'))}"]

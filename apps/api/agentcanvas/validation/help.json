@@ -188,6 +188,10 @@
       "what": "The Python function is not in your Workspace.",
       "fix": "Pick a function from the Workspace (scripts., tools. or nodes.)."
     },
+    "E086": {
+      "what": "This code step is written in JavaScript, and this server runs JavaScript only in a sandbox container, which it does not have.",
+      "fix": "Choose Python as the step’s language and write the code in a .py file, or ask whoever runs the server to set AGENTCANVAS_SCRIPT_EXECUTION to docker or remote."
+    },
     "E095": {
       "what": "Your organisation's rules do not allow this.",
       "fix": "Read the rule in the message and change the workflow to follow it, or ask an admin."

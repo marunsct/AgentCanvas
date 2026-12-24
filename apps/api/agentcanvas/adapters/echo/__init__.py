@@ -179,8 +179,12 @@ class EchoAdapter:
     def new_resources(self, *, resources_class: Any = None, **kw: Any) -> Any:
         return SimpleNamespace(workspace=kw.get("workspace"), script_runner=kw.get("script_runner"))
 
-    def script(self, resources: Any, import_path: str) -> Any:
+    def script(self, resources: Any, import_path: str, language: str = "python") -> Any:
         runner = getattr(resources, "script_runner", None)
+        if language == "javascript":  # only ever in the sandbox
+            if runner is None:
+                raise RuntimeError(f"{import_path} is JavaScript, which runs only in a sandbox (docker or remote)")
+            return runner(import_path, None, "javascript")
         if runner is not None:  # sandboxed: every workspace path, not only scripts.
             return runner(import_path)
         fn = load_attr(import_path, getattr(resources, "workspace", None))
@@ -351,7 +355,7 @@ class EchoAdapter:
                     raise Interrupted({**request, "error": problems[0].message})
             return {cfg["output"]: answer}
         if node.type == "core.script":
-            out = await self.script(resources, cfg["import_path"])(dict(values))
+            out = await self.script(resources, cfg["import_path"], cfg.get("language", "python"))(dict(values))
             return dict(out or {})
         raise NotImplementedError(f"the Echo engine cannot run '{node.type}' blocks")
 

@@ -3,8 +3,9 @@
 The project holds the generated flow (`src/workflow.ts`), the runtime it runs on (`flow.ts` and `runtime.ts`,
 vendored), a host that reaches each model over its provider's OpenAI-compatible API, a command-line runner that saves a
 paused run in a file and continues it, and tests (`node --test`) that replay the workflow's saved test cases with a
-scripted model. Node.js 22.18+ runs it as it is: no build step. Workspace code is Python, so a flow with tools, code
-steps or knowledge bases calls it through a small Python helper (`python/sidecar.py`, run with python3).
+scripted model. Node.js 22.18+ runs it as it is: no build step. Workspace Python code (tools, code steps) and knowledge
+bases are reached through a small Python helper (`python/sidecar.py`, run with python3); JavaScript code steps
+(`js/**/*.mjs`) are imported by the flow itself.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
@@ -102,8 +103,15 @@ export class Host implements FlowHost {
     return this.sidecar().call({ op: "search", knowledge_base: knowledgeBase, query, ...opts });
   }
 
-  script(importPath: string, state: Record<string, any>) {
-    return this.sidecar().call({ op: "script", path: importPath, state });
+  async script(importPath: string, state: Record<string, any>, language: string = "python") {
+    if (language !== "javascript") return this.sidecar().call({ op: "script", path: importPath, state });
+    // a JavaScript code step runs here, in this Node.js process: js/<module>.mjs, its export (or default export)
+    const [module, attr] = importPath.split(":");
+    const file = join(ROOT, "js", ...module.split(".")) + ".mjs";
+    const mod = await import(pathToFileURL(file).href);
+    const fn = typeof mod[attr] === "function" ? mod[attr] : mod.default?.name === attr ? mod.default : undefined;
+    if (typeof fn !== "function") throw new Error(`'${attr}' is not a function exported by ${module}.mjs`);
+    return (await fn(state)) ?? {};
   }
 }
 
@@ -467,7 +475,10 @@ def package(
     for m in models.values():
         m.pop("fallbacks", None)  # not exported for these flows (see the README)
     tools = {r.name: r.config["import_path"] for r in wf.resources if r.type == "tool.python"}
-    python = any(el.type in PYTHON_TYPES for el in [*wf.nodes, *wf.resources])
+    python = any(
+        el.type in PYTHON_TYPES and not (el.type == "core.script" and el.config.get("language") == "javascript")
+        for el in [*wf.nodes, *wf.resources]
+    )
     found = bundle.collect(workspace, wf.id, wf.model_dump_json(), source) if workspace is not None else None
     if found is not None and found.missing:
         raise InvalidInput(
@@ -511,8 +522,9 @@ def package(
         files["python/agentcanvas/__init__.py"] = '"""The parts of AgentCanvas the flow\'s Python helper uses."""\n'
         files["python/agentcanvas/knowledge_search.py"] = (API_ROOT / "knowledge_search.py").read_bytes()
         files["python/requirements.txt"] = "".join(f"{r}\n" for r in (found.requirements if found else []))
-    for rel in found.files if found else []:
-        files[f"python/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
+    for rel in found.files if found else []:  # JavaScript code steps' files run in Node.js itself, from js/
+        folder = "js" if rel.endswith(".mjs") else "python"
+        files[f"{folder}/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
