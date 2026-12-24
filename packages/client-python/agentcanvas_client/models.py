@@ -7918,6 +7918,12 @@ class WaitingItem(TypedDict):
     title: str
 
 
+class WaitingPage(TypedDict):
+    items: 'list[WaitingItem]'
+    #: where the next page starts (none: this is the last)
+    next_cursor: str | None
+
+
 class WaitsFor(TypedDict):
     #: approval, tool_approval or input
     kind: str
@@ -8781,6 +8787,7 @@ __all__ = [
     "VideoPart",
     "WaitingApp",
     "WaitingItem",
+    "WaitingPage",
     "WaitsFor",
     "WebhookDeliveryOut",
     "WebhookEventTypeOut",

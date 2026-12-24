@@ -7717,6 +7717,13 @@ One decision that waits for you: what is asked and what it is about, nothing of 
 | `step` | string or null | yes | the step that asks, by its label |
 | `title` | string | yes | the workflow's name |
 
+## WaitingPage { #waitingpage }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`WaitingItem`](#waitingitem) | yes |  |
+| `next_cursor` | string or null | yes | where the next page starts (none: this is the last) |
+
 ## WaitsFor { #waitsfor }
 
 | Field | Type | Required | Description |

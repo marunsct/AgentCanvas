@@ -5663,13 +5663,13 @@ export class AgentCanvasClient extends BaseClient {
    * The decisions a workflow's step names you for, by your address or a group you are in, newest first. Only what
    * you may decide now: what waits for others is not listed, nor how much of it there is.
    */
-  waiting(options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.WaitingItem[]> {
+  waiting(options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.WaitingPage> {
     return this.request("GET", "/v1/waiting", { ...options });
   }
 
   /** Every item of `waiting`, a page (`limit` items) at a time. */
   iterWaiting(options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.WaitingItem> {
-    return this.paginate("GET", "/v1/waiting", { ...options }, false);
+    return this.paginate("GET", "/v1/waiting", { ...options }, true);
   }
 
   /**

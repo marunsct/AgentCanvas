@@ -11076,6 +11076,11 @@ export type Step8 = string | null;
  * the workflow's name
  */
 export type Title34 = string;
+export type Items15 = WaitingItem[];
+/**
+ * where the next page starts (none: this is the last)
+ */
+export type NextCursor10 = string | null;
 export type Attempts1 = number;
 export type CreatedAt81 = string;
 export type DeliveredAt1 = string | null;
@@ -11307,8 +11312,8 @@ export type Id147 = string;
 export type Name151 = string;
 export type UpdatedAt35 = string;
 export type Version35 = number;
-export type Items15 = WorkflowSummary[];
-export type NextCursor10 = string | null;
+export type Items16 = WorkflowSummary[];
+export type NextCursor11 = string | null;
 export type Name152 = string;
 export type Id148 = string;
 export type IsDefault3 = boolean;
@@ -12039,6 +12044,7 @@ export interface ApiSchemas {
   VideoPart?: VideoPart;
   WaitingApp?: WaitingApp;
   WaitingItem?: WaitingItem;
+  WaitingPage?: WaitingPage;
   WaitsFor?: WaitsFor1;
   WebhookDeliveryOut?: WebhookDeliveryOut;
   WebhookEventTypeOut?: WebhookEventTypeOut;
@@ -21587,6 +21593,14 @@ export interface Payload2 {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "WaitingPage".
+ */
+export interface WaitingPage {
+  items: Items15;
+  next_cursor: NextCursor10;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "WebhookDeliveryOut".
  */
 export interface WebhookDeliveryOut {
@@ -21728,8 +21742,8 @@ export interface Layout5 {
  * via the `definition` "WorkflowPage".
  */
 export interface WorkflowPage {
-  items: Items15;
-  next_cursor: NextCursor10;
+  items: Items16;
+  next_cursor: NextCursor11;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema

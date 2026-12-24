@@ -39199,6 +39199,35 @@
         "title": "WaitingItem",
         "type": "object"
       },
+      "WaitingPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where the next page starts (none: this is the last)",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "WaitingPage",
+        "type": "object"
+      },
       "WaitsFor": {
         "properties": {
           "kind": {
@@ -83404,14 +83433,12 @@
         "operationId": "waiting_v1_waiting_get",
         "parameters": [
           {
-            "description": "at most this many",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 100,
-              "description": "at most this many",
-              "maximum": 500,
+              "maximum": 200,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
@@ -83460,29 +83487,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/WaitingItem"
-                  },
-                  "title": "Response Waiting V1 Waiting Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/WaitingPage"
                 }
               }
             },
-            "description": "Successful Response",
-            "headers": {
-              "Link": {
-                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Next-Cursor": {
-                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Successful Response"
           },
           "422": {
             "content": {

@@ -72,16 +72,16 @@ you may decide now: what waits for others is not listed, nor how much of it ther
 
 - **Sign-in:** permission `apps.use` (built-in roles from user up)
 - **Clients:** Python `waiting` (every page: `iter_waiting`), TypeScript `waiting`
-- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `next_cursor` in the body
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `limit` | query | integer |  | at most this many |
+| `limit` | query | integer |  |  |
 | `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`WaitingItem`](schemas.md#waitingitem) |
+| `200` | Successful Response | [`WaitingPage`](schemas.md#waitingpage) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/waiting/{waiting_id}/decision` { #decide_mine }

@@ -7882,6 +7882,12 @@ export interface WaitingItem {
   title: string;
 }
 
+export interface WaitingPage {
+  items: WaitingItem[];
+  /** where the next page starts (none: this is the last) */
+  next_cursor: string | null;
+}
+
 export interface WaitsFor {
   /** approval, tool_approval or input */
   kind: string;

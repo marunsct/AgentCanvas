@@ -4537,7 +4537,7 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/org/audit/verify", timeout=timeout)
 
-    async def waiting(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> list[m.WaitingItem]:
+    async def waiting(self, *, limit: int | None = None, cursor: str | None = None, timeout: float | None = None) -> m.WaitingPage:
         r"""Waiting (`GET /v1/waiting`).
 
         The decisions a workflow's step names you for, by your address or a group you are in, newest first. Only what
@@ -4547,7 +4547,7 @@ class AsyncOperations(AsyncBase):
 
     def iter_waiting(self, *, limit: int | None = None, timeout: float | None = None) -> AsyncIterator[m.WaitingItem]:
         r"""Every item of `waiting`, a page (`limit` items) at a time."""
-        return self._paginate("GET", "/v1/waiting", query={"limit": limit}, timeout=timeout, envelope=False)
+        return self._paginate("GET", "/v1/waiting", query={"limit": limit}, timeout=timeout, envelope=True)
 
     async def webhook(self, trigger_id: str, *, idempotency_key: str | None = None, timeout: float | None = None) -> Any:
         r"""Webhook (`POST /v1/hooks/{trigger_id}`).
