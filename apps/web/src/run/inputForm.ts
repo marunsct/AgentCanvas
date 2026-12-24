@@ -11,6 +11,7 @@ export interface InputField {
   kind: FieldKind; // lines: a list of texts, one per line; list: any other list, as JSON; message: a conversation's first message
   label?: string; // what people see instead of the name: the data field's schema `title` (a form trigger's labels)
   description?: string;
+  input?: "line" | "email"; // a short text in a one-line box, an e-mail address in one of its own (a form trigger's)
   primary: boolean; // shown at once; the others are behind "More fields" and sent only once filled in
   properties?: string[]; // an object's property names (the placeholder of its JSON)
 }
@@ -19,7 +20,7 @@ export interface InputField {
 export type Draft = string | boolean;
 
 const isInput = (c: Channel) => (c.io ?? "inout") === "inout" || c.io === "in";
-const schemaOf = (c: Channel) => (c.type ?? {}) as { type?: string; title?: string; items?: { type?: string }; properties?: Record<string, unknown> };
+const schemaOf = (c: Channel) => (c.type ?? {}) as { type?: string; title?: string; items?: { type?: string }; properties?: Record<string, unknown>; "x-input"?: string };
 
 /** The workflow's sample input (`metadata.sample_input`, kept from its template), or {}. */
 export function sampleOf(wf: WF): Record<string, unknown> {
@@ -78,9 +79,11 @@ export function inputFields(wf: WF): InputField[] {
   return channels.map((c) => {
     const props = schemaOf(c).properties;
     const title = schemaOf(c).title;
+    const input = schemaOf(c)["x-input"];
     return {
       name: c.name, kind: kindOf(c, sample[c.name]), description: c.description ?? undefined, primary: main.has(c.name),
       ...(typeof title === "string" && title.trim() ? { label: title.trim() } : {}),
+      ...(input === "line" || input === "email" ? { input } : {}),
       ...(props && typeof props === "object" ? { properties: Object.keys(props) } : {}),
     };
   });

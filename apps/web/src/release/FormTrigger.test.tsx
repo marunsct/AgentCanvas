@@ -59,8 +59,9 @@ describe("form triggers (HELP-4)", () => {
     render(<NewFormTrigger onCreate={onCreate} wf={noted} />);
     fireEvent.click(screen.getByRole("button", { name: /\+ Form/ }));
     fireEvent.change(screen.getByLabelText("line under who"), { target: { value: "Your full name" } });
+    fireEvent.change(screen.getByLabelText("answer to who"), { target: { value: "line" } });
     fireEvent.click(screen.getByRole("button", { name: "Make the form" }));
-    await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ help: { who: "Your full name" } })));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ help: { who: "Your full name" }, inputs: { who: "line" } })));
   });
 
   it("shows the link to copy and open, and makes a new one", async () => {

@@ -52,6 +52,17 @@ describe("a form's public page (HELP-4)", () => {
     expect(new Headers(post.init?.headers).get("authorization")).toBeNull();
   });
 
+  it("asks for a short answer in one line, an address as one, and a longer text in a box", async () => {
+    const field = (name: string, input: string | null) => ({ name, label: name, type: { type: "string" }, input });
+    const asks = { ...info, fields: [field("name", "line"), field("email", "email"), field("request", null)] };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(asks), { status: 200 })));
+    render(<FormPage />);
+    expect(((await screen.findByLabelText("name")) as HTMLInputElement).type).toBe("text");
+    expect(screen.getByLabelText("name").tagName).toBe("INPUT");
+    expect((screen.getByLabelText("email") as HTMLInputElement).type).toBe("email");
+    expect(screen.getByLabelText("request").tagName).toBe("TEXTAREA");
+  });
+
   it("says when the form is closed", async () => {
     history.replaceState(null, "", "/f/fm_gone");
     render(<FormPage />);

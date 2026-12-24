@@ -159,6 +159,9 @@ function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: Inpu
       {f.kind === "number" || f.kind === "integer" ? (
         <input id={id} type="number" step={f.kind === "integer" ? 1 : "any"} value={value} aria-invalid={Boolean(error) || undefined}
           aria-describedby={help} onChange={(e) => onChange(e.target.value)} />
+      ) : f.kind === "string" && f.input && lines === 1 ? (
+        <input id={id} type={f.input === "email" ? "email" : "text"} autoComplete={f.input === "email" ? "email" : undefined} value={value}
+          aria-describedby={help} onChange={(e) => onChange(e.target.value)} />
       ) : (
         <textarea id={id} className={json ? "mono" : undefined} value={value} placeholder={placeholder} aria-invalid={Boolean(error) || undefined}
           aria-describedby={help} rows={Math.min(8, Math.max(json || f.kind === "lines" ? 3 : 2, lines, Math.ceil(value.length / 48)))}

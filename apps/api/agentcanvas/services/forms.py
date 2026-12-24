@@ -16,6 +16,7 @@ from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.files import accepts, is_file_schema
 from agentcanvas.ir.models import Channel, Workflow
 
+EMAIL = re.compile(r"[^\s@,;<>]{1,200}@[^\s@,;<>]{1,200}")
 MAX_TEXT = 20_000  # characters of one text field
 MAX_JSON = 100_000  # characters of one list or object, as JSON
 MAX_FILES = 5  # files of one file field
@@ -51,6 +52,7 @@ def fields(wf: Workflow, config: dict[str, Any]) -> list[dict[str, Any]]:
     given = config.get("labels")
     labels: dict[str, Any] = given if isinstance(given, dict) else {}
     own = config.get("help")
+    typed: dict[str, Any] = config.get("inputs") or {}
     out = []
     for name in dict.fromkeys(names):
         c = by[name]
@@ -61,8 +63,10 @@ def fields(wf: Workflow, config: dict[str, Any]) -> list[dict[str, Any]]:
         schema = dict(c.type or {})
         if label:
             schema["title"] = label
+        is_text = schema.get("type", "string") == "string" and c.reducer != "add_messages"
         out.append({
             "name": name, "label": label, "description": about or None, "type": schema, "reducer": c.reducer,
+            "input": typed.get(name) if is_text else None,
             "file": is_file_schema(c.type), "accept": accepts(c.type),
             "multiple": is_file_schema(c.type) and (c.type or {}).get("type") == "array",
         })  # fmt: skip
@@ -119,6 +123,11 @@ def submission(form_fields: list[dict[str, Any]], values: Any) -> dict[str, Any]
         if kind == "string" or (kind is None and isinstance(value, str)):
             if not isinstance(value, str) or len(value) > MAX_TEXT:
                 raise InvalidInput(f"'{label}' takes text of at most {MAX_TEXT} characters")
+            if f.get("input") == "email":  # it may be written to: one address, nothing a mail header would read as more
+                if not EMAIL.fullmatch(value.strip()):
+                    raise InvalidInput(f"'{label}' takes one e-mail address, such as name@example.com")
+                out[name] = value.strip()
+                continue
         elif kind in ("number", "integer"):
             whole = isinstance(value, int) or (isinstance(value, float) and value.is_integer())
             if isinstance(value, bool) or not isinstance(value, (int, float)) or (kind == "integer" and not whole):

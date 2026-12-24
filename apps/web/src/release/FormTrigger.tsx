@@ -13,6 +13,7 @@ import { CopyText } from "./CopyText";
 export type FormDraft = {
   title: string; description: string; fields: string[]; labels: Record<string, string>;
   help: Record<string, string>; // a line under a field, for the person who fills it in
+  inputs: Record<string, string>; // a text field -> line, email or text
   submit_label: string; success_message: string;
 };
 
@@ -21,7 +22,7 @@ export function draftFor(wf: WF | null, title = ""): FormDraft {
   const fields = wf ? inputFields(wf) : [];
   const main = fields.filter((f) => f.primary);
   return {
-    title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {}, help: {},
+    title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {}, help: {}, inputs: {},
     submit_label: "Send", success_message: "Thank you. We have received your answers.",
   };
 }
@@ -34,7 +35,7 @@ export function configOf(d: FormDraft, all: InputField[]): Record<string, unknow
     Object.fromEntries(Object.entries(given).map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v && fields.includes(k)));
   return {
     title: d.title.trim() || "Form", description: d.description.trim(), fields: fields.length ? fields : null,
-    labels: texts(d.labels), help: texts(d.help),
+    labels: texts(d.labels), help: texts(d.help), inputs: texts(d.inputs),
     submit_label: d.submit_label.trim() || "Send", success_message: d.success_message.trim() || "Thank you.",
   };
 }
@@ -47,6 +48,7 @@ export function draftOf(config: Record<string, unknown>, wf: WF | null): FormDra
   const shown = Object.fromEntries((wf ? inputFields(wf) : []).filter((f) => f.description).map((f) => [f.name, f.description!]));
   return {
     help: config.help && typeof config.help === "object" ? { ...(config.help as Record<string, string>) } : shown,
+    inputs: config.inputs && typeof config.inputs === "object" ? { ...(config.inputs as Record<string, string>) } : {},
     title: s("title", base.title), description: s("description", ""),
     fields: Array.isArray(config.fields) ? (config.fields as string[]) : base.fields,
     labels: config.labels && typeof config.labels === "object" ? { ...(config.labels as Record<string, string>) } : {},
@@ -65,7 +67,7 @@ function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange:
       </label>
       {fields.length > 0 ? (
         <table aria-label="the form's fields">
-          <thead><tr><th>Ask for</th><th>Field</th><th>Shown as</th><th>{t("formBuilder.help")}</th></tr></thead>
+          <thead><tr><th>Ask for</th><th>Field</th><th>Shown as</th><th>{t("formBuilder.input")}</th><th>{t("formBuilder.help")}</th></tr></thead>
           <tbody>
             {fields.map((f) => {
               const on = draft.fields.includes(f.name);
@@ -76,6 +78,14 @@ function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange:
                   <td><code>{f.name}</code></td>
                   <td><input aria-label={`label for ${f.name}`} disabled={!on} placeholder={f.name} maxLength={120}
                     value={draft.labels[f.name] ?? ""} onChange={(e) => set({ labels: { ...draft.labels, [f.name]: e.target.value } })} /></td>
+                  <td>{f.kind === "string" && (
+                    <select aria-label={t("formBuilder.inputFor", { field: f.name })} disabled={!on} value={draft.inputs[f.name] ?? "text"}
+                      onChange={(e) => set({ inputs: { ...draft.inputs, [f.name]: e.target.value } })}>
+                      <option value="line">{t("formBuilder.input.line")}</option>
+                      <option value="email">{t("formBuilder.input.email")}</option>
+                      <option value="text">{t("formBuilder.input.text")}</option>
+                    </select>
+                  )}</td>
                   <td><input aria-label={t("formBuilder.helpFor", { field: f.name })} disabled={!on} maxLength={500}
                     value={draft.help[f.name] ?? ""} onChange={(e) => set({ help: { ...draft.help, [f.name]: e.target.value } })} /></td>
                 </tr>

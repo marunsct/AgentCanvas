@@ -91,6 +91,20 @@ async def test_a_forms_page_speaks_to_the_visitor(app, api_client):
     assert (await api_client.post(f"/v1/workflows/{wf}/triggers", json=long)).status_code == 422
 
 
+async def test_an_address_field_takes_one_address(app, api_client):
+    wf = await make_greeter(api_client)
+    token = (await _form(api_client, wf, fields=["who"], inputs={"who": "email"}))["secret"]
+    assert (await api_client.get(f"/v1/forms/{token}")).json()["fields"][0]["input"] == "email"
+    for bad in ("Ada", "a@example.com, b@example.com", "a@example.com\nBcc: b@example.com", "Ada <a@example.com>"):
+        r = await api_client.post(f"/v1/forms/{token}", json={"values": {"who": bad}})
+        assert r.status_code == 422 and "one e-mail address" in r.json()["detail"], bad
+    assert (await api_client.post(f"/v1/forms/{token}", json={"values": {"who": " a@example.com "}})).status_code == 202
+    plain = (await _form(api_client, wf, fields=["who"]))["secret"]  # a form that says nothing asks as before
+    assert (await api_client.get(f"/v1/forms/{plain}")).json()["fields"][0]["input"] is None
+    odd = {"kind": "form", "config": {"inputs": {"who": "password"}}}
+    assert (await api_client.post(f"/v1/workflows/{wf}/triggers", json=odd)).status_code == 422
+
+
 @pytest.mark.parametrize("key", ["approve_requests", "form_submissions"])
 def test_a_wizards_form_says_nothing_meant_for_the_builder(key):
     from agentcanvas.services import recipes

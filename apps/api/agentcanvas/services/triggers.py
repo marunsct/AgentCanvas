@@ -283,6 +283,10 @@ class FormConfig(BaseModel):
         default=None, description="field -> a line shown under it, for the person who fills it in; null (a form "
         "made before this setting): the data fields' own descriptions",
     )  # fmt: skip
+    inputs: dict[str, Literal["line", "email", "text"]] = Field(
+        default_factory=dict, description="text fields -> what is typed: one line, an e-mail address, or a longer text "
+        "(the default)",
+    )  # fmt: skip
     submit_label: str = Field(default="Send", min_length=1, max_length=60)
     success_message: str = Field(
         default="Thank you. We have received your answers.", min_length=1, max_length=1000,
