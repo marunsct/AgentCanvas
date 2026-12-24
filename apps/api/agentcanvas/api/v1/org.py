@@ -828,10 +828,10 @@ class OrgSecurityOut(BaseModel):
 
 class OrgLimitsOut(BaseModel):
     own: OrgLimits = Field(description="what this organisation set (null: the server's value applies)")
-    server: dict[str, int | float | bool | list[str]] = Field(
+    server: dict[str, int | float | bool | str | list[str]] = Field(
         description="the server's values: the default and, mostly, the ceiling"
     )
-    effective: dict[str, int | float | bool | list[str]] = Field(description="what applies now")
+    effective: dict[str, int | float | bool | str | list[str]] = Field(description="what applies now")
 
 
 class OrgSettingsOut(BaseModel):

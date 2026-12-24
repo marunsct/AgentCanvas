@@ -52,6 +52,8 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_MATURA_SYNC_INTERVAL_S` | `3600` | how often the change feed is read (webhooks bring changes in between) |
 | `AGENTCANVAS_BOOTSTRAP_ADMIN_EMAILS` | `[]` | emails that become admins of the default organisation on first sign-in (bootstraps an empty install) |
 | `AGENTCANVAS_ALLOW_LOCAL_MCP` | `False` | app connectors that start a local process (stdio MCP servers); local edition |
+| `AGENTCANVAS_MCP_REGISTRY_URL` | `"https://registry.modelcontextprotocol.io"` | the public MCP registry builders browse for remote app connectors (Palette > Browse registry), or a private copy of it with the same API; empty switches the browser off. The server fetches it, never the browser |
+| `AGENTCANVAS_MCP_REGISTRY` | `"open"` | who may use the registry browser: open = every remote server it lists (each says whether the organisation's approved connectors allow it), approved = only those the approved connectors allow, off = nobody. An organisation may narrow it for itself, never widen it |
 | `AGENTCANVAS_WORKSPACES_DIR` | `"./workspaces"` | one git repository per project |
 | `AGENTCANVAS_SCRIPT_EXECUTION` | `"inprocess"` | how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith Sandbox (credentials from LANGSMITH_API_KEY) |
 | `AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS` | `False` | staging and prod refuse to run workspace code as the API's own user (inprocess, subprocess) unless this says so: for a server only trusted people edit |

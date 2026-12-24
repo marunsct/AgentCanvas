@@ -35,6 +35,7 @@ from agentcanvas.api.v1 import (
     knowledge,
     live,
     matura,
+    mcp_registry,
     memory,
     model_choices,
     notifications,
@@ -67,6 +68,7 @@ from agentcanvas.api.v1 import (
 signed_in = APIRouter(dependencies=[Depends(current_user), Depends(role_policy), Depends(org_scope)])
 signed_in.include_router(auth.router)
 signed_in.include_router(catalog.router)
+signed_in.include_router(mcp_registry.router)
 signed_in.include_router(org.router)
 signed_in.include_router(roles.router)
 signed_in.include_router(notifications.router)

@@ -94,6 +94,13 @@ class Settings(BaseSettings):
     # emails that become admins of the default organisation on first sign-in (bootstraps an empty install)
     bootstrap_admin_emails: list[str] = []
     allow_local_mcp: bool = False  # app connectors that start a local process (stdio MCP servers); local edition
+    # the public MCP registry builders browse for remote app connectors (Palette > Browse registry), or a private
+    # copy of it with the same API; empty switches the browser off. The server fetches it, never the browser
+    mcp_registry_url: str = "https://registry.modelcontextprotocol.io"
+    # who may use the registry browser: open = every remote server it lists (each says whether the organisation's
+    # approved connectors allow it), approved = only those the approved connectors allow, off = nobody. An
+    # organisation may narrow it for itself, never widen it
+    mcp_registry: Literal["off", "approved", "open"] = "open"
     workspaces_dir: str = "./workspaces"  # one git repository per project
     # how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith
     # Sandbox (credentials from LANGSMITH_API_KEY)

@@ -12,7 +12,9 @@ server later tightens every organisation too):
 - `cost_warn_percent`: where a spending cap's alert is raised, any share the organisation likes;
 - `audit_retention_days`: an organisation may keep its audit log longer than the server does (0, forever, included),
   never shorter: the log is how the operator and the organisation answer for changes;
-- `memory_retention_days`: any number of days (0, forever, included): deleting sooner is the privacy-friendly way.
+- `memory_retention_days`: any number of days (0, forever, included): deleting sooner is the privacy-friendly way;
+- `mcp_registry`: who may browse the MCP registry (off < approved < open): an organisation may narrow it, never widen
+  it past the server's.
 
 Conversation retention (`Organization.retention_days`) was already an organisation setting and has no ceiling.
 """
@@ -20,7 +22,7 @@ Conversation retention (`Organization.retention_days`) was already an organisati
 from __future__ import annotations
 
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
@@ -48,7 +50,9 @@ RETENTIONS = ("audit_retention_days", "memory_retention_days")
 SWITCHES = ("allow_local_mcp", "approve_own_runs")  # the organisation may switch them off, never on
 CHOICES = ("cost_warn_percent",)  # any value: the server's is only the default
 NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of the server's, never add
-FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED)
+# choices in order, from the narrowest: the organisation may pick one up to the server's, never past it
+LEVELS: dict[str, tuple[str, ...]] = {"mcp_registry": ("off", "approved", "open")}
+FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED, *LEVELS)
 UNITS = {"max_concurrent_runs": " runs at once", "max_run_seconds": " seconds a run", "max_token_days": " days",
          "max_cost_usd_day": " USD a day", "max_cost_usd_month": " USD a month",
          "max_actions_per_run": " actions a run",
@@ -103,6 +107,11 @@ class OrgLimits(BaseModel):
     session_max_hours: int | None = Field(
         None, ge=1, le=8_760, description="every web sign-in ends this many hours after it started (cookie sessions)"
     )
+    mcp_registry: Literal["off", "approved", "open"] | None = Field(
+        None,
+        description="who may browse the MCP registry: open = every remote server, approved = only those the "
+        "approved connectors allow, off = nobody",
+    )
 
 
 def stored(org_settings: dict[str, Any] | None) -> dict[str, Any]:
@@ -136,6 +145,9 @@ def effective(server: Settings, org_settings: dict[str, Any] | None) -> dict[str
             wider = list(getattr(server, key))
             kept = [d for d in own[key] if not wider or within(d, wider)]
             out[key] = kept or wider  # nothing of the server's left: the server's applies
+    for key, order in LEVELS.items():
+        if own.get(key) in order and order.index(own[key]) < order.index(getattr(server, key)):
+            out[key] = own[key]
     return out
 
 
@@ -170,6 +182,13 @@ def check(server: Settings, changes: dict[str, Any]) -> None:
             f"the server lets Send email steps reach {', '.join(wider)} only (AGENTCANVAS_ACTION_EMAIL_DOMAINS): "
             f"{', '.join(outside)} is not among them"
         )
+    for key, order in LEVELS.items():
+        value, widest = changes.get(key), getattr(server, key)
+        if value in order and order.index(value) > order.index(widest):
+            raise InvalidInput(
+                f"the server sets this to {widest} (AGENTCANVAS_{key.upper()}): an organisation may narrow it, not "
+                "widen it"
+            )
     days = changes.get("audit_retention_days")
     floor = server.audit_retention_days
     if days is not None and days != 0 and floor <= 0:
