@@ -7,6 +7,7 @@ import type { AppSettingsOut, DeploymentOut, LayoutItem } from "../api/generated
 import { AppForm } from "../apps/AppForm";
 import { APP_ICONS, AppIcon } from "../apps/AppIcon";
 import { msg, rich, useT } from "../i18n";
+import { useStaysOpen } from "./useStaysOpen";
 
 type Kind = NonNullable<LayoutItem["kind"]>;
 const KINDS: { id: Kind; label: string }[] = [
@@ -47,6 +48,7 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
     },
   });
   const d = settings.data;
+  const open = useStaysOpen(!!d?.enabled);
   const id = `app-${deployment.id}`;
   if (settings.isPending) return <p className="muted small" role="status">{t("common.loading")}</p>;
   if (!d) return <p className="error-text small" role="alert">{t("appShare.loadFailed", { why: (settings.error as Error)?.message ?? "" })}</p>;
@@ -57,7 +59,7 @@ export function AppSection({ deployment }: { deployment: DeploymentOut }) {
   const editField = (field: string, change: Partial<LayoutItem>) =>
     setLayout((l) => l.map((i) => (i.field === field ? { ...i, ...change } : i)));
   return (
-    <details className="connect share-box small" data-testid={`app-section-${deployment.environment}`} open={d.enabled || undefined}>
+    <details className="connect share-box small" data-testid={`app-section-${deployment.environment}`} open={open}>
       <summary>{t("appShare.title")}</summary>
       <p>
         {rich("appShare.intro", {

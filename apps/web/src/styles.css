@@ -1425,6 +1425,7 @@ ul.plain.files { max-height: none; }
 .presence-notice { top: calc(var(--topbar-h) + 64px); }
 /* Live: per workflow what is published, scheduled or listening */
 .live-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-top: 12px; background: var(--panel); }
+.live-card-head { flex-wrap: wrap; }
 .live-card-head h2 { font-size: 15px; margin: 0; }
 .live-card-head h2 a { color: var(--text); }
 .live-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }

@@ -82,6 +82,8 @@ describe("ChannelsSection (HELP-5a)", () => {
     await waitFor(() => expect(server.calls[2]).toEqual({ method: "DELETE", json: undefined }));
     expect(confirm).toHaveBeenCalled();
     expect(await screen.findByTestId("slack-d1-start")).toBeTruthy();
+    // still open: closed, it hid both the message and the way back
+    expect((screen.getByTestId("slack-section-prod") as HTMLDetailsElement).open).toBe(true);
   });
 
   it("shows why Slack is not working", async () => {

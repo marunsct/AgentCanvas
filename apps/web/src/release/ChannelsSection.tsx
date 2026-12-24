@@ -8,6 +8,7 @@ import type { DeploymentOut, SlackOut } from "../api/generated";
 import { msg, rich, useT } from "../i18n";
 import { confirmDialog } from "../ui/dialog";
 import { CopyText } from "./CopyText";
+import { useStaysOpen } from "./useStaysOpen";
 
 const STATUS: Record<string, string> = {
   new: msg("channels.status.new"),
@@ -48,12 +49,13 @@ export function ChannelsSection({ deployment }: { deployment: DeploymentOut }) {
   });
   const id = `slack-${deployment.id}`;
   const d = slack.data;
+  const open = useStaysOpen(!!d?.connected);
   if (slack.isPending) return <p className="muted small" role="status">{t("common.loading")}</p>;
   if (!d) return <p className="error-text small" role="alert">{t("channels.loadFailed", { why: (slack.error as Error)?.message ?? "" })}</p>;
   const status = d.status ?? "new";
   const error = (save.error ?? remove.error) as Error | null;
   return (
-    <details className="connect share-box small" data-testid={`slack-section-${deployment.environment}`} open={d.connected || undefined}>
+    <details className="connect share-box small" data-testid={`slack-section-${deployment.environment}`} open={open}>
       {/* i18n-ignore: a product name */}
       <summary>Slack</summary>
       <p>

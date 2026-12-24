@@ -8,6 +8,7 @@ import type { DeploymentOut, TeamsOut } from "../api/generated";
 import { msg, rich, useT } from "../i18n";
 import { confirmDialog } from "../ui/dialog";
 import { CopyText } from "./CopyText";
+import { useStaysOpen } from "./useStaysOpen";
 
 const STATUS: Record<string, string> = {
   new: msg("teams.status.new"),
@@ -45,13 +46,14 @@ export function TeamsSection({ deployment }: { deployment: DeploymentOut }) {
   });
   const id = `teams-${deployment.id}`;
   const d = teams.data;
+  const open = useStaysOpen(!!d?.connected);
   if (teams.isPending) return <p className="muted small" role="status">{t("common.loading")}</p>;
   if (!d) return <p className="error-text small" role="alert">{t("teams.loadFailed", { why: (teams.error as Error)?.message ?? "" })}</p>;
   const status = d.status ?? "new";
   const error = (save.error ?? remove.error) as Error | null;
   const filled = appId.trim() || tenantId.trim() || secret.trim();
   return (
-    <details className="connect share-box small" data-testid={`teams-section-${deployment.environment}`} open={d.connected || undefined}>
+    <details className="connect share-box small" data-testid={`teams-section-${deployment.environment}`} open={open}>
       {/* i18n-ignore: a product name */}
       <summary>Microsoft Teams</summary>
       <p>
