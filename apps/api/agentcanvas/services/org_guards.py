@@ -543,16 +543,10 @@ def current() -> RunGuards | None:
 
 def emit(rg: RunGuards, start: int) -> None:
     """Note the decisions from `start` on in the run's events (inside a graph run: `ac.guard`)."""
-    try:
-        from langgraph.config import get_stream_writer
+    from agentcanvas.adapters.langchain.events import write_custom  # ADR 0011: LangGraph stays in the adapter
 
-        writer = get_stream_writer()
-    except Exception:  # noqa: BLE001 - outside a graph run
-        return
     for ev in rg.events(start):
-        try:
-            writer({"ac_guard": ev["value"]})
-        except Exception:  # noqa: BLE001
+        if not write_custom({"ac_guard": ev["value"]}):
             return
 
 

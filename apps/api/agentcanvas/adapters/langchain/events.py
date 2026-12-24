@@ -263,3 +263,19 @@ class UsageTracker(BaseCallbackHandler):
     def drain_tool_io(self) -> list[dict[str, Any]]:
         out, self._tool_io = self._tool_io, []
         return out
+
+
+def write_custom(payload: dict[str, Any]) -> bool:
+    """Write `payload` to the graph run's custom stream (the canvas shows it); False outside a graph run. The
+    framework-neutral core calls this instead of importing LangGraph itself (ADR 0011)."""
+    from langgraph.config import get_stream_writer
+
+    try:
+        writer = get_stream_writer()
+    except Exception:  # noqa: BLE001 - outside a graph run
+        return False
+    try:
+        writer(payload)
+    except Exception:  # noqa: BLE001
+        return False
+    return True
