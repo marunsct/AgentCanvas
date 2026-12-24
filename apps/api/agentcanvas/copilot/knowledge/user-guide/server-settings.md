@@ -109,6 +109,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_RATE_LIMIT_PER_PROJECT` | `600` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_RATE_LIMIT_BY_ENVIRONMENT` | `{}` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_RATE_LIMIT_PER_SHARE_CLIENT` | `30` | share links: requests per minute from one client address to one link, on top of the deployment's and project's limits, so one anonymous visitor cannot use up a deployment's whole budget |
+| `AGENTCANVAS_RATE_LIMIT_PER_FORM_CLIENT` | `10` | form triggers: answers a minute from one client address to one form, on top of the form's own limit (the webhook one) and the project's, so one visitor cannot fill a form in a loop |
 | `AGENTCANVAS_MAX_CONCURRENT_RUNS` | `50` | runs in flight at once in one organisation, across every server; past it a run waits in the organisation's queue (highest priority, then oldest, first). 50 by default, so one organisation cannot pile runs onto the API servers' event loops; raise it with more replicas. 0 = no limit. An organisation may set a lower one. |
 | `AGENTCANVAS_MAX_COST_USD_DAY` | `0` | spending caps for each organisation, in USD per UTC day and per calendar month (UTC): what all its runs (drafts, debug runs, experiments, deployments, triggers), the Copilot and AI judges spent on models with a price. At a cap, new runs are refused (429) and runs in flight stop. 0 = no cap. An organisation may set a lower one, and one per project. |
 | `AGENTCANVAS_MAX_COST_USD_MONTH` | `0` | As the row above (one comment in settings.py covers these). |
@@ -132,6 +133,9 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_RETENTION_INTERVAL_S` | `3600` | how often the retention job looks for expired conversations |
 | `AGENTCANVAS_DIGEST_INTERVAL_S` | `3600` | how often each server looks for projects whose weekly run digest (last week's failures, spend and latency, on the Runs page) is due, in seconds; 0 = no digests are made |
 | `AGENTCANVAS_CRON_CATCHUP_S` | `3600` | a cron occurrence no scheduler ticked in (a restart, an outage) fires once when ticking resumes, if it is no older than this; 0 = only the minute a scheduler ticks in |
+| `AGENTCANVAS_MAIL_POLL_S` | `60` | e-mail triggers that read a mailbox (IMAP): how often each mailbox is read, in seconds (at least 60: one replica reads it each round); 0 = mailboxes are not read |
+| `AGENTCANVAS_MAIL_MAX_MB` | `10` | the largest e-mail an e-mail trigger reads from a mailbox, in MB (at most 50); a larger one is skipped and the trigger says so |
+| `AGENTCANVAS_MAIL_PER_POLL` | `20` | the most e-mails read from one mailbox each round; the rest are read in the rounds after |
 | `AGENTCANVAS_MAX_UPLOAD_MB` | `10` | the largest file a person may attach to a run (Run tab, share links, inline in API calls), in MB; at most 20, the largest request body the web server accepts (infra/nginx.conf) |
 | `AGENTCANVAS_MAX_PROJECT_FILES_MB` | `1024` | all of a project's attached files; 0 = no limit |
 | `AGENTCANVAS_BLOB_STORE` | `"db"` | where attached files and organisation export archives are kept (agentcanvas/storage/blob.py): db = in the database (as before), fs = files under AGENTCANVAS_BLOB_FS_DIR, s3 = a bucket of Amazon's object storage or one that speaks its protocol (MinIO, Ceph, Google Cloud Storage with HMAC keys). Bytes kept before a change stay readable where they are; move them with python -m agentcanvas.storage.migrate |
