@@ -2093,6 +2093,44 @@ export interface FunctionCall {
   [key: string]: unknown;
 }
 
+export interface GalleryAddIn {
+  /** a pack file, base64 (without workflow_id) */
+  archive?: string | null;
+  /** with workflow_id: what the pack says about itself */
+  meta?: PackMeta;
+}
+
+/** One pack in the gallery: the organisation's own (source organisation) or the public index's. */
+export interface GalleryEntry {
+  author?: string;
+  category?: string | null;
+  /** the code it brings (the organisation's own packs) */
+  code?: string[];
+  created_at?: string | null;
+  description?: string;
+  homepage?: string | null;
+  /** gal_... for the organisation's own, public:<id> for the public index's */
+  id: string;
+  licence?: string;
+  name: string;
+  needs?: TemplateNeeds;
+  /** a public entry's pack address (the server fetches it) */
+  pack_url?: string | null;
+  sha256: string;
+  size?: number;
+  source: "organisation" | "public";
+  tags?: string[];
+  version: string;
+}
+
+export interface GalleryOut {
+  items: GalleryEntry[];
+  /** the public gallery's host, when the server names one */
+  public?: string | null;
+  /** why the public gallery could not be read just now */
+  public_error?: string | null;
+}
+
 export interface GapOut {
   blocks: boolean;
   text: string;
@@ -3852,6 +3890,94 @@ export interface OwnValues {
   tools?: boolean | null;
   vision?: boolean | null;
   zero_retention?: boolean | null;
+}
+
+export interface PackFileOut {
+  /** Python code: review it before importing */
+  code: boolean;
+  /** the code itself, to review (cut at 100,000 characters) */
+  content?: string | null;
+  /** the project has a file there already: it is kept, the pack's is not imported */
+  exists: boolean;
+  /** where it goes in the workspace ({{workflow_key}}: the new workflow's folder) */
+  path: string;
+  size: number;
+}
+
+export interface PackImportIn {
+  /** the pack's code was reviewed (`code` in the preview): needed when it brings any */
+  accept_code?: boolean;
+  /** a pack file (.acpack), base64 */
+  archive?: string | null;
+  /** a gallery entry: gal_… (the organisation's) or public:… (the public index's) */
+  gallery_id?: string | null;
+  /** default: the pack's name */
+  name?: string | null;
+  /** the preview's sha256: refused (409) when the pack is another */
+  sha256?: string | null;
+}
+
+export interface PackImported {
+  created_at: string;
+  diagnostics: Diagnostic[];
+  id: string;
+  ir: { [key: string]: unknown };
+  ir_hash: string;
+  /** created from a template: the files, dataset, evaluators, tests and schedule it added */
+  kit?: KitOut | null;
+  layout: { [key: string]: unknown };
+  name: string;
+  project_id: string;
+  /** what to set up or check before running it */
+  report?: string[];
+  updated_at: string;
+  version: number;
+}
+
+/** What the person exporting a pack says about it. */
+export interface PackMeta {
+  author?: string;
+  category?: string | null;
+  /** default: the workflow's description */
+  description?: string | null;
+  /** an SPDX identifier (MIT, Apache-2.0) or a few words */
+  licence?: string;
+  /** default: the workflow's name */
+  name?: string | null;
+  tags?: string[];
+  /** the pack's version, e.g. 1.0.0 */
+  version?: string;
+}
+
+export interface PackPreview {
+  author: string;
+  category?: string | null;
+  /** the code it brings: importing needs accept_code */
+  code?: string[];
+  description: string;
+  files?: PackFileOut[];
+  has_screenshot?: boolean;
+  /** what it adds beside the workflow */
+  kit?: string[];
+  /** what its author's export could not carry */
+  left_out?: string[];
+  licence: string;
+  name: string;
+  needs: TemplateNeeds;
+  readme?: string;
+  /** send it with the import, so the pack imported is the one reviewed */
+  sha256: string;
+  size: number;
+  steps?: TemplateStep[];
+  tags?: string[];
+  version: string;
+}
+
+export interface PackSource {
+  /** a pack file (.acpack), base64 */
+  archive?: string | null;
+  /** a gallery entry: gal_… (the organisation's) or public:… (the public index's) */
+  gallery_id?: string | null;
 }
 
 export interface Peer {
