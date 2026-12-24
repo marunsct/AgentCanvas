@@ -39,14 +39,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import json
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import JSON, Table, Text, select, tuple_, type_coerce, update
 
 from agentcanvas.db import sealed
-from agentcanvas.db.models import Organization, Project, WorkflowRow
+from agentcanvas.db.models import Base, ContentSealProgress, Organization, Project, WorkflowRow
+from agentcanvas.db.rls import TENANT_TABLES
 from agentcanvas.db.sealed import CONTENT_ORG
 from agentcanvas.log import get_logger
 from agentcanvas.security.kms import Keyring, KeyUnavailable
@@ -61,10 +63,16 @@ WARN_EVERY_S = 60.0  # a value written without its organisation is logged at mos
 class Policy:
     """Who encrypts, and with which key (`db/sealed.py` `Sealer`)."""
 
-    def __init__(self, keyring: Keyring, *, server_on: bool, db: Any = None):
-        self.keyring, self.server_on, self.db = keyring, server_on, db
+    def __init__(self, keyring: Keyring | Callable[[], Keyring], *, server_on: bool, db: Any = None):
+        # the keyring, or how to find it (the app's: tests and a BYOK change may replace it)
+        self._keyring = keyring
+        self.server_on, self.db = server_on, db
         self.orgs_on: set[str] = set()  # organisations that switched it on for themselves
         self._warned = 0.0
+
+    @property
+    def keyring(self) -> Keyring:
+        return self._keyring if isinstance(self._keyring, Keyring) else self._keyring()
 
     # ------------------------------------------------------------------------------------- db/sealed.py ----
     def seals(self, org_id: str | None) -> bool:
@@ -203,3 +211,144 @@ async def refresher(stop: asyncio.Event) -> None:
             await _policy.refresh()
         except Exception:
             log.exception("run_content.refresh_failed")
+
+
+# ------------------------------------------------------------------------------------- backfill (the CLI) ----
+def sealed_columns() -> dict[str, list[str]]:
+    """Every table with run content, and its sealed columns (`db/sealed.py` types), from the models."""
+    out: dict[str, list[str]] = {}
+    for table in Base.metadata.sorted_tables:
+        cols = [c.name for c in table.columns if isinstance(c.type, sealed.SealedJson | sealed.SealedText)]
+        if cols:
+            out[table.name] = cols
+    return out
+
+
+def _owner(table: Table) -> tuple[Any, Any]:
+    """`table` joined up to the column that names its organisation (db/rls.py TENANT_TABLES' chain)."""
+    joined: Any = table
+    here, name = table, table.name
+    while True:
+        column, parent = TENANT_TABLES[name]
+        if parent is None:
+            return joined, here.c[column]
+        up = Base.metadata.tables[parent].alias(f"owner_{parent}")
+        joined = joined.join(up, up.c.id == here.c[column])
+        here, name = up, parent
+
+
+def _raw(column: Any) -> Any:
+    """A sealed column as stored (an envelope stays one)."""
+    plain = Text() if isinstance(column.type, sealed.SealedText) else JSON(none_as_null=True)
+    return type_coerce(column, plain).label(column.name)
+
+
+async def seal_existing(
+    db: Any, *, org_id: str | None = None, batch: int = 200, again: bool = False, dry_run: bool = False
+) -> dict[str, int]:
+    """Encrypt run content written in clear, in the tables of `sealed_columns`, for every organisation that encrypts
+    (or only `org_id`). Goes through each table in primary key order and keeps how far it got in
+    `content_seal_progress` after every `batch` rows, so it can be stopped and run again (`again`: from the start).
+    Rows of organisations that do not encrypt stay as they are. Returns the rows encrypted, by table."""
+    if _policy is None:
+        raise RuntimeError("no run content policy is installed")
+    found: dict[str, int] = {}
+    for name, columns in sealed_columns().items():
+        table = Base.metadata.tables[name]
+        key = list(table.primary_key.columns)
+        joined, org_col = _owner(table)
+        progress_name = name if org_id is None else f"{name}@{org_id}"
+        async with db.sessionmaker() as s:
+            progress = await s.get(ContentSealProgress, progress_name)
+            if progress is None:
+                progress = ContentSealProgress(name=progress_name)
+                s.add(progress)
+            elif again:
+                progress.last_key, progress.done, progress.sealed = None, False, 0
+            if not dry_run:
+                await s.commit()
+            last = json.loads(progress.last_key) if progress.last_key else None
+            done = progress.done
+        count = 0
+        # the columns a write would touch on its own (a conversation's `updated_at`): kept as they are
+        unchanged = {c.name: c for c in table.columns if c.onupdate is not None}
+        while not done:
+            async with db.sessionmaker() as s:
+                q = select(*key, org_col.label("_org"), *[_raw(table.c[c]) for c in columns]).select_from(joined)
+                if org_id is not None:
+                    q = q.where(org_col == org_id)
+                if last is not None:
+                    q = q.where(tuple_(*key) > tuple_(*last))
+                rows = (await s.execute(q.order_by(*key).limit(batch))).all()
+                this_batch = 0
+                for row in rows:
+                    org = row._mapping["_org"]
+                    if not seals(org):
+                        continue
+                    plain = {
+                        c: row._mapping[c]
+                        for c in columns
+                        if row._mapping[c] is not None
+                        and not sealed.is_envelope(row._mapping[c])
+                        and not sealed.is_sealed_text(row._mapping[c])
+                    }
+                    if not plain:
+                        continue
+                    this_batch += 1
+                    if dry_run:
+                        continue
+                    await _policy.ready(org)
+                    with as_org(org):
+                        where = [c == row._mapping[c.name] for c in key]
+                        await s.execute(update(table).where(*where).values(**plain, **unchanged))
+                if rows:
+                    last = [rows[-1]._mapping[c.name] for c in key]
+                done = len(rows) < batch
+                if not dry_run:
+                    kept = await s.get(ContentSealProgress, progress_name)
+                    assert kept is not None
+                    kept.last_key = json.dumps(last, default=str) if last is not None else None
+                    kept.done, kept.sealed = done, kept.sealed + this_batch
+                    await s.commit()
+                count += this_batch
+        found[name] = count
+    return found
+
+
+async def _main(argv: list[str]) -> int:
+    import argparse
+
+    from agentcanvas.db.session import Database
+    from agentcanvas.settings import get_settings
+
+    parser = argparse.ArgumentParser(prog="python -m agentcanvas.security.run_content")
+    parser.add_argument("command", choices=["seal"])
+    parser.add_argument("--org", help="only this organisation's rows")
+    parser.add_argument("--batch", type=int, default=200, help="rows read at a time (and between saved progress)")
+    parser.add_argument("--again", action="store_true", help="start over, not where the last run stopped")
+    parser.add_argument("--dry-run", action="store_true", help="count what would be encrypted, change nothing")
+    args = parser.parse_args(argv)
+    settings = get_settings()
+    db = Database(settings.database_url)
+    keyring = Keyring.from_settings(settings)
+    configure(Policy(keyring, server_on=settings.encrypt_run_content, db=db))
+    try:
+        assert _policy is not None
+        await _policy.refresh()
+        if not _policy.server_on and not _policy.orgs_on:
+            print("no organisation encrypts its run content (AGENTCANVAS_ENCRYPT_RUN_CONTENT, encrypt_run_content)")
+            return 0
+        found = await seal_existing(db, org_id=args.org, batch=args.batch, again=args.again, dry_run=args.dry_run)
+    finally:
+        configure(None)
+        await db.dispose()
+    verb = "would encrypt" if args.dry_run else "encrypted"
+    for name, n in found.items():
+        print(f"{name}: {verb} {n} row(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    raise SystemExit(asyncio.run(_main(sys.argv[1:])))

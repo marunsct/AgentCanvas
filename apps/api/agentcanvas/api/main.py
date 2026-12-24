@@ -268,7 +268,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.projects.db = db  # workspace changes lock across replicas through it (`workspace.locks`)
             app.state.keyring = Keyring.from_settings(settings)
             # SEC-8: run content encrypted with each organisation's data key (when it, or the server, asks for it)
-            app.state.run_content = run_content.Policy(app.state.keyring, server_on=settings.encrypt_run_content, db=db)
+            app.state.run_content = run_content.Policy(
+                lambda: app.state.keyring, server_on=settings.encrypt_run_content, db=db
+            )
             run_content.configure(app.state.run_content)
             await app.state.run_content.refresh()  # who encrypts, and every wrapped key: background work reads any
             content_stop = asyncio.Event()

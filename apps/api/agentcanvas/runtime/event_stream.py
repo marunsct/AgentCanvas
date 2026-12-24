@@ -143,7 +143,8 @@ class EventStream:
         """Keep an event of a run to write (with its `seq`). No await: the run's stream keeps its order."""
         payload = json.loads(json.dumps(event, default=str))  # plain data, as it is now
         # whose run it is (the run's own context): its rows are encrypted with that organisation's key (SEC-8)
-        self._orgs[run_id] = CONTENT_ORG.get()
+        if (org := CONTENT_ORG.get()) is not None or run_id not in self._orgs:
+            self._orgs[run_id] = org
         self._rows.append({"run_id": run_id, "seq": int(event["seq"]), "payload": payload})
         self._pending.set()
         if len(self._rows) >= self.batch:

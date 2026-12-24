@@ -8,7 +8,7 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError, StatementError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from structlog.contextvars import get_contextvars
 
@@ -86,6 +86,14 @@ def install_problem_handlers(app: FastAPI) -> None:
             "reload and try again",
             "https://agentcanvas.dev/errors/conflict",
         )
+
+    @app.exception_handler(StatementError)
+    async def _statement(request: Request, exc: StatementError) -> JSONResponse:
+        # a column type refused a value (run content whose organisation's key cannot be had: db/sealed.py), which
+        # SQLAlchemy wraps: the domain error's own answer (503). Anything else wrapped is a bug: the 500 below.
+        if isinstance(exc.orig, DomainError):
+            return await _domain(request, exc.orig)
+        raise exc
 
     @app.exception_handler(OverflowError)
     async def _overflow(_: Request, exc: OverflowError) -> JSONResponse:

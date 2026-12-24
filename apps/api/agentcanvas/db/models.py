@@ -1056,6 +1056,18 @@ class A2AReply(Base):
     )
 
 
+class ContentSealProgress(Base):
+    """How far the run content backfill got (SEC-8, `python -m agentcanvas.security.run_content seal`): per table, or
+    table and organisation, the primary key of the last row it looked at (JSON), so a stopped one goes on from there."""
+
+    __tablename__ = "content_seal_progress"
+    name: Mapped[str] = mapped_column(Text, primary_key=True)  # "<table>" or "<table>@<organisation>"
+    last_key: Mapped[str | None] = mapped_column(Text)
+    done: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    sealed: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    updated_at: Mapped[datetime] = _now()
+
+
 class AnswerCacheRow(Base):
     """A model answer kept by the gateway's answer cache (`adapters/langchain/answer_cache.py`), shared by replicas."""
 
