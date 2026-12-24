@@ -39,18 +39,6 @@ describe("sign-in", () => {
     expect(headers.has("Authorization")).toBe(false);
   });
 
-  it("says that the sign-in server does not answer, and keeps any other error", async () => {
-    const cfg: AuthConfig = { mode: "oidc", issuer: "https://idp.test:6002/realms/a", client_id: "web" };
-    try {
-      idp.down = new TypeError("Failed to fetch");
-      await expect(initAuth(cfg)).rejects.toThrow("The sign-in server (idp.test:6002) does not answer");
-      idp.down = new Error("invalid_client");
-      await expect(initAuth(cfg)).rejects.toThrow("invalid_client");
-    } finally {
-      idp.down = null;
-    }
-  });
-
   it("refuses an OIDC configuration without a client", async () => {
     await expect(initAuth({ mode: "oidc", issuer: "https://idp.test" })).rejects.toThrow(/no OIDC client/);
   });
@@ -212,5 +200,19 @@ describe("an address that names an organisation (?matura_tenant=)", () => {
     expect(await open("/?matura_tenant=globex", { ...MATURA, mode: "oidc" })).toBe("app");
     expect(here()).toBe("/?matura_tenant=globex");
     expect(idp.redirects).toEqual([]);
+  });
+});
+
+describe("a sign-in server that is down", () => {
+  it("says that the sign-in server does not answer, and keeps any other error", async () => {
+    const cfg: AuthConfig = { mode: "oidc", issuer: "https://idp.test:6002/realms/a", client_id: "web" };
+    try {
+      idp.down = new TypeError("Failed to fetch");
+      await expect(initAuth(cfg)).rejects.toThrow("The sign-in server (idp.test:6002) does not answer");
+      idp.down = new Error("invalid_client");
+      await expect(initAuth(cfg)).rejects.toThrow("invalid_client");
+    } finally {
+      idp.down = null;
+    }
   });
 });
