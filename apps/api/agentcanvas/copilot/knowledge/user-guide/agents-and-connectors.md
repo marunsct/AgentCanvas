@@ -344,14 +344,14 @@ Besides MCP servers, AgentCanvas ships its own connectors for common business ap
 
 | App | Actions | Triggers |
 |---|---|---|
-| [Gmail](connectors/gmail.md) | send, search and read e-mail | new e-mail |
+| [Gmail](connectors/gmail.md) | send, answer, draft, search, read and label e-mail | new e-mail |
 | [Google Sheets](connectors/google_sheets.md) | read a range or rows, add a row, update cells | new row |
 | [Google Drive](connectors/google_drive.md) | search, read Docs and text files as text, upload | new file in a folder |
 | [Jira Cloud](connectors/jira.md) | create, update, search (JQL), comment on and move issues | new issue |
 | [HubSpot](connectors/hubspot.md) | find, create and update contacts and deals, link them, add notes | new contact, new deal |
 | [Slack](connectors/slack.md) | post and read messages, react, list channels, find a person | new message |
-| [GitHub](connectors/github.md) | open, list and comment on issues | new issue |
-| [Airtable](connectors/airtable.md) | list and add records | |
+| [GitHub](connectors/github.md) | open, find, change and comment on issues; open, read and merge pull requests | new issue |
+| [Airtable](connectors/airtable.md) | find, read, add, change and delete records | |
 | [Outlook mail](connectors/outlook.md) | send, search, read and reply to e-mail, mark it read | new e-mail |
 | [Excel](connectors/excel.md) | read worksheets, ranges and tables, add table rows, update ranges | |
 | [Microsoft Teams](connectors/microsoft_teams.md) | post and reply in channels, read a channel, list teams and channels | |

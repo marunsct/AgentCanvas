@@ -1965,7 +1965,8 @@ class SyncOperations(SyncBase):
         r"""Import File (`POST /v1/projects/{project_id}/workflows/import`).
 
         A new workflow from another builder's file (Langflow, Flowise, n8n or Open Agent Spec) or OpenAI Agents SDK
-        code, with what changed.
+        code, with what changed. The schedules, webhooks and app triggers of an n8n or Flowise file are made with it,
+        switched off.
         """
         return self._request("POST", "/v1/projects/{project_id}/workflows/import", path={"project_id": project_id}, json=body, timeout=timeout)
 

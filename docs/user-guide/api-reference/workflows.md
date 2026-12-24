@@ -116,7 +116,8 @@ A new workflow from an Open Agent Spec flow or agent.
 ## `POST /v1/projects/{project_id}/workflows/import` { #import_file }
 
 A new workflow from another builder's file (Langflow, Flowise, n8n or Open Agent Spec) or OpenAI Agents SDK
-code, with what changed.
+code, with what changed. The schedules, webhooks and app triggers of an n8n or Flowise file are made with it,
+switched off.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `import_file`, TypeScript `importFile`
