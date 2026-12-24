@@ -107,14 +107,68 @@ def k6_report(directory: Path, model_ms: int) -> list[str]:
     return out
 
 
+def tiers_report(docs: list[dict[str, Any]], args: argparse.Namespace) -> list[str]:
+    """The result file of infra/load/tiers.sh: API servers and workers apart, one line per rate."""
+    how = ("containers of compose prod (`infra/load/compose.workers.yml`), through nginx" if args.mode == "compose"
+           else "processes of this checkout, each API server asked directly")  # fmt: skip
+    short = sum(d["seconds"] for d in docs) < 300
+    out = ["# Two tiers under a steady rate", ""]
+    if short:
+        out += ["**A smoke, not a measurement:** less than five minutes in all. It shows the tools work.", ""]
+    machine_ = [line.replace(", see below", "") for line in machine()]
+    out += ["## Machine", *machine_, "", "## Settings",
+            f"- {args.apis} API servers (`AGENTCANVAS_ROLE=api`) and {args.workers} workers (`worker`, at most "
+            f"{args.slots} runs at once each): {how}. One Postgres; the API connects as its own role.",
+            f"- Demo models that wait {args.model_ms} ms per call; no model provider is called.",
+            "- Workflow: the classify-and-route template (two model calls, a router, two set steps), streamed. Runs "
+            "start at a fixed rate whatever the servers do, and a list is read for every fourth.",
+            "- Driver: `infra/load/measure.py rate` on the same machine (it competes for the same CPU).", "",
+            "## Results",
+            "| Runs started/s | For (s) | Finished | Errors | Finished/s | First byte p50 / p95 / p99 (ms) "
+            "| Run p50 / p95 / p99 (ms) | Reads p95 (ms) | Going when the last started | Database connections max |",
+            "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for d in docs:
+        t, r = d["ttfb"], d["run"]
+        out.append(
+            f"| {d['rate']:g} | {d['seconds']:g} | {d['runs_ok']} of {d['started']} | {sum(d['failures'].values())} "
+            f"| {d['runs_per_s']} | {ms(t['p50_ms'])} / {ms(t['p95_ms'])} / {ms(t['p99_ms'])} "
+            f"| {ms(r['p50_ms'])} / {ms(r['p95_ms'])} / {ms(r['p99_ms'])} | {ms(d['read']['p95_ms'])} "
+            f"| {d['in_flight_at_end']} | {d.get('pg_connections', {}).get('max', '-')} |"
+        )
+    names = sorted({n for d in docs for n in d["servers"]})
+    if names:
+        out += ["", "Each server's CPU (% of one core, mean / max) and most memory (MB):", "",
+                "| Runs started/s | " + " | ".join(names) + " |", "|---" * (len(names) + 1) + "|"]  # fmt: skip
+        for d in docs:
+            found = [d["servers"].get(n) for n in names]
+            cells = [f"{c['cpu_pct_mean']} / {c['cpu_pct_max']} %, {c['rss_mb_max']}" if c else "-" for c in found]
+            out.append(f"| {d['rate']:g} | " + " | ".join(cells) + " |")
+    errors = [f"- {d['rate']:g}/s: {why}, {n} times" for d in docs for why, n in sorted(d["failures"].items())]
+    if errors:
+        out += ["", "Errors:", "", *errors]
+    late = max((d["late"]["p99_ms"] or 0) for d in docs)
+    out += ["", f"The driver started runs at most {late:g} ms late (p99 of the worst rate)"
+            + ("." if late < 50 else ": **the driver was busy too: the times are partly its own.**"), ""]  # fmt: skip
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--tiers", action="store_true", help="rate-*.json of infra/load/tiers.sh")
+    ap.add_argument("--mode", default="compose")
+    ap.add_argument("--apis", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--slots", type=int, default=50)
     ap.add_argument("dir", type=Path)
     ap.add_argument("--model-ms", type=int, default=300)
     ap.add_argument("--k6", action="store_true", help="k6 summaries (.github/workflows/load.yml)")
     args = ap.parse_args()
     if args.k6:
         print("\n".join(k6_report(args.dir, args.model_ms)))
+        return
+    if args.tiers:
+        docs = sorted((json.loads(p.read_text()) for p in args.dir.glob("rate-*.json")), key=lambda d: d["rate"])
+        print("\n".join(tiers_report(docs, args)))
         return
     load = lambda name: json.loads((args.dir / name).read_text())  # noqa: E731
     mixed = sorted((load(p.name) for p in args.dir.glob("mixed-*.json")), key=lambda d: d["vus"])

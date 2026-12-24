@@ -125,6 +125,9 @@ each saw exactly their own rows.
 
 `infra/load/local-run.sh` repeats the measurements above on any machine with Docker (about 9 minutes, a few hundred
 MB, demo models only). `.github/workflows/load.yml` runs the k6 scenarios (`infra/load/mixed.js`, `queue.js`,
-`soak.js`) and the chaos script (`infra/load/chaos.sh`) against compose prod on a CI runner. To load-test your own
+`soak.js`) and the chaos script (`infra/load/chaos.sh`) against compose prod on a CI runner. `infra/load/tiers.sh` measures
+the two tiers apart: two API servers and two workers in containers of their own, runs started at a steady rate (5, 10,
+20, 30 and 40 a second, two minutes each), and a result file with the machine, the commit, and per rate the runs finished,
+the p50, p95 and p99 times, the errors and each server's CPU and memory. `RATES="2" HOLD_S=60` is a one-minute smoke. To load-test your own
 cluster, point k6 at it with a demo-model deployment (`infra/load/compose.load.yml` shows the settings), never at
 production with real model keys: every run would be billed.

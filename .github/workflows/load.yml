@@ -17,6 +17,9 @@ on:
       soak:
         description: How long the soak runs (k6 duration; 0 skips it)
         default: 30m
+      rates:
+        description: Runs started a second, one rate after the other, on two API servers and two workers (empty skips it)
+        default: "5 10 20 30"
       chaos:
         description: Break things under load (infra/load/chaos.sh)
         type: boolean
@@ -130,3 +133,44 @@ jobs:
         run: docker compose -f infra/compose.prod.yml -f infra/load/compose.load.yml logs --no-color --tail 300
       - name: Did every run stay within its thresholds?
         run: test ! -s "$OUT/crossed.txt" || { cat "$OUT/crossed.txt"; exit 1; }
+
+  tiers:
+    # two API servers and two workers under a steady rate (infra/load/tiers.sh), on a runner of its own
+    if: github.event_name == 'schedule' || inputs.rates != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RATES: ${{ inputs.rates || '5 10 20 30' }}
+      HOLD_S: "300"
+      API_IMAGE: agentcanvas-api:load
+      WEB_IMAGE: agentcanvas-web:load
+      OUT: ${{ github.workspace }}/load-results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - name: Build the API image (LangGraph only, which the load workflow uses)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: apps/api
+          file: infra/Dockerfile.api
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          tags: agentcanvas-api:load
+          cache-from: type=gha,scope=api-load
+      - name: Build the web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: infra/Dockerfile.web
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          tags: agentcanvas-web:load
+          cache-from: type=gha,scope=web
+      - name: Two API servers and two workers, one rate after the other
+        run: |
+          infra/load/tiers.sh
+          cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with: { name: tier-results, path: load-results/ }
