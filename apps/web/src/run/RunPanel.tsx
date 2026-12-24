@@ -20,7 +20,8 @@ import type { FileRef } from "../ir/files";
 import { fileFields, uploadProjectFile, withFiles } from "./files";
 import { RunError } from "./RunError";
 import { RunModels } from "./RunModels";
-import { buildInput, draftsFrom, initialDrafts, inputFields, sampleOf, toDraft, type Draft, type FieldKind, type InputField } from "./inputForm";
+import { useInputForm } from "./InputForm";
+import { sampleOf, toDraft } from "./inputForm";
 
 /** Open the run's LangSmith trace in a new tab (asks the API for the URL: a plain link carries no sign-in). */
 async function openTrace(runId: string) {
@@ -197,74 +198,29 @@ export function Pauses({ workflowId, onStop }: { workflowId: string; onStop?: ()
   });
 }
 
-/** The run's input: a form with a field per input of the workflow, or (JSON) the whole input as text; switching keeps
- * what was typed. The form starts from the workflow's sample input and follows changes to its state fields. */
+/** The run's input: the workflow's input form, or (JSON) the whole input as text (run/InputForm.tsx, shared with a
+ * new schedule and a new test case); switching keeps what was typed, and so does leaving the tab. */
 function FormInput({ wf, disabled, json }: { wf: WF; disabled: boolean; json: boolean }) {
-  const fields = useMemo(() => inputFields(wf), [wf]);
-  const initial = useMemo(() => initialDrafts(wf, fields), [wf, fields]);
-  const [edited, setEdited] = useState<Record<string, Draft>>({});
-  const built = buildInput(fields, initial, edited);
-  const [text, setText] = useState<string | null>(null); // null: the form's input, until the JSON is edited
-  const [unread, setUnread] = useState<string | null>(null); // JSON that could not become the form's values
-  const [wasJson, setWasJson] = useState(json);
-  if (json !== wasJson) { // back from JSON: the form takes what the JSON says
-    setWasJson(json);
-    if (!json && text !== null) {
-      try {
-        const parsed: unknown = JSON.parse(text || "{}");
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
-        setEdited(draftsFrom(fields, parsed as Record<string, unknown>));
-        setText(null);
-        setUnread(null);
-      } catch {
-        setUnread("The JSON could not be read, so the form kept its values; switch back to JSON to fix it.");
-      }
-    }
-  }
+  const files = useMemo(() => fileFields(wf), [wf]);
+  const form = useInputForm(wf, {
+    json, empty: files.length === 0 ? <p className="muted small">This workflow takes no input: press Run.</p> : <></>,
+  });
   const [cont, setCont] = useState(false);
   const [attached, setAttached] = useState<Record<string, FileRef[]>>({});
-  const files = useMemo(() => fileFields(wf), [wf]);
   const threadId = useRun((s) => s.threadId);
   const busy = useRun((s) => s.running || s.starting);
-  const invalid = !json && Object.keys(built.errors).length > 0;
+  const invalid = !json && form.problem !== null;
   const start = () => {
-    let input: Record<string, unknown> = built.input;
-    if (json) {
-      try {
-        input = JSON.parse(text ?? JSON.stringify(built.input)) as Record<string, unknown>;
-      } catch {
-        useRun.getState().apply({ type: "RUN_ERROR", message: "input is not valid JSON" });
-        return;
-      }
-    } else if (invalid) return;
-    void startRun(withFiles(input, files, attached), { continueThread: cont });
+    if (form.input === null) {
+      useRun.getState().apply({ type: "RUN_ERROR", message: "input is not valid JSON" });
+      return;
+    }
+    if (invalid) return;
+    void startRun(withFiles(form.input, files, attached), { continueThread: cont });
   };
-  const edit = (name: string, d: Draft) => setEdited((e) => ({ ...e, [name]: d }));
-  const main = fields.filter((f) => f.primary);
-  const more = fields.filter((f) => !f.primary);
-  const field = (f: InputField) => (
-    <InputFieldView key={f.name} f={f} draft={edited[f.name] ?? initial[f.name]} error={built.errors[f.name]} onChange={(d) => edit(f.name, d)} />
-  );
   return (
     <>
-      {json ? (
-        <label>
-          Input (JSON)
-          <textarea className="mono" rows={5} value={text ?? JSON.stringify(built.input, null, 2)} onChange={(e) => setText(e.target.value)} aria-label="run input" />
-        </label>
-      ) : (
-        <div className="run-form" data-testid="run-form">
-          {unread && <p className="warn-text small" role="alert">{unread}</p>}
-          {main.map(field)}
-          {more.length > 0 && (
-            <details className="run-form-more">
-              <summary className="small">More fields ({more.length}) — sent only when filled in</summary>
-              {more.map(field)}
-            </details>
-          )}
-          {fields.length === 0 && files.length === 0 && <p className="muted small">This workflow takes no input: press Run.</p>}
-        </div>
-      )}
+      {form.view}
       {files.map((f) => (
         <FilePicker key={f.name} label={f.name} accept={f.accept} multiple={f.multiple} disabled={disabled}
           value={attached[f.name] ?? []} upload={(file) => uploadProjectFile(file, f.accept)}
@@ -277,48 +233,6 @@ function FormInput({ wf, disabled, json }: { wf: WF; disabled: boolean; json: bo
       <button type="button" className="primary" onClick={start} disabled={disabled || invalid}
         title={invalid ? "Fix the fields marked in red first" : undefined}>{busy ? "Running…" : "▶ Run"}</button>
     </>
-  );
-}
-
-const HINT: Partial<Record<FieldKind, string>> = {
-  number: "number", integer: "whole number", lines: "one per line", list: "JSON list", object: "JSON object", message: "message",
-};
-
-/** One input field of the form: its name, what it takes, its description (the state field's) and what is wrong with it. */
-function InputFieldView({ f, draft, error, onChange }: { f: InputField; draft: Draft; error?: string; onChange: (d: Draft) => void }) {
-  const id = `run-field-${f.name}`;
-  const help = [f.description && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
-  const notes = (
-    <>
-      {f.description && <small id={`${id}-help`} className="muted field-help">{f.description}</small>}
-      {error && <small id={`${id}-error`} className="error-text field-help" role="alert">Must be {error}.</small>}
-    </>
-  );
-  if (f.kind === "boolean") {
-    return (
-      <div className="run-field">
-        <label className="row"><input type="checkbox" id={id} checked={draft === true} aria-describedby={help} onChange={(e) => onChange(e.target.checked)} /> {f.name}</label>
-        {notes}
-      </div>
-    );
-  }
-  const value = String(draft);
-  const lines = value.split("\n").length;
-  const json = f.kind === "list" || f.kind === "object";
-  const placeholder = f.kind === "object" && f.properties?.length ? `{ ${f.properties.map((p) => `"${p}": …`).join(", ")} }` : undefined;
-  return (
-    <div className="run-field">
-      <label htmlFor={id}>{f.name}{HINT[f.kind] && <span className="muted"> · {HINT[f.kind]}</span>}</label>
-      {f.kind === "number" || f.kind === "integer" ? (
-        <input id={id} type="number" step={f.kind === "integer" ? 1 : "any"} value={value} aria-invalid={Boolean(error) || undefined}
-          aria-describedby={help} onChange={(e) => onChange(e.target.value)} />
-      ) : (
-        <textarea id={id} className={json ? "mono" : undefined} value={value} placeholder={placeholder} aria-invalid={Boolean(error) || undefined}
-          aria-describedby={help} rows={Math.min(8, Math.max(json || f.kind === "lines" ? 3 : 2, lines, Math.ceil(value.length / 48)))}
-          onChange={(e) => onChange(e.target.value)} />
-      )}
-      {notes}
-    </div>
   );
 }
 

@@ -150,7 +150,7 @@ function Lineage({ ticks, index, name, onPick }: {
   const channels = Object.keys(lineage).sort();
   if (!channels.length) return null;
   return (
-    <div className="lineage" aria-label="channel lineage">
+    <div className="lineage" aria-label="data field lineage">
       <small className="muted">Written by</small>
       <ul>
         {channels.map((ch) => {

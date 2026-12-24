@@ -22996,11 +22996,35 @@
       },
       "TemplateNeeds": {
         "properties": {
+          "actions": {
+            "description": "what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them",
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
           "approvals": {
             "default": 0,
             "description": "steps that pause for a person: approvals, questions, tools",
             "title": "Approvals",
             "type": "integer"
+          },
+          "apps": {
+            "description": "business apps to switch on and connect (Settings > Connectors)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "connections": {
+            "description": "connections to add in Settings > Connections first, e.g. \"'Team channel': a Slack, Teams or webhook connection\"",
+            "items": {
+              "type": "string"
+            },
+            "title": "Connections",
+            "type": "array"
           },
           "connectors": {
             "description": "app connectors (MCP servers) it connects to",
@@ -23032,6 +23056,14 @@
               "type": "string"
             },
             "title": "Secrets",
+            "type": "array"
+          },
+          "setup": {
+            "description": "anything else to set up, from the gallery metadata",
+            "items": {
+              "type": "string"
+            },
+            "title": "Setup",
             "type": "array"
           },
           "tools": {

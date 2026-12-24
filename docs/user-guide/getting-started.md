@@ -36,7 +36,7 @@ When the Copilot is switched off (**Settings › Copilot**) the box is not shown
 
 ## Option C: start from a template
 
-On **Home**, the [template gallery](templates.md) creates a ready-to-run workflow from one of 38 templates, beginner to advanced:
+On **Home**, the [template gallery](templates.md) creates a ready-to-run workflow from one of 39 templates, beginner to advanced:
 customer support bots, content writers, data extraction, research, sales, HR, engineering and operations helpers.
 Search it or pick a category, then click a card: a preview shows its steps in order and what it needs (the model,
 tools, app connectors, knowledge, approvals, secrets). **Use this template** creates it. The ones to start with:

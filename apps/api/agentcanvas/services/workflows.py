@@ -279,14 +279,17 @@ class WorkflowService:
         found += await self._cloud_credentials(wf, project_id, hosted=settings.edition == "hosted")
         found += self._provider_keys(wf, project_id)
         found += await self._connectors(wf, project_id)
-        found += await self._action_connections(wf, project_id)
+        found += await self._action_connections(wf, project_id, publishing=environment is not None)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
         return sorted(found + drift, key=lambda d: SEVERITY_ORDER[d.severity]) if drift else found
 
-    async def _action_connections(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
-        """E131: a step that acts names a connection the project does not have (or one it cannot use)."""
+    async def _action_connections(
+        self, wf: Workflow, project_id: str | None, *, publishing: bool = False
+    ) -> list[Diagnostic]:
+        """E131: a step that acts names a connection it cannot use, or, publishing, one the project does not have;
+        W132: one the project does not have yet, while editing (test runs preview it)."""
         if not project_id or not _uses_connections(wf.model_dump(mode="json")):
             return []
         from agentcanvas.validation.rules.actions import connection_problems
@@ -294,7 +297,7 @@ class WorkflowService:
         rows = await self.repo.s.execute(
             select(Connection.name, Connection.kind).where(Connection.project_id == project_id)
         )
-        return connection_problems(wf, {name: kind for name, kind in rows.all()})
+        return connection_problems(wf, {name: kind for name, kind in rows.all()}, publishing=publishing)
 
     async def _cloud_credentials(self, wf: Workflow, project_id: str | None, *, hosted: bool) -> list[Diagnostic]:
         """W028: a model in your own cloud account with no credentials in sight (the project's secrets, or the

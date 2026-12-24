@@ -1,5 +1,7 @@
 """What a template is made of, before anyone creates a workflow from it: its steps in flow order and what it needs —
-models, tools and app connectors, knowledge or memory, people who approve, and secrets."""
+models, tools and app connectors, knowledge or memory, people who approve, secrets, and for a template that acts
+(sends an e-mail, posts a message, calls a web service, adds a row, works in a business app) what it does, the
+connections and business apps it needs set up first, and anything else its gallery metadata says (`needs`)."""
 
 from __future__ import annotations
 
@@ -16,6 +18,20 @@ KNOWLEDGE = {"knowledge.search": "a knowledge base"}
 MEMORY_PREFIX = ("core.memory_", "tool.memory")
 TOOL_PREFIX = ("tool.",)
 ASKS_A_PERSON = {"core.approval", "core.human_input"}  # steps that always pause; an agent pauses for `approve_tools`
+# what a step that acts does, in the gallery's words, and the connection it may name
+DOES = {
+    "action.email": "sends an e-mail",
+    "action.message": "posts a message",
+    "action.http": "calls a web service",
+    "action.add_row": "adds a row",
+}
+CONNECTION_WORDS = {
+    "action.email": "an e-mail (SMTP) connection",
+    "action.message": "a Slack, Teams or webhook connection",
+    "action.http": "a web API sign-in",
+    "action.add_row": "a webhook connection",
+}
+SERVER_MAIL = "e-mail: the server's mail server (an operator sets it up), or an e-mail connection you pick on the step"
 
 
 class TemplateStep(BaseModel):
@@ -31,6 +47,20 @@ class TemplateNeeds(BaseModel):
     knowledge: list[str] = Field(default_factory=list, description="'a knowledge base', 'memory'")
     approvals: int = Field(default=0, description="steps that pause for a person: approvals, questions, tools")
     secrets: list[str] = Field(default_factory=list, description="project secrets it reads")
+    actions: list[str] = Field(
+        default_factory=list,
+        description="what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only "
+        "preview them",
+    )
+    connections: list[str] = Field(
+        default_factory=list,
+        description="connections to add in Settings > Connections first, e.g. \"'Team channel': a Slack, Teams or "
+        'webhook connection"',
+    )
+    apps: list[str] = Field(
+        default_factory=list, description="business apps to switch on and connect (Settings > Connectors)"
+    )
+    setup: list[str] = Field(default_factory=list, description="anything else to set up, from the gallery metadata")
 
 
 def _walk(doc: Any) -> Iterator[dict[str, Any]]:
@@ -85,6 +115,59 @@ def steps(doc: dict[str, Any]) -> list[TemplateStep]:
     return out
 
 
+def _ungated(doc: dict[str, Any]) -> set[str]:
+    """Top-level steps a run can reach from Start without passing a step that asks a person."""
+    nodes = {n["id"]: n for n in doc.get("nodes") or [] if isinstance(n, dict) and "id" in n}
+    nexts: dict[str, list[str]] = {}
+    for e in doc.get("edges") or []:
+        if isinstance(e, dict) and e.get("kind", "flow") == "flow":
+            src, dst = (e.get("source") or {}).get("node"), (e.get("target") or {}).get("node")
+            if src and dst:
+                nexts.setdefault(src, []).append(dst)
+    seen: set[str] = set()
+    queue = deque(["START"])
+    while queue:
+        for nxt in nexts.get(queue.popleft(), []):
+            if nxt in seen:
+                continue
+            seen.add(nxt)
+            if nxt in nodes and not _asks_a_person(nodes[nxt]):
+                queue.append(nxt)
+    return seen
+
+
+def _acting(doc: dict[str, Any], out: TemplateNeeds) -> None:
+    """What the template's steps that act do, and the connections and business apps they need."""
+    from agentcanvas.connectors import blocks
+
+    ungated = _ungated(doc)
+    does: dict[str, None] = {}
+    connections: dict[str, None] = {}
+    apps: dict[str, None] = {}
+    for n in doc.get("nodes") or []:
+        if not isinstance(n, dict) or n.get("disabled"):
+            continue
+        t, cfg = str(n.get("type") or ""), n["config"] if isinstance(n.get("config"), dict) else {}
+        after = "" if n.get("id") in ungated else " (after a person approves)"
+        if t in DOES:
+            table = str(cfg.get("table") or "").strip()
+            what = f"adds a row to the table '{table}'" if t == "action.add_row" and table else DOES[t]
+            does[what + after] = None
+            name = str(cfg.get("connection") or "").strip()
+            if name:
+                connections[f"'{name}': {CONNECTION_WORDS[t]}"] = None
+            elif t == "action.email":
+                connections[SERVER_MAIL] = None
+        elif t == blocks.STEP and (m := blocks.manifest_of(cfg.get("connector"))) is not None:
+            action = next((a for a in m.actions if a.name == cfg.get("action")), None)
+            title = action.title if action else str(cfg.get("action") or "an action")
+            does[f"{m.title}: {title.lower()}{after}"] = None
+    for d in _walk({k: v for k, v in doc.items() if k != "metadata"}):
+        if d.get("type") in blocks.TYPES and (m := blocks.manifest_of((d.get("config") or {}).get("connector"))):
+            apps[m.title] = None
+    out.actions, out.connections, out.apps = list(does), list(connections), list(apps)
+
+
 def needs(doc: dict[str, Any]) -> TemplateNeeds:
     out = TemplateNeeds()
     models: dict[str, None] = {}
@@ -113,4 +196,7 @@ def needs(doc: dict[str, Any]) -> TemplateNeeds:
             out.approvals += 1
     out.models, out.tools, out.connectors = list(models), list(tools), list(connectors)
     out.knowledge, out.secrets = list(knowledge), list(secrets)
+    _acting(doc, out)
+    said = ((doc.get("metadata") or {}).get("gallery") or {}).get("needs")
+    out.setup = [str(x) for x in said if isinstance(x, str) and x.strip()] if isinstance(said, list) else []
     return out

@@ -23,9 +23,29 @@ export function needsLines(t: Pick<TemplateInfo, "needs" | "kit" | "sample_input
   if (n.knowledge?.includes("memory")) out.push({ label: "Memory", text: "remembers facts per user between runs", to: "/memory" });
   if (n.approvals) out.push({ label: "People", text: `${n.approvals} step${n.approvals === 1 ? "" : "s"} wait for a person to approve or answer (Run tab or Inbox)` });
   if (n.secrets?.length) out.push({ label: "Secrets", text: n.secrets.join(", "), to: "/settings/secrets" });
+  if (n.actions?.length) out.push({ label: "Does", text: `${sentence(n.actions)} — test runs only show what it would do` });
+  if (n.connections?.length) out.push({ label: "Set up first", text: n.connections.join("; "), to: "/settings/action-connections" });
+  if (n.apps?.length) out.push({ label: "Business apps", text: `${n.apps.join(", ")} — switched on and connected in Settings › Connectors`, to: "/settings/connectors" });
+  if (n.setup?.length) out.push({ label: "Also", text: n.setup.join("; ") });
   if (t.kit?.length) out.push({ label: "Also adds", text: t.kit.join(", ") });
   if (t.sample_input) out.push({ label: "Sample input", text: "included, to try it right away" });
   return out;
+}
+
+/** "sends an e-mail and adds a row" from ["sends an e-mail", "adds a row"], with a capital first letter. */
+const sentence = (parts: string[]) => {
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
+  return text[0].toUpperCase() + text.slice(1);
+};
+
+/** The card's one line about what a template needs set up before it can do its real work (null: nothing). */
+export function setupNote(t: Pick<TemplateInfo, "needs">): string | null {
+  const n = t.needs ?? {};
+  const named = (n.connections ?? []).map((c) => c.match(/^'([^']+)': (.+)$/)).filter((m) => m !== null)
+    .map((m) => `${m[2].replace(/^an? /, "")} (${m[1]})`);
+  const parts = [...named, ...(n.apps?.length ? [`${n.apps.join(" and ")} connected`] : [])];
+  if (parts.length) return `Needs ${parts.join(", ")}`;
+  return n.actions?.length ? `${sentence(n.actions.map((a) => a.replace(/ \(after a person approves\)$/, "")))}` : null;
 }
 
 const providers = (models: string[]) => [...new Set(models.map((m) => m.split(":")[0]))].join(" and ");

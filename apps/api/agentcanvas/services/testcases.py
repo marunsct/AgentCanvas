@@ -52,9 +52,9 @@ def check(expect: Expect, status: str, error: str | None, output: dict[str, Any]
         failures.append(f"status: expected {expect.status}, got {status}" + (f" ({error})" if error else ""))
     for name, want in expect.channels.items():
         if name not in output:
-            failures.append(f"channel '{name}': expected {want!r}, but the run did not produce it")
+            failures.append(f"data field '{name}': expected {want!r}, but the run did not produce it")
         elif output[name] != want:
-            failures.append(f"channel '{name}': expected {want!r}, got {output[name]!r}")
+            failures.append(f"data field '{name}': expected {want!r}, got {output[name]!r}")
     if expect.route is not None:
         missing = [n for n in expect.route if n not in route]
         extra = [n for n in route if n not in expect.route]

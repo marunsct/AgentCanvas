@@ -230,7 +230,8 @@ def test_supported_templates_generate_valid_python(name):
 
 
 def test_most_templates_run_on_the_sdk():
-    assert len(TEMPLATE_SUPPORT) >= 22, TEMPLATE_SUPPORT
+    # templates that deliver (HELP-9) end in steps that act, which run on LangGraph flows only (the block says why)
+    assert len(TEMPLATE_SUPPORT) >= 17, TEMPLATE_SUPPORT
 
 
 # ------------------------------------------------------------------ export ----

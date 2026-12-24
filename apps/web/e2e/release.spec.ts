@@ -108,8 +108,9 @@ test("add a webhook and a cron trigger", async ({ page }) => {
   await page.getByRole("button", { name: "+ Schedule" }).click();
   await expect(page.getByTestId("trigger-cron")).toContainText("*/5 * * * *");
   await page.getByLabel("cron schedule").fill("nope");
-  await page.getByRole("button", { name: "+ Schedule" }).click();
-  await expect(page.getByRole("alert")).toContainText("5 fields");
+  // HELP-10: a schedule that cannot be read is not sent; the button waits and the preview says why
+  await expect(page.getByRole("button", { name: "+ Schedule" })).toBeDisabled();
+  await expect(page.getByTestId("cron-preview")).toContainText("Not a schedule yet");
   await page.getByTestId("trigger-cron").getByRole("button", { name: "Disable" }).click();
   await expect(page.getByTestId("trigger-cron")).toContainText("off");
 });

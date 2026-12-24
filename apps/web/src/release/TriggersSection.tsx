@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
 import type { DeploymentOut, TriggerCreated, TriggerOut } from "../api/generated";
+import { useEditor } from "../editor/store";
 import { confirmDialog } from "../ui/dialog";
 import { describeCron } from "./cron";
 import { TriggerNotify } from "./NotifySection";
@@ -17,9 +18,10 @@ export function TriggersSection({ wfId }: { wfId: string }) {
   const triggers = useQuery({ queryKey: key, queryFn: () => apiFetch<TriggerOut[]>(`/workflows/${wfId}/triggers`) });
   const deps = useQuery({ queryKey: ["deployments", wfId], queryFn: () => apiFetch<DeploymentOut[]>(`/workflows/${wfId}/deployments`) });
   const published = deps.data?.find((d) => d.active);
+  const open = useEditor((s) => s.wf); // the workflow in the editor: its input form asks for a schedule's input
   const [created, setCreated] = useState<TriggerCreated | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const create = async (kind: "webhook" | "cron", config: Record<string, unknown>, secret?: string) => {
+  const create = async (kind: "webhook" | "cron", config: Record<string, unknown>, secret?: string): Promise<boolean> => {
     setError(null);
     try {
       const out = await apiFetch<TriggerCreated>(`/workflows/${wfId}/triggers`, {
@@ -28,8 +30,10 @@ export function TriggersSection({ wfId }: { wfId: string }) {
       setCreated(out.kind === "webhook" ? out : null);
       void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["live"] }); // the Live page's schedules and webhooks
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     }
   };
   // a failure is shown, not dropped (these were fire and forget)
@@ -60,8 +64,8 @@ export function TriggersSection({ wfId }: { wfId: string }) {
           to pin a version.
         </p>
       )}
-      <NewWebhook onCreate={(config, secret) => create("webhook", config, secret)} />
-      <ScheduleTrigger onCreate={(config) => create("cron", config)} />
+      <NewWebhook onCreate={async (config, secret) => { await create("webhook", config, secret); }} />
+      <ScheduleTrigger onCreate={(config) => create("cron", config)} wf={open?.id === wfId ? open : null} />
       {error && <p className="error-text small" role="alert">{error}</p>}
       {created && <CreatedWebhook t={created} />}
       <ul className="version-list">

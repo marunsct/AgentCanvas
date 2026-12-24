@@ -8,7 +8,9 @@ describe("inspector schema helpers", () => {
     const router = uiSchemaFromFormats(manifests.get("core.router")!.config_schema as Record<string, unknown>);
     expect(router).toEqual({ cases: { items: { when: { "ui:widget": "cel" } } } });
     const set = uiSchemaFromFormats(manifests.get("core.set")!.config_schema as Record<string, unknown>);
-    expect(set).toEqual({ values: { additionalProperties: { "ui:widget": "template" } } });
+    expect(set).toEqual({ values: { "ui:field": "key_values" } }); // HELP-10: rows of a data field and a value
+    const loose = uiSchemaFromFormats({ properties: { values: { type: "object", additionalProperties: { type: "string", format: "template" } } } });
+    expect(loose).toEqual({ values: { additionalProperties: { "ui:widget": "template" } } });
   });
 
   it("diffToMergePatch nulls removed keys and keeps only changes", () => {

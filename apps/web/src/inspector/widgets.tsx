@@ -1,7 +1,7 @@
 /** Custom RJSF widgets for AgentCanvas config formats (M2-T7). */
 import type { WidgetProps } from "@rjsf/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { apiFetch } from "../api/client";
@@ -19,6 +19,7 @@ import { estimateTokens } from "./schema";
 import { describeDuration, describeTime } from "./wait";
 import { ActionConnectionWidget, DataTableWidget } from "./ActionFields";
 import { GuardConnectionWidget } from "./GuardConnectionWidget";
+import { type DataField, PromptText } from "./PromptText";
 
 function useChannels(): string[] {
   return useEditor(useShallow((s) => s.wf?.state.channels.map((c) => c.name) ?? NONE));
@@ -28,27 +29,18 @@ const NONE: string[] = [];
 
 export function PromptWidget(props: WidgetProps) {
   const { id, value, onChange, readonly, disabled } = props;
-  const channels = useChannels();
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const fields = useDataFields();
   const text = typeof value === "string" ? value : "";
-  const insert = (ch: string) => {
-    const el = ref.current;
-    const token = `{{ state.${ch} }}`;
-    const at = el?.selectionStart ?? text.length;
-    onChange(text.slice(0, at) + token + text.slice(el?.selectionEnd ?? at));
-  };
   return (
-    <div className="prompt-widget">
-      <textarea id={id} ref={ref} value={text} rows={5} disabled={disabled || readonly}
-        onChange={(e) => onChange(e.target.value)} spellCheck={false} />
-      <div className="chips">
-        {channels.map((c) => (
-          <button type="button" key={c} className="chip" onClick={() => insert(c)} title={`insert {{ state.${c} }}`}>{c}</button>
-        ))}
-        <span className="muted">≈ {estimateTokens(text)} tokens</span>
-      </div>
-    </div>
+    <PromptText id={id} value={text} onChange={onChange} fields={fields} disabled={disabled || readonly}
+      after={<span className="muted">≈ {estimateTokens(text)} tokens</span>} />
   );
+}
+
+/** The workflow's data fields with what each holds, for the Insert data menu. */
+function useDataFields(): DataField[] {
+  const channels = useEditor((s) => s.wf?.state.channels);
+  return useMemo(() => channels?.map((c) => ({ name: c.name, description: c.description ?? undefined })) ?? [], [channels]);
 }
 
 export function ChannelWidget(props: WidgetProps) {
@@ -58,7 +50,7 @@ export function ChannelWidget(props: WidgetProps) {
   return (
     <select id={id} value={typeof value === "string" ? value : ""} disabled={disabled || readonly}
       onChange={(e) => onChange(e.target.value || undefined)} className={known ? "" : "invalid"}>
-      <option value="">— choose a state channel —</option>
+      <option value="">— choose a data field —</option>
       {!known && <option value={value as string}>{value as string} (not declared)</option>}
       {channels.map((c) => <option key={c} value={c}>{c}</option>)}
     </select>

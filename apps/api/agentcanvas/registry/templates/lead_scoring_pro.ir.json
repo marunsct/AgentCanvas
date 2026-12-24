@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_lead_scoring_pro",
   "name": "Lead scoring with research",
-  "description": "Your own scoring block rates each inbound lead with clear rules; for a hot lead an agent looks the company up with Python tools from the workspace and drafts a first email.",
+  "description": "Your own scoring block rates each inbound lead with clear rules; for a hot lead an agent looks the company up with Python tools from the workspace and drafts a first email, which is sent once a sales rep approves it. Every lead is saved in your CRM through its web API.",
   "state": {
     "channels": [
       {
@@ -75,9 +75,26 @@
         "description": "The agent's research notes and drafted email"
       },
       {
+        "name": "approved",
+        "io": "out",
+        "type": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "sent",
+        "io": "out",
+        "description": "What Send the first email did (a test run only says what it would send)"
+      },
+      {
         "name": "next_step",
         "io": "out",
         "description": "What happens to the lead now"
+      },
+      {
+        "name": "crm",
+        "io": "out",
+        "description": "The CRM's answer (a test run only says what it would send)"
       }
     ]
   },
@@ -231,6 +248,43 @@
       }
     },
     {
+      "id": "n_ok",
+      "type": "core.approval",
+      "name": "review_outreach",
+      "label": "Review the email",
+      "config": {
+        "show": "structured_response",
+        "output": "approved"
+      }
+    },
+    {
+      "id": "n_gate",
+      "type": "core.router",
+      "name": "approved_gate",
+      "label": "Approved?",
+      "config": {
+        "cases": [
+          {
+            "when": "state.approved == true",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_send",
+      "type": "action.email",
+      "name": "send_outreach",
+      "label": "Send the first email",
+      "config": {
+        "to": "{{ state.lead.email }}",
+        "subject": "{{ state.structured_response.subject }}",
+        "body": "{{ state.structured_response.email }}",
+        "output": "sent"
+      }
+    },
+    {
       "id": "n_nurture",
       "type": "core.set",
       "name": "add_to_nurture",
@@ -239,6 +293,26 @@
         "values": {
           "next_step": "{{ state.tier | capitalize }} lead ({{ state.score }}/100): added to the nurture sequence, no email drafted."
         }
+      }
+    },
+    {
+      "id": "n_crm",
+      "type": "action.http",
+      "name": "save_to_crm",
+      "label": "Save the lead in the CRM",
+      "config": {
+        "method": "POST",
+        "url": "https://crm.example.com/api/leads",
+        "connection": "CRM",
+        "body": {
+          "name": "{{ state.lead.name }}",
+          "email": "{{ state.lead.email }}",
+          "company": "{{ state.lead.company }}",
+          "score": "{{ state.score }}",
+          "tier": "{{ state.tier }}"
+        },
+        "output": "crm",
+        "on_error": "continue"
       }
     }
   ],
@@ -293,26 +367,6 @@
       },
       "target": {
         "node": "n_research"
-      }
-    },
-    {
-      "id": "e6",
-      "kind": "flow",
-      "source": {
-        "node": "n_research"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
-      "id": "e7",
-      "kind": "flow",
-      "source": {
-        "node": "n_nurture"
-      },
-      "target": {
-        "node": "END"
       }
     },
     {
@@ -405,6 +459,78 @@
         "node": "r_pick",
         "port": "model"
       }
+    },
+    {
+      "id": "h9e32",
+      "kind": "flow",
+      "source": {
+        "node": "n_research"
+      },
+      "target": {
+        "node": "n_ok"
+      }
+    },
+    {
+      "id": "h9e33",
+      "kind": "flow",
+      "source": {
+        "node": "n_ok"
+      },
+      "target": {
+        "node": "n_gate"
+      }
+    },
+    {
+      "id": "h9e34",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:yes"
+      },
+      "target": {
+        "node": "n_send"
+      }
+    },
+    {
+      "id": "h9e35",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "n_crm"
+      }
+    },
+    {
+      "id": "h9e36",
+      "kind": "flow",
+      "source": {
+        "node": "n_send"
+      },
+      "target": {
+        "node": "n_crm"
+      }
+    },
+    {
+      "id": "h9e37",
+      "kind": "flow",
+      "source": {
+        "node": "n_nurture"
+      },
+      "target": {
+        "node": "n_crm"
+      }
+    },
+    {
+      "id": "h9e38",
+      "kind": "flow",
+      "source": {
+        "node": "n_crm"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -414,8 +540,9 @@
         "leads",
         "custom block",
         "python tools",
-        "agent add-ons",
-        "evaluation"
+        "evaluation",
+        "send email",
+        "web API"
       ],
       "difficulty": "advanced",
       "sample_input": {
@@ -427,7 +554,10 @@
           "company_size": "1,200",
           "message": "We need to automate invoice approvals across our 14 warehouses before an audit in 6 weeks. Budget is approved for this quarter. Could we talk this week?"
         }
-      }
+      },
+      "needs": [
+        "replace crm.example.com in Save the lead in the CRM with your CRM's address"
+      ]
     },
     "kit": {
       "files": {
@@ -540,7 +670,8 @@
             "route": [
               "n_score",
               "n_route",
-              "n_nurture"
+              "n_nurture",
+              "n_crm"
             ]
           }
         },
@@ -565,7 +696,8 @@
               "n_score",
               "n_route",
               "n_brief",
-              "n_research"
+              "n_research",
+              "n_ok"
             ]
           }
         }

@@ -8,6 +8,7 @@ website widget), **Triggers & schedules** (webhooks and cron) and **Export**.
 ## Tests before you ship
 
 - After a run, **Save as test case** (Run tab) stores the input and the expected final status, route and output.
+  **+ New test case from an input** (Test cases tab) makes one from an input typed in the workflow's input form.
 - The **Test cases** tab lists the cases and runs them all with **▶ Run tests**, against the draft or a version.
 - **Record as test** turns a recorded run, including a production run, into a regression test that replays the
   recorded model and tool answers, so it is deterministic and needs no network.
@@ -566,7 +567,9 @@ Under **Publish › Triggers & schedules**:
   weekday** or **Every week** and a time, or **Custom (cron)** and write a 5-field cron schedule (minute hour day
   month weekday, e.g. `*/5 9-17 * * 1-5` or `0 8 * * MON-FRI`; `@hourly`, `@daily`, `@weekly`, `@monthly` and
   `@yearly` work too). Below it the panel says what the schedule means and its next three runs; **+ Schedule** adds
-  it, with a fixed **Input for each scheduled run (JSON)**. Each schedule in the list shows its next runs, when it
+  it, with a fixed **Input for each scheduled run**, asked for with the same form as the Run tab's (and filled with
+  what you last tried there; **JSON** writes it out instead). **+ Schedule** stays off, and says why, until the
+  schedule, its time zone and its input can all be read; a message confirms the schedule once it is added. Each schedule in the list shows its next runs, when it
   last ran and how that run ended. The schedule is read in the **time zone** next to it (an IANA name such as `Europe/Berlin`; the field
   starts with your browser's, and `UTC` is used when none is sent), so `0 8 * * *` stays 08:00 there through
   daylight saving changes. When the clocks go forward, a time that does not happen that day does not fire; when

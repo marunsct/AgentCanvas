@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_incident_summary",
   "name": "Incident summary",
-  "description": "Turns raw incident notes (alerts, chat, timeline) into a timeline and a blameless summary for stakeholders; the incident lead approves it before it goes out.",
+  "description": "Turns raw incident notes (alerts, chat, timeline) into a timeline and a blameless summary; the incident lead approves it, then it is posted to your status channel in Slack or Teams.",
   "state": {
     "channels": [
       {
@@ -24,6 +24,11 @@
           "type": "boolean"
         },
         "io": "out"
+      },
+      {
+        "name": "posted",
+        "io": "out",
+        "description": "What Post the summary did (a test run only says what it would post)"
       }
     ]
   },
@@ -91,6 +96,33 @@
         "show": "summary",
         "output": "approved"
       }
+    },
+    {
+      "id": "n_gate",
+      "type": "core.router",
+      "name": "approved_gate",
+      "label": "Approved?",
+      "config": {
+        "cases": [
+          {
+            "when": "state.approved == true",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_post",
+      "type": "action.message",
+      "name": "post_summary",
+      "label": "Post the summary",
+      "config": {
+        "connection": "Status channel",
+        "title": "Incident summary",
+        "text": "{{ state.summary }}",
+        "output": "posted"
+      }
     }
   ],
   "edges": [
@@ -125,16 +157,6 @@
       }
     },
     {
-      "id": "e4",
-      "kind": "flow",
-      "source": {
-        "node": "n_ok"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
       "id": "w5",
       "kind": "wiring",
       "source": {
@@ -155,6 +177,48 @@
         "node": "n_sum",
         "port": "model"
       }
+    },
+    {
+      "id": "h9e3",
+      "kind": "flow",
+      "source": {
+        "node": "n_ok"
+      },
+      "target": {
+        "node": "n_gate"
+      }
+    },
+    {
+      "id": "h9e4",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:yes"
+      },
+      "target": {
+        "node": "n_post"
+      }
+    },
+    {
+      "id": "h9e5",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "END"
+      }
+    },
+    {
+      "id": "h9e6",
+      "kind": "flow",
+      "source": {
+        "node": "n_post"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -163,7 +227,8 @@
       "tags": [
         "incidents",
         "on-call",
-        "human approval"
+        "human approval",
+        "slack"
       ],
       "difficulty": "beginner",
       "sample_input": {

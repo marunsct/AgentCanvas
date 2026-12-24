@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_scheduled_metrics_report",
   "name": "Daily metrics report",
-  "description": "Every weekday morning your Python code gathers yesterday's numbers, an AI writes a short report as structured data, and the report's format is checked before anyone sees it.",
+  "description": "Every weekday morning your Python code gathers yesterday's numbers, an AI writes a short report as structured data and its format is checked; once someone approves it in the Inbox, it is posted to your team's Slack or Teams channel.",
   "state": {
     "channels": [
       {
@@ -64,6 +64,18 @@
         },
         "io": "out",
         "description": "The checked report: headline, summary, highlights, concerns and status"
+      },
+      {
+        "name": "approved",
+        "io": "out",
+        "type": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "posted",
+        "io": "out",
+        "description": "What Post the report did (a test run only says what it would post)"
       }
     ]
   },
@@ -220,6 +232,47 @@
         "on_fail": "stop",
         "output": "report"
       }
+    },
+    {
+      "id": "n_ok",
+      "type": "core.approval",
+      "name": "review_report",
+      "label": "Review the report",
+      "config": {
+        "show": "report",
+        "output": "approved"
+      }
+    },
+    {
+      "id": "n_gate",
+      "type": "core.router",
+      "name": "approved_gate",
+      "label": "Approved?",
+      "config": {
+        "cases": [
+          {
+            "when": "state.approved == true",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_post",
+      "type": "action.message",
+      "name": "post_report",
+      "label": "Post the report",
+      "config": {
+        "connection": "Team channel",
+        "title": "{{ state.report.headline }}",
+        "text": "{{ state.report.summary }}",
+        "fields": {
+          "Status": "{{ state.report.status }}",
+          "Day": "{{ state.report_day }}"
+        },
+        "output": "posted"
+      }
     }
   ],
   "edges": [
@@ -264,16 +317,6 @@
       }
     },
     {
-      "id": "e5",
-      "kind": "flow",
-      "source": {
-        "node": "n_check"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
       "id": "w6",
       "kind": "wiring",
       "source": {
@@ -294,6 +337,58 @@
         "node": "n_check",
         "port": "model"
       }
+    },
+    {
+      "id": "h9e23",
+      "kind": "flow",
+      "source": {
+        "node": "n_check"
+      },
+      "target": {
+        "node": "n_ok"
+      }
+    },
+    {
+      "id": "h9e24",
+      "kind": "flow",
+      "source": {
+        "node": "n_ok"
+      },
+      "target": {
+        "node": "n_gate"
+      }
+    },
+    {
+      "id": "h9e25",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:yes"
+      },
+      "target": {
+        "node": "n_post"
+      }
+    },
+    {
+      "id": "h9e26",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "END"
+      }
+    },
+    {
+      "id": "h9e27",
+      "kind": "flow",
+      "source": {
+        "node": "n_post"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -303,13 +398,16 @@
         "schedule",
         "python script",
         "structured output",
-        "output check",
-        "reports"
+        "reports",
+        "slack"
       ],
       "difficulty": "intermediate",
       "sample_input": {
         "audience": "the leadership team"
-      }
+      },
+      "needs": [
+        "its schedule is created switched off: turn it on under Publish \u203a Triggers & schedules"
+      ]
     },
     "kit": {
       "files": {

@@ -28,9 +28,9 @@ test("script node: scaffold its file, edit it with ruff feedback, run the new co
   await page.goto("/");
   await page.getByLabel("workflow name").fill(`Script ${stamp}`);
   await page.getByRole("button", { name: "Create empty" }).click();
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  await page.getByLabel("channel name").first().fill("text");
-  await page.getByLabel("channel name").first().blur();
+  await page.getByRole("button", { name: "+ Data field" }).click();
+  await page.getByLabel("data field name").first().fill("text");
+  await page.getByLabel("data field name").first().blur();
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
   await page.getByTestId("palette-core.script").dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 330, y: 180 } });
@@ -84,9 +84,9 @@ test("custom node from the workspace appears in the palette and runs", async ({ 
   await page.goto("/");
   await page.getByLabel("workflow name").fill(`Custom ${stamp}`);
   await page.getByRole("button", { name: "Create empty" }).click();
-  await page.getByRole("button", { name: "+ Channel" }).click();
-  await page.getByLabel("channel name").first().fill("text");
-  await page.getByLabel("channel name").first().blur();
+  await page.getByRole("button", { name: "+ Data field" }).click();
+  await page.getByLabel("data field name").first().fill("text");
+  await page.getByLabel("data field name").first().blur();
   await expect(page.locator(".save-state")).toHaveText("Saved");
 
   const item = page.getByTestId(`palette-${type}`);

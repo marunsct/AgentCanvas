@@ -13,7 +13,7 @@ A few ideas carry through the whole product.
 
 ## State and channels
 
-A workflow passes one shared **state** from step to step. The state is made of named **channels** (fields), which
+A workflow passes one shared **state** from step to step. The state is made of named **data fields** (in code: channels), which
 you declare on the Workflow panel (click the empty canvas). Each channel has:
 
 | Setting | Meaning |

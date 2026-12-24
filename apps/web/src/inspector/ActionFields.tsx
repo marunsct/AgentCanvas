@@ -106,6 +106,8 @@ export function KeyValuesField(props: FieldProps) {
   }, [outside]);
   const base = useId();
   const off = disabled || readonly;
+  // names that are data fields (Set values: what it fills): pick one, or type a new one
+  const fieldNames = Boolean((schema as { propertyNames?: unknown }).propertyNames);
   const set = (next: Row[]) => { setRows(next); onChange(fromRows(next), fieldPathId.path); };
   const change = (i: number, part: Partial<Row>) => set(rows.map((r, j) => (j === i ? { ...r, ...part } : r)));
   return (
@@ -113,13 +115,14 @@ export function KeyValuesField(props: FieldProps) {
       <legend>{schema.title}</legend>
       {rows.length > 0 && (
         <table className="table compact">
-          <thead><tr><th>Name</th><th>Value</th><th aria-label="remove" /></tr></thead>
+          <thead><tr><th>{fieldNames ? "Data field" : "Name"}</th><th>Value</th><th aria-label="remove" /></tr></thead>
           <tbody>
             {rows.map((r, i) => {
               const whole = WHOLE.exec(r.value)?.[1];
               return (
                 <tr key={i}>
                   <td><input aria-label={`name ${i + 1}`} className="mono" value={r.name} disabled={off}
+                    list={fieldNames ? `${base}-fields` : undefined} placeholder={fieldNames ? "data field" : undefined}
                     onChange={(e) => change(i, { name: e.target.value })} /></td>
                   <td>
                     <div className="row gap">
@@ -140,10 +143,11 @@ export function KeyValuesField(props: FieldProps) {
           </tbody>
         </table>
       )}
+      {fieldNames && <datalist id={`${base}-fields`}>{channels.map((c) => <option key={c} value={c} />)}</datalist>}
       {!off && (
         <button type="button" className="small" id={`${base}-add`}
           onClick={() => set([...rows, { name: "", value: "" }])}>
-          Add a field
+          {fieldNames ? "Add a data field" : "Add a field"}
         </button>
       )}
       {schema.description && <p className="small muted">{schema.description}</p>}

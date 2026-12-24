@@ -2,13 +2,23 @@
   "ir_version": "1.1",
   "id": "tpl_email_reply",
   "name": "Email reply with approval",
-  "description": "Drafts a reply to an email in the tone you choose; a person approves or edits it before it is marked ready to send.",
+  "description": "Drafts a reply to an email in the tone you choose; a person approves or edits it, then it is sent to the customer. Test runs only show the e-mail they would send.",
   "state": {
     "channels": [
       {
         "name": "email",
         "io": "in",
         "description": "The email you received"
+      },
+      {
+        "name": "customer_email",
+        "io": "in",
+        "description": "Who to answer: the customer's e-mail address"
+      },
+      {
+        "name": "subject",
+        "io": "in",
+        "description": "The subject of the email you received"
       },
       {
         "name": "tone",
@@ -25,6 +35,11 @@
           "type": "boolean"
         },
         "io": "out"
+      },
+      {
+        "name": "sent",
+        "io": "out",
+        "description": "What Send reply did (a test run only says what it would send)"
       },
       {
         "name": "status",
@@ -87,14 +102,15 @@
       }
     },
     {
-      "id": "n_ready",
-      "type": "core.set",
-      "name": "mark_ready",
-      "label": "Ready to send",
+      "id": "n_send",
+      "type": "action.email",
+      "name": "send_reply",
+      "label": "Send reply",
       "config": {
-        "values": {
-          "status": "ready to send"
-        }
+        "to": "{{ state.customer_email }}",
+        "subject": "Re: {{ state.subject }}",
+        "body": "{{ state.draft }}",
+        "output": "sent"
       }
     },
     {
@@ -141,17 +157,6 @@
       }
     },
     {
-      "id": "e4",
-      "kind": "flow",
-      "source": {
-        "node": "n_gate",
-        "port": "route:yes"
-      },
-      "target": {
-        "node": "n_ready"
-      }
-    },
-    {
       "id": "e5",
       "kind": "flow",
       "source": {
@@ -160,16 +165,6 @@
       },
       "target": {
         "node": "n_rework"
-      }
-    },
-    {
-      "id": "e6",
-      "kind": "flow",
-      "source": {
-        "node": "n_ready"
-      },
-      "target": {
-        "node": "END"
       }
     },
     {
@@ -192,6 +187,27 @@
         "node": "n_draft",
         "port": "model"
       }
+    },
+    {
+      "id": "h9e1",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:yes"
+      },
+      "target": {
+        "node": "n_send"
+      }
+    },
+    {
+      "id": "h9e2",
+      "kind": "flow",
+      "source": {
+        "node": "n_send"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -200,11 +216,13 @@
       "tags": [
         "email",
         "human approval",
-        "drafting"
+        "send email"
       ],
       "difficulty": "beginner",
       "sample_input": {
         "email": "Hi, my order #1042 arrived damaged. Can I get a replacement, and how long will it take?",
+        "customer_email": "jordan@example.com",
+        "subject": "Order #1042 arrived damaged",
         "tone": "friendly"
       }
     }

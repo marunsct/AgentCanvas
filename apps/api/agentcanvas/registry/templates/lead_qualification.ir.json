@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_lead_qualification",
   "name": "Lead qualification",
-  "description": "Scores an inbound lead (need, budget, timeline) as structured output; hot leads get a drafted first email, the rest go to the nurture list.",
+  "description": "Scores an inbound lead (need, budget, timeline) as structured output; hot leads get a drafted first email, and every lead is added to the Leads table (Tables page) with its tier, for the sales team to follow up.",
   "state": {
     "channels": [
       {
@@ -29,6 +29,11 @@
       {
         "name": "next_step",
         "io": "out"
+      },
+      {
+        "name": "lead_row",
+        "io": "out",
+        "description": "The row added to the Leads table (a test run only says what it would add)"
       }
     ]
   },
@@ -148,14 +153,18 @@
       }
     },
     {
-      "id": "n_nurture",
-      "type": "core.set",
-      "name": "add_to_nurture",
-      "label": "Add to nurture list",
+      "id": "n_log",
+      "type": "action.add_row",
+      "name": "add_to_leads",
+      "label": "Add to the Leads table",
       "config": {
+        "table": "Leads",
         "values": {
-          "next_step": "Added to the nurture sequence."
-        }
+          "lead": "{{ state.lead }}",
+          "tier": "{{ state.structured_response.tier }}",
+          "first_email": "{{ state.next_step }}"
+        },
+        "output": "lead_row"
       }
     }
   ],
@@ -202,34 +211,13 @@
       }
     },
     {
-      "id": "e5",
-      "kind": "flow",
-      "source": {
-        "node": "n_rt",
-        "port": "route:nurture"
-      },
-      "target": {
-        "node": "n_nurture"
-      }
-    },
-    {
       "id": "e6",
       "kind": "flow",
       "source": {
         "node": "n_email"
       },
       "target": {
-        "node": "END"
-      }
-    },
-    {
-      "id": "e7",
-      "kind": "flow",
-      "source": {
-        "node": "n_nurture"
-      },
-      "target": {
-        "node": "END"
+        "node": "n_log"
       }
     },
     {
@@ -265,6 +253,27 @@
         "port": "middleware"
       },
       "order": 0
+    },
+    {
+      "id": "h9e28",
+      "kind": "flow",
+      "source": {
+        "node": "n_rt",
+        "port": "route:nurture"
+      },
+      "target": {
+        "node": "n_log"
+      }
+    },
+    {
+      "id": "h9e29",
+      "kind": "flow",
+      "source": {
+        "node": "n_log"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -274,7 +283,7 @@
         "leads",
         "scoring",
         "structured output",
-        "routing"
+        "tables"
       ],
       "difficulty": "intermediate",
       "sample_input": {

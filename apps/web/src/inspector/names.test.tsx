@@ -55,19 +55,19 @@ describe("names (W-10)", () => {
     expect(label().value).toBe("The sorter");
   });
 
-  it("says why a channel name cannot be used", () => {
+  it("says why a data field name cannot be used", () => {
     render(<StateDesigner />);
-    const [first, second] = screen.getAllByLabelText("channel name") as HTMLInputElement[];
+    const [first, second] = screen.getAllByLabelText("data field name") as HTMLInputElement[];
     fireEvent.change(second, { target: { value: first.value } });
     fireEvent.blur(second);
-    expect(screen.getByRole("alert").textContent).toMatch(/Another channel is already called/);
+    expect(screen.getByRole("alert").textContent).toMatch(/Another data field is already called/);
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it("offers to update the blocks that still refer to a renamed channel", () => {
+  it("offers to update the blocks that still refer to a renamed data field", () => {
     useEditor.setState({ dispatch: useEditor.getInitialState().dispatch }); // the real one: the rename applies locally
     render(<StateDesigner />);
-    const urgency = (screen.getAllByLabelText("channel name") as HTMLInputElement[]).find((i) => i.value === "urgency")!;
+    const urgency = (screen.getAllByLabelText("data field name") as HTMLInputElement[]).find((i) => i.value === "urgency")!;
     fireEvent.change(urgency, { target: { value: "priority" } });
     fireEvent.blur(urgency);
     expect(screen.getByTestId("rename-refs").textContent).toMatch(/still use state\.urgency/);
