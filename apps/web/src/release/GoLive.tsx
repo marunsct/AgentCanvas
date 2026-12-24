@@ -51,7 +51,8 @@ export function GoLive({ wfId }: { wfId: string }) {
   const fix = async (c: GoLiveCheck, f: GoLiveFix) => {
     if (f.kind === "action") act.mutate(c.id);
     else if (f.kind === "edit" && f.edit) {
-      useEditor.getState().dispatch([f.edit as unknown as Command]); // undo takes it back, like any change
+      const edit = f.edit as unknown as Command | { commands: Command[] };
+      useEditor.getState().dispatch("commands" in edit ? edit.commands : [edit]); // undo takes it back, like any change
       await useEditor.getState().flush();
       void qc.invalidateQueries({ queryKey: goLiveKey(wfId) });
     } else if (f.to) openTarget(f.to, navigate);
