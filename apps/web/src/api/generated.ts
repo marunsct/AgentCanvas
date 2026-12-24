@@ -1906,12 +1906,23 @@ export type WorkflowName1 = string;
 export type Flagged = FlaggedRun[];
 export type LatencyP50Ms = number | null;
 export type LatencyP95Ms = number | null;
+export type DueAt = string;
+export type Environment8 = string | null;
+/**
+ * secret | deployment_key
+ */
+export type Kind10 = string;
+export type Name35 = string;
+/**
+ * the project's secrets and deployment keys due for rotation (SEC-7b)
+ */
+export type RotationDue = RotationDue1[];
 export type Runs3 = number;
 export type Tokens = number;
 export type CostUsd2 = number;
 export type Failed1 = number;
 export type Id43 = string;
-export type Name35 = string;
+export type Name36 = string;
 export type Runs4 = number;
 /**
  * the busiest workflows (at most 5)
@@ -1927,7 +1938,7 @@ export type Id44 = string;
 export type Meta = {
   [k: string]: unknown;
 } | null;
-export type Name36 = string;
+export type Name37 = string;
 /**
  * upload | url | text | synced
  */
@@ -1949,7 +1960,7 @@ export type Meta1 = {
 /**
  * default: '<name> (copy)'
  */
-export type Name37 = string | null;
+export type Name38 = string | null;
 /**
  * the server has a mail server (AGENTCANVAS_SMTP_HOST and _FROM)
  */
@@ -1994,7 +2005,7 @@ export type Key1 = string | null;
 /**
  * server: the server's master key wraps the organisation's data key; otherwise the kind of the organisation's own key
  */
-export type Kind10 = "server" | "aws" | "gcp" | "azure" | "vault";
+export type Kind11 = "server" | "aws" | "gcp" | "azure" | "vault";
 /**
  * the kinds of key this server lets an organisation use as its own
  */
@@ -2088,32 +2099,7 @@ export type DatasetVersion1 = number | null;
 export type Evaluators2 = string[];
 export type MaxRegression = number | null;
 export type TestCases = number;
-export type Kind11 =
-  | "exact"
-  | "regex"
-  | "json_schema"
-  | "llm_judge"
-  | "trajectory"
-  | "code"
-  | "composite"
-  | "pairwise"
-  | "retrieval"
-  | "red_team"
-  | "classifier";
-export type Name38 = string;
-/**
- * passes at score >= threshold
- */
-export type Threshold = number | null;
-export type DefaultThreshold = number;
-export type Description18 = string;
-export type ExperimentsOnly = boolean;
-export type Kind12 = string;
-export type Label12 = string;
-export type CreatedAt20 = string;
-export type EffectiveThreshold = number;
-export type Id46 = string;
-export type Kind13 =
+export type Kind12 =
   | "exact"
   | "regex"
   | "json_schema"
@@ -2129,12 +2115,37 @@ export type Name39 = string;
 /**
  * passes at score >= threshold
  */
+export type Threshold = number | null;
+export type DefaultThreshold = number;
+export type Description18 = string;
+export type ExperimentsOnly = boolean;
+export type Kind13 = string;
+export type Label12 = string;
+export type CreatedAt20 = string;
+export type EffectiveThreshold = number;
+export type Id46 = string;
+export type Kind14 =
+  | "exact"
+  | "regex"
+  | "json_schema"
+  | "llm_judge"
+  | "trajectory"
+  | "code"
+  | "composite"
+  | "pairwise"
+  | "retrieval"
+  | "red_team"
+  | "classifier";
+export type Name40 = string;
+/**
+ * passes at score >= threshold
+ */
 export type Threshold1 = number | null;
 export type WorkflowId4 = string;
 export type Config7 = {
   [k: string]: unknown;
 } | null;
-export type Name40 = string | null;
+export type Name41 = string | null;
 export type Threshold2 = number | null;
 /**
  * pairwise: 95% confidence interval of the win rate (the mean; ties count half)
@@ -2178,7 +2189,7 @@ export type Trajectory1 = (string | ToolCall2)[] | null;
 export type Args3 = {
   [k: string]: unknown;
 } | null;
-export type Name41 = string;
+export type Name42 = string;
 /**
  * @minItems 1
  */
@@ -2199,7 +2210,7 @@ export type DatasetVersion2 = number | null;
  * default: every evaluator of the workflow
  */
 export type EvaluatorIds = string[] | null;
-export type Name42 = string | null;
+export type Name43 = string | null;
 /**
  * runs per example and target: more than one reports pass@k, pass^k and flaky examples
  */
@@ -2257,7 +2268,7 @@ export type EndedAt2 = string | null;
 export type Error4 = string | null;
 export type Evaluators3 = string[];
 export type Id48 = string;
-export type Name43 = string;
+export type Name44 = string;
 /**
  * pairwise judges: each target's mean is its win rate against the first target
  */
@@ -2398,7 +2409,7 @@ export type Id51 = string;
 export type Label16 = string;
 export type Summary7 = string;
 export type Targets4 = ExportTargetOut[];
-export type Kind14 = "cel" | "template";
+export type Kind15 = "cel" | "template";
 export type Source7 = string;
 export type Error7 = string | null;
 export type Ok4 = boolean;
@@ -2492,7 +2503,7 @@ export type Reason5 = string;
 export type Ref = string;
 export type Skipped = Skipped1[];
 export type Id52 = string;
-export type Name44 = string;
+export type Name45 = string;
 export type AsNode = string | null;
 export type CheckpointId = string;
 export type Mode5 = "branch" | "copy";
@@ -2512,7 +2523,7 @@ export type File5 = boolean;
  */
 export type Label17 = string | null;
 export type Multiple1 = boolean;
-export type Name45 = string;
+export type Name46 = string;
 /**
  * add_messages: a conversation's field, sent as one message
  */
@@ -2562,7 +2573,7 @@ export type Ready = boolean;
 export type Setup = string | null;
 export type Tier = "T1" | "T2" | "T3" | "community";
 export type Version9 = string;
-export type Name46 = string;
+export type Name47 = string;
 /**
  * @minItems 1
  * @maxItems 500
@@ -2594,7 +2605,7 @@ export type DatasetId7 = string;
  * the dataset version to gate on (default: latest)
  */
 export type DatasetVersion6 = number | null;
-export type Environment8 = string;
+export type Environment9 = string;
 /**
  * the evaluators the gate measures with, as saved (null: a gate saved before they were kept)
  */
@@ -2737,14 +2748,14 @@ export type Unmatched1 = "keep" | "remove";
 /**
  * how guards and External safety check blocks name it, e.g. Presidio
  */
-export type Name47 = string;
+export type Name48 = string;
 /**
  * presidio: a Presidio analyzer; bedrock: an Amazon Bedrock guardrail; azure: an Azure AI Content Safety resource; webhook: your own checking service
  */
 export type Provider4 = "presidio" | "bedrock" | "azure" | "webhook";
 export type CreatedAt24 = string;
 export type Id56 = string;
-export type Name48 = string;
+export type Name49 = string;
 /**
  * what it still needs before it can be used, in plain words
  */
@@ -2774,7 +2785,7 @@ export type UsedBy = string[];
 export type Config10 = {
   [k: string]: unknown;
 } | null;
-export type Name49 = string | null;
+export type Name50 = string | null;
 /**
  * secrets to set; one left out stays, an empty value removes it
  */
@@ -2885,7 +2896,7 @@ export type Reasons = string[];
 export type Text6 = string;
 export type Detail5 = string;
 export type Label20 = string;
-export type Name50 = string;
+export type Name51 = string;
 export type Markdown = string;
 export type Page1 = string;
 export type Title12 = string;
@@ -2897,12 +2908,12 @@ export type Title13 = string;
  * @minItems 1
  */
 export type Hosts1 = [string, ...string[]];
-export type Name51 = string;
+export type Name52 = string;
 /**
  * path prefixes to match (empty: every path)
  */
 export type Paths = string[];
-export type Name52 = string;
+export type Name53 = string;
 export type SeenAt = string;
 export type Selected1 = string | null;
 export type Session2 = string;
@@ -2912,7 +2923,7 @@ export type Peers = Peer[];
 export type Action4 = string;
 export type At2 = string;
 export type Detail6 = string;
-export type Environment9 = string | null;
+export type Environment10 = string | null;
 export type Version12 = string | null;
 export type Who = string | null;
 export type Id58 = string | null;
@@ -2928,7 +2939,7 @@ export type Code5 = string | null;
 export type File6 = {
   [k: string]: unknown;
 } | null;
-export type Name53 = string | null;
+export type Name54 = string | null;
 /**
  * the file's text
  */
@@ -2947,7 +2958,7 @@ export type Diagnostics3 = Diagnostic[];
 export type Format2 = string;
 export type Id59 = string;
 export type IrHash2 = string;
-export type Name54 = string;
+export type Name55 = string;
 export type ProjectId4 = string;
 export type Report2 = string[];
 export type UpdatedAt10 = string;
@@ -2986,7 +2997,7 @@ export type CreatedAt26 = string;
 export type CreatedBy3 = string | null;
 export type DeploymentId7 = string | null;
 export type Description23 = string;
-export type Environment10 = string | null;
+export type Environment11 = string | null;
 export type Id61 = string;
 export type OccurredAt2 = string;
 /**
@@ -3037,7 +3048,7 @@ export type Decision1 = {
   [k: string]: unknown;
 } | null;
 export type Id62 = string;
-export type Kind15 = string;
+export type Kind16 = string;
 /**
  * whether you may decide it (who it names, approving your own runs)
  */
@@ -3133,7 +3144,7 @@ export type Id66 = string;
  * the last call made with it, to the minute
  */
 export type LastUsedAt1 = string | null;
-export type Name55 = string;
+export type Name56 = string;
 /**
  * the key's first characters, to tell it from the others
  */
@@ -3143,7 +3154,7 @@ export type RevokedAt1 = string | null;
  * null: never expires
  */
 export type ExpiresInDays = number | null;
-export type Name56 = string;
+export type Name57 = string;
 /**
  * the new key: shown this once
  */
@@ -3152,7 +3163,7 @@ export type Description25 = string;
 /**
  * lower-case letters, digits, '-', '_'
  */
-export type Name57 = string;
+export type Name58 = string;
 /**
  * load a sample knowledge base instead
  */
@@ -3162,7 +3173,7 @@ export type CreatedAt32 = string;
 export type Description26 = string;
 export type Documents = number;
 export type Id67 = string;
-export type Name58 = string;
+export type Name59 = string;
 export type ProjectId6 = string;
 export type EveryHours = number | null;
 export type Added3 = number;
@@ -3187,7 +3198,7 @@ export type ApiKey7 = {
  * http: cohere (also Jina, Voyage, Mixedbread) or tei (Text Embeddings Inference)
  */
 export type Format3 = "cohere" | "tei";
-export type Kind16 = "model" | "http";
+export type Kind17 = "model" | "http";
 /**
  * model: '<provider>:<model>'; http: the service's model name, if any
  */
@@ -3203,7 +3214,7 @@ export type Stale = boolean;
 export type UpdatedAt12 = string;
 export type Version14 = number;
 export type Description27 = string | null;
-export type Name59 = string | null;
+export type Name60 = string | null;
 export type EndedAt3 = string | null;
 /**
  * why it failed, cut to a few hundred characters
@@ -3239,7 +3250,7 @@ export type Deciders2 = string;
 export type ExpiresAt6 = string;
 export type InboxPath = string;
 export type InterruptId2 = string;
-export type Kind17 = string;
+export type Kind18 = string;
 export type ProjectName2 = string;
 /**
  * the e-mail address the link was sent to; null: a channel
@@ -3274,7 +3285,7 @@ export type CreatedAt33 = string;
  * the draft differs from the published version
  */
 export type DraftChanged = boolean;
-export type Environment11 = string;
+export type Environment12 = string;
 export type Id68 = string;
 /**
  * the deployment as an MCP server (Streamable HTTP)
@@ -3302,7 +3313,7 @@ export type DeploymentId8 = string | null;
 export type Enabled7 = boolean;
 export type Failures2 = number;
 export type Id69 = string;
-export type Kind18 = "webhook" | "cron";
+export type Kind19 = "webhook" | "cron";
 /**
  * cron: why its last run could not start
  */
@@ -3363,11 +3374,11 @@ export type Diff = ManifestDiffOut[];
 /**
  * variable, secret, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
  */
-export type Kind19 = string;
+export type Kind20 = string;
 /**
  * its name: a workflow's folder, then the item's own (support-bot/exact-answer)
  */
-export type Name60 = string;
+export type Name61 = string;
 /**
  * what to know about it, e.g. 'needs secret'
  */
@@ -3395,9 +3406,9 @@ export type Files8 = {
 /**
  * default: the manifest's project name
  */
-export type Name61 = string | null;
+export type Name62 = string | null;
 export type Applied1 = ManifestItemOut[];
-export type Name62 = string;
+export type Name63 = string;
 export type PlanHash2 = string;
 export type ProjectId7 = string;
 /**
@@ -3431,7 +3442,7 @@ export type Description28 = string;
 export type Docs2 = string;
 export type Id70 = string;
 export type Local1 = boolean;
-export type Name63 = string;
+export type Name64 = string;
 export type Publisher = "official" | "vendor" | "community";
 export type Sandboxable = boolean;
 export type Secrets = ConnectorSecret[];
@@ -3441,7 +3452,7 @@ export type Verified = string;
 /**
  * Resource name (lets dev/test hosts substitute an in-process server)
  */
-export type Name64 = string;
+export type Name65 = string;
 /**
  * stopped after this long without a tool call
  */
@@ -3460,7 +3471,7 @@ export type Destructive = boolean;
  * SHA-256 of the tool's description, input schema and annotations: publishing pins it
  */
 export type Hash = string | null;
-export type Name65 = string;
+export type Name66 = string;
 export type ReadOnly = boolean;
 /**
  * a custom or ready-made role on top of `role` (SEC-4)
@@ -3656,7 +3667,7 @@ export type Role8 = "model" | "backup" | "cheapest of" | "project default";
 export type UsedBy1 = string[];
 export type Namespace1 = string;
 export type Parts = string[];
-export type Name66 = string;
+export type Name67 = string;
 /**
  * create it in this workflow's own folder
  */
@@ -3675,13 +3686,13 @@ export type Icon6 = string;
 export type Impl = string | null;
 export type Description31 = string | null;
 export type Multi = boolean;
-export type Name67 = string;
+export type Name68 = string;
 export type Ordered = boolean;
 export type Required2 = boolean;
 export type Type15 = string;
 export type Inputs = PortSpec[];
 export type Interrupts1 = boolean;
-export type Kind20 = "runtime" | "resource" | "middleware" | "trigger";
+export type Kind21 = "runtime" | "resource" | "middleware" | "trigger";
 export type Label23 = string;
 export type ListReadFields = string[];
 export type ListWriteFields = string[];
@@ -4700,7 +4711,7 @@ export type SupportUntil1 = string | null;
 export type UserId6 = string;
 export type CreatedAt36 = string;
 export type Id77 = string;
-export type Name68 = string;
+export type Name69 = string;
 /**
  * the most actions (e-mails sent, web requests) one run may make
  */
@@ -4772,7 +4783,7 @@ export type DeleteAfter1 = string | null;
 export type Id78 = string;
 export type Members = number;
 export type MembersList = OperatorMember[];
-export type Name69 = string;
+export type Name70 = string;
 export type OldestQueuedSeconds = number | null;
 export type Projects = number;
 export type ProjectsList = OperatorProject[];
@@ -4966,7 +4977,7 @@ export type FailOpen = boolean;
 /**
  * shown when it blocks something, e.g. No customer data in answers
  */
-export type Name70 = string;
+export type Name71 = string;
 /**
  * the projects it applies to; []: all
  *
@@ -5139,7 +5150,7 @@ export type Id79 = string;
 /**
  * shown when it blocks something, e.g. No customer data in answers
  */
-export type Name71 = string;
+export type Name72 = string;
 /**
  * the projects it applies to; []: all
  *
@@ -5160,7 +5171,7 @@ export type UpdatedAt16 = string;
  * invited as its first admin: they join at their first verified sign-in
  */
 export type AdminEmail = string | null;
-export type Name72 = string;
+export type Name73 = string;
 /**
  * the e-mail domains a Send email step may send to (with their subdomains)
  */
@@ -5229,6 +5240,10 @@ export type RateLimitPerShareClient1 = number | null;
  * calls a minute per webhook
  */
 export type RateLimitPerWebhook1 = number | null;
+/**
+ * remind to rotate secrets, API tokens and deployment keys this many days after they were set (0: no reminders)
+ */
+export type RotationReminderDays = number | null;
 /**
  * a web sign-in nobody used for this many minutes ends (cookie sessions)
  */
@@ -5534,7 +5549,7 @@ export type Environments3 =
 /**
  * the organisation's name
  */
-export type Name73 = string | null;
+export type Name74 = string | null;
 /**
  * days a conversation is kept after its last activity; null = the server default, 0 = forever
  */
@@ -5555,7 +5570,7 @@ export type Environments4 = string[] | null;
  * the server's: memories not updated for this long go (0 = kept)
  */
 export type MemoryRetentionDays1 = number;
-export type Name74 = string;
+export type Name75 = string;
 /**
  * false in Matura mode, where organisations are named in Matura
  */
@@ -5572,7 +5587,7 @@ export type SsoGroupsEditable = boolean;
 export type CreatedAt39 = string;
 export type Id81 = string;
 export type Members1 = number;
-export type Name75 = string;
+export type Name76 = string;
 export type Projects3 = number;
 /**
  * suspended: by an operator; deleting: its admin asked for its deletion (grace period)
@@ -5593,7 +5608,7 @@ export type Level = "admin" | "builder" | "reviewer" | "viewer" | "user";
  * the hash recorded when its tools were browsed; none: by name only
  */
 export type Fingerprint = string | null;
-export type Name76 = string;
+export type Name77 = string;
 /**
  * shown with every violation
  */
@@ -5607,7 +5622,7 @@ export type Environments5 = string[];
  * CEL: which elements the policy is about
  */
 export type Match = string;
-export type Name77 = string;
+export type Name78 = string;
 /**
  * CEL: what must hold for each of them
  */
@@ -5622,7 +5637,7 @@ export type Runtime = "off" | "warn" | "block";
 export type Scope1 = "node" | "resource" | "workflow";
 export type Severity6 = "error" | "warning";
 export type Description36 = string;
-export type Name78 = string;
+export type Name79 = string;
 export type Severity7 = string;
 export type CreatedAt40 = string;
 /**
@@ -5639,7 +5654,7 @@ export type Id82 = string;
  * CEL: which elements the policy is about
  */
 export type Match1 = string;
-export type Name79 = string;
+export type Name80 = string;
 /**
  * CEL: what must hold for each of them
  */
@@ -5709,7 +5724,7 @@ export type MaxCostUsdDay2 = number | null;
  * USD a calendar month (UTC) for the project
  */
 export type MaxCostUsdMonth2 = number | null;
-export type Name80 = string;
+export type Name81 = string;
 export type WorkspaceId = string | null;
 export type Email6 = string | null;
 /**
@@ -5733,7 +5748,7 @@ export type Email7 = string | null;
 export type Group1 = string | null;
 export type GroupId = string | null;
 export type Id84 = string;
-export type Kind21 = "user" | "group";
+export type Kind22 = "user" | "group";
 /**
  * the built-in role (a custom role's base)
  */
@@ -5741,13 +5756,13 @@ export type Role11 = "admin" | "builder" | "reviewer" | "viewer" | "user";
 export type UserId7 = string | null;
 export type CreatedAt42 = string;
 export type Id85 = string;
-export type Name81 = string;
+export type Name82 = string;
 /**
  * your role in this project
  */
 export type Role12 = ("admin" | "builder" | "reviewer" | "viewer" | "user") | null;
 export type WorkspaceId1 = string | null;
-export type Name82 = string;
+export type Name83 = string;
 export type WorkspaceId2 = string | null;
 /**
  * promote what this environment serves now
@@ -5795,7 +5810,7 @@ export type Module = string;
 export type Notes7 = string;
 export type OptionalKeyEnv = string | null;
 export type Package = string;
-export type Environment12 = string;
+export type Environment13 = string;
 export type Message17 = string;
 /**
  * admins: publish although the release gate fails (audited)
@@ -5833,7 +5848,7 @@ export type PrCreated = boolean;
 export type PrNumber2 = number | null;
 export type PrUrl2 = string | null;
 export type Instructions = string;
-export type Name83 = string;
+export type Name84 = string;
 export type ReviewersPerItem = number;
 /**
  * @minItems 1
@@ -6036,7 +6051,7 @@ export type ThumbsDown = boolean;
 export type CreatedAt43 = string;
 export type Id87 = string;
 export type Instructions1 = string;
-export type Name84 = string;
+export type Name85 = string;
 export type ReviewersPerItem1 = number;
 /**
  * @minItems 1
@@ -6230,7 +6245,7 @@ export type Rubric1 =
     ];
 export type WorkflowId12 = string;
 export type Instructions2 = string | null;
-export type Name85 = string | null;
+export type Name86 = string | null;
 export type ReviewersPerItem2 = number | null;
 export type Content8 = string;
 export type Encryptedvalue3 = string | null;
@@ -6377,7 +6392,7 @@ export type InputField = string | null;
  * provider:model that decides what the run alone cannot; empty: rules decide
  */
 export type JudgeModel = string | null;
-export type Name86 = string | null;
+export type Name87 = string | null;
 /**
  * attacks per category
  */
@@ -6443,7 +6458,7 @@ export type Commands3 = {
   [k: string]: unknown;
 }[];
 export type Description38 = string;
-export type Name87 = string;
+export type Name88 = string;
 export type Required3 = boolean;
 /**
  * its value is a credential: store it as a project secret
@@ -6480,7 +6495,7 @@ export type Host6 = string;
 /**
  * the registry name, e.g. com.example/crm (its namespace is the publisher)
  */
-export type Name88 = string;
+export type Name89 = string;
 /**
  * the address is on the publisher's own domain (com.example -> *.example.com), not elsewhere
  */
@@ -6547,7 +6562,7 @@ export type Configured = boolean;
  * false: the draft is never published here, only promoted
  */
 export type DirectPublish = boolean;
-export type Environment13 = string;
+export type Environment14 = string;
 /**
  * versions come only by promotion from this environment; publishing the draft is refused
  */
@@ -6590,7 +6605,7 @@ export type Description40 = string | null;
  * @maxItems 25
  */
 export type Grants = string[];
-export type Name89 = string | null;
+export type Name90 = string | null;
 export type Base1 = "admin" | "builder" | "reviewer" | "viewer" | "user";
 /**
  * @maxItems 25
@@ -6605,7 +6620,7 @@ export type Grants1 = string[];
  * lowercase letters, digits, - and _; members and bindings name the role by it
  */
 export type Key4 = string;
-export type Name90 = string;
+export type Name91 = string;
 /**
  * the built-in role it builds on: its rank wherever roles are compared
  */
@@ -6623,12 +6638,12 @@ export type Grants2 = string[];
  * what a member's or project binding's role names
  */
 export type Key5 = string;
-export type Kind22 = "builtin" | "ready_made" | "custom";
+export type Kind23 = "builtin" | "ready_made" | "custom";
 /**
  * members of the organisation who have it
  */
 export type Members2 = number;
-export type Name91 = string;
+export type Name92 = string;
 /**
  * everything it may do
  */
@@ -6642,8 +6657,39 @@ export type Version20 = string | null;
  * how long the old keys keep working, so callers can move over (0: they stop now)
  */
 export type OverlapHours = number;
-export type CreatedAt44 = string;
+export type DeploymentId12 = string | null;
+export type DueAt1 = string;
+/**
+ * whose token it is
+ */
+export type Email8 = string | null;
+/**
+ * a secret's environment (null: every one), a key's deployment's
+ */
+export type Environment15 = string | null;
 export type Id89 = string;
+export type Kind24 = "secret" | "token" | "deployment_key";
+export type Name93 = string;
+/**
+ * a token's first characters
+ */
+export type Prefix2 = string | null;
+export type ProjectId8 = string | null;
+export type ProjectName3 = string | null;
+export type ServiceAccountId1 = string | null;
+/**
+ * when it was set (a secret) or made (a token, a key)
+ */
+export type Since1 = string;
+export type UserId8 = string | null;
+export type WorkflowName5 = string | null;
+/**
+ * the organisation's rotation_reminder_days (0: no reminders but secrets' own)
+ */
+export type Days1 = number;
+export type Items4 = RotationItem[];
+export type CreatedAt44 = string;
+export type Id90 = string;
 /**
  * the run that added it
  */
@@ -6674,32 +6720,32 @@ export type RequiredApprovals2 = number;
 export type Context5 = Context1[] | null;
 export type Content9 = string;
 export type Encryptedvalue4 = string | null;
-export type Id90 = string;
+export type Id91 = string;
 export type Metadata15 = {
   [k: string]: unknown;
 } | null;
-export type Name92 = string | null;
+export type Name94 = string | null;
 export type Role14 = "system";
 export type Subagentrunid4 = string | null;
 export type Content10 = string | (TextPart | ImagePart | AudioPart | VideoPart | DocumentPart)[];
-export type Id91 = string | null;
+export type Id92 = string | null;
 export type Text8 = string;
 export type Type17 = "text";
-export type Id92 = string | null;
+export type Id93 = string | null;
 export type Source17 = DataSource | UrlSource | FileSource;
 export type Type18 = "video";
 export type Encryptedvalue5 = string | null;
-export type Id93 = string;
+export type Id94 = string;
 export type Metadata18 = {
   [k: string]: unknown;
 } | null;
-export type Name93 = string | null;
+export type Name95 = string | null;
 export type Role15 = "user";
 export type Subagentrunid5 = string | null;
 export type Content11 = string | (TextPart | ImagePart | AudioPart | VideoPart | DocumentPart)[];
 export type Encryptedvalue6 = string | null;
 export type Error16 = string | null;
-export type Id94 = string;
+export type Id95 = string;
 export type Metadata19 = {
   [k: string]: unknown;
 } | null;
@@ -6719,7 +6765,7 @@ export type Description43 = string;
 export type Metadata20 = {
   [k: string]: unknown;
 } | null;
-export type Name94 = string;
+export type Name96 = string;
 /**
  * e.g. "failed runs about refunds last week"
  */
@@ -6783,11 +6829,11 @@ export type Snippet1 = string;
 export type StartedAt3 = string | null;
 export type ThreadId13 = string;
 export type WorkflowId14 = string;
-export type WorkflowName5 = string | null;
+export type WorkflowName6 = string | null;
 /**
  * hold only this deployment's runs
  */
-export type DeploymentId12 = string | null;
+export type DeploymentId13 = string | null;
 /**
  * why, for the audit log and for whoever's run is refused
  */
@@ -6802,7 +6848,7 @@ export type Until = string | null;
 export type WorkflowId15 = string | null;
 export type CreatedAt46 = string;
 export type CreatedBy6 = string | null;
-export type Id95 = string;
+export type Id96 = string;
 export type Reason12 = string;
 export type ReleasedAt = string | null;
 export type ReleasedBy1 = string | null;
@@ -6818,7 +6864,7 @@ export type Until1 = string | null;
 export type CostUsd7 = number;
 export type EndedAt4 = string | null;
 export type Error18 = string | null;
-export type Id96 = string;
+export type Id97 = string;
 export type IrHash3 = string;
 export type Mode10 = string;
 /**
@@ -6869,7 +6915,7 @@ export type Durability = ("exit" | "async" | "sync") | null;
 /**
  * run the draft with this environment's secrets, variables and connections (people who may publish, in an environment that takes the draft without approval); left out: every environment's values
  */
-export type Environment14 = string | null;
+export type Environment16 = string | null;
 export type Mocks3 = {
   [k: string]: unknown[];
 } | null;
@@ -6975,7 +7021,7 @@ export type Categories5 =
 /**
  * the deployment whose live version is attacked
  */
-export type DeploymentId13 = string;
+export type DeploymentId14 = string;
 export type Enabled17 = boolean;
 /**
  * the input channel the attacks are sent in
@@ -7006,9 +7052,9 @@ export type Schedule1 = string;
  */
 export type Timezone1 = string;
 export type CreatedAt47 = string;
-export type DeploymentId14 = string;
+export type DeploymentId15 = string;
 export type Enabled18 = boolean;
-export type Id97 = string;
+export type Id98 = string;
 /**
  * the last run: {at, experiment_id, held (share), ok, error, skipped (categories left out)}
  */
@@ -7040,7 +7086,7 @@ export type Enabled20 = boolean;
 /**
  * the token's first characters, to tell it from another
  */
-export type Prefix2 = string | null;
+export type Prefix3 = string | null;
 /**
  * the SCIM bearer token: shown this once, give it to the identity provider
  */
@@ -7058,12 +7104,12 @@ export type Enabled21 = boolean;
 /**
  * the token's first characters, to tell it from another
  */
-export type Prefix3 = string | null;
+export type Prefix4 = string | null;
 /**
  * the project's id; null: the organisation
  */
-export type Id98 = string | null;
-export type Name95 = string;
+export type Id99 = string | null;
+export type Name97 = string;
 export type RunId16 = string;
 export type Scores4 = ScoreOut[];
 export type StartedAt5 = string;
@@ -7101,15 +7147,47 @@ export type Text10 = string;
 export type Title19 = string | null;
 export type Results1 = SearchResult[];
 /**
+ * read the value from a secret manager instead: vault://<mount>/<path>#<field>, azurekv://<vault>/<name>, awssm://<region>/<name>[#<key>] or gcpsm://<project>/<secret>[#<key>], as far as the server allows (AGENTCANVAS_SECRET_REFS); it is read once when saved
+ */
+export type Reference5 = string | null;
+/**
+ * remind to rotate it this many days after it is set; null: the organisation's
+ */
+export type RotateAfterDays = number | null;
+/**
  * at most 64 KB (a key, a token, a certificate or a JSON key file)
  */
-export type Value11 = string;
+export type Value11 = string | null;
 export type CreatedAt50 = string;
 /**
  * null: every environment's value; else that environment's own
  */
-export type Environment15 = string | null;
-export type Name96 = string;
+export type Environment17 = string | null;
+/**
+ * when the value (or reference) was last set
+ */
+export type LastRotatedAt = string | null;
+export type Name98 = string;
+/**
+ * where the value is read from (vault://, azurekv://, awssm://, gcpsm://); null: stored here
+ */
+export type Reference6 = string | null;
+/**
+ * why this server could not read the reference last time
+ */
+export type ReferenceError = string | null;
+/**
+ * its own rotation reminder; null: the organisation's
+ */
+export type RotateAfterDays1 = number | null;
+/**
+ * it is due for rotation now
+ */
+export type RotationDue2 = boolean;
+/**
+ * when it is due for rotation; null: no reminder (a reference is rotated at its provider)
+ */
+export type RotationDueAt = string | null;
 /**
  * used for this request only; omit to use the saved key
  */
@@ -7178,7 +7256,7 @@ export type Federations =
       FederationRule
     ]
   | null;
-export type Name97 = string | null;
+export type Name99 = string | null;
 export type ProjectIds1 = string[] | null;
 export type Role18 = ("admin" | "builder" | "reviewer" | "viewer" | "user") | null;
 export type Scopes5 = string[] | null;
@@ -7232,7 +7310,7 @@ export type Federations1 =
       FederationRule,
       FederationRule
     ];
-export type Name98 = string;
+export type Name100 = string;
 /**
  * projects it sees; null: all
  */
@@ -7249,8 +7327,8 @@ export type Description46 = string;
 export type DisabledAt = string | null;
 export type Environments9 = string[] | null;
 export type Federations2 = FederationRule[];
-export type Id99 = string;
-export type Name99 = string;
+export type Id100 = string;
+export type Name101 = string;
 export type ProjectIds3 = string[] | null;
 export type Role20 = "admin" | "builder" | "reviewer" | "viewer" | "user";
 export type Scopes7 = string[] | null;
@@ -7261,10 +7339,10 @@ export type Environments10 = string[] | null;
  */
 export type Exchanged = boolean;
 export type ExpiresAt7 = string | null;
-export type Id100 = string;
+export type Id101 = string;
 export type LastUsedAt2 = string | null;
-export type Name100 = string;
-export type Prefix4 = string;
+export type Name102 = string;
+export type Prefix5 = string;
 export type ProjectIds4 = string[] | null;
 export type RevokedAt2 = string | null;
 export type Role21 = "admin" | "builder" | "reviewer" | "viewer" | "user";
@@ -7281,7 +7359,7 @@ export type Environments11 = string[] | null;
  * null: never expires
  */
 export type ExpiresInDays1 = number | null;
-export type Name101 = string;
+export type Name103 = string;
 /**
  * projects it sees; null: all
  */
@@ -7301,10 +7379,10 @@ export type Environments12 = string[] | null;
  */
 export type Exchanged1 = boolean;
 export type ExpiresAt8 = string | null;
-export type Id101 = string;
+export type Id102 = string;
 export type LastUsedAt3 = string | null;
-export type Name102 = string;
-export type Prefix5 = string;
+export type Name104 = string;
+export type Prefix6 = string;
 export type ProjectIds6 = string[] | null;
 export type RevokedAt3 = string | null;
 export type Role23 = "admin" | "builder" | "reviewer" | "viewer" | "user";
@@ -7315,7 +7393,7 @@ export type CreatedAt54 = string;
  */
 export type Current2 = boolean;
 export type ExpiresAt9 = string | null;
-export type Id102 = string;
+export type Id103 = string;
 export type Ip1 = string | null;
 export type LastSeenAt = string;
 /**
@@ -7413,7 +7491,7 @@ export type Voice = boolean;
  * what the chat page says to tell visitors they are chatting with an AI
  */
 export type AiNotice3 = string;
-export type DeploymentId15 = string;
+export type DeploymentId16 = string;
 export type Enabled23 = boolean;
 /**
  * sites allowed to show the chat page in a frame; empty: any site
@@ -7549,13 +7627,13 @@ export type BotUserId = string | null;
  * a Slack app is set up for this deployment (false: nothing saved yet)
  */
 export type Connected = boolean;
-export type DeploymentId16 = string;
+export type DeploymentId17 = string;
 export type Enabled26 = boolean;
 /**
  * Event Subscriptions > Request URL
  */
 export type EventsUrl = string | null;
-export type Id103 = string | null;
+export type Id104 = string | null;
 /**
  * Interactivity & Shortcuts > Request URL
  */
@@ -7590,12 +7668,12 @@ export type EveryHours2 = number | null;
 /**
  * what the source is called here (the folder's name)
  */
-export type Name103 = string;
+export type Name105 = string;
 export type Connector1 = string;
 export type CreatedAt55 = string;
 export type Documents1 = number;
 export type EveryHours3 = number | null;
-export type Id104 = string;
+export type Id105 = string;
 export type KbId = string;
 export type Added4 = number;
 export type At6 = string;
@@ -7620,7 +7698,7 @@ export type Removed4 = number;
 export type Skipped5 = number;
 export type Unchanged1 = number;
 export type Updated1 = number;
-export type Name104 = string;
+export type Name106 = string;
 /**
  * a sync started and has not ended
  */
@@ -7636,7 +7714,7 @@ export type Config15 = {
  * null: by hand only
  */
 export type EveryHours4 = number | null;
-export type Name105 = string | null;
+export type Name107 = string | null;
 export type CreatedAt56 = string;
 export type LimitUsd2 = number;
 export type Message20 = string;
@@ -7645,7 +7723,7 @@ export type PeriodStart2 = string;
 /**
  * null: the organisation's cap
  */
-export type ProjectId8 = string | null;
+export type ProjectId9 = string | null;
 /**
  * of the cap; 1: the cap was reached
  */
@@ -7663,8 +7741,8 @@ export type Fallbacks = number;
 /**
  * null: runs of no person
  */
-export type Id105 = string | null;
-export type Name106 = string;
+export type Id106 = string | null;
+export type Name108 = string;
 export type Runs8 = number;
 export type TokensIn2 = number;
 export type TokensOut2 = number;
@@ -7686,7 +7764,7 @@ export type CostUsd9 = number;
 /**
  * the Copilot's answers, or AI judges scoring runs
  */
-export type Kind23 = "copilot" | "judge";
+export type Kind25 = "copilot" | "judge";
 export type TokensIn3 = number;
 export type TokensOut3 = number;
 /**
@@ -7694,7 +7772,7 @@ export type TokensOut3 = number;
  */
 export type CacheHits2 = number;
 export type CostUsd10 = number;
-export type Email8 = string | null;
+export type Email9 = string | null;
 /**
  * model calls a backup model answered
  */
@@ -7702,8 +7780,8 @@ export type Fallbacks2 = number;
 /**
  * null: runs of no person
  */
-export type Id106 = string | null;
-export type Name107 = string;
+export type Id107 = string | null;
+export type Name109 = string;
 export type Runs10 = number;
 export type TokensIn4 = number;
 export type TokensOut4 = number;
@@ -7719,8 +7797,8 @@ export type Fallbacks3 = number;
 /**
  * null: runs of no person
  */
-export type Id107 = string | null;
-export type Name108 = string;
+export type Id108 = string | null;
+export type Name110 = string;
 export type Runs11 = number;
 export type TokensIn5 = number;
 export type TokensOut5 = number;
@@ -7748,9 +7826,9 @@ export type Fallbacks5 = number;
 /**
  * null: runs of no person
  */
-export type Id108 = string | null;
-export type Name109 = string;
-export type ProjectId9 = string;
+export type Id109 = string | null;
+export type Name111 = string;
+export type ProjectId10 = string;
 export type Runs13 = number;
 export type TokensIn7 = number;
 export type TokensOut7 = number;
@@ -7771,7 +7849,7 @@ export type ByWorkflow = SpendWorkflow[];
  * model calls outside runs (the Copilot, AI judges), which the spending caps count too
  */
 export type OutsideRuns = SpendOutsideRuns[];
-export type Since1 = string;
+export type Since2 = string;
 export type Until2 = string;
 export type AsNode1 = string | null;
 export type CheckpointId1 = string | null;
@@ -7787,7 +7865,7 @@ export type Stopped = boolean;
 /**
  * only the runs of this deployment
  */
-export type DeploymentId17 = string | null;
+export type DeploymentId18 = string | null;
 /**
  * also hold new runs of the same scope until an admin releases them (or `hold_until`)
  */
@@ -7812,7 +7890,7 @@ export type Cancelled1 = string[];
  * runs in flight: each stops within one heartbeat (10 s) on its server
  */
 export type Stopping = string[];
-export type Name110 = string | null;
+export type Name112 = string | null;
 /**
  * @minItems 1
  */
@@ -7839,9 +7917,9 @@ export type Status36 = "suspended";
 export type StoppedRuns = number;
 export type Active4 = boolean;
 export type Approvals3 = Approval[];
-export type DeploymentId18 = string;
+export type DeploymentId19 = string;
 export type Description47 = string;
-export type Environment16 = string;
+export type Environment18 = string;
 export type GeneratedAt = string;
 export type Guardrails = Guardrail[];
 export type History = HistoryEntry[];
@@ -7867,7 +7945,7 @@ export type Drift = {
   [k: string]: unknown;
 } | null;
 export type Label33 = string;
-export type Name111 = string;
+export type Name113 = string;
 /**
  * app connectors: drop a changed tool, or fail the run
  */
@@ -7888,7 +7966,7 @@ export type CreatedAt57 = string;
  * the email of who made the version, or their id
  */
 export type CreatedBy8 = string | null;
-export type Id109 = string;
+export type Id110 = string;
 export type Message21 = string;
 export type Semver5 = string;
 export type WorkspaceCommit = string | null;
@@ -7903,11 +7981,11 @@ export type Columns1 = string[];
 /**
  * e.g. Leads; letters, digits, spaces, _ . -
  */
-export type Name112 = string;
+export type Name114 = string;
 export type Columns2 = string[];
 export type CreatedAt58 = string;
-export type Id110 = string;
-export type Name113 = string;
+export type Id111 = string;
+export type Name115 = string;
 /**
  * how many rows it has
  */
@@ -7917,7 +7995,7 @@ export type UpdatedAt22 = string;
  * the columns shown, in order (a row keeps a value of a column left out)
  */
 export type Columns3 = string[] | null;
-export type Name114 = string | null;
+export type Name116 = string | null;
 /**
  * the Azure Bot's Microsoft App ID (Configuration), a GUID
  */
@@ -7944,9 +8022,9 @@ export type Approvals5 = boolean;
  * a Teams bot is set up for this deployment (false: nothing saved yet)
  */
 export type Connected1 = boolean;
-export type DeploymentId19 = string;
+export type DeploymentId20 = string;
 export type Enabled28 = boolean;
-export type Id111 = string | null;
+export type Id112 = string | null;
 export type LastError4 = string | null;
 /**
  * the Azure Bot's Configuration > Messaging endpoint
@@ -7963,12 +8041,12 @@ export type BlockCount = number;
 export type Category8 = string | null;
 export type Description48 = string;
 export type Difficulty = ("beginner" | "intermediate" | "advanced") | null;
-export type Id112 = string;
+export type Id113 = string;
 /**
  * what it adds beside the workflow, e.g. '2 workspace files', 'a dataset'
  */
 export type Kit = string[];
-export type Name115 = string;
+export type Name117 = string;
 /**
  * what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them
  */
@@ -8017,7 +8095,7 @@ export type SampleInput = {
  * what kind of block it is, e.g. 'Ask AI'
  */
 export type Block1 = string;
-export type Name116 = string;
+export type Name118 = string;
 /**
  * it pauses for a person: an approval, a question, a tool
  */
@@ -8030,13 +8108,13 @@ export type Tags = string[];
 export type Context7 = {
   [k: string]: unknown;
 } | null;
-export type Name117 = string;
+export type Name119 = string;
 export type Context8 = {
   [k: string]: unknown;
 } | null;
 export type CreatedAt59 = string;
-export type Id113 = string;
-export type Name118 = string;
+export type Id114 = string;
+export type Name120 = string;
 export type Channel3 = string;
 export type Error23 = string | null;
 export type Ok9 = boolean;
@@ -8058,8 +8136,8 @@ export type CreatedAt60 = string;
 /**
  * set when the conversation came through a deployment's API
  */
-export type DeploymentId20 = string | null;
-export type Id114 = string;
+export type DeploymentId21 = string | null;
+export type Id115 = string;
 export type LastEndedAt = string | null;
 export type LastError5 = string | null;
 export type LastRunId1 = string | null;
@@ -8074,8 +8152,8 @@ export type Title24 = string | null;
 export type Tokens5 = number;
 export type UpdatedAt24 = string;
 export type WorkflowId20 = string;
-export type WorkflowName6 = string | null;
-export type Items4 = ThreadOut[];
+export type WorkflowName7 = string | null;
+export type Items5 = ThreadOut[];
 export type NextCursor2 = string | null;
 export type CanvasNodeId1 = string | null;
 export type Children = TrajectoryNode[];
@@ -8086,8 +8164,8 @@ export type Detail8 = {
   [k: string]: unknown;
 } | null;
 export type DurationMs2 = number | null;
-export type Id115 = string;
-export type Kind24 =
+export type Id116 = string;
+export type Kind26 =
   "run" | "group" | "step" | "agent" | "model" | "tool" | "message" | "part" | "interrupt" | "error" | "note";
 export type Label34 = string;
 /**
@@ -8110,16 +8188,16 @@ export type Runs15 = TrajectoryNode[];
 export type ThreadId19 = string;
 export type WorkflowId21 = string;
 export type CreatedAt61 = string;
-export type Email9 = string;
+export type Email10 = string;
 export type Environments13 = string[] | null;
 export type ExpiresAt10 = string | null;
-export type Id116 = string;
+export type Id117 = string;
 export type LastUsedAt4 = string | null;
-export type Name119 = string;
+export type Name121 = string;
 /**
  * the token's first characters, to tell tokens apart
  */
-export type Prefix6 = string;
+export type Prefix7 = string;
 export type ProjectIds7 = string[] | null;
 export type RevokedAt5 = string | null;
 export type Role25 = "admin" | "builder" | "reviewer" | "viewer" | "user";
@@ -8128,14 +8206,14 @@ export type Scopes11 = string[] | null;
  * the token itself: shown this once, store it now
  */
 export type Token5 = string;
-export type UserId8 = string;
+export type UserId9 = string;
 export type Environments14 = string[] | null;
 export type ProjectIds8 = string[] | null;
 /**
  * narrower than the account's, if wanted
  */
 export type Scopes12 = string[] | null;
-export type ServiceAccountId1 = string;
+export type ServiceAccountId2 = string;
 /**
  * the workload's own identity token (a JWT), e.g. GitHub Actions' or a Kubernetes service account's
  */
@@ -8163,7 +8241,7 @@ export type ExpiresInDays2 = number | null;
 /**
  * what the token is for, e.g. 'CI pipeline'
  */
-export type Name120 = string;
+export type Name122 = string;
 /**
  * the projects it sees (of yours); null: all you see
  */
@@ -8177,21 +8255,21 @@ export type Role26 = ("admin" | "builder" | "reviewer" | "viewer" | "user") | nu
  */
 export type Scopes13 = string[] | null;
 export type CreatedAt62 = string;
-export type Email10 = string;
+export type Email11 = string;
 export type Environments16 = string[] | null;
 export type ExpiresAt12 = string | null;
-export type Id117 = string;
+export type Id118 = string;
 export type LastUsedAt5 = string | null;
-export type Name121 = string;
+export type Name123 = string;
 /**
  * the token's first characters, to tell tokens apart
  */
-export type Prefix7 = string;
+export type Prefix8 = string;
 export type ProjectIds10 = string[] | null;
 export type RevokedAt6 = string | null;
 export type Role27 = "admin" | "builder" | "reviewer" | "viewer" | "user";
 export type Scopes14 = string[] | null;
-export type UserId9 = string;
+export type UserId10 = string;
 /**
  * Phoenix API key, as a secret (optional)
  */
@@ -8207,7 +8285,7 @@ export type Endpoint2 = string;
  * send inputs, outputs and model replies (masked)
  */
 export type IncludeContent = boolean;
-export type Kind25 = "langfuse" | "phoenix" | "datadog" | "otlp";
+export type Kind27 = "langfuse" | "phoenix" | "datadog" | "otlp";
 /**
  * Langfuse public key, as a secret
  */
@@ -8226,7 +8304,7 @@ export type MissingSecrets = string[];
  */
 export type Address2 = string | null;
 export type CreatedAt63 = string;
-export type DeploymentId21 = string | null;
+export type DeploymentId22 = string | null;
 export type Enabled30 = boolean;
 /**
  * cron: runs that could not start in a row
@@ -8236,8 +8314,8 @@ export type Failures3 = number;
  * forms: the page's path (`/f/<token>`), for builders only: the link is the key
  */
 export type FormUrl = string | null;
-export type Id118 = string;
-export type Kind26 = string;
+export type Id119 = string;
+export type Kind28 = string;
 /**
  * cron: why its last run could not start, if it failed
  */
@@ -8283,8 +8361,8 @@ export type Url10 = string | null;
  * what would stop this trigger's runs from working
  */
 export type Warnings1 = string[];
-export type DeploymentId22 = string | null;
-export type Kind27 = "webhook" | "cron" | "email" | "form";
+export type DeploymentId23 = string | null;
+export type Kind29 = "webhook" | "cron" | "email" | "form";
 /**
  * webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's public key); never shown again
  */
@@ -8294,7 +8372,7 @@ export type Secret7 = string | null;
  */
 export type Address3 = string | null;
 export type CreatedAt64 = string;
-export type DeploymentId23 = string | null;
+export type DeploymentId24 = string | null;
 export type Enabled31 = boolean;
 /**
  * cron: runs that could not start in a row
@@ -8304,8 +8382,8 @@ export type Failures4 = number;
  * forms: the page's path (`/f/<token>`), for builders only: the link is the key
  */
 export type FormUrl1 = string | null;
-export type Id119 = string;
-export type Kind28 = string;
+export type Id120 = string;
+export type Kind30 = string;
 /**
  * cron: why its last run could not start, if it failed
  */
@@ -8396,14 +8474,14 @@ export type OtherCalls = number;
 export type OtherCostUsd = number;
 export type OtherTokensIn = number;
 export type OtherTokensOut = number;
-export type ProjectId10 = string | null;
-export type ProjectName3 = string | null;
+export type ProjectId11 = string | null;
+export type ProjectName4 = string | null;
 export type Runs16 = number;
 export type TokensIn8 = number;
 export type TokensOut8 = number;
 export type TotalCostUsd = number;
 export type Rows3 = UsageRow[];
-export type Since2 = string;
+export type Since3 = string;
 export type Until4 = string;
 /**
  * model blocks that now follow the project's model
@@ -8424,8 +8502,8 @@ export type Value13 = string;
 /**
  * null: every environment's value; else that environment's own
  */
-export type Environment17 = string | null;
-export type Name122 = string;
+export type Environment19 = string | null;
+export type Name124 = string;
 export type UpdatedAt25 = string;
 export type Value14 = string;
 /**
@@ -8434,7 +8512,7 @@ export type Value14 = string;
 export type CopilotChanges = CopilotChange[];
 export type CreatedAt65 = string;
 export type CreatedBy9 = string | null;
-export type Id120 = string;
+export type Id121 = string;
 export type IrHash4 = string;
 export type Message22 = string;
 export type Semver6 = string;
@@ -8447,7 +8525,7 @@ export type Message23 = string;
 export type CopilotChanges1 = CopilotChange[];
 export type CreatedAt66 = string;
 export type CreatedBy10 = string | null;
-export type Id121 = string;
+export type Id122 = string;
 export type IrHash5 = string;
 export type Message24 = string;
 export type Semver7 = string;
@@ -8456,7 +8534,7 @@ export type Attempts1 = number;
 export type CreatedAt67 = string;
 export type DeliveredAt1 = string | null;
 export type EventId = string;
-export type Id122 = string;
+export type Id123 = string;
 export type LastError8 = string | null;
 /**
  * the HTTP status the receiver last answered
@@ -8475,7 +8553,7 @@ export type Description49 = string;
 export type Type21 = string;
 export type Active5 = boolean;
 export type Description50 = string;
-export type ProjectId11 = string | null;
+export type ProjectId12 = string | null;
 /**
  * @minItems 1
  * @maxItems 19
@@ -8594,11 +8672,11 @@ export type Url13 = string;
 export type Active6 = boolean;
 export type CreatedAt68 = string;
 export type Description51 = string;
-export type Id123 = string;
+export type Id124 = string;
 /**
  * only this project's events; null: every project's
  */
-export type ProjectId12 = string | null;
+export type ProjectId13 = string | null;
 /**
  * the event types it gets ('*': every one)
  */
@@ -8611,7 +8689,7 @@ export type Description52 = string | null;
  * replace the signing secret (the old one stops at once)
  */
 export type NewSecret = boolean;
-export type ProjectId13 = string | null;
+export type ProjectId14 = string | null;
 export type Types3 =
   | [string]
   | [string, string]
@@ -8727,11 +8805,11 @@ export type Url15 = string | null;
 export type Active8 = boolean;
 export type CreatedAt69 = string;
 export type Description53 = string;
-export type Id124 = string;
+export type Id125 = string;
 /**
  * only this project's events; null: every project's
  */
-export type ProjectId14 = string | null;
+export type ProjectId15 = string | null;
 /**
  * the signing secret, shown this once when it was made or replaced
  */
@@ -8743,7 +8821,7 @@ export type Types4 = string[];
 export type UpdatedAt27 = string;
 export type Url16 = string;
 export type Model18 = string | null;
-export type Name123 = string;
+export type Name125 = string;
 export type SystemPrompt1 = string;
 export type Temperature1 = number | null;
 /**
@@ -8885,40 +8963,40 @@ export type Tools10 =
       string
     ];
 export type Deployments = LiveDeploymentOut[];
-export type Id125 = string;
-export type Name124 = string;
+export type Id126 = string;
+export type Name126 = string;
 export type Triggers3 = LiveTriggerOut[];
 export type UpdatedAt28 = string;
 export type Version24 = number;
 export type CreatedAt70 = string;
 export type Diagnostics5 = Diagnostic[];
-export type Id126 = string;
+export type Id127 = string;
 export type IrHash6 = string;
-export type Name125 = string;
-export type ProjectId15 = string;
+export type Name127 = string;
+export type ProjectId16 = string;
 export type UpdatedAt29 = string;
 export type Version25 = number;
-export type Id127 = string;
-export type Name126 = string;
+export type Id128 = string;
+export type Name128 = string;
 export type UpdatedAt30 = string;
 export type Version26 = number;
-export type Items5 = WorkflowSummary[];
+export type Items6 = WorkflowSummary[];
 export type NextCursor3 = string | null;
-export type Name127 = string;
-export type Id128 = string;
+export type Name129 = string;
+export type Id129 = string;
 export type IsDefault = boolean;
-export type Name128 = string;
+export type Name130 = string;
 /**
  * default: the latest version
  */
 export type Version27 = number | null;
-export type Id129 = string;
-export type Kind29 = string;
+export type Id130 = string;
+export type Kind31 = string;
 /**
  * what the content is, read from its first bytes
  */
 export type MediaType = string;
-export type Name129 = string;
+export type Name131 = string;
 export type Size4 = number;
 /**
  * the commit message
@@ -9355,6 +9433,9 @@ export interface ApiSchemas {
   RollbackIn?: RollbackIn;
   RollbackOut?: RollbackOut;
   RotateIn?: RotateIn;
+  RotationDue?: RotationDue1;
+  RotationItem?: RotationItem;
+  RotationOut?: RotationOut;
   RowOut?: RowOut;
   RowsOut?: RowsOut;
   RuleIn?: RuleIn;
@@ -11857,6 +11938,7 @@ export interface DigestSummary {
   flagged: Flagged;
   latency_p50_ms: LatencyP50Ms;
   latency_p95_ms: LatencyP95Ms;
+  rotation_due?: RotationDue;
   runs: Runs3;
   tokens: Tokens;
   workflows: Workflows1;
@@ -11891,13 +11973,23 @@ export interface FlaggedRun {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "RotationDue".
+ */
+export interface RotationDue1 {
+  due_at: DueAt;
+  environment?: Environment8;
+  kind: Kind10;
+  name: Name35;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "WorkflowLine".
  */
 export interface WorkflowLine {
   cost_usd: CostUsd2;
   failed: Failed1;
   id: Id43;
-  name: Name35;
+  name: Name36;
   runs: Runs4;
 }
 /**
@@ -11910,7 +12002,7 @@ export interface DocumentOut {
   created_at: CreatedAt18;
   id: Id44;
   meta?: Meta;
-  name: Name36;
+  name: Name37;
   source: Source4;
   source_id?: SourceId;
   url: Url1;
@@ -11940,7 +12032,7 @@ export interface DocumentPatch {
  * via the `definition` "DuplicateIn".
  */
 export interface DuplicateIn {
-  name?: Name37;
+  name?: Name38;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -11977,7 +12069,7 @@ export interface EncryptionKeyOut {
   created_at?: CreatedAt19;
   error?: Error3;
   key?: Key1;
-  kind: Kind10;
+  kind: Kind11;
   kinds: Kinds;
   rotated_at?: RotatedAt;
   wrapped_by?: WrappedBy;
@@ -12081,8 +12173,8 @@ export interface MinScores {
  */
 export interface EvaluatorIn {
   config?: Config5;
-  kind: Kind11;
-  name: Name38;
+  kind: Kind12;
+  name: Name39;
   threshold?: Threshold;
 }
 export interface Config5 {
@@ -12097,7 +12189,7 @@ export interface EvaluatorKindOut {
   default_threshold: DefaultThreshold;
   description: Description18;
   experiments_only: ExperimentsOnly;
-  kind: Kind12;
+  kind: Kind13;
   label: Label12;
 }
 /**
@@ -12115,8 +12207,8 @@ export interface EvaluatorOut {
   created_at: CreatedAt20;
   effective_threshold: EffectiveThreshold;
   id: Id46;
-  kind: Kind13;
-  name: Name39;
+  kind: Kind14;
+  name: Name40;
   threshold?: Threshold1;
   workflow_id: WorkflowId4;
 }
@@ -12129,7 +12221,7 @@ export interface Config6 {
  */
 export interface EvaluatorPatch {
   config?: Config7;
-  name?: Name40;
+  name?: Name41;
   threshold?: Threshold2;
 }
 /**
@@ -12193,7 +12285,7 @@ export interface ExamplePatch {
  */
 export interface ToolCall2 {
   args?: Args3;
-  name: Name41;
+  name: Name42;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -12227,7 +12319,7 @@ export interface ExperimentIn {
   dataset_id: DatasetId3;
   dataset_version?: DatasetVersion2;
   evaluator_ids?: EvaluatorIds;
-  name?: Name42;
+  name?: Name43;
   repetitions?: Repetitions;
   /**
    * chat workflows: a simulated user holds a conversation per example
@@ -12278,7 +12370,7 @@ export interface ExperimentOut {
   error: Error4;
   evaluators: Evaluators3;
   id: Id48;
-  name: Name43;
+  name: Name44;
   pairwise?: Pairwise;
   repetitions?: Repetitions1;
   simulation?: Simulation | null;
@@ -12425,7 +12517,7 @@ export interface ExportTargetOut {
  * via the `definition` "ExpressionCheck".
  */
 export interface ExpressionCheck {
-  kind: Kind14;
+  kind: Kind15;
   source: Source7;
 }
 /**
@@ -12568,7 +12660,7 @@ export interface Skipped1 {
  */
 export interface FolderOut {
   id: Id52;
-  name: Name44;
+  name: Name45;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -12601,7 +12693,7 @@ export interface TriggerFormField {
   file?: File5;
   label?: Label17;
   multiple?: Multiple1;
-  name: Name45;
+  name: Name46;
   reducer?: Reducer2;
   type: Type13;
 }
@@ -12684,7 +12776,7 @@ export interface Notes2 {
  * via the `definition` "FromRunIn".
  */
 export interface FromRunIn {
-  name: Name46;
+  name: Name47;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -12725,7 +12817,7 @@ export interface MinScores1 {
 export interface GateOut {
   dataset_id: DatasetId7;
   dataset_version?: DatasetVersion6;
-  environment: Environment8;
+  environment: Environment9;
   evaluators: Evaluators5;
   id: Id54;
   max_regression?: MaxRegression2;
@@ -12865,7 +12957,7 @@ export interface Roles {
  */
 export interface GuardConnectionIn {
   config?: Config8;
-  name: Name47;
+  name: Name48;
   provider: Provider4;
   secret?: Secret2;
 }
@@ -12889,7 +12981,7 @@ export interface GuardConnectionOut {
   config: Config9;
   created_at: CreatedAt24;
   id: Id56;
-  name: Name48;
+  name: Name49;
   needs: Needs1;
   provider: Provider5;
   provider_label: ProviderLabel;
@@ -12908,7 +13000,7 @@ export interface Config9 {
  */
 export interface GuardConnectionPatch {
   config?: Config10;
-  name?: Name49;
+  name?: Name50;
   secret?: Secret3;
 }
 /**
@@ -13016,7 +13108,7 @@ export interface GuardTryOut {
 export interface Guardrail {
   detail?: Detail5;
   label: Label20;
-  name: Name50;
+  name: Name51;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13042,7 +13134,7 @@ export interface GuidePageRef {
 export interface HeaderRule {
   headers: Headers;
   hosts: Hosts1;
-  name: Name51;
+  name: Name52;
   paths?: Paths;
 }
 /**
@@ -13063,7 +13155,7 @@ export interface Here {
  * via the `definition` "Peer".
  */
 export interface Peer {
-  name: Name52;
+  name: Name53;
   seen_at: SeenAt;
   selected?: Selected1;
   session: Session2;
@@ -13078,7 +13170,7 @@ export interface HistoryEntry {
   action: Action4;
   at: At2;
   detail?: Detail6;
-  environment?: Environment9;
+  environment?: Environment10;
   version?: Version12;
   who: Who;
 }
@@ -13102,7 +13194,7 @@ export interface ImagePart {
 export interface ImportFile {
   code?: Code5;
   file?: File6;
-  name?: Name53;
+  name?: Name54;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13157,7 +13249,7 @@ export interface Imported {
    */
   kit?: KitOut | null;
   layout: Layout2;
-  name: Name54;
+  name: Name55;
   project_id: ProjectId4;
   report: Report2;
   updated_at: UpdatedAt10;
@@ -13208,7 +13300,7 @@ export interface IncidentOut {
   created_by: CreatedBy3;
   deployment_id: DeploymentId7;
   description: Description23;
-  environment: Environment10;
+  environment: Environment11;
   id: Id61;
   occurred_at: OccurredAt2;
   report_due: ReportDue1;
@@ -13268,7 +13360,7 @@ export interface InterruptOut {
   deciders?: Deciders1;
   decision: Decision1;
   id: Id62;
-  kind: Kind15;
+  kind: Kind16;
   may_decide?: MayDecide;
   node_label?: NodeLabel;
   payload: Payload;
@@ -13366,7 +13458,7 @@ export interface KeyCreated {
   expires_at: ExpiresAt5;
   id: Id66;
   last_used_at: LastUsedAt1;
-  name: Name55;
+  name: Name56;
   prefix: Prefix1;
   revoked_at: RevokedAt1;
 }
@@ -13376,7 +13468,7 @@ export interface KeyCreated {
  */
 export interface KeyIn {
   expires_in_days?: ExpiresInDays;
-  name: Name56;
+  name: Name57;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13397,7 +13489,7 @@ export interface KnowledgeBaseIn {
   chunking?: Chunking | null;
   description?: Description25;
   embedding?: Embedding | null;
-  name?: Name57;
+  name?: Name58;
   sample?: Sample2;
 }
 /**
@@ -13412,7 +13504,7 @@ export interface KnowledgeBaseOut {
   documents: Documents;
   embedding: Embedding1;
   id: Id67;
-  name: Name58;
+  name: Name59;
   project_id: ProjectId6;
   recrawl: RecrawlOut;
   /**
@@ -13454,7 +13546,7 @@ export interface RecrawlResult {
 export interface RerankSpec {
   api_key?: ApiKey7;
   format?: Format3;
-  kind: Kind16;
+  kind: Kind17;
   model?: Model9;
   url?: Url3;
 }
@@ -13466,7 +13558,7 @@ export interface KnowledgeBasePatch {
   chunking?: Chunking | null;
   description?: Description27;
   embedding?: Embedding | null;
-  name?: Name59;
+  name?: Name60;
   /**
    * the reranker its searches use; null removes it (left out: unchanged)
    */
@@ -13536,7 +13628,7 @@ export interface LinkOut {
   expires_at: ExpiresAt6;
   inbox_path: InboxPath;
   interrupt_id: InterruptId2;
-  kind: Kind17;
+  kind: Kind18;
   project_name: ProjectName2;
   recipient: Recipient1;
   sign_in: SignIn;
@@ -13562,7 +13654,7 @@ export interface LiveDeploymentOut {
   api_url: ApiUrl;
   created_at: CreatedAt33;
   draft_changed: DraftChanged;
-  environment: Environment11;
+  environment: Environment12;
   id: Id68;
   mcp_url: McpUrl;
   policy_drift?: PolicyDrift;
@@ -13587,7 +13679,7 @@ export interface LiveTriggerOut {
   enabled: Enabled7;
   failures?: Failures2;
   id: Id69;
-  kind: Kind18;
+  kind: Kind19;
   last_error?: LastError1;
   last_fired?: LastFired;
   last_run_id?: LastRunId;
@@ -13630,8 +13722,8 @@ export interface ManifestApplyOut {
 export interface ManifestItemOut {
   action: Action6;
   diff?: Diff;
-  kind: Kind19;
-  name: Name60;
+  kind: Kind20;
+  name: Name61;
   note?: Note1;
   skipped?: Skipped2;
 }
@@ -13657,7 +13749,7 @@ export interface Before2 {
 export interface ManifestImportIn {
   archive?: Archive1;
   files?: Files8;
-  name?: Name61;
+  name?: Name62;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13665,7 +13757,7 @@ export interface ManifestImportIn {
  */
 export interface ManifestImportOut {
   applied: Applied1;
-  name: Name62;
+  name: Name63;
   plan_hash: PlanHash2;
   project_id: ProjectId7;
   skipped: Skipped4;
@@ -13708,7 +13800,7 @@ export interface McpConnector {
   docs?: Docs2;
   id: Id70;
   local?: Local1;
-  name: Name63;
+  name: Name64;
   publisher?: Publisher;
   sandboxable?: Sandboxable;
   secrets?: Secrets;
@@ -13725,7 +13817,7 @@ export interface Config11 {
  */
 export interface McpInspectRequest {
   config: Config12;
-  name: Name64;
+  name: Name65;
 }
 export interface Config12 {
   [k: string]: unknown;
@@ -13749,7 +13841,7 @@ export interface McpToolInfo {
   description?: Description29;
   destructive?: Destructive;
   hash?: Hash;
-  name: Name65;
+  name: Name66;
   read_only?: ReadOnly;
 }
 /**
@@ -13970,7 +14062,7 @@ export interface NamespaceOut {
  * via the `definition` "NewScript".
  */
 export interface NewScript {
-  name: Name66;
+  name: Name67;
   workflow_id?: WorkflowId11;
   writes?: Writes;
 }
@@ -13994,7 +14086,7 @@ export interface NodeManifest {
   impl?: Impl;
   inputs?: Inputs;
   interrupts?: Interrupts1;
-  kind: Kind20;
+  kind: Kind21;
   label: Label23;
   list_read_fields?: ListReadFields;
   list_write_fields?: ListWriteFields;
@@ -14023,7 +14115,7 @@ export interface ConfigSchema1 {
 export interface PortSpec {
   description?: Description31;
   multi?: Multi;
-  name: Name67;
+  name: Name68;
   ordered?: Ordered;
   required?: Required2;
   type: Type15;
@@ -14274,7 +14366,7 @@ export interface OperatorMember {
 export interface OperatorProject {
   created_at: CreatedAt36;
   id: Id77;
-  name: Name68;
+  name: Name69;
 }
 /**
  * The operator's ceilings for one organisation, below the server's; a field left out or null: none.
@@ -14317,7 +14409,7 @@ export interface OrgDetail {
   limits: Limits;
   members: Members;
   members_list: MembersList;
-  name: Name69;
+  name: Name70;
   oldest_queued_seconds: OldestQueuedSeconds;
   projects: Projects;
   projects_list: ProjectsList;
@@ -14371,7 +14463,7 @@ export interface OrgGuardIn {
   enabled?: Enabled13;
   environments?: Environments1;
   fail_open?: FailOpen;
-  name: Name70;
+  name: Name71;
   projects?: Projects1;
   provider: Provider11;
   settings?: GuardSettings1;
@@ -14400,7 +14492,7 @@ export interface OrgGuardOut {
   environments?: Environments2;
   fail_open?: FailOpen1;
   id: Id79;
-  name: Name71;
+  name: Name72;
   projects?: Projects2;
   provider: Provider12;
   provider_label: ProviderLabel2;
@@ -14423,7 +14515,7 @@ export interface GuardSettings2 {
  */
 export interface OrgIn {
   admin_email?: AdminEmail;
-  name: Name72;
+  name: Name73;
 }
 /**
  * What an organisation sets for itself; a field left out keeps its value, null returns it to the server's.
@@ -14449,6 +14541,7 @@ export interface OrgLimits {
   rate_limit_per_project?: RateLimitPerProject1;
   rate_limit_per_share_client?: RateLimitPerShareClient1;
   rate_limit_per_webhook?: RateLimitPerWebhook1;
+  rotation_reminder_days?: RotationReminderDays;
   session_idle_minutes?: SessionIdleMinutes1;
   session_max_hours?: SessionMaxHours1;
 }
@@ -14495,6 +14588,7 @@ export interface OrgLimits1 {
   rate_limit_per_project?: RateLimitPerProject1;
   rate_limit_per_share_client?: RateLimitPerShareClient1;
   rate_limit_per_webhook?: RateLimitPerWebhook1;
+  rotation_reminder_days?: RotationReminderDays;
   session_idle_minutes?: SessionIdleMinutes1;
   session_max_hours?: SessionMaxHours1;
 }
@@ -14641,7 +14735,7 @@ export interface OrgSettings {
    * local MCP, rate limits, audit and memory retention: what is sent changes, null clears
    */
   limits?: OrgLimits | null;
-  name?: Name73;
+  name?: Name74;
   retention_days?: RetentionDays;
   /**
    * the IP allow-list, required multi-factor sign-in, private projects, separation of duties
@@ -14662,7 +14756,7 @@ export interface OrgSettingsOut {
   environments: Environments4;
   limits: OrgLimitsOut1;
   memory_retention_days: MemoryRetentionDays1;
-  name: Name74;
+  name: Name75;
   name_editable: NameEditable;
   offered_environments: OfferedEnvironments;
   retention_days: RetentionDays1;
@@ -14690,7 +14784,7 @@ export interface OrgSummary {
   created_at: CreatedAt39;
   id: Id81;
   members: Members1;
-  name: Name75;
+  name: Name76;
   projects: Projects3;
   status: Status28;
 }
@@ -14711,7 +14805,7 @@ export interface PermissionOut {
  */
 export interface PinnedTool {
   fingerprint: Fingerprint;
-  name: Name76;
+  name: Name77;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -14722,7 +14816,7 @@ export interface PolicyIn {
   enabled?: Enabled15;
   environments?: Environments5;
   match?: Match;
-  name: Name77;
+  name: Name78;
   require: Require;
   runtime?: Runtime;
   scope?: Scope1;
@@ -14734,7 +14828,7 @@ export interface PolicyIn {
  */
 export interface PolicyInForce {
   description: Description36;
-  name: Name78;
+  name: Name79;
   severity: Severity7;
 }
 /**
@@ -14748,7 +14842,7 @@ export interface PolicyOut {
   environments: Environments6;
   id: Id82;
   match: Match1;
-  name: Name79;
+  name: Name80;
   require: Require1;
   runtime: Runtime1;
   scope: Scope2;
@@ -14894,7 +14988,7 @@ export interface ProjectCaps1 {
  * via the `definition` "ProjectIn".
  */
 export interface ProjectIn {
-  name: Name80;
+  name: Name81;
   workspace_id?: WorkspaceId;
 }
 /**
@@ -14920,7 +15014,7 @@ export interface ProjectMemberOut {
   group: Group1;
   group_id: GroupId;
   id: Id84;
-  kind: Kind21;
+  kind: Kind22;
   role: Role11;
   user_id: UserId7;
 }
@@ -14931,7 +15025,7 @@ export interface ProjectMemberOut {
 export interface ProjectOut {
   created_at: CreatedAt42;
   id: Id85;
-  name: Name81;
+  name: Name82;
   role?: Role12;
   workspace_id?: WorkspaceId1;
 }
@@ -14940,7 +15034,7 @@ export interface ProjectOut {
  * via the `definition` "ProjectRenameIn".
  */
 export interface ProjectRenameIn {
-  name: Name82;
+  name: Name83;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -14996,7 +15090,7 @@ export interface ProviderInfo {
  * via the `definition` "PublishIn".
  */
 export interface PublishIn {
-  environment?: Environment12;
+  environment?: Environment13;
   message?: Message17;
   override_reason?: OverrideReason3;
 }
@@ -15051,7 +15145,7 @@ export interface PushOut {
  */
 export interface QueueIn {
   instructions?: Instructions;
-  name: Name83;
+  name: Name84;
   reviewers_per_item?: ReviewersPerItem;
   rubric: Rubric;
   rules?: Rules2;
@@ -15080,7 +15174,7 @@ export interface QueueOut {
   created_at: CreatedAt43;
   id: Id87;
   instructions?: Instructions1;
-  name: Name84;
+  name: Name85;
   progress: Progress;
   reviewers_per_item?: ReviewersPerItem1;
   rubric: Rubric1;
@@ -15099,7 +15193,7 @@ export interface Agreement {
  */
 export interface QueuePatch {
   instructions?: Instructions2;
-  name?: Name85;
+  name?: Name86;
   reviewers_per_item?: ReviewersPerItem2;
   rules?: Rules2 | null;
 }
@@ -15193,7 +15287,7 @@ export interface RedTeamIn {
   concurrency?: Concurrency2;
   input_field?: InputField;
   judge_model?: JudgeModel;
-  name?: Name86;
+  name?: Name87;
   per_category?: PerCategory;
   policy?: Policy1;
   targets?: Targets6;
@@ -15227,7 +15321,7 @@ export interface RefactorOut {
  */
 export interface RegistryHeader {
   description?: Description38;
-  name: Name87;
+  name: Name88;
   required?: Required3;
   secret?: Secret5;
 }
@@ -15254,7 +15348,7 @@ export interface RegistryServer {
   gallery_id?: GalleryId;
   headers?: Headers2;
   host: Host6;
-  name: Name88;
+  name: Name89;
   own_domain: OwnDomain;
   publisher: Publisher1;
   repository?: Repository;
@@ -15336,7 +15430,7 @@ export interface ReleaseRule {
   approver_roles?: ApproverRoles1;
   configured?: Configured;
   direct_publish?: DirectPublish;
-  environment: Environment13;
+  environment: Environment14;
   must_come_from?: MustComeFrom;
   request_ttl_hours?: RequestTtlHours;
   required_approvals?: RequiredApprovals1;
@@ -15389,7 +15483,7 @@ export interface RoleChange {
   denies?: Denies;
   description?: Description40;
   grants?: Grants;
-  name?: Name89;
+  name?: Name90;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -15401,7 +15495,7 @@ export interface RoleIn {
   description?: Description41;
   grants?: Grants1;
   key: Key4;
-  name: Name90;
+  name: Name91;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -15413,9 +15507,9 @@ export interface RoleOut {
   description: Description42;
   grants: Grants2;
   key: Key5;
-  kind: Kind22;
+  kind: Kind23;
   members?: Members2;
-  name: Name91;
+  name: Name92;
   permissions: Permissions1;
 }
 /**
@@ -15443,11 +15537,39 @@ export interface RotateIn {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "RotationItem".
+ */
+export interface RotationItem {
+  deployment_id?: DeploymentId12;
+  due_at: DueAt1;
+  email?: Email8;
+  environment?: Environment15;
+  id: Id89;
+  kind: Kind24;
+  name: Name93;
+  prefix?: Prefix2;
+  project_id?: ProjectId8;
+  project_name?: ProjectName3;
+  service_account_id?: ServiceAccountId1;
+  since: Since1;
+  user_id?: UserId8;
+  workflow_name?: WorkflowName5;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "RotationOut".
+ */
+export interface RotationOut {
+  days: Days1;
+  items: Items4;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "RowOut".
  */
 export interface RowOut {
   created_at: CreatedAt44;
-  id: Id89;
+  id: Id90;
   run_id: RunId13;
   step: Step2;
   values: Values2;
@@ -15508,9 +15630,9 @@ export interface RunAgentInput {
 export interface SystemMessage {
   content: Content9;
   encryptedValue?: Encryptedvalue4;
-  id: Id90;
+  id: Id91;
   metadata?: Metadata15;
-  name?: Name92;
+  name?: Name94;
   role?: Role14;
   subagentRunId?: Subagentrunid4;
   [k: string]: unknown;
@@ -15524,9 +15646,9 @@ export interface SystemMessage {
 export interface UserMessage {
   content: Content10;
   encryptedValue?: Encryptedvalue5;
-  id: Id93;
+  id: Id94;
   metadata?: Metadata18;
-  name?: Name93;
+  name?: Name95;
   role?: Role15;
   subagentRunId?: Subagentrunid5;
   [k: string]: unknown;
@@ -15538,7 +15660,7 @@ export interface UserMessage {
  * via the `definition` "TextPart".
  */
 export interface TextPart {
-  id?: Id91;
+  id?: Id92;
   metadata?: unknown;
   text: Text8;
   type?: Type17;
@@ -15551,7 +15673,7 @@ export interface TextPart {
  * via the `definition` "VideoPart".
  */
 export interface VideoPart {
-  id?: Id92;
+  id?: Id93;
   metadata?: unknown;
   source: Source17;
   type?: Type18;
@@ -15568,7 +15690,7 @@ export interface ToolMessage {
   content: Content11;
   encryptedValue?: Encryptedvalue6;
   error?: Error16;
-  id: Id94;
+  id: Id95;
   metadata?: Metadata19;
   role?: Role16;
   subagentRunId?: Subagentrunid6;
@@ -15584,7 +15706,7 @@ export interface ToolMessage {
 export interface Tool {
   description: Description43;
   metadata?: Metadata20;
-  name: Name94;
+  name: Name96;
   parameters?: unknown;
   [k: string]: unknown;
 }
@@ -15647,14 +15769,14 @@ export interface RunHit {
   started_at?: StartedAt3;
   thread_id: ThreadId13;
   workflow_id: WorkflowId14;
-  workflow_name?: WorkflowName5;
+  workflow_name?: WorkflowName6;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "RunHoldIn".
  */
 export interface RunHoldIn {
-  deployment_id?: DeploymentId12;
+  deployment_id?: DeploymentId13;
   reason: Reason11;
   until?: Until;
   workflow_id?: WorkflowId15;
@@ -15666,7 +15788,7 @@ export interface RunHoldIn {
 export interface RunHoldOut {
   created_at: CreatedAt46;
   created_by: CreatedBy6;
-  id: Id95;
+  id: Id96;
   reason: Reason12;
   released_at?: ReleasedAt;
   released_by?: ReleasedBy1;
@@ -15686,7 +15808,7 @@ export interface RunOut {
   cost_usd?: CostUsd7;
   ended_at: EndedAt4;
   error: Error18;
-  id: Id96;
+  id: Id97;
   ir_hash: IrHash3;
   mode: Mode10;
   queued?: Queued2;
@@ -15729,7 +15851,7 @@ export interface RunRequest {
   context?: Context6;
   dry_run?: DryRun3;
   durability?: Durability;
-  environment?: Environment14;
+  environment?: Environment16;
   input?: Input8;
   mocks?: Mocks3;
   mode?: Mode13;
@@ -15837,7 +15959,7 @@ export interface SavedFile {
 export interface ScheduleIn {
   attacker_model?: AttackerModel2;
   categories?: Categories5;
-  deployment_id: DeploymentId13;
+  deployment_id: DeploymentId14;
   enabled?: Enabled17;
   input_field?: InputField2;
   judge_model?: JudgeModel2;
@@ -15854,9 +15976,9 @@ export interface ScheduleIn {
 export interface ScheduleOut {
   attacks: RedTeamSpec;
   created_at: CreatedAt47;
-  deployment_id: DeploymentId14;
+  deployment_id: DeploymentId15;
   enabled: Enabled18;
-  id: Id97;
+  id: Id98;
   last: Last;
   min_held: MinHeld1;
   running: Running1;
@@ -15887,7 +16009,7 @@ export interface ScimCreated {
   base_path?: BasePath;
   created_at: CreatedAt48;
   enabled: Enabled20;
-  prefix: Prefix2;
+  prefix: Prefix3;
   token: Token2;
 }
 /**
@@ -15899,7 +16021,7 @@ export interface ScimStatus {
   base_path?: BasePath1;
   created_at: CreatedAt49;
   enabled: Enabled21;
-  prefix: Prefix3;
+  prefix: Prefix4;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -15907,9 +16029,9 @@ export interface ScimStatus {
  */
 export interface ScopeCaps {
   day: CapUse;
-  id: Id98;
+  id: Id99;
   month: CapUse;
-  name: Name95;
+  name: Name97;
   own: Own;
 }
 /**
@@ -15965,11 +16087,16 @@ export interface SearchResult {
   title: Title19;
 }
 /**
+ * A value, or a reference to read it from; or neither, to change only the rotation reminder of a secret that is
+ * set.
+ *
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "SecretIn".
  */
 export interface SecretIn {
-  value: Value11;
+  reference?: Reference5;
+  rotate_after_days?: RotateAfterDays;
+  value?: Value11;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -15977,8 +16104,14 @@ export interface SecretIn {
  */
 export interface SecretOut {
   created_at: CreatedAt50;
-  environment: Environment15;
-  name: Name96;
+  environment: Environment17;
+  last_rotated_at?: LastRotatedAt;
+  name: Name98;
+  reference?: Reference6;
+  reference_error?: ReferenceError;
+  rotate_after_days?: RotateAfterDays1;
+  rotation_due?: RotationDue2;
+  rotation_due_at?: RotationDueAt;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16019,7 +16152,7 @@ export interface ServiceAccountChange {
   disabled?: Disabled1;
   environments?: Environments7;
   federations?: Federations;
-  name?: Name97;
+  name?: Name99;
   project_ids?: ProjectIds1;
   role?: Role18;
   scopes?: Scopes5;
@@ -16032,7 +16165,7 @@ export interface ServiceAccountIn {
   description?: Description45;
   environments?: Environments8;
   federations?: Federations1;
-  name: Name98;
+  name: Name100;
   project_ids?: ProjectIds2;
   role?: Role19;
   scopes?: Scopes6;
@@ -16049,8 +16182,8 @@ export interface ServiceAccountOut {
   disabled_at: DisabledAt;
   environments: Environments9;
   federations: Federations2;
-  id: Id99;
-  name: Name99;
+  id: Id100;
+  name: Name101;
   project_ids: ProjectIds3;
   role: Role20;
   scopes: Scopes7;
@@ -16064,10 +16197,10 @@ export interface ServiceAccountTokenCreated {
   environments: Environments10;
   exchanged: Exchanged;
   expires_at: ExpiresAt7;
-  id: Id100;
+  id: Id101;
   last_used_at: LastUsedAt2;
-  name: Name100;
-  prefix: Prefix4;
+  name: Name102;
+  prefix: Prefix5;
   project_ids: ProjectIds4;
   revoked_at: RevokedAt2;
   role: Role21;
@@ -16081,7 +16214,7 @@ export interface ServiceAccountTokenCreated {
 export interface ServiceAccountTokenIn {
   environments?: Environments11;
   expires_in_days?: ExpiresInDays1;
-  name: Name101;
+  name: Name103;
   project_ids?: ProjectIds5;
   role?: Role22;
   scopes?: Scopes9;
@@ -16095,10 +16228,10 @@ export interface ServiceAccountTokenOut {
   environments: Environments12;
   exchanged: Exchanged1;
   expires_at: ExpiresAt8;
-  id: Id101;
+  id: Id102;
   last_used_at: LastUsedAt3;
-  name: Name102;
-  prefix: Prefix5;
+  name: Name104;
+  prefix: Prefix6;
   project_ids: ProjectIds6;
   revoked_at: RevokedAt3;
   role: Role23;
@@ -16112,7 +16245,7 @@ export interface SessionOut {
   created_at: CreatedAt54;
   current: Current2;
   expires_at: ExpiresAt9;
-  id: Id102;
+  id: Id103;
   ip: Ip1;
   last_seen_at: LastSeenAt;
   method: Method;
@@ -16195,7 +16328,7 @@ export interface ShareInfo {
  */
 export interface ShareOut {
   ai_notice: AiNotice3;
-  deployment_id: DeploymentId15;
+  deployment_id: DeploymentId16;
   enabled: Enabled23;
   frame_origins: FrameOrigins1;
   greeting: Greeting1;
@@ -16276,10 +16409,10 @@ export interface SlackOut {
   approvals?: Approvals2;
   bot_user_id?: BotUserId;
   connected: Connected;
-  deployment_id: DeploymentId16;
+  deployment_id: DeploymentId17;
   enabled?: Enabled26;
   events_url?: EventsUrl;
-  id?: Id103;
+  id?: Id104;
   interactions_url?: InteractionsUrl;
   last_error?: LastError3;
   manifest?: Manifest;
@@ -16298,7 +16431,7 @@ export interface SourceIn {
   config: Config13;
   connector: Connector;
   every_hours?: EveryHours2;
-  name?: Name103;
+  name?: Name105;
 }
 /**
  * google_drive: {"folder_id"}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", "access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}}
@@ -16316,10 +16449,10 @@ export interface SourceOut {
   created_at: CreatedAt55;
   documents: Documents1;
   every_hours: EveryHours3;
-  id: Id104;
+  id: Id105;
   kb_id: KbId;
   last: SyncResult | null;
-  name: Name104;
+  name: Name106;
   running: Running2;
   synced_at: SyncedAt1;
 }
@@ -16348,7 +16481,7 @@ export interface SyncResult {
 export interface SourcePatch {
   config?: Config15;
   every_hours?: EveryHours4;
-  name?: Name105;
+  name?: Name107;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16360,7 +16493,7 @@ export interface SpendCapAlertOut {
   message: Message20;
   period: Period2;
   period_start: PeriodStart2;
-  project_id: ProjectId8;
+  project_id: ProjectId9;
   share: Share1;
   spent_usd: SpentUsd2;
 }
@@ -16372,8 +16505,8 @@ export interface SpendDeployment {
   cache_hits: CacheHits;
   cost_usd: CostUsd8;
   fallbacks: Fallbacks;
-  id: Id105;
-  name: Name106;
+  id: Id106;
+  name: Name108;
   runs: Runs8;
   tokens_in: TokensIn2;
   tokens_out: TokensOut2;
@@ -16409,7 +16542,7 @@ export interface SpendPeriod {
 export interface SpendOutsideRuns {
   calls: Calls1;
   cost_usd: CostUsd9;
-  kind: Kind23;
+  kind: Kind25;
   tokens_in: TokensIn3;
   tokens_out: TokensOut3;
 }
@@ -16420,10 +16553,10 @@ export interface SpendOutsideRuns {
 export interface SpendPerson {
   cache_hits: CacheHits2;
   cost_usd: CostUsd10;
-  email: Email8;
+  email: Email9;
   fallbacks: Fallbacks2;
-  id: Id106;
-  name: Name107;
+  id: Id107;
+  name: Name109;
   runs: Runs10;
   tokens_in: TokensIn4;
   tokens_out: TokensOut4;
@@ -16436,8 +16569,8 @@ export interface SpendProject {
   cache_hits: CacheHits3;
   cost_usd: CostUsd11;
   fallbacks: Fallbacks3;
-  id: Id107;
-  name: Name108;
+  id: Id108;
+  name: Name110;
   runs: Runs11;
   tokens_in: TokensIn5;
   tokens_out: TokensOut5;
@@ -16462,9 +16595,9 @@ export interface SpendWorkflow {
   cache_hits: CacheHits5;
   cost_usd: CostUsd13;
   fallbacks: Fallbacks5;
-  id: Id108;
-  name: Name109;
-  project_id: ProjectId9;
+  id: Id109;
+  name: Name111;
+  project_id: ProjectId10;
   runs: Runs13;
   tokens_in: TokensIn7;
   tokens_out: TokensOut7;
@@ -16496,7 +16629,7 @@ export interface SpendingOut {
   by_project: ByProject;
   by_workflow: ByWorkflow;
   outside_runs: OutsideRuns;
-  since: Since1;
+  since: Since2;
   total: SpendTotal1;
   until: Until2;
 }
@@ -16543,7 +16676,7 @@ export interface StopOut {
  * via the `definition` "StopRunsIn".
  */
 export interface StopRunsIn {
-  deployment_id?: DeploymentId17;
+  deployment_id?: DeploymentId18;
   hold?: Hold;
   hold_until?: HoldUntil;
   reason: Reason13;
@@ -16566,7 +16699,7 @@ export interface StopRunsOut {
  * via the `definition` "SubgraphRequest".
  */
 export interface SubgraphRequest {
-  name?: Name110;
+  name?: Name112;
   node_ids: NodeIds;
 }
 /**
@@ -16610,9 +16743,9 @@ export interface SystemRecordOut {
   approvals: Approvals3;
   changes: Changes;
   data_handling: DataHandling;
-  deployment_id: DeploymentId18;
+  deployment_id: DeploymentId19;
   description: Description47;
-  environment: Environment16;
+  environment: Environment18;
   evaluation: Evaluation;
   generated_at: GeneratedAt;
   guardrails: Guardrails;
@@ -16640,7 +16773,7 @@ export interface ToolInfo {
   address?: Address1;
   drift?: Drift;
   label: Label33;
-  name: Name111;
+  name: Name113;
   on_tool_change?: OnToolChange;
   pinned?: Pinned;
   pinning?: Pinning;
@@ -16653,7 +16786,7 @@ export interface ToolInfo {
 export interface VersionInfo {
   created_at: CreatedAt57;
   created_by: CreatedBy8;
-  id: Id109;
+  id: Id110;
   message: Message21;
   semver: Semver5;
   workspace_commit: WorkspaceCommit;
@@ -16664,7 +16797,7 @@ export interface VersionInfo {
  */
 export interface TableIn {
   columns?: Columns1;
-  name: Name112;
+  name: Name114;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16673,8 +16806,8 @@ export interface TableIn {
 export interface TableOut {
   columns: Columns2;
   created_at: CreatedAt58;
-  id: Id110;
-  name: Name113;
+  id: Id111;
+  name: Name115;
   rows: Rows2;
   updated_at: UpdatedAt22;
 }
@@ -16684,7 +16817,7 @@ export interface TableOut {
  */
 export interface TablePatch {
   columns?: Columns3;
-  name?: Name114;
+  name?: Name116;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16705,9 +16838,9 @@ export interface TeamsOut {
   app_id?: AppId1;
   approvals?: Approvals5;
   connected: Connected1;
-  deployment_id: DeploymentId19;
+  deployment_id: DeploymentId20;
   enabled?: Enabled28;
-  id?: Id111;
+  id?: Id112;
   last_error?: LastError4;
   messaging_url?: MessagingUrl;
   secret_set?: SecretSet1;
@@ -16724,9 +16857,9 @@ export interface TemplateInfo {
   category?: Category8;
   description: Description48;
   difficulty?: Difficulty;
-  id: Id112;
+  id: Id113;
   kit?: Kit;
-  name: Name115;
+  name: Name117;
   needs?: TemplateNeeds;
   node_count: NodeCount;
   sample_input?: SampleInput;
@@ -16754,7 +16887,7 @@ export interface TemplateNeeds {
  */
 export interface TemplateStep {
   block: Block1;
-  name: Name116;
+  name: Name118;
   pauses?: Pauses1;
 }
 /**
@@ -16782,7 +16915,7 @@ export interface TestCaseIn {
   expect?: Expect;
   input?: Input10;
   mocks?: Mocks4;
-  name: Name117;
+  name: Name119;
   pins?: Pins4;
 }
 export interface Input10 {
@@ -16810,11 +16943,11 @@ export interface TestCaseOut {
   context?: Context8;
   created_at: CreatedAt59;
   expect?: Expect;
-  id: Id113;
+  id: Id114;
   input?: Input11;
   last_result?: CaseResult | null;
   mocks?: Mocks5;
-  name: Name118;
+  name: Name120;
   pins?: Pins5;
 }
 export interface Input11 {
@@ -16875,8 +17008,8 @@ export interface TextIn {
 export interface ThreadOut {
   cost_usd?: CostUsd14;
   created_at: CreatedAt60;
-  deployment_id?: DeploymentId20;
-  id: Id114;
+  deployment_id?: DeploymentId21;
+  id: Id115;
   last_ended_at?: LastEndedAt;
   last_error?: LastError5;
   last_run_id?: LastRunId1;
@@ -16888,14 +17021,14 @@ export interface ThreadOut {
   tokens?: Tokens5;
   updated_at: UpdatedAt24;
   workflow_id: WorkflowId20;
-  workflow_name?: WorkflowName6;
+  workflow_name?: WorkflowName7;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "ThreadPage".
  */
 export interface ThreadPage {
-  items: Items4;
+  items: Items5;
   next_cursor: NextCursor2;
 }
 /**
@@ -16916,8 +17049,8 @@ export interface TrajectoryNode {
   children?: Children;
   detail?: Detail8;
   duration_ms?: DurationMs2;
-  id: Id115;
-  kind: Kind24;
+  id: Id116;
+  kind: Kind26;
   label: Label34;
   start_ms?: StartMs;
   started_at?: StartedAt6;
@@ -16930,19 +17063,19 @@ export interface TrajectoryNode {
  */
 export interface TokenCreated {
   created_at: CreatedAt61;
-  email: Email9;
+  email: Email10;
   environments?: Environments13;
   expires_at: ExpiresAt10;
-  id: Id116;
+  id: Id117;
   last_used_at: LastUsedAt4;
-  name: Name119;
-  prefix: Prefix6;
+  name: Name121;
+  prefix: Prefix7;
   project_ids?: ProjectIds7;
   revoked_at: RevokedAt5;
   role: Role25;
   scopes?: Scopes11;
   token: Token5;
-  user_id: UserId8;
+  user_id: UserId9;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16952,7 +17085,7 @@ export interface TokenExchangeIn {
   environments?: Environments14;
   project_ids?: ProjectIds8;
   scopes?: Scopes12;
-  service_account_id: ServiceAccountId1;
+  service_account_id: ServiceAccountId2;
   subject_token: SubjectToken;
 }
 /**
@@ -16974,7 +17107,7 @@ export interface TokenExchangeOut {
 export interface TokenIn {
   environments?: Environments15;
   expires_in_days?: ExpiresInDays2;
-  name: Name120;
+  name: Name122;
   project_ids?: ProjectIds9;
   role?: Role26;
   scopes?: Scopes13;
@@ -16985,18 +17118,18 @@ export interface TokenIn {
  */
 export interface TokenOut {
   created_at: CreatedAt62;
-  email: Email10;
+  email: Email11;
   environments?: Environments16;
   expires_at: ExpiresAt12;
-  id: Id117;
+  id: Id118;
   last_used_at: LastUsedAt5;
-  name: Name121;
-  prefix: Prefix7;
+  name: Name123;
+  prefix: Prefix8;
   project_ids?: ProjectIds10;
   revoked_at: RevokedAt6;
   role: Role27;
   scopes?: Scopes14;
-  user_id: UserId9;
+  user_id: UserId10;
 }
 /**
  * A project's trace destination (stored in the project's settings under `trace_export`).
@@ -17010,7 +17143,7 @@ export interface TraceExport {
   endpoint?: Endpoint2;
   headers?: Headers4;
   include_content?: IncludeContent;
-  kind: Kind25;
+  kind: Kind27;
   public_key?: PublicKey;
   secret_key?: SecretKey;
 }
@@ -17048,12 +17181,12 @@ export interface TriggerCreated {
   address?: Address2;
   config: Config16;
   created_at: CreatedAt63;
-  deployment_id: DeploymentId21;
+  deployment_id: DeploymentId22;
   enabled: Enabled30;
   failures?: Failures3;
   form_url?: FormUrl;
-  id: Id118;
-  kind: Kind26;
+  id: Id119;
+  kind: Kind28;
   last_error?: LastError6;
   last_fired?: LastFired1;
   last_run_id?: LastRunId2;
@@ -17076,8 +17209,8 @@ export interface Config16 {
  */
 export interface TriggerIn {
   config?: Config17;
-  deployment_id?: DeploymentId22;
-  kind: Kind27;
+  deployment_id?: DeploymentId23;
+  kind: Kind29;
   secret?: Secret7;
 }
 export interface Config17 {
@@ -17091,12 +17224,12 @@ export interface TriggerOut {
   address?: Address3;
   config: Config18;
   created_at: CreatedAt64;
-  deployment_id: DeploymentId23;
+  deployment_id: DeploymentId24;
   enabled: Enabled31;
   failures?: Failures4;
   form_url?: FormUrl1;
-  id: Id119;
-  kind: Kind28;
+  id: Id120;
+  kind: Kind30;
   last_error?: LastError7;
   last_fired?: LastFired2;
   last_run_id?: LastRunId3;
@@ -17146,7 +17279,7 @@ export interface UrlIn {
 export interface UsageOut {
   group_by: GroupBy;
   rows: Rows3;
-  since: Since2;
+  since: Since3;
   until: Until4;
 }
 /**
@@ -17162,8 +17295,8 @@ export interface UsageRow {
   other_cost_usd: OtherCostUsd;
   other_tokens_in: OtherTokensIn;
   other_tokens_out: OtherTokensOut;
-  project_id?: ProjectId10;
-  project_name?: ProjectName3;
+  project_id?: ProjectId11;
+  project_name?: ProjectName4;
   runs: Runs16;
   tokens_in: TokensIn8;
   tokens_out: TokensOut8;
@@ -17190,8 +17323,8 @@ export interface VariableIn {
  * via the `definition` "VariableOut".
  */
 export interface VariableOut {
-  environment: Environment17;
-  name: Name122;
+  environment: Environment19;
+  name: Name124;
   updated_at: UpdatedAt25;
   value: Value14;
 }
@@ -17203,7 +17336,7 @@ export interface VersionDetail {
   copilot_changes?: CopilotChanges;
   created_at: CreatedAt65;
   created_by: CreatedBy9;
-  id: Id120;
+  id: Id121;
   ir: Ir4;
   ir_hash: IrHash4;
   layout: Layout3;
@@ -17233,7 +17366,7 @@ export interface VersionOut {
   copilot_changes?: CopilotChanges1;
   created_at: CreatedAt66;
   created_by: CreatedBy10;
-  id: Id121;
+  id: Id122;
   ir_hash: IrHash5;
   message: Message24;
   semver: Semver7;
@@ -17248,7 +17381,7 @@ export interface WebhookDeliveryOut {
   created_at: CreatedAt67;
   delivered_at: DeliveredAt1;
   event_id: EventId;
-  id: Id122;
+  id: Id123;
   last_error: LastError8;
   last_status: LastStatus1;
   next_at: NextAt1;
@@ -17277,7 +17410,7 @@ export interface WebhookEventTypeOut {
 export interface WebhookIn {
   active?: Active5;
   description?: Description50;
-  project_id?: ProjectId11;
+  project_id?: ProjectId12;
   types: Types1;
   url: Url13;
 }
@@ -17289,8 +17422,8 @@ export interface WebhookOut {
   active: Active6;
   created_at: CreatedAt68;
   description: Description51;
-  id: Id123;
-  project_id: ProjectId12;
+  id: Id124;
+  project_id: ProjectId13;
   types: Types2;
   updated_at: UpdatedAt26;
   url: Url14;
@@ -17305,7 +17438,7 @@ export interface WebhookPatch {
   active?: Active7;
   description?: Description52;
   new_secret?: NewSecret;
-  project_id?: ProjectId13;
+  project_id?: ProjectId14;
   types?: Types3;
   url?: Url15;
 }
@@ -17317,8 +17450,8 @@ export interface WebhookSaved {
   active: Active8;
   created_at: CreatedAt69;
   description: Description53;
-  id: Id124;
-  project_id: ProjectId14;
+  id: Id125;
+  project_id: ProjectId15;
   secret?: Secret9;
   types: Types4;
   updated_at: UpdatedAt27;
@@ -17330,7 +17463,7 @@ export interface WebhookSaved {
  */
 export interface WorkflowIn {
   model?: Model18;
-  name?: Name123;
+  name?: Name125;
   system_prompt?: SystemPrompt1;
   temperature?: Temperature1;
   tools?: Tools10;
@@ -17341,12 +17474,12 @@ export interface WorkflowIn {
  */
 export interface WorkflowLiveOut {
   deployments: Deployments;
-  id: Id125;
+  id: Id126;
   /**
    * its newest run, not counting tests and experiments
    */
   last_run?: LastRunOut | null;
-  name: Name124;
+  name: Name126;
   triggers: Triggers3;
   updated_at: UpdatedAt28;
   version: Version24;
@@ -17358,7 +17491,7 @@ export interface WorkflowLiveOut {
 export interface WorkflowOut {
   created_at: CreatedAt70;
   diagnostics: Diagnostics5;
-  id: Id126;
+  id: Id127;
   ir: Ir5;
   ir_hash: IrHash6;
   /**
@@ -17366,8 +17499,8 @@ export interface WorkflowOut {
    */
   kit?: KitOut | null;
   layout: Layout4;
-  name: Name125;
-  project_id: ProjectId15;
+  name: Name127;
+  project_id: ProjectId16;
   updated_at: UpdatedAt29;
   version: Version25;
 }
@@ -17382,7 +17515,7 @@ export interface Layout4 {
  * via the `definition` "WorkflowPage".
  */
 export interface WorkflowPage {
-  items: Items5;
+  items: Items6;
   next_cursor: NextCursor3;
 }
 /**
@@ -17390,8 +17523,8 @@ export interface WorkflowPage {
  * via the `definition` "WorkflowSummary".
  */
 export interface WorkflowSummary {
-  id: Id127;
-  name: Name126;
+  id: Id128;
+  name: Name128;
   updated_at: UpdatedAt30;
   version: Version26;
 }
@@ -17400,16 +17533,16 @@ export interface WorkflowSummary {
  * via the `definition` "WorkflowPatch".
  */
 export interface WorkflowPatch {
-  name: Name127;
+  name: Name129;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "WorkspaceOut".
  */
 export interface WorkspaceOut {
-  id: Id128;
+  id: Id129;
   is_default: IsDefault;
-  name: Name128;
+  name: Name130;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -17425,10 +17558,10 @@ export interface PushIn {
  * via the `definition` "agentcanvas__api__v1__files__FileOut".
  */
 export interface FileOut1 {
-  id: Id129;
-  kind?: Kind29;
+  id: Id130;
+  kind?: Kind31;
   media_type: MediaType;
-  name: Name129;
+  name: Name131;
   size: Size4;
 }
 /**

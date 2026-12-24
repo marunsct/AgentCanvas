@@ -2007,11 +2007,14 @@ CREATE TABLE public.secret (
     id character varying NOT NULL,
     project_id character varying NOT NULL,
     name text NOT NULL,
-    ciphertext bytea NOT NULL,
+    ciphertext bytea,
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     org_key boolean DEFAULT false NOT NULL,
-    environment text
+    environment text,
+    reference text,
+    rotate_after_days integer,
+    last_rotated_at timestamp with time zone
 );
 
 ALTER TABLE ONLY public.secret FORCE ROW LEVEL SECURITY;
