@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.ir.models import SECRET_NAME
@@ -101,6 +102,7 @@ async def put_secret(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> Response:
+    may_change(user, environment)  # a token confined to some environments: only their own values
     await ProjectRepo(session).require(project_id)
     if environment is not None:
         await require_environment(session, user.org_id, environment)
@@ -120,7 +122,9 @@ async def delete_secret(
     name: str = NAME,
     environment: str | None = ENVIRONMENT,
     svc: SecretService = Depends(service),
+    user: CurrentUser = Depends(current_user),
 ) -> Response:
+    may_change(user, environment)
     await svc.delete(project_id, name, environment)
     note(request, environment=environment or "every")
     await request.app.state.secrets.refresh(project_id)

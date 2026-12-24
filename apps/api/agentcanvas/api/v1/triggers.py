@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import connectors
 from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, project_access
 from agentcanvas.api.urls import api_base
 from agentcanvas.db.models import Deployment, Run, Trigger, WorkflowRow
@@ -185,10 +186,20 @@ async def _more(s: TriggerService, t: Trigger, request: Request) -> dict[str, An
 
 @router.post("/workflows/{wf_id}/triggers", response_model=TriggerCreated, status_code=201)
 async def create_trigger(
-    wf_id: str, body: TriggerIn, request: Request, s: TriggerService = Depends(svc)
+    wf_id: str,
+    body: TriggerIn,
+    request: Request,
+    s: TriggerService = Depends(svc),
+    user: CurrentUser = Depends(current_user),
 ) -> TriggerCreated:
     """Make a trigger. A webhook's secret (AgentCanvas's signing secret, a secret address's token, Postmark's
     password) is in this answer only."""
+    if body.deployment_id:
+        dep = await s.s.get(Deployment, body.deployment_id)
+        if dep is not None and dep.workflow_id == wf_id:  # another one's is refused below
+            may_change(user, dep.environment)
+    elif body.environment:
+        may_change(user, body.environment)
     trig, secret = await s.create(wf_id, body)
     return TriggerCreated(**{**_out(trig), **await _more(s, trig, request), **_shown(trig, secret)})
 
@@ -248,11 +259,17 @@ async def list_triggers(
 
 @router.patch("/triggers/{trigger_id}", response_model=TriggerCreated)
 async def enable_trigger(
-    trigger_id: str, body: TriggerPatch, request: Request, s: TriggerService = Depends(svc)
+    trigger_id: str,
+    body: TriggerPatch,
+    request: Request,
+    s: TriggerService = Depends(svc),
+    user: CurrentUser = Depends(current_user),
 ) -> TriggerCreated:
     """Switch a trigger on or off; for a webhook, set the app's signing secret, make a new secret (shown in this
     answer only), or change its input mapping; for an e-mail trigger, its mapping and which mail it takes; for a
     form, its page, or a new link (the old one stops working)."""
+    if body.environment:  # the one it runs now was checked by `environment_policy`
+        may_change(user, body.environment)
     trig, secret = await s.update(trigger_id, body)
     if "environment" in body.model_fields_set:
         note(request, environment=body.environment or "draft")

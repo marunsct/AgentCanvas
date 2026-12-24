@@ -677,13 +677,6 @@ async def role_policy(
 CONFINED_OUTSIDE = frozenset({"workspace.read", "apps.use"})
 
 
-def may_release_to(user: CurrentUser, environment: str) -> None:
-    """A token confined to some environments (SEC-5) publishes, promotes, rolls back and takes down only there."""
-    if user.token_environments is not None and environment not in user.token_environments:
-        allowed = ", ".join(sorted(user.token_environments)) or "none"
-        raise Forbidden(f"this API token may release to {allowed} only, not '{environment}'")
-
-
 def refuse_token(user: CurrentUser, what: str) -> None:
     """`what` hands out access that would outlive the caller's API token being revoked (another token, the SCIM
     token, a seat, a role through groups): it needs a real sign-in."""

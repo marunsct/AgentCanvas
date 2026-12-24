@@ -234,6 +234,8 @@ no longer the one you reviewed, for example because someone changed the project 
 - Each change needs its own permission: changing a release gate or a policy needs an admin, datasets and evaluators
   need **Manage evaluation**, and so on ([Organisations, roles and policies](accounts.md)). Without one, apply
   refuses (403) before it changes anything. A viewer may plan, never apply.
+  So does an API token limited to some environments when an item reaches another one: a value for every environment,
+  another environment's value, trigger or gate ([Tokens for some environments](accounts.md#tokens-for-some-environments)).
 - A trigger is changed in place when it can be (a webhook's mapping, a schedule switched off), so its address and
   secret stay. A change it cannot take (another way of signing in, another environment) makes a new trigger; the
   plan says *replaced*. A new webhook's secret and address are not in apply's answer: it says *needs secret*, and

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import idempotency
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import (
     CurrentUser,
     attachment,
@@ -165,6 +167,7 @@ async def _ctx(
         org_can=org_can,
         hooks=hooks,
         workspace=ws,
+        may_change=None if in_org else partial(may_change, user),  # a new project serves nothing yet
         org_admin=user.org_role == "admin",
     )
     return await manifest.load(ctx)

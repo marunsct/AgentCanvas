@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import AppUser
 from agentcanvas.db.repositories import ProjectRepo
@@ -62,6 +63,7 @@ async def put_variable(
     user: CurrentUser = Depends(current_user),
 ) -> VariableOut:
     """Set a variable's value for every environment, or (with `environment`) that environment's own."""
+    may_change(user, environment)  # a token confined to some environments: only their own values
     await ProjectRepo(session).require(project_id)
     environment = await require_environment(session, user.org_id, environment)
     by = user.id if await session.get(AppUser, user.id) else None
@@ -78,8 +80,10 @@ async def delete_variable(
     name: str = NAME,
     environment: str | None = ENVIRONMENT,
     session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> Response:
     """Delete a variable's value for every environment, or (with `environment`) that environment's own."""
+    may_change(user, environment)
     await VariableService(session).delete(project_id, name, environment)
     await request.app.state.secrets.refresh(project_id)
     note(request, environment=environment or "every")

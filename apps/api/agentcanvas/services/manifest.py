@@ -228,6 +228,8 @@ class Ctx:
     environments: list[str] | None = None  # the organisation's, when it keeps a list
     new_ids: dict[str, str] = field(default_factory=dict)  # apply: new workflows' ids, made in the files' order
     workspace: Any = None  # the project's Workspace: its code, and which library version its org/block.yaml pins
+    # 403 when the caller's token is confined to environments and this is none of them (None: every environment's)
+    may_change: Callable[[str | None], None] | None = None
     org_admin: bool = False  # an admin of the organisation: may follow an app's folder with its service connection
     wanted: set[str] = field(default_factory=set)  # planning: the workflows the files hold
     ready: set[str] = field(default_factory=set)  # planning: the knowledge bases apply will have made
@@ -351,6 +353,11 @@ class Kind:
     def rank(self, item: Item) -> tuple[Any, ...]:
         return (item.name,)
 
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        """The environments whose runs applying `item` changes (None: every one's; none: only what is a draft or no
+        environment's), which a token confined to environments must have (api/confined.py)."""
+        return []
+
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
         raise NotImplementedError
 
@@ -410,6 +417,9 @@ class VariableKind(Kind):
         if item.action != "delete" and env != EVERY and ctx.environments and env not in ctx.environments:
             return f"'{env}' is not one of the organisation's environments: an admin adds it in Settings > Organisation"
         return await super().skipped(ctx, item, prune)
+
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        return [env_of(name_env(item.name)[1])]
 
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
         from agentcanvas.services.variables import VariableService
@@ -619,6 +629,9 @@ class LibraryKind(Kind):
     def exported(self, ctx: Ctx) -> bool:
         return ctx.workspace is not None
 
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        return [None]
+
     async def current(self, ctx: Ctx) -> dict[str, Any]:
         import asyncio
 
@@ -715,6 +728,12 @@ class WorkflowKind(Kind):
         if key_of(before["layout"]) != key_of(after["layout"]):
             out.append({"path": "layout", "before": short(before["layout"]), "after": short(after["layout"])})
         return out
+
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        if item.action != "delete" or (wf_id := ctx.wf_id(item.name)) is None:
+            return []
+        q = select(Deployment.environment).where(Deployment.workflow_id == wf_id, Deployment.active)
+        return list(await ctx.session.scalars(q.order_by(Deployment.environment)))
 
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
         assert ctx.hooks is not None
@@ -1163,6 +1182,9 @@ class TriggerKind(Kind):
             item.note = "a new address"
         return await super().skipped(ctx, item, prune)
 
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        return [spec["environment"] for spec in (item.before, item.after) if spec and spec["environment"]]
+
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
         from agentcanvas.services.triggers import TriggerIn, TriggerPatch, TriggerService
 
@@ -1293,6 +1315,9 @@ class GateSpec(gates.GateRules):
 
 class GateKind(Kind):
     key, permission, order = "gate", "policies.manage", 60
+
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        return [split(item.name)[1]]
 
     async def current(self, ctx: Ctx) -> dict[str, Any]:
         out = {}
@@ -1477,6 +1502,9 @@ class OnlineKind(Kind):
                 return f"waits for a deployment in {env}: publish the workflow there, then apply again"
         return await super().skipped(ctx, item, prune)
 
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        return [split(item.name)[1].partition("/")[0]]
+
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
         from agentcanvas.evaluation import ONLY_IN_EXPERIMENTS
 
@@ -1586,6 +1614,9 @@ class PolicySpec(BaseModel):
 
 class PolicyKind(Kind):
     key, permission, order, in_workflow = "policy", "policies.manage", 90, False
+
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        return [None]  # the organisation's
 
     def managed(self, files: Files) -> bool:
         return POLICIES in files
@@ -1831,11 +1862,26 @@ def check_permissions(ctx: Ctx, plan_: Plan) -> None:
         )
 
 
+async def check_environments(ctx: Ctx, plan_: Plan) -> None:
+    """403 for a token confined to environments when an item changes what another one runs, before anything is
+    applied."""
+    if ctx.may_change is None:
+        return
+    by_key = {k.key: k for k in KINDS}
+    for item in _order(plan_):
+        for environment in await by_key[item.kind].environments(ctx, item):
+            try:
+                ctx.may_change(environment)
+            except Forbidden as exc:
+                raise Forbidden(f"{item.kind} {item.name}: {exc.detail}") from None
+
+
 async def apply(ctx: Ctx, plan_: Plan) -> list[Item]:
     """Do the plan, in order (deletes first, the other way round); stops at the first failure, which names what was
     already done. Returns the items applied, each with what to know about it (`note`)."""
     assert ctx.hooks is not None
     check_permissions(ctx, plan_)
+    await check_environments(ctx, plan_)
     by_key = {k.key: k for k in KINDS}
     todo = _order(plan_)
     new = [i.name for i in todo if i.kind == "workflow" and i.action == "create"]

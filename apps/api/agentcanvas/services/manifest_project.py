@@ -120,6 +120,9 @@ class ConnectionKind(Kind):
                     "enter the secret again")  # fmt: skip
         return None
 
+    async def environments(self, ctx: Ctx, item: Item) -> list[str | None]:
+        return [m.env_of(m.name_env(item.name)[1])]
+
     async def _row(self, ctx: Ctx, item_name: str) -> Connection | None:
         name, env = m.name_env(item_name)
         at = m.env_of(env)

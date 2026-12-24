@@ -27,6 +27,7 @@ from agentcanvas import i18n
 from agentcanvas.adapters.spi import ThreadStateAbility, require, supports
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note, payload_hash, record_one
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import (
     CurrentUser,
     current_user,
@@ -137,6 +138,7 @@ async def _run_as(session: AsyncSession, user: CurrentUser, environment: str | N
     environment = await require_environment(session, user.org_id, environment)
     if environment is None:
         return None
+    may_change(user, environment)  # a token confined to other environments could not publish the draft here either
     if "deployment.publish" not in (user.permissions or frozenset()):
         raise Forbidden(f"running as {environment} needs the permission to publish ('deployment.publish')")
     rule = await ReleaseService(session).rule(user.org_id, environment)

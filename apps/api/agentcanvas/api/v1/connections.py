@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import OAuthConnection
 from agentcanvas.errors import Forbidden, NotFound
@@ -235,6 +236,8 @@ async def delete_connection(
         raise NotFound(f"connection '{connection_id}' not found")
     if row.owner != user.id and user.role != "admin":
         raise NotFound(f"connection '{connection_id}' not found")  # not yours: the same answer as no such connection
+    if row.owner == oauth.SERVICE:
+        may_change(user, row.environment)
     note(request, target=f"server={oauth.host_of(row.resource)}", owner=row.owner)
     await _connections(request).remove(session, row)
     return Response(status_code=204)

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.adapters.langchain.actions import ActionError, Connection
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note
+from agentcanvas.api.confined import may_change
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import AppUser, Project
 from agentcanvas.db.models import Connection as ConnectionRow
@@ -154,6 +155,7 @@ async def create_action_connection(
     user: CurrentUser = Depends(current_user),
 ) -> ActionConnectionOut:
     """Add a connection. Its secret is kept encrypted with the organisation's data key."""
+    may_change(user, body.environment)  # a token confined to some environments: only their own connections
     org_id = await _org(session, project_id)
     environment = await require_environment(session, user.org_id, body.environment)
     config, secret = actions.check_connection(body.kind, body.config, body.secret)
@@ -194,10 +196,12 @@ async def update_action_connection(
     body: ActionConnectionPatch,
     request: Request,
     session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> ActionConnectionOut:
     """Rename a connection, change its settings or set its secrets (one left out stays). A change makes it untested."""
     org_id = await _org(session, project_id)
     row = await _row(session, project_id, conn_id)
+    may_change(user, row.environment)
     keyring = request.app.state.keyring
     secret = await actions.decrypt(session, keyring, org_id, row)
     if body.secret is not None:
@@ -230,10 +234,15 @@ async def update_action_connection(
 
 @router.delete("/{conn_id}", status_code=204)
 async def delete_action_connection(
-    project_id: str, conn_id: str, request: Request, session: AsyncSession = Depends(get_session)
+    project_id: str,
+    conn_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> Response:
     """Delete a connection: steps that name it stop working until another has its name."""
     row = await _row(session, project_id, conn_id)
+    may_change(user, row.environment)
     note(request, connection=row.name, kind=row.kind, environment=row.environment or "every")
     await session.delete(row)
     await session.commit()
