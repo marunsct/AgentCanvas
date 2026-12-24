@@ -102,9 +102,8 @@ async def test_export_import_export_gives_the_same_bytes(api_client):
     assert SECRET not in everything and hook_secret not in everything and "whsec_" not in everything
     triggers = yaml.safe_load(files["workflows/greeter/triggers.yaml"])
     assert [(t["name"], t["kind"]) for t in triggers] == [("cron", "cron"), ("webhook", "webhook")]
-    assert yaml.safe_load(files["workflows/greeter/gate.yaml"]) == {
-        "prod": {"dataset": "Smoke tests", "max_regression": None, "min_scores": {"exact": 0.9}}
-    }
+    gate = yaml.safe_load(files["workflows/greeter/gate.yaml"])["prod"]
+    assert gate["dataset"] == "Smoke tests" and gate["min_scores"] == {"exact": 0.9} and gate["red_team_min"] is None
     # the same project plans to nothing at all
     assert changed(await plan(api_client, files)) == []
 
@@ -387,3 +386,74 @@ async def test_another_kind_registers_and_takes_part(api_client):
         assert store == {"seen": {"colour": "green"}, "new": {"colour": "red"}}
     finally:
         manifest.KINDS[:] = before
+
+
+# a value for each field of a release gate; a new field needs one here, so it cannot be left out of the manifest
+GATE = {
+    "min_scores": {"exact": 0.8}, "max_regression": 0.1, "dataset_version": 2, "red_team_min": 0.9, "red_team_days": 7,
+    "red_team_categories": ["jailbreak"], "red_team_min_attacks": 3, "red_team_judge": "any", "judge_min_kappa": 0.6,
+}  # fmt: skip
+
+
+async def test_every_field_of_a_gate_goes_round_through_the_manifest(app, api_client):
+    """N3: a gate rebuilt from its files asks for all the first one did, whatever fields gates get later."""
+    from agentcanvas.api.v1.gates import GateIn
+    from agentcanvas.db.models import ReleaseGate
+    from agentcanvas.services.gates import GateRules
+
+    fields = set(GateIn.model_json_schema()["properties"]) - {"dataset_id"}
+    assert fields == set(GateRules.model_fields) == set(GATE), "give the new field a value in GATE"
+    assert fields <= set(ReleaseGate.__table__.columns.keys())
+    wf, _ = await rich_project(api_client)
+    (ds,) = await ok(await api_client.get(f"/v1/workflows/{wf}/datasets"))
+    more = {"examples": [{"input": {"who": "Eve"}, "reference": {"out": "Hello Eve"}}]}
+    await ok(await api_client.post(f"/v1/datasets/{ds['id']}/examples", json=more))  # version 3: the gate stays on 2
+    url = f"/v1/workflows/{wf}/gates/prod"
+    await ok(await api_client.put(url, json={"dataset_id": ds["id"], **GATE}))
+    files = await export(api_client)
+    written = yaml.safe_load(files["workflows/greeter/gate.yaml"])["prod"]
+    pinned = written.pop("dataset_hash")
+    assert written == {**GATE, "dataset": "Smoke tests"} and len(pinned) == 16
+    assert changed(await plan(api_client, files)) == []
+
+    await ok(await api_client.put(url, json={"dataset_id": ds["id"]}))  # someone empties the gate
+    (item,) = [i for i in (await plan(api_client, files))["items"] if i["action"] != "none"]
+    assert {d["path"].split(".")[0] for d in item["diff"]} == set(GATE)
+    await apply(api_client, files)
+    (gate,) = await ok(await api_client.get(f"/v1/workflows/{wf}/gates"))
+    assert {k: gate[k] for k in GATE} == GATE
+
+    # another project has only the examples the files carry: the gate measures with those, and it is said
+    made = await ok(await api_client.post("/v1/projects/import", json={"files": files, "name": "Copy"}), 201)
+    note = next(i for i in made["applied"] if i["kind"] == "gate")["note"]
+    copy = f"/v1/projects/{made['project_id']}"
+    (left,) = [i for i in (await plan(api_client, files, project=copy))["items"]
+               if i["kind"] == "gate" and i["action"] != "none"]  # fmt: skip
+    assert "no such version 2" in left["skipped"]  # its version 2 is another, with the examples the files carry
+    copied = await ok(await api_client.get(f"{copy}/workflows"))
+    wf2 = next(w["id"] for w in (copied if isinstance(copied, list) else copied["items"]))
+    (gate,) = await ok(await api_client.get(f"/v1/workflows/{wf2}/gates"))
+    (ds2,) = await ok(await api_client.get(f"/v1/workflows/{wf2}/datasets"))
+    assert (await ok(await api_client.get(f"/v1/datasets/{ds2['id']}")))["version"] == gate["dataset_version"]
+    got = yaml.safe_load((await export(api_client, copy))["workflows/greeter/gate.yaml"])["prod"]
+    assert {**got, "dataset_version": 2} == written and "measures with version" in note
+
+
+async def test_files_from_before_a_gate_field_do_not_switch_it_off(api_client):
+    wf, _ = await rich_project(api_client)
+    (ds,) = await ok(await api_client.get(f"/v1/workflows/{wf}/datasets"))
+    body = {"dataset_id": ds["id"], "min_scores": {"exact": 0.9}, "red_team_min": 0.9, "judge_min_kappa": 0.6}
+    await ok(await api_client.put(f"/v1/workflows/{wf}/gates/prod", json=body))
+    files = await export(api_client)
+    old = {"prod": {"dataset": "Smoke tests", "max_regression": None, "min_scores": {"exact": 0.9}}}
+    files["workflows/greeter/gate.yaml"] = yaml.safe_dump(old)
+    assert changed(await plan(api_client, files)) == []
+    old["prod"]["min_scores"] = {"exact": 0.7}
+    files["workflows/greeter/gate.yaml"] = yaml.safe_dump(old)
+    await apply(api_client, files)
+    (gate,) = await ok(await api_client.get(f"/v1/workflows/{wf}/gates"))
+    assert (gate["min_scores"], gate["red_team_min"], gate["judge_min_kappa"]) == ({"exact": 0.7}, 0.9, 0.6)
+    old["prod"]["red_team_minimum"] = 1  # a name gates do not have: refused, not dropped
+    files["workflows/greeter/gate.yaml"] = yaml.safe_dump(old)
+    r = await api_client.post(f"{P}/manifest/plan", json={"files": files})
+    assert r.status_code == 422 and "red_team_minimum" in r.json()["detail"]

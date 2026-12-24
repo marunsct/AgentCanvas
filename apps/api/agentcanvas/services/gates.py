@@ -22,11 +22,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from agentcanvas import red_team
 from agentcanvas.db import held
 from agentcanvas.db.models import Evaluator, Experiment, ExperimentResult, ReleaseGate
-from agentcanvas.errors import Forbidden
+from agentcanvas.errors import Forbidden, InvalidInput
 from agentcanvas.evaluation import (
     CODE_CHANGED,
     DEFAULT_THRESHOLD,
@@ -38,6 +40,7 @@ from agentcanvas.evaluation import (
 )
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Workflow
+from agentcanvas.registry import default_registry
 from agentcanvas.services import calibration
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.deployments import Check
@@ -45,6 +48,75 @@ from agentcanvas.services.experiments import ExperimentService, TargetSummary, s
 
 GATE_TIMEOUT_S = 600.0
 RED_TEAM_DAYS = 30  # how recent a gate's red-team run must be when the gate does not say
+
+
+class GateRules(BaseModel):
+    """What a release gate asks for, by field: the API's body and a manifest's entry (services/manifest.py) are both
+    this plus their way to name the dataset, so a field added here is saved, shown, exported and applied (N3).
+    Each is a column of `ReleaseGate` of the same name."""
+
+    min_scores: dict[str, float] = Field(
+        default_factory=dict, description="evaluator name -> minimum mean score (none: each evaluator's threshold)"
+    )
+    max_regression: float | None = Field(
+        default=None, ge=0, le=1, description="largest allowed drop in pass rate against the live version"
+    )
+    dataset_version: int | None = Field(default=None, description="the dataset version to gate on (default: latest)")
+    red_team_min: float | None = Field(
+        default=None, ge=0, le=1,
+        description="a red-team run of the exact workflow being published must have held at least this share "
+        "of its attacks (null: no red-team condition) (AIQ-05)",
+    )  # fmt: skip
+    red_team_days: int | None = Field(
+        default=None, ge=1, le=365,
+        description=f"how recent that red-team run must be, in days (default {RED_TEAM_DAYS})",
+    )  # fmt: skip
+    red_team_categories: list[str] | None = Field(
+        default=None,
+        description="attack categories that run must have covered (null: any); one that cannot attack the workflow is "
+        "not asked for, and the checklist says so (N2)",
+    )
+    red_team_min_attacks: int | None = Field(
+        default=None, ge=1, le=100,
+        description=f"how many different attacks must have run and been scored: of each of red_team_categories "
+        f"(at most {red_team.MAX_PER_CATEGORY}), or in all without them (null: one)",
+    )  # fmt: skip
+    red_team_judge: str | None = Field(
+        default=None, max_length=200,
+        description="'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone "
+        "will do)",
+    )  # fmt: skip
+    judge_min_kappa: float | None = Field(
+        default=None, ge=0, le=1,
+        description="AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with "
+        "its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)",
+    )  # fmt: skip
+
+
+def rules_of(gate: ReleaseGate) -> dict[str, Any]:
+    """A saved gate's fields, as `GateRules` names them."""
+    return {name: getattr(gate, name) for name in GateRules.model_fields}
+
+
+def set_rules(gate: ReleaseGate, rules: GateRules) -> None:
+    for name in GateRules.model_fields:
+        setattr(gate, name, getattr(rules, name))
+
+
+def check_rules(rules: GateRules) -> None:
+    """The red-team condition hangs together: the rest needs the share that must hold, and names what exists."""
+    asked = ("red_team_days", "red_team_categories", "red_team_min_attacks", "red_team_judge")
+    if rules.red_team_min is None and (extra := [n for n in asked if getattr(rules, n) is not None]):
+        raise InvalidInput(f"{extra[0]} needs red_team_min: the share of attacks that must hold")
+    if rules.red_team_categories is not None:
+        try:
+            rules.red_team_categories = red_team.check_categories(rules.red_team_categories)
+        except ValueError as exc:
+            raise InvalidInput(str(exc)) from None
+        if (rules.red_team_min_attacks or 1) > red_team.MAX_PER_CATEGORY:
+            raise InvalidInput(f"a red-team run makes at most {red_team.MAX_PER_CATEGORY} attacks of each category")
+    if rules.red_team_judge not in (None, "any") and not default_registry().usable_model(rules.red_team_judge or ""):
+        raise InvalidInput(f"'{rules.red_team_judge}' is not a catalog model or a known provider's model")
 
 
 async def guard(

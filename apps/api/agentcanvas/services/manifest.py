@@ -47,13 +47,14 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.db.models import (
     Connection,
     Dataset,
+    DatasetVersion,
     Deployment,
     Evaluator,
     OnlineEvaluator,
@@ -1233,10 +1234,14 @@ def _secret_note(t: Trigger) -> str | None:
 
 
 # ---- release gates
-class GateSpec(BaseModel):
+class GateSpec(gates.GateRules):
+    """A gate as `gate.yaml` holds it: every field of the gate (N3). `dataset_version`: null while the gate measures
+    with its dataset's latest version, which is the one the files carry. An older one comes with `dataset_hash`, its
+    examples' own: version numbers mean nothing in another project, so the number counts only where that matches."""
+
+    model_config = ConfigDict(extra="forbid")
     dataset: str = Field(min_length=1)
-    min_scores: dict[str, float] = Field(default_factory=dict)
-    max_regression: float | None = Field(default=None, ge=0, le=1)
+    dataset_hash: str | None = None
 
 
 class GateKind(Kind):
@@ -1245,12 +1250,16 @@ class GateKind(Kind):
     async def current(self, ctx: Ctx) -> dict[str, Any]:
         out = {}
         for wf, row in ctx.rows.items():
-            names = {d.id: n for n, (d, _) in (await _datasets(ctx, row.id)).items()}
+            sets = {d.id: (n, v.number) for n, (d, v) in (await _datasets(ctx, row.id)).items()}
             q = select(ReleaseGate).where(ReleaseGate.workflow_id == row.id).order_by(ReleaseGate.environment)
             for g in (await ctx.session.scalars(q)).all():
-                out[f"{wf}/{g.environment}"] = {"dataset": names.get(g.dataset_id, g.dataset_id),
-                                                "min_scores": canon(g.min_scores or {}),
-                                                "max_regression": g.max_regression}  # fmt: skip
+                dataset, latest = sets.get(g.dataset_id, (g.dataset_id, None))
+                spec = {**gates.rules_of(g), "dataset": dataset, "min_scores": g.min_scores or {}}
+                if g.dataset_version == latest:
+                    spec["dataset_version"] = None
+                elif g.dataset_version is not None:
+                    spec["dataset_hash"] = await self._hash(ctx, g.dataset_id, g.dataset_version)
+                out[f"{wf}/{g.environment}"] = canon(spec)
         return out
 
     def read(self, files: Files, root: dict[str, Any]) -> dict[str, Any]:
@@ -1262,7 +1271,9 @@ class GateKind(Kind):
                     raise InvalidInput(f"{path}: '{env}' is not an environment", file=path)
                 g = _checked(GateSpec, given, f"{path} {env}")
                 assert isinstance(g, GateSpec)
-                out[f"{wf}/{env}"] = canon(g.model_dump())
+                gates.check_rules(g)
+                stated = {"dataset", "min_scores", "max_regression", *g.model_fields_set}
+                out[f"{wf}/{env}"] = canon({k: v for k, v in g.model_dump().items() if k in stated})
         return out
 
     def write(self, specs: dict[str, Any], files: Files, root: dict[str, Any]) -> None:
@@ -1272,6 +1283,54 @@ class GateKind(Kind):
             by.setdefault(wf, {})[env] = spec
         for wf, doc in by.items():
             files[f"workflows/{wf}/gate.yaml"] = dump_yaml(doc)
+
+    @staticmethod
+    def _whole(before: Any, after: Any) -> dict[str, Any]:
+        """`after` with the fields its file leaves out as the project's gate has them: a file from before a field
+        existed must not switch that condition off."""
+        base = before or GateSpec(dataset=after["dataset"]).model_dump()
+        out = {**base, **after}
+        if out["dataset_version"] is None:  # the latest when it was saved: a gate that did not follow is not changed
+            out["dataset_version"] = base["dataset_version"]
+        out.pop("dataset_hash", None)
+        return canon(out)
+
+    def same(self, before: Any, after: Any) -> bool:
+        return super().same(self._whole(None, before), self._whole(before, after))
+
+    def diff(self, before: Any, after: Any) -> list[dict[str, Any]]:
+        return super().diff(self._whole(None, before), self._whole(before, after)) if before and after else []
+
+    async def skipped(self, ctx: Ctx, item: Item, prune: bool) -> str | None:
+        if item.action in ("create", "update") and (number := item.after.get("dataset_version")) is not None:
+            wf_id = ctx.wf_id(split(item.name)[0])
+            found = (await _datasets(ctx, wf_id)).get(item.after["dataset"]) if wf_id else None
+            if found is None or not await self._pinned(ctx, found[0].id, item.after):
+                if item.action == "update" and [d["path"] for d in item.diff] == ["dataset_version"]:
+                    return f"this project's dataset has no such version {number}: the gate keeps the version it has"
+                item.note = f"measures with the dataset's latest version: this project has no such version {number}"
+        return await super().skipped(ctx, item, prune)
+
+    @staticmethod
+    async def _hash(ctx: Ctx, dataset_id: str, number: int) -> str | None:
+        """The hash of one version's examples (their ids aside, which a copy gives anew); None: no such version, or
+        an empty one."""
+        q = select(DatasetVersion.examples).where(
+            DatasetVersion.dataset_id == dataset_id, DatasetVersion.number == number
+        )
+        examples = await ctx.session.scalar(q)
+        if not examples:
+            return None
+        plain = [{k: v for k, v in _example(e).items() if k != "id"} for e in examples]
+        return hashlib.sha256(key_of(plain).encode()).hexdigest()[:16]
+
+    async def _pinned(self, ctx: Ctx, dataset_id: str, spec: dict[str, Any]) -> int | None:
+        """The version `spec` names, when this project has that very one."""
+        number, wanted = spec.get("dataset_version"), spec.get("dataset_hash")
+        if number is None:
+            return None
+        have = await self._hash(ctx, dataset_id, number)
+        return number if have is not None and wanted in (None, have) else None
 
     async def apply(self, ctx: Ctx, item: Item) -> str | None:
         from datetime import UTC, datetime
@@ -1290,7 +1349,7 @@ class GateKind(Kind):
             await ctx.session.delete(gate)
             await ctx.session.commit()
             return None
-        spec = item.after
+        spec = self._whole(item.before, item.after)
         found = (await _datasets(ctx, wf_id)).get(spec["dataset"])
         if found is None:
             raise InvalidInput(f"gate {item.name}: '{wf}' has no dataset named '{spec['dataset']}'")
@@ -1299,12 +1358,14 @@ class GateKind(Kind):
             raise InvalidInput(f"gate {item.name}: '{unknown[0]}' is not an evaluator of '{wf}'")
         if not spec["min_scores"] and not evaluators:
             raise InvalidInput(f"gate {item.name}: add an evaluator to '{wf}' before gating a release on it")
-        version = await DatasetService(ctx.session).version(found[0].id)
+        # the version the file names, when the project has it; else the latest, whose examples the files carry
+        number = await self._pinned(ctx, found[0].id, item.after)
+        version = await DatasetService(ctx.session).version(found[0].id, number)
         if gate is None:
             gate = ReleaseGate(id=new_id("gate"), workflow_id=wf_id, environment=env)
             ctx.session.add(gate)
-        gate.dataset_id, gate.min_scores, gate.max_regression = found[0].id, spec["min_scores"], spec["max_regression"]
-        gate.dataset_version = version.number
+        gates.set_rules(gate, GateSpec.model_validate(spec))
+        gate.dataset_id, gate.dataset_version = found[0].id, version.number
         gate.evaluators = await ctx.hooks.snapshot_gate(evaluators, spec["min_scores"])
         gate.updated_by, gate.updated_at = ctx.user_id, datetime.now(UTC)
         await ctx.session.commit()
