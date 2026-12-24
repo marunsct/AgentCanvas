@@ -3437,6 +3437,13 @@ export interface ManifestDiffOut {
   path: string;
 }
 
+export interface ManifestFilesIn {
+  /** or the manifest's zip, base64 */
+  archive?: string | null;
+  /** path -> text, as in the downloaded manifest */
+  files?: { [key: string]: string } | null;
+}
+
 export interface ManifestImportIn {
   /** or the manifest's zip, base64 */
   archive?: string | null;
@@ -3453,6 +3460,18 @@ export interface ManifestImportOut {
   project_id: string;
   /** what the plan said apply leaves, and why */
   skipped: ManifestItemOut[];
+}
+
+export interface ManifestImportPlanOut {
+  items: ManifestItemOut[];
+  /** the manifest's project name, what import uses when it is given none */
+  name?: string | null;
+  /** send it to apply: apply refuses (409) when the plan is no longer this one */
+  plan_hash: string;
+  prune: boolean;
+  /** items to create, update, delete, unchanged (none) and skipped */
+  summary: { [key: string]: number };
+  warnings?: string[];
 }
 
 export interface ManifestItemOut {

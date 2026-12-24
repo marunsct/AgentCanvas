@@ -71,10 +71,12 @@ A workflow with one agent step that has the playground's instructions, model and
 
 - **Sign-in:** permission `run.start` (built-in roles from builder up)
 - **Clients:** Python `make_workflow`, TypeScript `makeWorkflow`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`WorkflowIn`](schemas.md#workflowin)
 
@@ -88,5 +90,5 @@ A workflow with one agent step that has the playground's instructions, model and
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`WorkflowOut`](schemas.md#workflowout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`WorkflowOut`](schemas.md#workflowout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

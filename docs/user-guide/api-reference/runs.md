@@ -62,11 +62,13 @@ A link to the summary of one of your runs of this app, for members of your organ
 
 - **Sign-in:** permission `apps.use` (built-in roles from user up)
 - **Clients:** Python `create_app_summary_link`, TypeScript `createAppSummaryLink`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `app_id` | path | string | yes |  |
 | `app_run_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`SummaryLinkIn`](schemas.md#summarylinkin)
 
@@ -79,7 +81,7 @@ A link to the summary of one of your runs of this app, for members of your organ
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`SummaryLinkMade`](schemas.md#summarylinkmade) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`SummaryLinkMade`](schemas.md#summarylinkmade) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}` { #revoke_app_summary_link }
@@ -279,14 +281,16 @@ running on another one: it is marked in the database and that instance stops it 
 
 - **Sign-in:** permission `run.start` (built-in roles from builder up)
 - **Clients:** Python `cancel_run`, TypeScript `cancelRun`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `run_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `202` | Successful Response | object |
+| `202` | Successful Response Headers: `Idempotency-Replayed`. | object |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/runs/{run_id}/events` { #run_events }
@@ -334,10 +338,12 @@ project's deployments and an organisation that allows such links. The token is s
 
 - **Sign-in:** permission `run.start` (built-in roles from builder up)
 - **Clients:** Python `create_summary_link`, TypeScript `createSummaryLink`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `run_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`SummaryLinkIn`](schemas.md#summarylinkin)
 
@@ -350,7 +356,7 @@ project's deployments and an organisation that allows such links. The token is s
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`SummaryLinkMade`](schemas.md#summarylinkmade) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`SummaryLinkMade`](schemas.md#summarylinkmade) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/runs/{run_id}/summary-links/{link_id}` { #revoke_summary_link }

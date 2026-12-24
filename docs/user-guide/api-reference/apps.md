@@ -217,10 +217,12 @@ size limit are the input's).
 
 - **Sign-in:** permission `apps.use` (built-in roles from user up)
 - **Clients:** Python `app_upload`, TypeScript `appUpload`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `app_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`multipart/form-data`, required): [`BodyAppUploadV1AppsAppIdFilesPost`](schemas.md#bodyappuploadv1appsappidfilespost)
 
@@ -230,7 +232,7 @@ size limit are the input's).
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`FilesFileOut`](schemas.md#filesfileout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`FilesFileOut`](schemas.md#filesfileout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/apps/{app_id}/runs` { #list_app_runs }

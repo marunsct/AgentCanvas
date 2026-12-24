@@ -296,10 +296,15 @@ period.
 
 - **Sign-in:** permission `data.export` (built-in roles from admin up)
 - **Clients:** Python `create_org_export`, TypeScript `createOrgExport`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `202` | Successful Response | [`ExportOut`](schemas.md#exportout) |
+| `202` | Successful Response Headers: `Idempotency-Replayed`. | [`ExportOut`](schemas.md#exportout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/org/export/{export_id}` { #get_org_export }
@@ -362,6 +367,11 @@ stops a deletion already scheduled. Audited with its reason.
 
 - **Sign-in:** permission `legal.hold` (built-in roles from admin up)
 - **Clients:** Python `create_legal_hold`, TypeScript `createLegalHold`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`LegalHoldIn`](schemas.md#legalholdin)
 
@@ -373,7 +383,7 @@ stops a deletion already scheduled. Audited with its reason.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`LegalHoldOut`](schemas.md#legalholdout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`LegalHoldOut`](schemas.md#legalholdout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/legal-holds/{legal_hold_id}/release` { #release_legal_hold }
@@ -600,6 +610,11 @@ Create Policy
 
 - **Sign-in:** permission `policies.manage` (built-in roles from admin up)
 - **Clients:** Python `create_policy`, TypeScript `createPolicy`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`PolicyIn`](schemas.md#policyin)
 
@@ -617,7 +632,7 @@ Create Policy
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`PolicyOut`](schemas.md#policyout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`PolicyOut`](schemas.md#policyout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PUT /v1/org/policies/{policy_id}` { #replace_policy }
@@ -686,6 +701,11 @@ that can do more than they can.
 
 - **Sign-in:** permission `members.manage` (built-in roles from admin up)
 - **Clients:** Python `create_role`, TypeScript `createRole`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`RoleIn`](schemas.md#rolein)
 
@@ -700,7 +720,7 @@ that can do more than they can.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`RoleOut`](schemas.md#roleout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`RoleOut`](schemas.md#roleout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PUT /v1/org/roles/{role_key}` { #update_role }
@@ -818,6 +838,11 @@ deployment. Every server refuses them within 15 seconds (this one at once). Audi
 
 - **Sign-in:** permission `policies.manage` (built-in roles from admin up)
 - **Clients:** Python `hold_runs`, TypeScript `holdRuns`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`RunHoldIn`](schemas.md#runholdin)
 
@@ -830,7 +855,7 @@ deployment. Every server refuses them within 15 seconds (this one at once). Audi
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`RunHoldOut`](schemas.md#runholdout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`RunHoldOut`](schemas.md#runholdout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/org/runs/holds/{hold_id}` { #release_run_hold }
@@ -893,10 +918,15 @@ SCIM token belongs to the organisation and would outlive a revoked API token.
 
 - **Sign-in:** permission `tokens.manage` (built-in roles from admin up)
 - **Clients:** Python `create_scim_token`, TypeScript `createScimToken`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`ScimCreated`](schemas.md#scimcreated) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`ScimCreated`](schemas.md#scimcreated) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/org/scim/token` { #delete_scim_token }
@@ -1009,6 +1039,11 @@ Add an event webhook; its signing secret is returned this once.
 
 - **Sign-in:** permission `org.settings` (built-in roles from admin up)
 - **Clients:** Python `create_webhook`, TypeScript `createWebhook`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`WebhookIn`](schemas.md#webhookin)
 
@@ -1022,7 +1057,7 @@ Add an event webhook; its signing secret is returned this once.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`WebhookSaved`](schemas.md#webhooksaved) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`WebhookSaved`](schemas.md#webhooksaved) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/org/webhooks/{hook_id}` { #update_webhook }
@@ -1096,15 +1131,17 @@ Send a delivery's event again, now, as a new delivery with the same event `id`.
 
 - **Sign-in:** permission `org.settings` (built-in roles from admin up)
 - **Clients:** Python `redeliver`, TypeScript `redeliver`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `hook_id` | path | string | yes |  |
 | `delivery_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`WebhookDeliveryOut`](schemas.md#webhookdeliveryout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`WebhookDeliveryOut`](schemas.md#webhookdeliveryout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/webhooks/{hook_id}/test` { #test_webhook }

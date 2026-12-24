@@ -29,10 +29,12 @@ Record/replay: a run (e.g. from production) becomes a regression test replaying 
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `test_case_from_run`, TypeScript `testCaseFromRun`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `run_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`FromRunIn`](schemas.md#fromrunin)
 
@@ -42,7 +44,7 @@ Record/replay: a run (e.g. from production) becomes a regression test replaying 
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`TestCaseOut`](schemas.md#testcaseout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`TestCaseOut`](schemas.md#testcaseout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/workflows/{wf_id}/contract` { #get_contract }
@@ -157,10 +159,12 @@ Save an input and what the run must produce (typically from a finished run: "Sav
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `add_test_case`, TypeScript `addTestCase`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`TestCaseIn`](schemas.md#testcasein)
 
@@ -175,7 +179,7 @@ Save an input and what the run must produce (typically from a finished run: "Sav
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`TestCaseOut`](schemas.md#testcaseout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`TestCaseOut`](schemas.md#testcaseout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/workflows/{wf_id}/test-cases/run` { #run_test_cases }
@@ -247,10 +251,12 @@ take a saved prompt get the text its label points at now first, so the version h
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `create_version`, TypeScript `createVersion`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`VersionIn`](schemas.md#versionin)
 
@@ -261,7 +267,7 @@ take a saved prompt get the text its label points at now first, so the version h
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`VersionOut`](schemas.md#versionout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`VersionOut`](schemas.md#versionout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/workflows/{wf_id}/versions/{a}/contract-diff/{b}` { #contract_diff }

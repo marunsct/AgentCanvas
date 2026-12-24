@@ -41,10 +41,12 @@ Score a sample of this deployment's finished runs with one of the workflow's eva
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `add_online`, TypeScript `addOnline`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `dep_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`OnlineIn`](schemas.md#onlinein)
 
@@ -60,7 +62,7 @@ Score a sample of this deployment's finished runs with one of the workflow's eva
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`OnlineOut`](schemas.md#onlineout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`OnlineOut`](schemas.md#onlineout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/deployments/{dep_id}/scored-runs` { #scored_runs }

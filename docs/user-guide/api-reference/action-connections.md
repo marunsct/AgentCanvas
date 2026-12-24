@@ -37,10 +37,12 @@ Add a connection. Its secret is kept encrypted with the organisation's data key.
 
 - **Sign-in:** permission `connections.manage` (built-in roles from builder up)
 - **Clients:** Python `create_action_connection`, TypeScript `createActionConnection`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ActionConnectionIn`](schemas.md#actionconnectionin)
 
@@ -54,7 +56,7 @@ Add a connection. Its secret is kept encrypted with the organisation's data key.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`ActionConnectionOut`](schemas.md#actionconnectionout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`ActionConnectionOut`](schemas.md#actionconnectionout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/projects/{project_id}/action-connections/{conn_id}` { #update_action_connection }

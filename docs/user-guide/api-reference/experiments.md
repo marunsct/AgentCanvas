@@ -115,10 +115,12 @@ Start an experiment in the background; follow it with GET /v1/experiments/{id}.
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `start_experiment`, TypeScript `startExperiment`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ExperimentIn`](schemas.md#experimentin)
 
@@ -136,7 +138,7 @@ Start an experiment in the background; follow it with GET /v1/experiments/{id}.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `202` | Successful Response | [`ExperimentOut`](schemas.md#experimentout) |
+| `202` | Successful Response Headers: `Idempotency-Replayed`. | [`ExperimentOut`](schemas.md#experimentout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/workflows/{wf_id}/red-team` { #start_red_team }
@@ -149,10 +151,12 @@ run: tools that change things only record what they would have done.
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `start_red_team`, TypeScript `startRedTeam`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`RedTeamIn`](schemas.md#redteamin)
 
@@ -170,7 +174,7 @@ run: tools that change things only record what they would have done.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `202` | Successful Response | [`ExperimentOut`](schemas.md#experimentout) |
+| `202` | Successful Response Headers: `Idempotency-Replayed`. | [`ExperimentOut`](schemas.md#experimentout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/workflows/{wf_id}/red-team/categories` { #red_team_categories }
@@ -216,10 +220,12 @@ its attacks hold than `min_held`, an eval alert (kind `red_team`) opens on the d
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `create_red_team_schedule`, TypeScript `createRedTeamSchedule`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ScheduleIn`](schemas.md#schedulein)
 
@@ -239,7 +245,7 @@ its attacks hold than `min_held`, an eval alert (kind `red_team`) opens on the d
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`ScheduleOut`](schemas.md#scheduleout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`ScheduleOut`](schemas.md#scheduleout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/workflows/{wf_id}/red-team/schedules/{schedule_id}` { #update_red_team_schedule }

@@ -242,10 +242,12 @@ password) is in this answer only.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `create_trigger`, TypeScript `createTrigger`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`TriggerIn`](schemas.md#triggerin)
 
@@ -259,5 +261,5 @@ password) is in this answer only.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`TriggerCreated`](schemas.md#triggercreated) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`TriggerCreated`](schemas.md#triggercreated) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

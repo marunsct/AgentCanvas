@@ -35,8 +35,9 @@ Headers:
 | `X-AgentCanvas-Timestamp` | Unix seconds when it was sent |
 | `X-AgentCanvas-Signature` | `sha256=<hex HMAC-SHA256 of "<timestamp>." + body>` with the webhook's signing secret |
 
-Check the signature and refuse timestamps more than five minutes old: the [cookbook](cookbook.md#react-to-what-happens-event-webhooks)
-has a receiver in Python and in Node.js that does both. The signing secret is shown once, when the
+Check the signature and refuse timestamps more than five minutes old: `verify_webhook` (Python) and `verifyWebhook`
+(TypeScript) in the [client libraries](clients.md) do both, and the
+[cookbook](cookbook.md#react-to-what-happens-event-webhooks) has a receiver with each. The signing secret is shown once, when the
 webhook is added or its secret replaced (**New secret**, or `PATCH` with `"new_secret": true`).
 
 ## Event types

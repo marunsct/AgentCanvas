@@ -86,10 +86,12 @@ Add Examples
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `add_examples`, TypeScript `addExamples`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ds_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ExamplesIn`](schemas.md#examplesin)
 
@@ -100,7 +102,7 @@ Add Examples
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | [`DatasetDetail`](schemas.md#datasetdetail) |
+| `200` | Successful Response Headers: `Idempotency-Replayed`. | [`DatasetDetail`](schemas.md#datasetdetail) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/datasets/{ds_id}/examples/from-runs` { #add_runs }
@@ -109,10 +111,12 @@ Add Runs
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `add_runs`, TypeScript `addRuns`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ds_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`FromRunsIn`](schemas.md#fromrunsin)
 
@@ -122,7 +126,7 @@ Add Runs
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | [`DatasetDetail`](schemas.md#datasetdetail) |
+| `200` | Successful Response Headers: `Idempotency-Replayed`. | [`DatasetDetail`](schemas.md#datasetdetail) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/datasets/{ds_id}/examples/from-test-cases` { #add_test_cases }
@@ -131,10 +135,12 @@ Add Test Cases
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `add_test_cases`, TypeScript `addTestCases`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ds_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`FromTestCasesIn`](schemas.md#fromtestcasesin)
 
@@ -144,7 +150,7 @@ Add Test Cases
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | [`DatasetDetail`](schemas.md#datasetdetail) |
+| `200` | Successful Response Headers: `Idempotency-Replayed`. | [`DatasetDetail`](schemas.md#datasetdetail) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/datasets/{ds_id}/examples/review` { #review_examples }
@@ -273,10 +279,12 @@ Import Examples
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `import_examples`, TypeScript `importExamples`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ds_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`ImportIn`](schemas.md#importin)
 
@@ -289,7 +297,7 @@ Import Examples
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | [`DatasetDetail`](schemas.md#datasetdetail) |
+| `200` | Successful Response Headers: `Idempotency-Replayed`. | [`DatasetDetail`](schemas.md#datasetdetail) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/datasets/{ds_id}/langsmith/pull` { #pull_from_langsmith }
@@ -375,10 +383,12 @@ Create Dataset
 
 - **Sign-in:** permission `eval.manage` (built-in roles from builder up)
 - **Clients:** Python `create_dataset`, TypeScript `createDataset`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`DatasetIn`](schemas.md#datasetin)
 
@@ -389,5 +399,5 @@ Create Dataset
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`DatasetDetail`](schemas.md#datasetdetail) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`DatasetDetail`](schemas.md#datasetdetail) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

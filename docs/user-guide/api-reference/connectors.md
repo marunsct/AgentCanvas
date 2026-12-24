@@ -236,6 +236,11 @@ then switch it on as any connector (`PUT /org/connectors/{id}`).
 
 - **Sign-in:** permission `org.settings` (built-in roles from admin up)
 - **Clients:** Python `connector_from_openapi`, TypeScript `connectorFromOpenapi`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`FromOpenAPIIn`](schemas.md#fromopenapiin)
 
@@ -252,7 +257,7 @@ then switch it on as any connector (`PUT /org/connectors/{id}`).
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`FromOpenAPIOut`](schemas.md#fromopenapiout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`FromOpenAPIOut`](schemas.md#fromopenapiout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PUT /v1/org/connectors/{connector_id}` { #put_org_connector }

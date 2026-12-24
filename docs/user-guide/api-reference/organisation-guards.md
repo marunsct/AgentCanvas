@@ -43,6 +43,11 @@ Add a guard connection (admins). Its key is kept encrypted with the organisation
 
 - **Sign-in:** permission `org.settings` (built-in roles from admin up)
 - **Clients:** Python `create_guard_connection`, TypeScript `createGuardConnection`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`GuardConnectionIn`](schemas.md#guardconnectionin)
 
@@ -55,7 +60,7 @@ Add a guard connection (admins). Its key is kept encrypted with the organisation
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`GuardConnectionOut`](schemas.md#guardconnectionout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`GuardConnectionOut`](schemas.md#guardconnectionout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/org/guard-connections/{conn_id}` { #update_guard_connection }
@@ -140,6 +145,11 @@ Add a guard (admins). The next run start on this server checks it.
 
 - **Sign-in:** permission `policies.manage` (built-in roles from admin up)
 - **Clients:** Python `create_org_guard`, TypeScript `createOrgGuard`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`OrgGuardIn`](schemas.md#orgguardin)
 
@@ -159,7 +169,7 @@ Add a guard (admins). The next run start on this server checks it.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`OrgGuardOut`](schemas.md#orgguardout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`OrgGuardOut`](schemas.md#orgguardout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/org/guards/events` { #org_guard_events }

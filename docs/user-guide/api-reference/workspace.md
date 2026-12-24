@@ -168,10 +168,12 @@ with `workflow_id`; returns its import path.
 
 - **Sign-in:** permission `code.edit` (built-in roles from builder up)
 - **Clients:** Python `new_script`, TypeScript `newScript`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`NewScript`](schemas.md#newscript)
 
@@ -184,7 +186,7 @@ with `workflow_id`; returns its import path.
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | object |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | object |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/projects/{project_id}/workflow-files/{wf_id}` { #list_workflow_files }

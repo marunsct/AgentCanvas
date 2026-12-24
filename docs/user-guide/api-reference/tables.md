@@ -40,10 +40,12 @@ Make an empty table (an Add row step also makes the table it names, with its fir
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `create_table`, TypeScript `createTable`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`TableIn`](schemas.md#tablein)
 
@@ -54,7 +56,7 @@ Make an empty table (an Add row step also makes the table it names, with its fir
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`TableOut`](schemas.md#tableout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`TableOut`](schemas.md#tableout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/projects/{project_id}/tables/{table_id}` { #update_table }

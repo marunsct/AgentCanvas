@@ -2,11 +2,12 @@
 
 # API reference: projects as code
 
-The 4 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 5 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
 | [`POST /v1/projects/import`](#import_project) | `import_project` |
+| [`POST /v1/projects/import/plan`](#plan_import) | `plan_import` |
 | [`GET /v1/projects/{project_id}/manifest`](#get_manifest) | `get_manifest` |
 | [`POST /v1/projects/{project_id}/manifest/apply`](#apply_manifest) | `apply_manifest` |
 | [`POST /v1/projects/{project_id}/manifest/plan`](#plan_manifest) | `plan_manifest` |
@@ -36,6 +37,26 @@ deleted again and the error says what.
 | Answer | Meaning | Body |
 |---|---|---|
 | `201` | Successful Response Headers: `Idempotency-Replayed`. | [`ManifestImportOut`](schemas.md#manifestimportout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `POST /v1/projects/import/plan` { #plan_import }
+
+What a new project made from these files would hold, item by item, with what import would leave and why (a
+secret's value, a release). Makes nothing.
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `plan_import`, TypeScript `planImport`
+
+**Body** (`application/json`, required): [`ManifestFilesIn`](schemas.md#manifestfilesin)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `archive` | string or null |  | or the manifest's zip, base64 |
+| `files` | object of string or null |  | path -&gt; text, as in the downloaded manifest |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ManifestImportPlanOut`](schemas.md#manifestimportplanout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/projects/{project_id}/manifest` { #get_manifest }

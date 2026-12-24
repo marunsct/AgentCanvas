@@ -3444,6 +3444,13 @@ What creating the workflow added beside it.
 | `before` | any |  |  |
 | `path` | string | yes | what changes, as a dotted path (nodes.&lt;id&gt;.config.prompt, value, …) |
 
+## ManifestFilesIn { #manifestfilesin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `archive` | string or null |  | or the manifest's zip, base64 |
+| `files` | object of string or null |  | path -&gt; text, as in the downloaded manifest |
+
 ## ManifestImportIn { #manifestimportin }
 
 | Field | Type | Required | Description |
@@ -3461,6 +3468,17 @@ What creating the workflow added beside it.
 | `plan_hash` | string | yes |  |
 | `project_id` | string | yes |  |
 | `skipped` | array of [`ManifestItemOut`](#manifestitemout) | yes | what the plan said apply leaves, and why |
+
+## ManifestImportPlanOut { #manifestimportplanout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`ManifestItemOut`](#manifestitemout) | yes |  |
+| `name` | string or null |  | the manifest's project name, what import uses when it is given none |
+| `plan_hash` | string | yes | send it to apply: apply refuses (409) when the plan is no longer this one |
+| `prune` | boolean | yes |  |
+| `summary` | object of integer | yes | items to create, update, delete, unchanged (none) and skipped |
+| `warnings` | array of string |  |  |
 
 ## ManifestItemOut { #manifestitemout }
 

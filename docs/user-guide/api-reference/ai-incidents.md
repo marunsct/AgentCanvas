@@ -37,6 +37,11 @@ Write an incident down (it is open at once).
 
 - **Sign-in:** permission `policies.manage` (built-in roles from admin up)
 - **Clients:** Python `create_incident`, TypeScript `createIncident`
+- **Retries:** takes an `Idempotency-Key` ([Retries](../api.md#retries))
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | string or null |  | any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours |
 
 **Body** (`application/json`, required): [`IncidentIn`](schemas.md#incidentin)
 
@@ -51,7 +56,7 @@ Write an incident down (it is open at once).
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`IncidentOut`](schemas.md#incidentout) |
+| `201` | Successful Response Headers: `Idempotency-Replayed`. | [`IncidentOut`](schemas.md#incidentout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/org/incidents/{incident_id}` { #get_incident }
