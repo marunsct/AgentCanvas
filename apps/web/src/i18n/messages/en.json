@@ -311,5 +311,19 @@
  "voice.network": "Your browser's speech service could not be reached.",
  "voice.noMicrophone": "No microphone was found.",
  "voice.noSpeech": "Nothing was heard. Try again, a little closer to the microphone.",
- "voice.notAllowed": "The microphone is not allowed. Allow it in your browser's site settings to speak."
+ "voice.notAllowed": "The microphone is not allowed. Allow it in your browser's site settings to speak.",
+ "wizard.app.ask": "Ask an admin to set it up: {who}.",
+ "wizard.app.askAdmin": "Ask an admin of your organisation to set it up.",
+ "wizard.app.goOn": "You can set the job up now: its checklist reminds you before it goes live. Or choose another way above.",
+ "wizard.app.goOnNeeded": "You can set the job up now: its checklist reminds you before it goes live.",
+ "wizard.app.missing": "{app} is switched on, but your organisation's account is not connected yet.",
+ "wizard.app.off": "{app} is not switched on for your organisation yet.",
+ "wizard.app.ready": "{app} is connected for your organisation.",
+ "wizard.app.reconnect": "Your organisation's connection to {app} has expired: it must be connected again.",
+ "wizard.app.setUp": "Set up {app} in Settings",
+ "wizard.item.typed": "Or type its {field}",
+ "wizard.item.typedOrPasted": "Or type its {field}, or paste its web address",
+ "wizard.waiting.later": "The Go-live checklist keeps this in view.",
+ "wizard.waiting.setUp": "Open Settings › Connectors",
+ "wizard.waiting.title": "Before it can go live"
 }

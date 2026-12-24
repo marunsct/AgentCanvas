@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock("../../api/client", () => ({ ApiError: class extends Error {}, apiFetch, API_BASE: "/api/v1" }));
+const who = vi.hoisted(() => ({ admin: true }));
 vi.mock("../../api/session", () => ({
-  can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => true, setProjectRole: () => {},
+  can: () => true, canOrg: () => true, useCan: () => true, useCanOrg: () => who.admin, setProjectRole: () => {},
   useMe: (pick: (s: unknown) => unknown) => pick({ me: { email: "me@example.com" } }), ME: { role: "builder" },
 }));
 
@@ -22,15 +23,35 @@ const SUPPORT = {
   ],
 };
 const FORM = { ...SUPPORT, key: "form_submissions", title: "Handle form submissions", questions: [] };
+const DIGEST = {
+  ...SUPPORT, key: "folder_digest", title: "Sum up a folder", apps: ["google_drive"],
+  questions: [
+    { id: "folder", kind: "item", label: "Which folder?", connector: "google_drive", owner: "search_files", field: "folder_id", fields: ["folder_id"],
+      picking: { title: "a folder", folders: true, address: "/folders/([^/?]+)" } },
+    { id: "where", kind: "choice", label: "Where should it be posted?", default: "slack",
+      options: [{ value: "slack", label: "A Slack channel", connector: "slack" }, { value: "teams", label: "A Teams channel", connector: "microsoft_teams" }] },
+    { id: "slack_channel", kind: "item", label: "Which Slack channel?", when: { where: "slack" } },
+  ],
+};
+const app = (id: string, title: string, enabled: boolean, service: string | null) => ({ id, title, org: { enabled }, connection: { service }, actions: [] });
+const APPS = {
+  enabled: true, ask: ["Ana Admin"],
+  connectors: [app("google_drive", "Google Drive", false, null), app("slack", "Slack", true, null), app("microsoft_teams", "Microsoft Teams", true, "active")],
+};
 const APPLIED = {
   workflow_id: "wf_new", name: "Answer a support inbox", made: ["the workflow", "the sample test"], skipped: [],
   test_id: "tc_1", notes: [], trigger: { id: "tr_1", kind: "form", enabled: false, form_url: "/f/frm_abc" },
 };
 apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
-  if (path === "/recipes") return [SUPPORT, FORM];
+  if (path === "/recipes") return [SUPPORT, FORM, DIGEST];
+  if (path === "/connectors") return APPS;
+  if (path === "/connectors/google_drive/options/search_files") return { options: [{ id: "F1", label: "Board papers" }], account: "service" };
   if (path.endsWith("/action-connections") && !init?.method) {
     return [{ id: "acn_imap", name: "Support mailbox", kind: "imap", kind_label: "Mailbox (IMAP)", status: "ok" },
             { id: "acn_smtp", name: "Outgoing", kind: "smtp", kind_label: "Mail server", status: "ok" }];
+  }
+  if (path.endsWith("folder_digest/apply")) {
+    return { ...APPLIED, trigger: null, ask: ["Ana Admin"], waiting: [{ connector: "google_drive", title: "Google Drive", problem: "off", detail: "Google Drive is not switched on" }] };
   }
   if (path.endsWith("/apply")) return APPLIED;
   if (path.endsWith("/test-cases/run")) return { passed: 1, failed: 0, results: [{ id: "tc_1", name: "s", passed: true, status: "interrupted" }] };
@@ -39,7 +60,7 @@ apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => 
 
 const { WizardsPage } = await import("./WizardsPage");
 
-afterEach(() => { cleanup(); apiFetch.mockClear(); });
+afterEach(() => { cleanup(); apiFetch.mockClear(); who.admin = true; });
 
 function renderAt(path: string) {
   render(
@@ -81,7 +102,7 @@ describe("outcome wizards (HELP-8)", () => {
 
     const done = await screen.findByTestId("wizard-done");
     expect(done.textContent).toContain("is set up");
-    expect(screen.getByTestId("wizard-form-link").textContent).toContain("/f/frm_abc");
+    expect(screen.getByTestId("wizard-form-link").textContent!.split("/f/frm_abc")).toHaveLength(2); // the address once, beside Copy
     await act(async () => { fireEvent.click(screen.getByTestId("wizard-sample")); });
     expect((await screen.findByTestId("wizard-sample-ok")).textContent).toContain("waits for a person");
     const run = apiFetch.mock.calls.find(([p]) => String(p).endsWith("/test-cases/run"))!;
@@ -102,5 +123,39 @@ describe("outcome wizards (HELP-8)", () => {
   it("says when there is no such wizard", async () => {
     renderAt("/wizards/nope");
     expect((await screen.findByText(/There is no wizard/)).textContent).toContain("nope");
+  });
+
+  it("starts from an app that is connected, picks what is in one, and says who sets up the others", async () => {
+    who.admin = false;
+    renderAt("/wizards/folder_digest");
+    const drive = await screen.findByTestId("app-google_drive");
+    expect(drive.textContent).toContain("Google Drive is not switched on");
+    expect(drive.textContent).toContain("Ana Admin");
+    expect(drive.querySelector("a")).toBeNull(); // a builder cannot open the admins' page
+    expect((screen.getByLabelText("A Teams channel") as HTMLInputElement).checked).toBe(true); // Slack is the default, Teams works
+    expect(screen.queryByTestId("question-slack_channel")).toBeNull();
+    expect((screen.getByRole("button", { name: "Set it up" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /a folder/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Board papers" }));
+    expect(screen.getByTestId("chosen-folder").textContent).toBe("Board papers");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set it up" })); });
+    const [, init] = apiFetch.mock.calls.find(([p]) => String(p).endsWith("/apply"))!;
+    expect(init.json.answers).toEqual({ folder: { folder_id: "F1", label: "Board papers" }, where: "teams" });
+    const waiting = await screen.findByTestId("wizard-waiting");
+    expect(waiting.textContent).toContain("Google Drive is not switched on");
+    expect(waiting.textContent).toContain("Ana Admin");
+  });
+
+  it("takes a pasted address, and leads an admin to the settings", async () => {
+    renderAt("/wizards/folder_digest");
+    const typed = (await screen.findByLabelText(/type its folder ID/)) as HTMLInputElement;
+    fireEvent.change(typed, { target: { value: "https://drive.google.com/drive/folders/F9?usp=sharing" } });
+    expect(typed.value).toBe("F9");
+    expect((await screen.findByTestId("app-google_drive")).querySelector("a")?.getAttribute("href")).toBe("/settings/connectors");
+  });
+
+  it("keeps the cards of a wizard apart", async () => {
+    const fs = await import("node:fs" as string); // vitest empties an imported stylesheet
+    expect(fs.readFileSync("src/styles.css", "utf8")).toMatch(/\.wizards \.stack\.gap \{[^}]*flex-direction: column;[^}]*gap: \d+px/);
   });
 });

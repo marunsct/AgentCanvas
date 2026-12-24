@@ -311,5 +311,19 @@
  "voice.network": "Der Sprachdienst Ihres Browsers ist nicht erreichbar.",
  "voice.noMicrophone": "Es wurde kein Mikrofon gefunden.",
  "voice.noSpeech": "Es war nichts zu hören. Versuchen Sie es erneut, etwas näher am Mikrofon.",
- "voice.notAllowed": "Das Mikrofon ist nicht erlaubt. Erlauben Sie es in den Website-Einstellungen Ihres Browsers, um zu sprechen."
+ "voice.notAllowed": "Das Mikrofon ist nicht erlaubt. Erlauben Sie es in den Website-Einstellungen Ihres Browsers, um zu sprechen.",
+ "wizard.app.ask": "Bitten Sie einen Administrator, das einzurichten: {who}.",
+ "wizard.app.askAdmin": "Bitten Sie einen Administrator Ihrer Organisation, das einzurichten.",
+ "wizard.app.goOn": "Sie können die Aufgabe schon jetzt einrichten: Die Checkliste erinnert Sie vor dem Start daran. Oder wählen Sie oben einen anderen Weg.",
+ "wizard.app.goOnNeeded": "Sie können die Aufgabe schon jetzt einrichten: Die Checkliste erinnert Sie vor dem Start daran.",
+ "wizard.app.missing": "{app} ist eingeschaltet, aber das Konto Ihrer Organisation ist noch nicht verbunden.",
+ "wizard.app.off": "{app} ist für Ihre Organisation noch nicht eingeschaltet.",
+ "wizard.app.ready": "{app} ist für Ihre Organisation verbunden.",
+ "wizard.app.reconnect": "Die Verbindung Ihrer Organisation zu {app} ist abgelaufen und muss erneuert werden.",
+ "wizard.app.setUp": "{app} in den Einstellungen einrichten",
+ "wizard.item.typed": "Oder {field} eingeben",
+ "wizard.item.typedOrPasted": "Oder {field} eingeben bzw. die Webadresse einfügen",
+ "wizard.waiting.later": "Die Checkliste vor dem Start behält das im Blick.",
+ "wizard.waiting.setUp": "Einstellungen › Konnektoren öffnen",
+ "wizard.waiting.title": "Bevor es losgehen kann"
 }
