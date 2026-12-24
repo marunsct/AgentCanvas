@@ -379,8 +379,9 @@ class _N8n:
                 b.note(f"'{n}' ({t.rsplit('.', 1)[-1]}{', ' + about if about else ''}) was plugged into an AI node; it "
                        f"has no counterpart and was left out{'; use ' + instead if instead else ''}.")  # fmt: skip
         if self.apps:
-            b.note(f"It uses {_and(sorted(self.apps.values()))}: an admin switches each on and connects it in Settings "
-                   "> Connectors. No credentials came with the file.")  # fmt: skip
+            which = "it" if len(self.apps) == 1 else "each"
+            b.note(f"It uses {_and(sorted(self.apps.values()))}: an admin switches {which} on and connects it in "
+                   "Settings > Connectors. No credentials came with the file.")  # fmt: skip
         starts = [x["name"] for x in b.triggers if x["kind"] == "cron"]
         fields = [c["name"] for c in b.channels.values() if c["io"] == "in"]
         if starts and fields:
