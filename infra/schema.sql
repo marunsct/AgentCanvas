@@ -494,6 +494,18 @@ CREATE TABLE public.connection (
 ALTER TABLE ONLY public.connection FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: content_seal_progress; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.content_seal_progress (
+    name text NOT NULL,
+    last_key text,
+    done boolean DEFAULT false NOT NULL,
+    sealed integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+--
 -- Name: copilot_conversation; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2586,6 +2598,13 @@ ALTER TABLE ONLY public.channel_thread
 
 ALTER TABLE ONLY public.connection
     ADD CONSTRAINT connection_pkey PRIMARY KEY (id);
+
+--
+-- Name: content_seal_progress content_seal_progress_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.content_seal_progress
+    ADD CONSTRAINT content_seal_progress_pkey PRIMARY KEY (name);
 
 --
 -- Name: copilot_conversation copilot_conversation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4832,6 +4851,7 @@ ALTER TABLE ONLY public.experiment_result
 --
 -- Name: experiment experiment_workflow_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
+
 ALTER TABLE ONLY public.experiment
     ADD CONSTRAINT experiment_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.workflow(id) ON DELETE CASCADE;
 
