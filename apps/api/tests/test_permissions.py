@@ -51,6 +51,7 @@ def test_the_built_in_matrix_of_well_known_routes():
         ("GET", "/v1/workflows/{wf_id}"): "viewer",
         ("POST", "/v1/workflows/{wf_id}/validate"): "viewer",
         ("POST", "/v1/inbox/{interrupt_id}/decision"): "reviewer",
+        ("POST", "/v1/workflows/{wf_id}/inbox/decisions"): "reviewer",
         ("POST", "/v1/release-requests/{req_id}/approve"): "reviewer",
         ("POST", "/v1/workflows/{wf_id}/runs/stream"): "builder",
         ("POST", "/v1/workflows/{wf_id}/publish"): "builder",

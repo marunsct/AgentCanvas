@@ -2,8 +2,10 @@
  * it, stop it and download its results. The person's own bulk runs only. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type { BatchOut, BatchPage, BatchPreview, BatchRowPage } from "../api/generated";
+import { useCan } from "../api/session";
 import { msg, rich, useT } from "../i18n";
 import { Badge, type Tone } from "../ui/Badge";
 import { errorText } from "../ui/QueryStatus";
@@ -106,6 +108,7 @@ function Batch({ appId, b, onOpen, onChanged }: { appId: string; b: BatchOut; on
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const p = progress(b);
+  const canDecide = useCan("reviewer"); // else the Inbox is not theirs to open
   const state = STATE[b.status] ?? { label: b.status, tone: "neutral" as Tone };
   const act = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -120,6 +123,13 @@ function Batch({ appId, b, onOpen, onChanged }: { appId: string; b: BatchOut; on
       </div>
       <progress max={b.total} value={p.done} aria-label={t("bulk.finished")} />
       <p className="small" data-testid="bulk-progress">{p.label}</p>
+      {(b.counts?.waiting ?? 0) > 0 && (
+        <p className="small" data-testid="bulk-waiting">
+          {canDecide
+            ? <Link to={`/inbox?batch=${encodeURIComponent(b.id)}`}>{t("bulk.decide", { n: b.counts!.waiting })}</Link>
+            : <span className="muted">{t("bulk.othersDecide", { n: b.counts!.waiting })}</span>}
+        </p>
+      )}
       {b.note && <p className="warn-text small" role="status">{b.note}</p>}
       <div className="row gap">
         {b.status === "running" && <button type="button" className="small" onClick={() => void act(() => cancelBatch(appId, b.id))}>{t("bulk.stop")}</button>}

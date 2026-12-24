@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BatchOut, BatchPreview } from "../api/generated";
 import { chosen, progress, resultsName } from "./batches";
@@ -31,7 +32,7 @@ afterEach(() => { cleanup(); posts.length = 0; batches = []; });
 
 function show() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}><BulkRuns appId="dep_1" onOpen={() => {}} /></QueryClientProvider>);
+  return render(<QueryClientProvider client={qc}><MemoryRouter><BulkRuns appId="dep_1" onOpen={() => {}} /></MemoryRouter></QueryClientProvider>);
 }
 
 describe("bulk runs", () => {
@@ -63,6 +64,22 @@ describe("bulk runs", () => {
     expect(JSON.parse(start.body.get("mapping") as string)).toEqual({ who: "Name", topic: "notes" });
     expect(start.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() => expect(screen.queryByTestId("bulk-mapping")).toBeNull());
+  });
+
+  it("links the rows waiting for approval to the Inbox, for those who may open it", async () => {
+    batches = [{ ...running, counts: { success: 1, waiting: 2 } }];
+    show();
+    const link = await screen.findByRole("link", { name: "Decide the 2 waiting rows in the Inbox" });
+    expect(link.getAttribute("href")).toBe("/inbox?batch=bat_1");
+    cleanup();
+    const { useMe } = await import("../api/session");
+    const before = useMe.getState();
+    useMe.setState({ me: { ...before.me, role: "user", project_role: "user" } as typeof before.me });
+    try {
+      show();
+      expect((await screen.findByTestId("bulk-waiting")).textContent).toBe("2 rows wait for approval in the Inbox.");
+      expect(screen.queryByRole("link")).toBeNull();
+    } finally { useMe.setState(before); }
   });
 
   it("lists the person's bulk runs with their progress, why they wait and a way to stop them", async () => {

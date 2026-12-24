@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from agentcanvas.adapters.spi import ThreadStateAbility, require, supports
-from agentcanvas.api.audit import note, payload_hash
+from agentcanvas.api.audit import note, payload_hash, record_one
 from agentcanvas.api.deps import (
     CurrentUser,
     current_user,
@@ -34,6 +34,8 @@ from agentcanvas.api.deps import (
 )
 from agentcanvas.connectors import own
 from agentcanvas.db.models import (
+    BatchItem,
+    BatchRun,
     Deployment,
     InterruptTask,
     Project,
@@ -45,15 +47,24 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.db.repositories import LIGHT_RUN, delete_thread_rows
 from agentcanvas.db.retry import retrying
-from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, UpstreamError, WorkflowHasErrors
+from agentcanvas.errors import (
+    Conflict,
+    DomainError,
+    Forbidden,
+    InvalidInput,
+    NotFound,
+    UpstreamError,
+    WorkflowHasErrors,
+)
 from agentcanvas.ir.models import Workflow
+from agentcanvas.log import get_logger
 from agentcanvas.observability import counted_stream
 from agentcanvas.runtime.admission import Priority
 from agentcanvas.runtime.runner import CANCELLED_BY_USER, RunHandle, Runner
 from agentcanvas.runtime.tracing import web_url
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import ResumeSpec, ThreadState, is_tool_recording
-from agentcanvas.services import approvers, dispatch, legal_holds, org_settings, run_archive, timers
+from agentcanvas.services import approval_links, approvers, dispatch, legal_holds, org_settings, run_archive, timers
 from agentcanvas.services.environments import require_environment
 from agentcanvas.services.explain import explain
 from agentcanvas.services.files import forget_deleted_blobs
@@ -66,6 +77,7 @@ from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.settings import Settings
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 
+log = get_logger(__name__)
 router = APIRouter(tags=["runs"])
 
 
@@ -275,6 +287,9 @@ class InterruptOut(BaseModel):
     )
     may_decide: bool = Field(True, description="whether you may decide it (who it names, approving your own runs)")
     why_not: str | None = Field(None, description="why you may not decide it")
+    batch_id: str | None = Field(None, description="the bulk run it belongs to, when it is a row of one")
+    batch_name: str | None = Field(None, description="the bulk run's file")
+    batch_row: int | None = Field(None, description="its row in the file (1 is the first after the header)")
 
 
 class Decision(BaseModel):
@@ -1010,6 +1025,7 @@ def _intr(
     ir: dict | None = None,
     project: Project | None = None,
     refused: str | None = None,
+    batch: tuple[str, str, int] | None = None,
 ) -> InterruptOut:
     node = next((n for n in (ir or {}).get("nodes", []) if n.get("id") == x.canvas_node_id), None)
     policy = approvers.Approvers.of(x.approvers)
@@ -1034,6 +1050,9 @@ def _intr(
         deciders=policy.summary(x.assignee_role) if policy.named else None,
         may_decide=refused is None,
         why_not=refused,
+        batch_id=batch[0] if batch else None,
+        batch_name=batch[1] if batch else None,
+        batch_row=batch[2] if batch else None,
     )
 
 
@@ -1042,6 +1061,7 @@ async def inbox(
     request: Request,
     status: Literal["pending", "decided", "expired", "withdrawn"] = "pending",
     workflow_id: str | None = None,
+    batch_id: str | None = Query(None, description="only the rows of this bulk run"),
     limit: int = Query(100, ge=1, le=500),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -1059,6 +1079,8 @@ async def inbox(
     )
     if workflow_id:
         q = q.where(Thread.workflow_id == workflow_id)
+    if batch_id:
+        q = q.where(InterruptTask.thread_id.in_(select(BatchItem.thread_id).where(BatchItem.batch_id == batch_id)))
     # newest first: a long backlog must not hide what is waiting right now
     rows = (await session.execute(q.order_by(InterruptTask.created_at.desc()).limit(limit))).all()
     # each workflow's document once, for its steps' labels: not once per waiting item (F-2)
@@ -1082,7 +1104,15 @@ async def inbox(
         policy = approvers.Approvers.of(x.approvers)
         return approvers.refusal(policy, x.assignee_role, replace(me, role=role), x.requested_by or started_by)
 
-    return [_intr(x, wid, name, irs.get(wid), p, refused(x, p.id, by)) for x, wid, name, p, by in rows]
+    in_batch = select(BatchItem.thread_id, BatchRun.id, BatchRun.name, BatchItem.position).join(
+        BatchRun, BatchRun.id == BatchItem.batch_id
+    )
+    of = in_batch.where(BatchItem.thread_id.in_({x.thread_id for x, *_ in rows}))
+    batches = {th: (b, name, n) for th, b, name, n in (await session.execute(of)).all()} if rows else {}
+    return [
+        _intr(x, wid, name, irs.get(wid), p, refused(x, p.id, by), batches.get(x.thread_id))
+        for x, wid, name, p, by in rows
+    ]
 
 
 async def _not_your_own(
@@ -1100,6 +1130,32 @@ def _decider(user: CurrentUser) -> approvers.Decider:
     return approvers.Decider(user.id, user.role, user.org_id)
 
 
+async def _decide(
+    session: AsyncSession, settings: Settings, r: Runner, user: CurrentUser, task: InterruptTask, value: Any
+) -> RunHandle:
+    """Answer one waiting item as `user` and go on with its run, or refuse: it no longer waits, it is their own run
+    and four eyes are asked for, or its step names others."""
+    if task.status == "withdrawn":
+        raise Conflict(approvers.WITHDRAWN)
+    if task.status != "pending":
+        raise Conflict(f"inbox item '{task.id}' is already {task.status}")
+    if task.kind == "timer":
+        raise Conflict(f"this item is a Wait step: {WAITS_ON_ITS_OWN} (Stop cancels it)")
+    t = await _thread(session, task.thread_id)
+    await _not_your_own(session, settings, user, t, [task])
+    await approvers.check(session, [task], _decider(user), t.created_by)
+    wf, target_kw = await _thread_target(session, settings, t)
+    return await r.start(
+        wf,
+        thread_id=t.id,
+        resume=ResumeSpec(value, task.id),
+        user_id=user.id,
+        decided_by=user.id,
+        **target_kw,
+        **await resume_as(session, t),
+    )
+
+
 @router.post("/inbox/{interrupt_id}/decision", tags=["inbox"])
 async def decide(
     interrupt_id: str,
@@ -1115,23 +1171,79 @@ async def decide(
     if task is None:
         raise NotFound(f"inbox item '{interrupt_id}' not found")
     note(request, kind=task.kind, payload_sha256=payload_hash(body.value))
-    if task.status == "withdrawn":
-        raise Conflict(approvers.WITHDRAWN)
-    if task.status != "pending":
-        raise Conflict(f"inbox item '{interrupt_id}' is already {task.status}")
-    if task.kind == "timer":
-        raise Conflict(f"this item is a Wait step: {WAITS_ON_ITS_OWN} (Stop cancels it)")
-    t = await _thread(session, task.thread_id)
-    await _not_your_own(session, settings, user, t, [task])
-    await approvers.check(session, [task], _decider(user), t.created_by)
-    wf, target_kw = await _thread_target(session, settings, t)
-    h = await r.start(
-        wf,
-        thread_id=t.id,
-        resume=ResumeSpec(body.value, interrupt_id),
-        user_id=user.id,
-        decided_by=user.id,
-        **target_kw,
-        **await resume_as(session, t),
+    return _respond(r, await _decide(session, settings, r, user, task, body.value), stream)
+
+
+MAX_TOGETHER = 50  # items decided in one request
+
+
+class DecideTogether(BaseModel):
+    interrupt_ids: list[str] = Field(
+        min_length=1, max_length=MAX_TOGETHER, description="the waiting items: all of one approval step"
     )
-    return _respond(r, h, stream)
+    decision: Literal["approve", "reject"] = Field(description="approve each as asked, without edits, or reject each")
+    message: str = Field("", max_length=2000, description="why they are rejected, told to the agent (tool calls only)")
+
+
+class DecidedItem(BaseModel):
+    id: str
+    ok: bool
+    run_id: str | None = Field(default=None, description="the run that goes on")
+    error: str | None = Field(
+        default=None, description="why this one was not decided; it still waits unless it says otherwise"
+    )
+
+
+class DecidedTogether(BaseModel):
+    decided: int
+    failed: int
+    results: list[DecidedItem] = Field(description="one for each item asked, in the order asked")
+
+
+@router.post("/workflows/{wf_id}/inbox/decisions", tags=["inbox"])
+async def decide_together(
+    wf_id: str,
+    body: DecideTogether,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    r: Runner = Depends(runner),
+    user: CurrentUser = Depends(current_user),
+) -> DecidedTogether:
+    """Approve or reject several waiting items of one approval step. Each is checked and decided on its own, exactly
+    as `POST /inbox/{id}/decision` does (who the step names, four eyes, whether it still waits), and has its own
+    `decide` entry in the audit log: one that is refused is reported in its result and holds back none of the others."""
+    ids = list(dict.fromkeys(body.interrupt_ids))
+    q = select(InterruptTask).join(Thread, Thread.id == InterruptTask.thread_id)
+    found = {x.id: x for x in await session.scalars(q.where(InterruptTask.id.in_(ids), Thread.workflow_id == wf_id))}
+    if any(x.kind not in ("approval", "tool_approval") for x in found.values()):
+        raise InvalidInput("only approvals can be decided together: a question needs its own answer")
+    if len({(x.kind, x.canvas_node_id) for x in found.values()}) > 1:
+        raise InvalidInput("these items wait at different steps: decide those of one step together")
+    # read now: a refusal below rolls the session back
+    asked = {i: (x.kind, approval_links.decision(x.kind, x.payload, body.decision, body.message or None))
+             for i, x in found.items()}  # fmt: skip
+    results = []
+    for i in ids:
+        if i not in asked:
+            results.append(DecidedItem(id=i, ok=False, error="this item was not found in this workflow"))
+            continue
+        kind, value = asked[i]
+        await session.rollback()  # a fresh look: someone may have decided it while the others were decided
+        try:
+            task = await session.get(InterruptTask, i, populate_existing=True)
+            if task is None:
+                raise NotFound("this item no longer exists")
+            h = await _decide(session, settings, r, user, task, value)
+        except DomainError as e:
+            results.append(DecidedItem(id=i, ok=False, error=e.detail))
+            continue
+        except Exception:
+            log.exception("inbox.decide_failed", interrupt_id=i)
+            results.append(DecidedItem(id=i, ok=False, error="the server could not go on with this run; try it again"))
+            continue
+        await record_one(request, "decide", f"interrupt_id={i}", params={"interrupt_id": i}, kind=kind,
+                         payload_sha256=payload_hash(value), together=len(ids))  # fmt: skip
+        results.append(DecidedItem(id=i, ok=True, run_id=h.run_id))
+    done = sum(x.ok for x in results)
+    return DecidedTogether(decided=done, failed=len(results) - done, results=results)

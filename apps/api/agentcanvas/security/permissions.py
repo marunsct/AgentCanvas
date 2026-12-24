@@ -315,6 +315,7 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("GET", "/connectors/{connector_id}/browse"): "knowledge.manage",
     # deciding
     ("POST", "/inbox/{interrupt_id}/decision"): "inbox.decide",
+    ("POST", "/workflows/{wf_id}/inbox/decisions"): "inbox.decide",
     ("POST", "/threads/{thread_id}/resume"): "inbox.decide",
     ("POST", "/annotation-queues/{aq_id}/items"): "annotations.review",
     ("POST", "/annotation-items/{item_id}/annotations"): "annotations.review",

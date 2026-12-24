@@ -4,8 +4,10 @@ import { Link, useSearchParams } from "react-router";
 import { apiFetch } from "../api/client";
 import { type InboxItem, PROJECT_ID, useInbox, useWithdrawn } from "../api/queries";
 import { can } from "../api/session";
+import { useT } from "../i18n";
 import { ReleaseRequestCard, usePendingReleases } from "../release/ApprovalSection";
 import { DecisionCard } from "./DecisionCard";
+import { ChooseItem, TogetherBar, useTogether } from "./Together";
 import { WhoDecides } from "./WhoDecides";
 import { NoticeOffer } from "../settings/YourNotices";
 import { QueryStatus } from "../ui/QueryStatus";
@@ -21,7 +23,10 @@ const WITHDRAWN_WHY = "The conversation moved on past these questions (its state
   + "earlier point, or a new message started it over), so they can no longer be answered.";
 
 export function InboxPage() {
-  const inbox = useInbox();
+  const t = useT();
+  const [params] = useSearchParams();
+  const batch = params.get("batch"); // a bulk run's link: only its rows
+  const inbox = useInbox(batch);
   const releases = usePendingReleases();
   // the last week's withdrawn items: a reviewer who saw one waiting (or follows a notification) learns what became of it
   const withdrawnQ = useWithdrawn();
@@ -31,7 +36,6 @@ export function InboxPage() {
   const names = [...new Map((inbox.data ?? []).filter((i) => i.workflow_id).map((i) => [i.workflow_id!, i.workflow_name ?? "Workflow"])).entries()];
   const shown = (inbox.data ?? []).filter((i) => !only || i.workflow_id === only);
   // a notification's link names the item: it is shown first in view, or said to be gone
-  const [params] = useSearchParams();
   const linked = params.get("item");
   const linkedRelease = params.get("release");
   useEffect(() => {
@@ -53,13 +57,17 @@ export function InboxPage() {
     else deciding.current.delete(id);
     setBusy(new Set(deciding.current));
   };
+  const drop = (id: string) => {
+    for (const key of [["inbox"], ["inbox", "batch", batch]]) qc.setQueryData<InboxItem[]>(key, (items) => items?.filter((i) => i.id !== id));
+  };
+  const together = useTogether(shown, (why) => setErrors((all) => ({ ...all, ...why })));
   const decide = async (id: string, value: unknown) => {
     if (deciding.current.has(id)) return;
     mark(id, true);
     setErrors((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== id)));
     try {
       await apiFetch(`/inbox/${id}/decision`, { method: "POST", json: { value } });
-      qc.setQueryData<InboxItem[]>(["inbox"], (items) => items?.filter((i) => i.id !== id));
+      drop(id);
       toast("Decided: the run continues");
       setTimeout(() => void qc.invalidateQueries({ queryKey: ["inbox"] }), 300);
     } catch (e) {
@@ -72,7 +80,7 @@ export function InboxPage() {
     mark(item.id, true);
     try {
       await apiFetch(`/runs/${item.run_id}/cancel`, { method: "POST" });
-      qc.setQueryData<InboxItem[]>(["inbox"], (items) => items?.filter((i) => i.id !== item.id));
+      drop(item.id);
       toast("Stopped: the run's wait was cancelled");
     } catch (e) {
       setErrors((all) => ({ ...all, [item.id]: (e as Error).message }));
@@ -114,12 +122,21 @@ export function InboxPage() {
           </select>
         </div>
       )}
+      {batch && inbox.data && (
+        <p className="callout small" data-testid="inbox-batch">
+          {inbox.data.length ? t("inbox.batch.only", { n: inbox.data.length, file: inbox.data[0].batch_name ?? "" }) : t("inbox.batch.none")}{" "}
+          <Link to="/inbox">{t("inbox.batch.all")}</Link>
+        </p>
+      )}
+      <TogetherBar together={together} />
       <div className="inbox-list">
         {shown.map((item) => (
           <article key={item.id} id={`inbox-${item.id}`} className={item.id === linked ? "inbox-item linked" : "inbox-item"}
             data-testid="inbox-item" aria-current={item.id === linked ? "true" : undefined}>
             <header className="row gap">
+              <ChooseItem item={item} together={together} />
               {item.workflow_id ? <Link to={`/workflows/${item.workflow_id}`}>{item.workflow_name}</Link> : <span>A deleted workflow</span>}
+              {item.batch_row != null && <span className="badge" data-testid="inbox-row">{t("inbox.together.row", { n: item.batch_row, file: item.batch_name ?? "" })}</span>}
               {item.project_id && item.project_id !== PROJECT_ID && (
                 <span className="badge" data-testid="inbox-project" title="The Inbox shows every project; opening it switches to this one">
                   {item.project_name}</span>

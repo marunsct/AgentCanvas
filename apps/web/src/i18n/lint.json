@@ -8,6 +8,7 @@
     "forms/",
     "inbox/ApprovalLinkPage.tsx",
     "inbox/DecisionCard.tsx",
+    "inbox/Together.tsx",
     "inbox/ValueEditor.tsx",
     "inbox/ValueView.tsx",
     "settings/NotificationSettings.tsx",

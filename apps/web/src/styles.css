@@ -594,6 +594,12 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .inbox-list { display: flex; flex-direction: column; gap: 12px; }
 .inbox-item { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; background: var(--panel); box-shadow: var(--shadow-sm); }
 .inbox-item.linked { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-ring), var(--shadow-sm); }
+.inbox-together {
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px;
+  padding: 10px 16px; border: 1px solid var(--accent); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow-sm);
+}
+.inbox-together-list { max-height: 40vh; overflow: auto; margin: 6px 0; padding-left: 20px; overflow-wrap: anywhere; }
+.inbox-choose { width: 18px; height: 18px; margin: 0; flex: none; }
 .inbox-withdrawn { margin-top: 24px; }
 .inbox-item.withdrawn { background: transparent; box-shadow: none; }
 .palette-overlay {

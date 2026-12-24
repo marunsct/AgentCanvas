@@ -575,6 +575,7 @@ class BatchItem(Base):
             "status IN ('queued','starting','started','not_started','cancelled')", name="batch_item_status"
         ),
         Index("batch_item_status_idx", "batch_id", "status"),
+        Index("batch_item_thread_idx", "thread_id"),  # the Inbox: which bulk run a waiting row belongs to
     )
     batch_id: Mapped[str] = mapped_column(ForeignKey("batch_run.id", ondelete="CASCADE"), primary_key=True)
     position: Mapped[int] = mapped_column(Integer, primary_key=True)  # 1 = the file's first row after the header
