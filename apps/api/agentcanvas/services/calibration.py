@@ -11,7 +11,7 @@ the ORM so sealed run content is decrypted), and its pass or fail is compared wi
 - **Cohen's κ**: agreement beyond what chance would give with the same pass rates, (p_o - p_e) / (1 - p_e). 1 is
   perfect, 0 is chance. None when both always gave the one verdict (p_e = 1): such labels cannot tell a judge from
   a coin;
-- **its interval**: the 95% interval of κ (services/stats.py). 20 runs leave κ uncertain by about 0.2 either way;
+- **its interval**: the 95% interval of κ (services/stats.py). 20 runs leave κ uncertain by about 0.35 either way;
 - **confusion**: both pass, only the judge passes, only people pass, both fail;
 - **mean error**: the mean absolute difference of the judge's score and the people's mean normalised score.
 

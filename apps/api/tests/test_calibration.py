@@ -254,7 +254,7 @@ def test_the_judges_a_gate_requires_calibrated(kind: str):
 
 
 async def test_a_new_judge_condition_asks_for_enough_labels_and_a_recent_calibration(app, api_client):
-    """N6: κ on 20 runs is uncertain by about 0.2, never expired, and could be tried until it passed. A new condition
+    """N6: κ on 20 runs is uncertain by about 0.35, never expired, and could be tried until it passed. A new condition
     asks for more; one saved before keeps what it asked for."""
     from agentcanvas.db.models import ReleaseGate
 

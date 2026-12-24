@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { apiFetch } from "../api/client";
 import type { CalibrationOut, EvaluatorOut, QueueOut } from "../api/generated";
+import { useT } from "../i18n";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { pct } from "./compare";
 
@@ -26,15 +27,20 @@ export function calibrationText(c: CalibrationOut | null | undefined): string {
   return `${kappa} · ${LEVELS[c.level]?.[1] ?? c.level}${c.stale ? " · stale" : ""}`;
 }
 
+/** An interval as the messages take it. */
+const range = ([low, high]: number[]) => ({ low: low.toFixed(2), high: high.toFixed(2) });
+
 function source(c: CalibrationOut): string {
   return c.labels === "feedback" ? "end users' feedback" : `${c.queue ?? "a queue"} › ${c.criterion ?? ""}`;
 }
 
 /** One evaluator's agreement with people: green when good, amber when fair, too few runs or stale, red when poor. */
 export function CalibrationBadge({ c }: { c?: CalibrationOut | null }) {
+  const t = useT();
   if (!c) return <span className="badge" data-testid="calibration" title="Not compared with people's labels yet">not calibrated</span>;
   const cls = c.stale ? "warn" : (LEVELS[c.level]?.[0] ?? "warn");
   const title = [
+    c.kappa_interval && t("calibration.interval", range(c.kappa_interval)),
     `${c.runs} run(s) labelled by ${source(c)}; agreement ${pct(c.agreement ?? null)}`,
     c.stale ? `Stale: ${c.stale}` : null,
     `Calibrated ${new Date(c.at).toLocaleString()}`,
@@ -89,16 +95,23 @@ export function CalibrateForm({ wfId, evaluator }: { wfId: string; evaluator: Ev
 }
 
 export function CalibrationResult({ wfId, c }: { wfId: string; c: CalibrationOut }) {
+  const t = useT();
   const n = c.confusion;
+  const earlier = c.earlier ?? [];
   return (
     <div data-testid="calibration-result">
       <p className="small">
         <CalibrationBadge c={c} /> {c.runs} run(s) labelled by {source(c)}: agreement {pct(c.agreement ?? null)},
-        κ {c.kappa == null ? "undefined (one verdict only)" : c.kappa.toFixed(2)}, mean difference {c.mean_error ?? "—"}.
+        κ {c.kappa == null ? "undefined (one verdict only)" : c.kappa.toFixed(2)}{c.kappa_interval && ` (${t("calibration.interval", range(c.kappa_interval))})`}, mean difference {c.mean_error ?? "—"}.
         {c.unscored ? ` ${c.unscored} run(s) the evaluator could not score.` : ""}
         {c.split ? ` ${c.split} run(s) left out: the reviewers split evenly.` : ""}
         {c.runs < (c.min_runs ?? 20) ? ` A release gate needs at least ${c.min_runs ?? 20} runs.` : ""}
       </p>
+      {earlier.length > 0 && (
+        <p className="small muted" data-testid="calibration-earlier">
+          {t("calibration.earlier", { n: earlier.length, kappas: earlier.map((e) => (e.kappa == null ? "—" : e.kappa.toFixed(2))).join(", ") })}
+        </p>
+      )}
       {c.stale && <p className="small error-text">Stale: {c.stale}. Calibrate it again.</p>}
       <table className="table small" data-testid="confusion">
         <thead><tr><th /><th>People pass</th><th>People fail</th></tr></thead>

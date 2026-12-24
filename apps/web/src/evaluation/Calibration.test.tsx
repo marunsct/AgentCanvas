@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const sent: [string, string, unknown][] = [];
 
 const CAL = {
+  kappa_interval: [0.4567, 0.9812], earlier: [{ at: "2026-12-20T10:00:00Z", kappa: 0.41, runs: 24 }, { at: "2026-12-19T10:00:00Z", kappa: null, runs: 20 }],
   runs: 24, agreement: 0.875, kappa: 0.75, mean_error: 0.1, unscored: 1, split: 2, labels: "annotation",
   queue_id: "aq1", queue: "Triage", criterion: "helpful", model: "anthropic:claude-haiku-4-5", at: "2026-12-24T10:00:00Z",
   confusion: { both_pass: 11, judge_only: 2, people_only: 1, both_fail: 10 }, level: "good", stale: null, min_runs: 20,
@@ -27,7 +28,9 @@ vi.mock("../api/client", () => ({
       return [{ id: "aq1", name: "Triage", rubric: [{ name: "helpful", scale: 5 }, { name: "on topic", scale: 2 }] }];
     }
     if (path === "/workflows/wf1/gates") {
-      return [{ id: "g1", environment: "prod", dataset_id: "ds1", min_scores: {}, evaluators: ["polite", "greets"], judge_min_kappa: 0.6, red_team_min: 0.9, red_team_days: 14 }];
+      return [{ id: "g1", environment: "prod", dataset_id: "ds1", min_scores: { greets: 0.8 }, evaluators: ["polite", "greets"], judge_min_kappa: 0.6,
+        red_team_min: 0.9, red_team_days: 14, red_team_categories: ["jailbreak"], red_team_min_attacks: 3, red_team_judge: "any",
+        judge_min_labels: 60, judge_max_age_days: 90, use_lower_bound: true, max_regression: 0.05, updated_at: "2026-12-01T00:00:00Z" }];
     }
     if (path === "/workflows/wf1/datasets") return [{ id: "ds1", name: "Golden" }];
     if (path === "/workflows/wf1/deployments") return [{ id: "d1", environment: "prod", semver: "1.0.0", active: true }];
@@ -74,6 +77,8 @@ it("calibrates against a queue's criterion and shows how the verdicts crossed", 
   expect(sent).toEqual([["POST", "/evaluators/evl_j/calibrate", { labels: "annotation", queue_id: "aq1", criterion: "helpful", runs: 30 }]]);
   const result = await screen.findByTestId("calibration-result");
   expect(result.textContent).toContain("24 run(s) labelled by Triage › helpful: agreement 88%");
+  expect(result.textContent).toContain("κ 0.75 (95 % interval 0.46 to 0.98)");
+  expect(screen.getByTestId("calibration-earlier").textContent).toBe("Calibrated 2 time(s) before with these settings: κ 0.41, —.");
   expect(result.textContent).toContain("2 run(s) left out: the reviewers split evenly");
   const cells = [...screen.getByTestId("confusion").querySelectorAll("td")].map((td) => td.textContent);
   expect(cells).toEqual(["11", "2", "1", "10"]);
@@ -90,15 +95,36 @@ it("shows a gate's judges with their calibration, and saves the minimum kappa", 
   judge = { ...judge, calibration: CAL };
   show(<Gates wfId="wf1" />);
   const cell = await screen.findByTestId("gate-judges");
-  expect(cell.textContent).toContain("needs κ ≥ 0.6");
+  expect(cell.textContent).toContain("needs κ ≥ 0.6 on ≥ 60 runs · at most 90 days old");
   expect(await screen.findByText("κ 0.75 · good")).toBeTruthy(); // the judge; the regex is no AI judge
   expect(cell.textContent).not.toContain("greets");
   fireEvent.change(screen.getByLabelText("calibrated judges minimum kappa"), { target: { value: "0.7" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save gate" })); });
   const [[method, path, body]] = sent;
   expect([method, path, (body as { judge_min_kappa: number }).judge_min_kappa]).toEqual(["PUT", "/workflows/wf1/gates/prod", 0.7]);
-  // the form has no red-team inputs: saving keeps the gate's red-team condition instead of clearing it
-  expect(body).toMatchObject({ red_team_min: 0.9, red_team_days: 14 });
+  // the form opens with the gate as it is: saving one change keeps every other condition (N3)
+  expect(body).toEqual({
+    dataset_id: "ds1", min_scores: { greets: 0.8 }, max_regression: 0.05, use_lower_bound: true,
+    judge_min_kappa: 0.7, judge_min_labels: 60, judge_max_age_days: 90,
+    red_team_min: 0.9, red_team_days: 14, red_team_categories: ["jailbreak"], red_team_min_attacks: 3, red_team_judge: "any",
+  });
+  expect(screen.getByTestId("gate-red-team").textContent).toBe("≥ 90 % held, last 14 days · ≥ 3 attacks each · Jailbreak · an AI judge");
+});
+
+it("starts a new gate with sensible demands on the judges' calibration", async () => {
+  show(<Gates wfId="wf1" />);
+  await screen.findByTestId("gate-judges");
+  fireEvent.change(screen.getByLabelText("gate environment"), { target: { value: "staging" } });
+  expect(screen.queryByLabelText("within days")).toBeNull(); // nothing about attacks until a share is asked for
+  fireEvent.change(screen.getByLabelText("calibrated judges minimum kappa"), { target: { value: "0.6" } });
+  fireEvent.change(screen.getByLabelText("attacks held, at least %"), { target: { value: "95" } });
+  fireEvent.click(screen.getByLabelText("Prompt injection"));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save gate" })); });
+  expect(sent[0][1]).toBe("/workflows/wf1/gates/staging");
+  expect(sent[0][2]).toMatchObject({
+    judge_min_labels: 40, judge_max_age_days: 180, use_lower_bound: false, red_team_min: 0.95, red_team_days: null,
+    red_team_categories: ["prompt_injection"], red_team_judge: null,
+  });
 });
 
 it("shows each online evaluator's calibration on Production", async () => {
