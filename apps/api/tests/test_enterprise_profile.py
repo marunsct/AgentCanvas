@@ -44,6 +44,7 @@ WEAKER: list[tuple[str, dict[str, Any]]] = [
     ("AGENTCANVAS_AUTH_MODE", {"auth_mode": "matura"}),
     ("AGENTCANVAS_SESSION_MODE", {"session_mode": "token"}),
     ("AGENTCANVAS_APPROVAL_LINKS", {"approval_links": "decide"}),
+    ("AGENTCANVAS_WORKLOAD_TOKENS_ONCE", {"workload_tokens_once": False}),
     ("AGENTCANVAS_AUDIT_READS", {"audit_reads": "off"}),
     ("AGENTCANVAS_ENCRYPT_RUN_CONTENT", {"encrypt_run_content": False}),
     ("AGENTCANVAS_SECRET_KEY", {"secret_key": "dev-only-change-me"}),

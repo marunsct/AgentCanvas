@@ -28,7 +28,7 @@ from agentcanvas.db.models import AppUser, Organization, PersonalToken, Project,
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, Unauthorized
 from agentcanvas.ids import new_id
 from agentcanvas.security import permissions
-from agentcanvas.services import workload_identity
+from agentcanvas.services import saml_replay, workload_identity
 from agentcanvas.services.tokens import TokenService
 
 RANK = permissions.RANK
@@ -36,7 +36,10 @@ SUBJECT = "service-account:"  # the accounts' identities: no provider's subject 
 EXCHANGED_TTL = timedelta(hours=1)  # a token exchange's token
 KEEP_EXCHANGED = timedelta(days=1)  # expired exchanged tokens are deleted after this (each exchange cleans up)
 MAX_ACCOUNTS = 200
-EXCHANGES_PER_MINUTE = 60  # each account's
+EXCHANGES_PER_MINUTE = 60  # each account's, counted once its workload is known
+# tries from one client network, whatever account they name: before anything is looked up or checked
+EXCHANGE_TRIES_PER_MINUTE = 120
+USED = "this identity token was traded already: it works once, so ask the platform for a new one"
 
 
 def subject_of(account_id: str) -> str:
@@ -189,15 +192,18 @@ class ServiceAccountService:
     async def exchange(
         self, account_id: str, subject_token: str, *, public_only: bool,
         admit: Callable[[str], Awaitable[None]] | None = None, scopes: list[str] | None = None,
-        project_ids: list[str] | None = None, environments: list[str] | None = None,
+        project_ids: list[str] | None = None, environments: list[str] | None = None, once: bool = True,
     ) -> tuple[ServiceAccount, PersonalToken, str, workload_identity.Verified]:  # fmt: skip
         """A one-hour token of the account for a workload's identity token one of its federations trusts. The
         caller is not signed in: the account names the organisation, and once the identity token is verified the
-        session is narrowed to it, after `admit` (the organisation's allowed networks) let the caller through."""
+        session is narrowed to it, after `admit` (the organisation's allowed networks, the account's rate limit) let
+        the caller through. With `once` an identity token that was traded before is refused, on every server."""
         row = await self.s.get(ServiceAccount, account_id)
         if row is None or row.disabled_at is not None or not row.federations:
             raise Unauthorized(workload_identity.REFUSED)  # the same answer: account ids cannot be probed
         verified = await workload_identity.verify(subject_token, list(row.federations), public_only=public_only)
+        if once and await saml_replay.seen(self.s, verified.replay_key):
+            raise Unauthorized(USED)
         if admit is not None:
             await admit(row.org_id)
         await rls.scope(self.s, row.org_id)
@@ -207,6 +213,9 @@ class ServiceAccountService:
         if scopes is not None:
             check_scopes(scopes, row.role)
         now = datetime.now(UTC)
+        # committed with the token it is traded for: a request that fails before that has not used it up
+        if once and not await saml_replay.claim(self.s, verified.replay_key, verified.ends):
+            raise Unauthorized(USED)
         await self.s.execute(  # the account's exchanged tokens that expired a while ago
             delete(PersonalToken).where(
                 PersonalToken.service_account_id == row.id, PersonalToken.exchanged.is_(True),

@@ -8,8 +8,10 @@ narrowed the same way, and an operator of the service can make a token for the o
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -17,12 +19,13 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
+from sqlalchemy import select
 from test_auth import SIGNING_JWK, bearer, settings, token  # noqa: F401 - `settings` turns OIDC sign-in on
 from test_publish import make_greeter
 
-from agentcanvas.db.models import AppUser, Membership, PersonalToken, Project, ServiceAccount
+from agentcanvas.db.models import AppUser, Membership, PersonalToken, Project, RateWindow, SamlReplay, ServiceAccount
 from agentcanvas.security.auth import Authenticator
-from agentcanvas.services import workload_identity
+from agentcanvas.services import saml_replay, service_accounts, workload_identity
 from agentcanvas.services.tokens import hash_token
 
 LONG = int(time.time()) + 86400
@@ -44,9 +47,12 @@ FORGED_KEY, _ = _keypair("ci-1")
 
 
 def ci_token(sub="repo:acme/app:ref:refs/heads/main", key=CI_KEY, alg="RS256", **over) -> str:
+    """A fresh identity token, as GitHub makes them: each has a `jti` of its own (None: a provider that sends none)."""
     now = int(time.time())
-    claims = {"iss": GITHUB, "aud": AUDIENCE, "sub": sub, "iat": now, "exp": now + 300, "repository_owner": "acme"}
+    claims = {"iss": GITHUB, "aud": AUDIENCE, "sub": sub, "iat": now, "exp": now + 300, "repository_owner": "acme",
+              "jti": uuid.uuid4().hex}  # fmt: skip
     claims.update(over)
+    claims = {k: v for k, v in claims.items() if v is not None}
     return jwt.encode(claims, key, algorithm=alg, headers={"kid": "ci-1"})
 
 
@@ -305,9 +311,9 @@ async def test_a_token_confined_to_environments_releases_only_there(client):
 
 
 # ---------------------------------------------------------------------------------- workload identity ----
-async def _trusting(client, **rule) -> dict:
+async def _trusting(client, name="deployer", **rule) -> dict:
     federation = {"issuer": GITHUB, "audience": AUDIENCE, "subject": "repo:acme/app:ref:refs/heads/*", **rule}
-    return await _account(client, role="builder", federations=[federation])
+    return await _account(client, name=name, role="builder", federations=[federation])
 
 
 async def test_a_workload_trades_its_identity_token_for_an_hours_token(app, client, issuer):
@@ -356,6 +362,70 @@ async def test_an_identity_token_the_account_does_not_trust_is_401(app, client, 
     assert r.status_code == 401, r.text
 
 
+@pytest.mark.parametrize("jti", ["job-7", None], ids=["jti", "no-jti"])
+async def test_an_identity_token_is_traded_once_on_any_server(app, client, issuer, jti):
+    account, other = await _trusting(client), await _trusting(client, name="other")
+    token = ci_token(jti=jti)
+    body = {"service_account_id": account["id"], "subject_token": token}
+    r = await _exchange(app, {**body, "scopes": ["members.manage"]})  # refused for another reason: not used up
+    assert r.status_code == 422
+    assert (await _exchange(app, body)).status_code == 200
+    workload_identity.keys.clear()  # what is kept is in the database, not in this server's memory
+    for account_id in (account["id"], other["id"]):
+        r = await _exchange(app, {"service_account_id": account_id, "subject_token": token})
+        assert r.status_code == 401 and "traded already" in r.json()["detail"]
+    r = await _exchange(app, {**body, "subject_token": ci_token(jti=jti and "job-8", iat=int(time.time()) - 5)})
+    assert r.status_code == 200  # the job's next token
+
+    async with app.state.db.sessionmaker() as s:  # kept until the token ends, then deleted: only hashes
+        kept = (await s.scalars(select(SamlReplay))).all()
+        assert len(kept) == 2 and all(len(k.id) == 64 for k in kept)
+        assert await saml_replay.purge(s, datetime.now(UTC) + timedelta(seconds=300)) == 0
+        assert await saml_replay.purge(s, datetime.now(UTC) + timedelta(seconds=400)) == 2
+
+
+async def test_two_trades_of_one_token_at_once_give_one_token(app, client, issuer):
+    account = await _trusting(client)
+    body = {"service_account_id": account["id"], "subject_token": ci_token()}
+    codes = sorted(r.status_code for r in await asyncio.gather(*(_exchange(app, body) for _ in range(4))))
+    assert codes == [200, 401, 401, 401]
+
+
+async def test_an_operator_may_let_a_token_be_traded_again(app, client, issuer, monkeypatch):
+    monkeypatch.setattr(app.state.settings, "workload_tokens_once", False)
+    account = await _trusting(client)
+    body = {"service_account_id": account["id"], "subject_token": ci_token()}
+    assert [(await _exchange(app, body)).status_code for _ in range(2)] == [200, 200]
+
+
+async def test_an_identity_token_that_lasts_for_years_is_refused(app, client, issuer):
+    account = await _trusting(client)
+    for exp in (int(time.time()) + 30 * 86400, 10**15):  # what is kept of used tokens stays bounded
+        r = await _exchange(app, {"service_account_id": account["id"], "subject_token": ci_token(exp=exp)})
+        assert r.status_code == 401 and "lasts too long" in r.json()["detail"]
+
+
+async def test_the_exchange_limit_follows_the_caller_not_the_account_it_names(app, client, issuer, monkeypatch):
+    monkeypatch.setattr(service_accounts, "EXCHANGE_TRIES_PER_MINUTE", 3)
+    account = await _trusting(client)
+    codes = [(await _exchange(app, {"service_account_id": f"sa_{n}", "subject_token": "x"})).status_code
+             for n in range(5)]  # fmt: skip
+    assert codes == [401, 401, 401, 429, 429]  # a new name each time is no new budget
+    async with app.state.db.sessionmaker() as s:  # and leaves nothing behind for each name
+        keys = [k for k in await s.scalars(select(RateWindow.key)) if k.startswith("token-exchange")]
+    assert len(keys) == 1 and "sa_" not in keys[0]
+
+    # tries with an account's id but without its workload's token do not use the account's budget up
+    monkeypatch.setattr(service_accounts, "EXCHANGE_TRIES_PER_MINUTE", 100)
+    monkeypatch.setattr(service_accounts, "EXCHANGES_PER_MINUTE", 1)
+    for _ in range(3):
+        r = await _exchange(app, {"service_account_id": account["id"], "subject_token": ci_token(key=FORGED_KEY)})
+        assert r.status_code == 401
+    codes = [(await _exchange(app, {"service_account_id": account["id"], "subject_token": ci_token()})).status_code
+             for _ in range(2)]  # fmt: skip
+    assert codes == [200, 429]
+
+
 async def test_unknown_disabled_or_untrusting_accounts_answer_alike(app, client, issuer):
     plain = await _account(client, name="plain")
     trusting = await _trusting(client)
@@ -370,12 +440,12 @@ async def test_unknown_disabled_or_untrusting_accounts_answer_alike(app, client,
 
 async def test_an_exchange_may_ask_for_less_never_more(app, client, issuer):
     account = await _trusting(client)
-    body = {"service_account_id": account["id"], "subject_token": ci_token()}
-    r = await _exchange(app, {**body, "scopes": ["workspace.read"]})
+    body = {"service_account_id": account["id"]}
+    r = await _exchange(app, {**body, "subject_token": ci_token(), "scopes": ["workspace.read"]})
     assert r.status_code == 200, r.text
     h = bearer(r.json()["access_token"])
     assert (await client.post("/v1/projects", json={"name": "nope"}, headers=h)).status_code == 403
-    r = await _exchange(app, {**body, "scopes": ["members.manage"]})
+    r = await _exchange(app, {**body, "subject_token": ci_token(), "scopes": ["members.manage"]})
     assert r.status_code == 422
 
 

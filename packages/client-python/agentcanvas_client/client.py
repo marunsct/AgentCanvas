@@ -80,8 +80,8 @@ class Client(SyncOperations):
         Actions' OIDC token, a Kubernetes service account's): no stored secret (`POST /v1/auth/token-exchange`).
 
         The token is renewed before it ends. A process that runs for longer than an hour gives `subject_token` as a
-        function that answers a current identity token (it reads the projected file again, say): an identity token
-        given as text is traded again as it is, which its issuer's expiry may refuse."""
+        function that answers a current identity token (it reads the projected file again, say): the server trades an
+        identity token once, so one given as text serves for an hour."""
         client = cls(base_url, token="", **kwargs)
         traded, lock = _Traded(), threading.Lock()
 

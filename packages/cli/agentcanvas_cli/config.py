@@ -5,12 +5,15 @@ In order: the command's options, the environment (`AGENTCANVAS_URL`, `AGENTCANVA
 `$XDG_CONFIG_HOME/agentcanvas/config.json`, readable by its owner only). A CI job with its own identity token needs no
 stored token: with `AGENTCANVAS_SERVICE_ACCOUNT` set, the token is traded for a one-hour service-account token
 (`AGENTCANVAS_ID_TOKEN`, a file named by `AGENTCANVAS_ID_TOKEN_FILE`, or GitHub Actions' own, asked for the audience
-`AGENTCANVAS_AUDIENCE`, by default the server's address)."""
+`AGENTCANVAS_AUDIENCE`, by default the server's address). The server trades an identity token once, so what it gave for
+one the job was handed (GitLab's, a projected one) is kept beside that file for the job's next commands."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -50,15 +53,51 @@ def load(env: Mapping[str, str]) -> dict[str, str]:
 def save(env: Mapping[str, str], data: Mapping[str, str | None]) -> Path:
     """Write the configuration, readable and writable by its owner only (it holds a token)."""
     path = config_path(env)
+    _write(path, {k: v for k, v in data.items() if v})
+    return path
+
+
+def _write(path: Path, data: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_name(path.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        json.dump({k: v for k, v in data.items() if v}, f, indent=2, sort_keys=True)
+        json.dump(dict(data), f, indent=2, sort_keys=True)
         f.write("\n")
     os.chmod(tmp, 0o600)  # an older file of the same name may have had wider rights
     os.replace(tmp, path)
-    return path
+
+
+# --- what a given identity token was traded for ------------------------------------------------------------------
+SPARE_S = 120.0  # a kept token is used while it lasts this much longer
+
+
+def _traded_path(env: Mapping[str, str]) -> Path:
+    return config_path(env).with_name("traded.json")
+
+
+def traded_key(url: str, account: str, org: str | None, identity: str) -> str:
+    """Which trade it was: a hash, as the file never holds the identity token."""
+    return hashlib.sha256("\0".join((url, account, org or "", identity)).encode()).hexdigest()
+
+
+def load_traded(env: Mapping[str, str], key: str) -> tuple[str, float] | None:
+    """The token kept for this trade and when it ends (unix time); None: none that still lasts."""
+    try:
+        data = json.loads(_traded_path(env).read_text())
+        if data["key"] == key and float(data["ends"]) > time.time() + SPARE_S:
+            return str(data["token"]), float(data["ends"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def save_traded(env: Mapping[str, str], key: str, token: str, ends: float) -> None:
+    """Keep the last trade's token, readable by its owner only. A home that cannot be written keeps none."""
+    try:
+        _write(_traded_path(env), {"key": key, "token": token, "ends": ends})
+    except OSError:
+        pass
 
 
 def origin(url: str) -> str:

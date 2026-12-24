@@ -347,6 +347,7 @@ is and what it must be. Without the profile (the default) nothing changes.
 | A production server | `AGENTCANVAS_ENV` is `prod` or `staging` | `prod` |
 | Sign-in through your identity provider | `AGENTCANVAS_AUTH_MODE` is `oidc` or `saml`, with the provider's settings. Matura sign-in keeps its tokens in the browser, so it is refused | refused |
 | No token in the browser | `AGENTCANVAS_SESSION_MODE` is `cookie` (`HttpOnly` cookies). With `oidc` it needs `AGENTCANVAS_OIDC_CLIENT_SECRET` | `cookie` |
+| Identity tokens that work once | `AGENTCANVAS_WORKLOAD_TOKENS_ONCE` is `true` ([Service accounts](accounts.md#service-accounts)) | `true` |
 | No decision by whoever holds a message | `AGENTCANVAS_APPROVAL_LINKS` is `open` or `off` ([Approval notifications](settings.md#approval-notifications)); links already sent follow it | `open` |
 | Sensitive reads in the audit log | `AGENTCANVAS_AUDIT_READS` is `sensitive` or `all` | `sensitive` |
 | Run content encrypted at rest | `AGENTCANVAS_ENCRYPT_RUN_CONTENT` is `true` | `true` |
