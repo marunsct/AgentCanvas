@@ -17969,6 +17969,18 @@
             "description": "the share of a spending cap at which a cost alert is raised",
             "title": "Cost Warn Percent"
           },
+          "encrypt_run_content": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's",
+            "title": "Encrypt Run Content"
+          },
           "max_actions_per_run": {
             "anyOf": [
               {
