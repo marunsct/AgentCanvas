@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -465,6 +466,88 @@ def test_a_backup_of_any_compose_stack_writes_a_manifest_that_the_restore_checks
     done = _sh(scripts / "restore.sh", dump, env=env)
     assert done.returncode == 1 and "does not match its sha256" in done.stderr
     assert not calls.exists()  # refused before it stopped anything
+
+
+FAKE_DOCKER = """#!{python}
+# docker and docker compose, as far as upgrade.sh uses them: containers are lines of $STATE (id service image)
+import os, sys
+from pathlib import Path
+state, calls, a = Path(os.environ["STATE"]), Path(os.environ["CALLS"]), sys.argv[1:]
+rows = [line.split() for line in state.read_text().splitlines()]
+with calls.open("a") as f:
+    f.write(" ".join(a) + "\\n")
+save = lambda rows: state.write_text("".join(" ".join(r) + "\\n" for r in rows))
+new = os.environ["NEW"]
+if a[0] == "compose":
+    a = a[1:]
+    if a[:2] == ["config", "--services"]:
+        print("sandbox egress postgres migrate api web".replace(" ", "\\n"))
+    elif a[:2] == ["config", "--images"]:
+        print(new)
+    elif a[0] == "ps" and a[1] in ("-q", "-aq"):
+        print("\\n".join(r[0] for r in rows if r[1] == a[2]))
+    elif a[0] == "exec":
+        sys.exit(int(os.environ.get("OLD_WEB", "0")))
+    elif a[0] == "up":
+        name = a[-1]
+        have = [r for r in rows if r[1] == name]
+        if "--scale" in a:
+            assert "--no-recreate" in a and "--no-deps" in a
+            want = int(a[a.index("--scale") + 1].split("=")[1])
+            at = len(calls.read_text().splitlines())
+            rows += [[f"{{name}}-{{at}}-{{i}}", name, new] for i in range(want - len(have))]
+            save(rows)
+            sys.exit(1 if name == os.environ.get("BROKEN") else 0)
+        elif have[0][2] != new:
+            save([r for r in rows if r[1] != name] + [[name + "-new", name, new]])
+elif a[0] == "rm":
+    save([r for r in rows if r[0] != a[-1]])
+"""
+
+
+@pytest.fixture
+def running_stack(tmp_path):
+    (tmp_path / "docker").write_text(FAKE_DOCKER.format(python=sys.executable))
+    (tmp_path / "docker").chmod(0o755)
+    (tmp_path / "state").write_text(
+        "s1 sandbox old\ns2 sandbox old\ne1 egress old\np1 postgres pg\na1 api old\na2 api old\nw1 web old\n"
+    )
+    env = {
+        **os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "COMPOSE": "docker compose", "NEW": "new",
+        "STATE": str(tmp_path / "state"), "CALLS": str(tmp_path / "calls"), "SKIP_BACKUP": "1", "SETTLE_S": "0",
+    }  # fmt: skip
+    state = tmp_path / "state"
+    return env, lambda: [line.split() for line in state.read_text().splitlines()], tmp_path / "calls"
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+def test_an_upgrade_of_compose_replaces_one_container_at_a_time_after_migrating(running_stack):
+    env, rows, calls = running_stack
+    done = _sh(ROOT / "infra" / "scripts" / "upgrade.sh", env=env)
+    assert done.returncode == 0, done.stderr
+    after = rows()
+    assert sorted(r[1] for r in after) == ["api", "api", "egress", "postgres", "sandbox", "sandbox", "web"]
+    assert {r[2] for r in after if r[1] != "postgres"} == {"new"} and ["p1", "postgres", "pg"] in after
+    made = [c for c in calls.read_text().splitlines() if c.startswith(("compose run", "compose up", "stop", "rm"))]
+    assert made[0] == "compose run --rm --no-deps -T migrate"  # before any new server starts
+    api = made[made.index("rm e1") + 1 : -1]
+    assert [c.split()[0] for c in api] == ["compose", "stop", "rm"] * 2  # never fewer than two, never more than three
+    assert all("--scale api=3 --wait" in c for c in api if c.startswith("compose"))
+    assert [c for c in api if c.startswith("stop")] == ["stop -t 90 a1", "stop -t 90 a2"]
+    assert made[-1].endswith(" web") and "--no-deps" in made[-1]
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+def test_an_upgrade_whose_new_server_does_not_start_leaves_the_old_ones_serving(running_stack):
+    env, rows, calls = running_stack
+    done = _sh(ROOT / "infra" / "scripts" / "upgrade.sh", env={**env, "BROKEN": "api"})
+    assert done.returncode == 1 and "The old ones go on serving" in done.stderr
+    assert [" ".join(r) for r in rows() if r[1] in ("api", "web")] == ["a1 api old", "a2 api old", "w1 web old"]
+    calls.unlink()
+    # a web server that keeps the addresses it saw at its start would answer 502 once the old servers are gone
+    done = _sh(ROOT / "infra" / "scripts" / "upgrade.sh", env={**env, "OLD_WEB": "1"})
+    assert done.returncode == 1 and "does not look the API's address up again" in done.stderr
+    assert "run --rm" not in calls.read_text() and " up " not in calls.read_text()
 
 
 def test_the_alerts_watch_series_the_api_exports_and_link_to_runbooks_that_exist():

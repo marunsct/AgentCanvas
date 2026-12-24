@@ -244,21 +244,34 @@ Write down how long it took and compare it with the RTO above. CI restores a Com
 one on every change (`scripts/restore-drill.sh` damages the data on a kind cluster, and restores it with the chart's
 Job); that proves the scripts, not your copies or your keys.
 
-## Upgrading Compose with the shortest gap
+## Upgrading Compose without downtime
 
-Compose prod runs two API containers (`API_REPLICAS`) behind its web server, and a running conversation survives a
-restart (its run is handed over). An upgrade's only gap is the moment the API containers are replaced:
+`infra/scripts/upgrade.sh` upgrades compose prod while it serves. Set `API_IMAGE` and `WEB_IMAGE` in `infra/.env.prod` to
+the new tags, keep the old images, and run it. It
 
-1. Pull or build the new images: `docker compose -f infra/compose.prod.yml --env-file infra/.env.prod pull`.
-2. Take a backup: `infra/scripts/backup.sh`.
-3. Migrate with the new image while the old API keeps serving: `docker compose ... run --rm migrate`. Migrations
-   only add, so the old release works on the migrated database.
-4. Replace the API, then the web server: `docker compose ... up -d --no-deps api`, then `... up -d --no-deps web`.
-   Each old container drains its streams and hands its runs over before it stops (the stop grace period); open
-   streams reconnect, and requests in the seconds the new containers take to answer `/readyz` get 502 from the web
-   server.
-5. If anything goes wrong, start the previous images again: the database stays readable by them (Rolling back in
-   [Deploy and operate](deploy.md)), or restore the backup from step 2.
+1. checks that every image is there (or pulls it), takes a backup (`SKIP_BACKUP=1` leaves it out) and migrates the
+   database while the old servers go on serving: migrations only add, so the release before runs on the new schema;
+2. replaces the sandbox, egress and API containers **one at a time**: starts a new one beside the old ones, waits until
+   it is healthy and 15 seconds more (the web server looks the API's address up every 10 s), then stops an old one as
+   gracefully as ever: it takes no new request, its streams get 30 s to end, its runs are handed over;
+3. replaces the web server last, and only when its image or settings changed.
 
-No request is refused only with two hosts behind a load balancer, upgraded one after the other, or with Kubernetes,
-whose rolling update keeps the old pods until the new ones are ready.
+**What callers notice.** Requests and streams of the API: nothing, or a stream that reconnects after 30 s; a request that
+reaches a server just stopping goes to the next one. The web server has the host's port and cannot run twice, so the
+port is closed while its container is replaced, normally a few seconds (the script prints the upper bound). Let the TLS
+proxy in front try again in that time and nobody sees it: `lb_try_duration 15s` in Caddy's `reverse_proxy`, or a
+second AgentCanvas host behind a load balancer. Allow two to three minutes for the whole upgrade.
+
+**What it needs.** Memory and database connections for one more container of each kind while it runs: `max_connections=200`
+fits three API containers, so raise it first when `API_REPLICAS` is 3 or more. A web server from a release that did not
+look the API's address up again is refused before anything changes: upgrade once with `up -d --wait`. Postgres is
+never touched: a new Postgres image takes its own `up -d --wait postgres`, in a quiet hour.
+
+**When it goes wrong.** A new container that does not become healthy within `HEALTHY_S` (240 s) is removed, its last log lines are
+printed, the old ones go on serving and the script ends with 1. **To roll back**, there or after an upgrade that finished,
+put the previous tags back in `infra/.env.prod` and run `SKIP_BACKUP=1 infra/scripts/upgrade.sh`: the same way back, one
+container at a time, with the schema left as it is ([Rolling back](deploy.md#rolling-back)). Only damaged data needs the
+backup from step 1.
+
+A plain `docker compose ... up -d --wait` still works and is quicker, but replaces every API container at once: requests get
+502 for the half minute or so until the new ones are ready.
