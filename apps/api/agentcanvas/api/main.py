@@ -54,6 +54,7 @@ from agentcanvas.runtime.admission import Admission
 from agentcanvas.runtime.event_stream import EventStream
 from agentcanvas.runtime.paused import DatabasePaused, DatabaseReplies, MemoryPaused
 from agentcanvas.runtime.runner import Runner, StartCheck
+from agentcanvas.security import run_content
 from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import (
@@ -269,6 +270,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             projects_module.CURRENT = app.state.projects
             app.state.projects.db = db  # workspace changes lock across replicas through it (`workspace.locks`)
             app.state.keyring = Keyring.from_settings(settings)
+            # SEC-8: run content encrypted with each organisation's data key (when it, or the server, asks for it)
+            app.state.run_content = run_content.Policy(
+                lambda: app.state.keyring, server_on=settings.encrypt_run_content, db=db
+            )
+            content_before = run_content.policy()  # another app in this process (tests play two servers)
+            run_content.configure(app.state.run_content)
+            await app.state.run_content.refresh()  # who encrypts, and every wrapped key: background work reads any
+            content_stop = asyncio.Event()
+            content_refresh = asyncio.create_task(run_content.refresher(content_stop), name="run_content:refresh")
             hosted = settings.edition == "hosted"
             app.state.oauth = oauth.Connections(
                 app.state.keyring, settings.public_url or next(iter(settings.cors_origins), ""), public_only=hosted
@@ -569,8 +579,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.read_audit = read_audit.ReadAudit(db)
             if settings.env != "test":
                 app.state.read_audit.start()
+            # with run content encrypted (SEC-8), checkpoints are encrypted with each organisation's key instead
             if settings.env in ("staging", "prod") and not os.getenv("LANGGRAPH_AES_KEY"):
-                log.warning("checkpoints.unencrypted", hint="set LANGGRAPH_AES_KEY (16, 24 or 32 characters)")
+                if not settings.encrypt_run_content:
+                    log.warning("checkpoints.unencrypted", hint="set LANGGRAPH_AES_KEY (16, 24 or 32 characters)")
             log.info(
                 "api.started", version=version.VERSION, commit=version.COMMIT, env=settings.env,
                 edition=settings.edition, auth=settings.auth_mode, database=db.engine.dialect.name,
@@ -618,6 +630,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 oauth.install(None)
                 connectors.install(None)
                 nesting.install(None)
+                content_stop.set()
+                await asyncio.gather(content_refresh, return_exceptions=True)
                 await app.state.wind_down.begin()  # begun at the signal already, or now
                 # after the drain: runs finishing in it are scored and indexed too, both at once (AFTER_DRAIN_S)
                 await asyncio.gather(app.state.online.stop(), app.state.run_search.drain())
@@ -640,6 +654,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await db.dispose()
                 paused_runs.install(MemoryPaused())  # this database is gone
                 interop.install_replies(interop.MemoryReplies())
+                if run_content.policy() is app.state.run_content:
+                    run_content.configure(content_before)
 
     # interactive docs and the schema are for development only: elsewhere (staging and the hosted edition too) they map
     # the attack surface for anonymous callers (S15); signed-in callers read the document at /v1/openapi.json

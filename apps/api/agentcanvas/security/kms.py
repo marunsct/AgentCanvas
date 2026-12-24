@@ -242,6 +242,16 @@ def describe(exc: BaseException) -> str:
     return f"the key service failed ({type(exc).__name__})"
 
 
+@dataclass(frozen=True)
+class _Wrapped:
+    """An organisation's data key as `org_data_key` keeps it (wrapped by a master key)."""
+
+    org_id: str
+    master_key_id: str
+    master_spec: str | None
+    wrapped_key: bytes
+
+
 @dataclass
 class _Cached:
     cipher: DataCipher | None
@@ -271,6 +281,8 @@ class Keyring:
         self._org_masters: dict[tuple[str, str], MasterKey] = {}
         self._cache: OrderedDict[str, _Cached] = OrderedDict()
         self._locks: dict[str, asyncio.Lock] = {}
+        # organisations' data keys as stored (wrapped, so nothing secret): what `cached` unwraps without the database
+        self._wrapped: dict[str, _Wrapped] = {}
 
     @classmethod
     def from_settings(cls, settings: Any) -> Keyring:
@@ -316,7 +328,7 @@ class Keyring:
         return entry.cipher
 
     # -------------------------------------------------------------------------------------- master keys ----
-    def master_of(self, row: OrgDataKey) -> MasterKey:
+    def master_of(self, row: OrgDataKey | _Wrapped) -> MasterKey:
         """The master key that wrapped this data key (raises KeyUnavailable when this server does not have it)."""
         if row.master_spec:
             found = self._org_masters.get((row.master_spec, row.org_id))
@@ -338,6 +350,7 @@ class Keyring:
         return master
 
     async def _unwrap(self, row: OrgDataKey) -> bytes:
+        self._remember(row)
         master = self.master_of(row)
         try:
             return await asyncio.to_thread(master.unwrap, row.wrapped_key)
@@ -369,6 +382,45 @@ class Keyring:
 
     fernet = cipher  # the name callers used before AES-256-GCM: same object, same calls
 
+    # ------------------------------------------------------------- without waiting (SEC-8: run content) ----
+    def _remember(self, row: OrgDataKey) -> None:
+        self._wrapped[row.org_id] = _Wrapped(row.org_id, row.master_key_id, row.master_spec, bytes(row.wrapped_key))
+
+    def known(self, org_id: str) -> bool:
+        """The organisation's data key is in the cache (unwrapped, or known to be unavailable for a while)."""
+        return self._cached(org_id) is not None
+
+    def cached(self, org_id: str) -> DataCipher:
+        """The organisation's data key, without awaiting: for the column types that encrypt run content, which run
+        inside the database driver's synchronous code. From the cache; else unwrapped here, blocking, from the
+        wrapped key this server read before (`load_wrapped`, `cipher`). Raises KeyUnavailable when it has neither,
+        or when the key cannot be unwrapped (a revoked organisation key)."""
+        if (entry := self._cached(org_id)) is not None:
+            return self._hit(entry)
+        row = self._wrapped.get(org_id)
+        if row is None:
+            raise KeyUnavailable(f"the data key of organisation '{org_id}' has not been read on this server yet")
+        try:
+            master = self.master_of(row)
+            data_key = master.unwrap(row.wrapped_key)
+        except Exception as e:
+            own = " (the organisation's own key: has its access been revoked?)" if row.master_spec else ""
+            error = f"the data key of organisation '{org_id}' could not be unwrapped{own}: {describe(e)}"
+            log.warning("kms.data_key_unavailable", org_id=org_id, error=error)
+            self._keep(org_id, _Cached(None, error, time.monotonic() + min(NEGATIVE_TTL_S, self.cache_s)))
+            raise KeyUnavailable(error) from e
+        entry = _Cached(DataCipher(data_key), None, time.monotonic() + self.cache_s)
+        self._keep(org_id, entry)
+        return self._hit(entry)
+
+    async def load_wrapped(self, session: AsyncSession) -> int:
+        """Read every organisation's wrapped data key (no key service is asked): `cached` can then unwrap any of them.
+        Returns how many. Background work reads run content of any organisation."""
+        rows = (await session.scalars(select(OrgDataKey))).all()
+        for row in rows:
+            self._remember(row)
+        return len(rows)
+
     async def _data_key(self, session: AsyncSession, org_id: str) -> bytes:
         row = await session.get(OrgDataKey, org_id, populate_existing=True)
         if row is not None:
@@ -383,6 +435,7 @@ class Keyring:
             row = await session.get(OrgDataKey, org_id, populate_existing=True)
             assert row is not None
             return await self._unwrap(row)
+        self._wrapped[org_id] = _Wrapped(org_id, self.current.id, None, bytes(wrapped))
         return data_key
 
     # ------------------------------------------------------------------- an organisation's own key (BYOK) ----
@@ -410,6 +463,7 @@ class Keyring:
         row.master_key_id, row.rotated_at = target.id, datetime.now(UTC)
         await session.commit()
         self._org_masters = {k: v for k, v in self._org_masters.items() if k[1] != org_id}
+        self._remember(row)
         self.forget(org_id)
         return row
 
@@ -428,6 +482,7 @@ class Keyring:
             raise KeyUnavailable(f"{target.id} could not wrap the organisation's data key: {describe(e)}") from e
         row.master_key_id, row.rotated_at = target.id, datetime.now(UTC)
         await session.commit()
+        self._remember(row)
         self.forget(org_id)
         return row
 
@@ -451,6 +506,7 @@ class Keyring:
             data_key = await self._unwrap(row)
             row.wrapped_key = await asyncio.to_thread(self.current.wrap, data_key)
             row.master_key_id, row.rotated_at = self.current.id, datetime.now(UTC)
+            self._remember(row)
             changed += 1
         await session.commit()
         return changed

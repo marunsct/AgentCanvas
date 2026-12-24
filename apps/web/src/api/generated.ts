@@ -5415,6 +5415,10 @@ export type AuditRetentionDays = number | null;
  */
 export type CostWarnPercent = number | null;
 /**
+ * true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's
+ */
+export type EncryptRunContent = boolean | null;
+/**
  * the most actions (e-mails sent, web requests) one run may make
  */
 export type MaxActionsPerRun1 = number | null;
@@ -15130,6 +15134,7 @@ export interface OrgLimits {
   audit_reads?: AuditReads;
   audit_retention_days?: AuditRetentionDays;
   cost_warn_percent?: CostWarnPercent;
+  encrypt_run_content?: EncryptRunContent;
   max_actions_per_run?: MaxActionsPerRun1;
   max_concurrent_runs?: MaxConcurrentRuns1;
   max_cost_usd_day?: MaxCostUsdDay1;
@@ -15178,6 +15183,7 @@ export interface OrgLimits1 {
   audit_reads?: AuditReads;
   audit_retention_days?: AuditRetentionDays;
   cost_warn_percent?: CostWarnPercent;
+  encrypt_run_content?: EncryptRunContent;
   max_actions_per_run?: MaxActionsPerRun1;
   max_concurrent_runs?: MaxConcurrentRuns1;
   max_cost_usd_day?: MaxCostUsdDay1;

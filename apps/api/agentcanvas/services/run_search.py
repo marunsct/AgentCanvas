@@ -28,6 +28,7 @@ from agentcanvas.db.models import Project, Run, RunSearch, Thread, WorkflowRow
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
+from agentcanvas.security import run_content
 from agentcanvas.services import model_defaults
 from agentcanvas.services.knowledge import EmbedderFactory, builtin_only, pack, unpack
 from agentcanvas.services.secrets import hide_secrets
@@ -210,11 +211,12 @@ class RunSearchService:
                         return
                     input = h.input
                     if input is None:  # a resume continues the thread's last fresh run: it has the input
-                        input = await s.scalar(
-                            select(Run.recording["input"])
+                        rec = await s.scalar(
+                            select(Run.recording)  # whole: it may be encrypted (SEC-8), never read in SQL
                             .where(Run.thread_id == h.thread_id, Run.id != h.run_id, Run.recording.is_not(None))
                             .order_by(Run.started_at.desc()).limit(1)
                         )  # fmt: skip
+                        input = rec.get("input") if isinstance(rec, dict) else None
                     model, spec = await self._model(s, project_id)
                 output = final_output(h.events + h.held)
                 await self.index_runs(project_id, model, spec, [(h.run_id, h.thread_id, h.workflow_id, input, output)])
@@ -231,6 +233,8 @@ class RunSearchService:
         kept = [r for r in runs if texts[r[0]]]
         vectors = await self._embed(project_id, spec, [texts[r[0]] for r in kept]) if kept else []
         async with self.db.sessionmaker() as s:
+            org = await run_content.org_of_project(s, project_id)
+        async with run_content.for_org(org), self.db.sessionmaker() as s:  # the text is the project's run content
             await s.execute(delete(RunSearch).where(RunSearch.run_id.in_(list(texts))))
             for (run_id, thread_id, workflow_id, _, _), vector in zip(kept, vectors, strict=True):
                 s.add(

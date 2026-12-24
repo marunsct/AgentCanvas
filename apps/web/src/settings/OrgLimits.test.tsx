@@ -53,6 +53,27 @@ describe("Settings › Organisation › Limits", () => {
     expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { audit_reads: "all" } } });
   });
 
+  it("switches run content encryption on, never off when the server has it on (SEC-8)", async () => {
+    apiFetch.mockImplementationOnce(async () => ({
+      limits: { own: none, server: { ...server, encrypt_run_content: false }, effective: { ...server, encrypt_run_content: false } },
+    }));
+    renderIt();
+    const pick = await screen.findByLabelText("Encrypt run content") as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.value)).toEqual(["", "on"]);
+    expect(screen.getByTestId("applies-encrypt_run_content").textContent).toBe("off");
+    fireEvent.change(pick, { target: { value: "on" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { encrypt_run_content: true } } });
+    cleanup();
+    apiFetch.mockImplementationOnce(async () => ({
+      limits: { own: none, server: { ...server, encrypt_run_content: true }, effective: { ...server, encrypt_run_content: true } },
+    }));
+    renderIt();
+    const locked = await screen.findByLabelText("Encrypt run content") as HTMLSelectElement;
+    expect(locked.disabled).toBe(true);
+    expect([...locked.options].map((o) => o.textContent)).toEqual(["On for every organisation"]);
+  });
+
   it("sends only what changed, and shows what applies afterwards", async () => {
     renderIt();
     const project = await screen.findByLabelText("Runs per project") as HTMLInputElement;

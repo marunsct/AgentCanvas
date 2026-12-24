@@ -91,6 +91,7 @@ runs the server decides how much an organisation may ask of it.
 | Spending caps a day and a month (`AGENTCANVAS_MAX_COST_USD_DAY`, `_MONTH`, in USD; no cap by default) | set a lower cap, or one when the server has none | set one above the server's |
 | Cap alert share (`AGENTCANVAS_COST_WARN_PERCENT`, 80) | choose any percent from 1 to 100 | |
 | Reads in the audit log (`AGENTCANVAS_AUDIT_READS`, off) | record more: sensitive reads, or every read ([Audit log](security.md#audit-log)) | record fewer than the server does |
+| Encrypt run content (`AGENTCANVAS_ENCRYPT_RUN_CONTENT`, off) | switch it on: runs' inputs, answers, events, approvals and transcripts are stored encrypted with the organisation's key ([Encryption](security.md#encryption)) | switch it off when the server has it on |
 
 **Runs at once and the run queue.** With a limit, a run past it waits in the organisation's queue instead of starting,
 on every server alike: the run panel says "Waiting for a free run slot" and its place in line. The next free slot goes

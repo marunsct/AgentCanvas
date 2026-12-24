@@ -151,6 +151,7 @@ EXEMPT: dict[str, str] = {
     "membership": "who belongs where; sign-in reads all of a user's memberships",
     "rate_window": "request counters keyed by deployment or webhook, holding no organisation data",
     "saml_replay": "hashes of SAML assertions already used to sign in, read before anyone's organisation is known",
+    "content_seal_progress": "how far the operator's run content backfill got, per table: primary keys, no content",
 }
 # work that is no request's and keeps seeing every organisation (its connections stay in all-tenants mode): each
 # finds what is due in any organisation, then acts on one row at a time
@@ -228,8 +229,13 @@ async def scope(session: AsyncSession, org_id: str) -> None:
     Every other session opened by this task, and by tasks it starts, is limited to it too (`TenantSession`).
 
     `set_config(..., true)` lasts until the transaction ends, so a pooled connection goes back to all-tenants mode
-    on its own. No-op outside Postgres.
+    on its own. Outside Postgres only the organisation whose key encrypts run content is set (`db/sealed.py`).
     """
+    from agentcanvas.db.sealed import CONTENT_ORG
+    from agentcanvas.security import run_content
+
+    CONTENT_ORG.set(org_id)  # run content written while serving it is the organisation's (SEC-8)
+    await run_content.ready(org_id, quiet=True)
     if not _postgres(session):
         return
     REQUEST_ORG.set(org_id)  # other sessions this request opens are narrowed too (TenantSession)

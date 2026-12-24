@@ -47,6 +47,7 @@ from agentcanvas.ir.contract import contract
 from agentcanvas.ir.files import file_refs
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.security import run_content
 from agentcanvas.services import rollout
 from agentcanvas.services.apps import end_user, form_shape, pinned, result_of
 from agentcanvas.services.experiments import context_for
@@ -343,6 +344,8 @@ class BatchService:
         self.s.add(batch)
         await self.s.flush()
         self.s.add_all(BatchItem(batch_id=batch.id, position=n, input=v) for n, v in enumerate(values, start=1))
+        async with run_content.for_org(org_id):  # the rows' inputs are the organisation's run content (SEC-8)
+            await self.s.flush()
         await self.s.commit()
         await self.s.refresh(batch)
         return batch

@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from agentcanvas.adapters.langchain.gateway import CACHE_SIZE, AnswerCache
 from agentcanvas.db.models import AnswerCacheRow
 from agentcanvas.log import get_logger
+from agentcanvas.security import run_content
 
 log = get_logger(__name__)
 PRUNE_EVERY = 25  # stores between two clean-ups of a project's cache
@@ -31,6 +32,7 @@ class DatabaseAnswerCache(AnswerCache):
         self.db = db
         self.project_id = project_id
         self._stores = 0
+        self._org: str | None = None  # the project's organisation: the answers are its run content (SEC-8)
 
     async def aget(self, key: str, ttl: float) -> AIMessage | None:
         now = datetime.now(UTC)
@@ -52,7 +54,10 @@ class DatabaseAnswerCache(AnswerCache):
         await super().aput(key, answer, ttl)
         now = datetime.now(UTC)
         try:
-            async with self.db.sessionmaker() as s:
+            if self._org is None:
+                async with self.db.sessionmaker() as s:
+                    self._org = await run_content.org_of_project(s, self.project_id)
+            async with run_content.for_org(self._org), self.db.sessionmaker() as s:
                 mine = (AnswerCacheRow.project_id == self.project_id, AnswerCacheRow.key == key)
                 await s.execute(delete(AnswerCacheRow).where(*mine))
                 s.add(

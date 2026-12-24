@@ -3671,6 +3671,8 @@ export interface OrgLimits {
   audit_retention_days?: number | null;
   /** the share of a spending cap at which a cost alert is raised */
   cost_warn_percent?: number | null;
+  /** true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's */
+  encrypt_run_content?: boolean | null;
   /** the most actions (e-mails sent, web requests) one run may make */
   max_actions_per_run?: number | null;
   /** runs in flight at once; past it runs wait in a queue by priority */

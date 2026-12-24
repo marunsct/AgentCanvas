@@ -3689,6 +3689,8 @@ class OrgLimits(TypedDict):
     audit_retention_days: NotRequired[int | None]
     #: the share of a spending cap at which a cost alert is raised
     cost_warn_percent: NotRequired[int | None]
+    #: true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's
+    encrypt_run_content: NotRequired[bool | None]
     #: the most actions (e-mails sent, web requests) one run may make
     max_actions_per_run: NotRequired[int | None]
     #: runs in flight at once; past it runs wait in a queue by priority

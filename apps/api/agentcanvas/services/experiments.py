@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import observability
 from agentcanvas.db.models import Experiment, ExperimentResult, WorkflowRow
 from agentcanvas.db.repositories import ScopeRepo
+from agentcanvas.db.sealed import CONTENT_ORG
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unavailable
 from agentcanvas.evaluation import (
     ONLY_IN_EXPERIMENTS,
@@ -51,6 +52,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.registry import use_models
 from agentcanvas.runtime.runner import usage_cost
+from agentcanvas.security import run_content
 from agentcanvas.services import simulation
 from agentcanvas.services.simulation import Simulation
 
@@ -620,6 +622,10 @@ class ExperimentJob:
             if exp is None:
                 return
             row = await s.get(WorkflowRow, exp.workflow_id)
+            # its own task: what it stores (outputs, trajectories) is the organisation's run content (SEC-8)
+            content_org = await run_content.org_of_project(s, row.project_id if row else None)
+            CONTENT_ORG.set(content_org)
+            await run_content.ready(content_org)
             # rows left running by a stopped instance start over
             await s.execute(
                 update(ExperimentResult)
