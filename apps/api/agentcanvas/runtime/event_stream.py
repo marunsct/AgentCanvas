@@ -34,7 +34,9 @@ from sqlalchemy.exc import IntegrityError
 from agentcanvas import observability
 from agentcanvas.db.models import InterruptTask, Run, RunEvent
 from agentcanvas.db.rls import REQUEST_ORG
+from agentcanvas.db.sealed import CONTENT_ORG
 from agentcanvas.log import get_logger
+from agentcanvas.security import run_content
 
 log = get_logger(__name__)
 
@@ -51,6 +53,7 @@ def background(coro: Coroutine[Any, Any, Any], name: str) -> asyncio.Task[Any]:
     request happened to start it (a task copies its starter's context, and with it the request's organisation)."""
     ctx = contextvars.copy_context()
     ctx.run(REQUEST_ORG.set, None)
+    ctx.run(CONTENT_ORG.set, None)  # nor whose run content it writes: each row says (SEC-8)
     return asyncio.create_task(coro, name=name, context=ctx)
 
 
@@ -126,6 +129,7 @@ class EventStream:
         # writes its last events just after its row), and how often a quiet run's row is looked at
         self.end_grace_s, self.check_s = end_grace_s, check_s
         self._rows: list[dict[str, Any]] = []
+        self._orgs: dict[str, str | None] = {}  # run id -> its organisation, for the rows still to write
         self._pending = asyncio.Event()
         self._full = asyncio.Event()
         self._waiters: dict[str, set[asyncio.Event]] = {}
@@ -138,6 +142,8 @@ class EventStream:
     def append(self, run_id: str, event: dict[str, Any]) -> None:
         """Keep an event of a run to write (with its `seq`). No await: the run's stream keeps its order."""
         payload = json.loads(json.dumps(event, default=str))  # plain data, as it is now
+        # whose run it is (the run's own context): its rows are encrypted with that organisation's key (SEC-8)
+        self._orgs[run_id] = CONTENT_ORG.get()
         self._rows.append({"run_id": run_id, "seq": int(event["seq"]), "payload": payload})
         self._pending.set()
         if len(self._rows) >= self.batch:
@@ -208,21 +214,32 @@ class EventStream:
     async def _write(self, rows: list[dict[str, Any]]) -> None:
         async with self.db.sessionmaker() as s:
             try:
-                for i in range(0, len(rows), PAGE):
-                    await s.execute(self._insert(s, rows[i : i + PAGE]))
+                await self._insert_all(s, rows)
             except IntegrityError:  # a run deleted meanwhile (its conversation went): its events go with it
                 await s.rollback()
                 ids = {r["run_id"] for r in rows}
                 live = set((await s.scalars(select(Run.id).where(Run.id.in_(ids)))).all())
                 rows = [r for r in rows if r["run_id"] in live]
-                for i in range(0, len(rows), PAGE):
-                    await s.execute(self._insert(s, rows[i : i + PAGE]))
+                await self._insert_all(s, rows)
             if s.bind.dialect.name == "postgresql":
                 for run_id in dict.fromkeys(r["run_id"] for r in rows):
                     await s.execute(select(func.pg_notify(CHANNEL, run_id)))
             await s.commit()
         for run_id in {r["run_id"] for r in rows}:  # followers on this server need no notice
             self._wake(run_id)
+            if not any(r["run_id"] == run_id for r in self._rows):
+                self._orgs.pop(run_id, None)
+
+    async def _insert_all(self, s: Any, rows: list[dict[str, Any]]) -> None:
+        """Insert rows of several runs: each organisation's with its own key (SEC-8), in order within a run."""
+        by_org: dict[str | None, list[dict[str, Any]]] = {}
+        for r in rows:
+            by_org.setdefault(self._orgs.get(r["run_id"]), []).append(r)
+        for org, theirs in by_org.items():
+            await run_content.ready(org)
+            with run_content.as_org(org):
+                for i in range(0, len(theirs), PAGE):
+                    await s.execute(self._insert(s, theirs[i : i + PAGE]))
 
     @staticmethod
     def _insert(s: Any, rows: list[dict[str, Any]]) -> Any:

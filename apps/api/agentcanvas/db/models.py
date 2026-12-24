@@ -35,6 +35,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
+from agentcanvas.db.sealed import SealedJson, SealedText
+
 
 class UtcDateTime(TypeDecorator[datetime]):
     """A timestamp read back in UTC with its timezone: SQLite stores none, and a time without one reads as local
@@ -528,7 +530,7 @@ class BatchItem(Base):
     batch_id: Mapped[str] = mapped_column(ForeignKey("batch_run.id", ondelete="CASCADE"), primary_key=True)
     position: Mapped[int] = mapped_column(Integer, primary_key=True)  # 1 = the file's first row after the header
     status: Mapped[str] = mapped_column(Text, server_default=text("'queued'"), default="queued")
-    input: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    input: Mapped[dict[str, Any]] = mapped_column(SealedJson, server_default=text("'{}'"), default=dict)
     thread_id: Mapped[str | None] = mapped_column(Text)  # chosen before its run starts, so a retry finds it
     error: Mapped[str | None] = mapped_column(Text)  # why it did not start
     started_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
@@ -675,7 +677,7 @@ class ShareThread(Base):
     visitor_hash: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
     # what the visitor saw, so a reload brings the conversation back (G-15): [{role, text, run_id?, ...}]
-    transcript: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    transcript: Mapped[list[Any]] = mapped_column(SealedJson, server_default=text("'[]'"), default=list)
     closed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)  # "New conversation"
 
 
@@ -695,7 +697,7 @@ class Thread(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True)  # == LangGraph thread_id
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"))
     deployment_id: Mapped[str | None] = mapped_column(ForeignKey("deployment.id", ondelete="SET NULL"))
-    title: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str | None] = mapped_column(SealedText)  # the first words of its first message
     status: Mapped[str] = mapped_column(Text, server_default=text("'idle'"), default="idle")
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = _now()
@@ -703,7 +705,7 @@ class Thread(Base):
         UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
     )
     # a paused run of a framework without its own checkpoints (runtime/paused.py), as that framework's JSON
-    paused_state: Mapped[str | None] = mapped_column(Text)
+    paused_state: Mapped[str | None] = mapped_column(SealedText)
     # the deployment API's end user ("api:<deployment>:<user_id>") who started it, when the caller named one
     end_user: Mapped[str | None] = mapped_column(Text)
 
@@ -741,15 +743,15 @@ class Run(Base):
     trace_url: Mapped[str | None] = mapped_column(Text)
     # run context (Runtime.context) — resumes reuse it: LangGraph does not checkpoint the context, and a
     # reviewer resuming someone else's run must not become the run's user (per-user memory namespaces)
-    context: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    context: Mapped[dict[str, Any] | None] = mapped_column(SealedJson)
     # FR-X-13 cassette of a fresh run: its input, each model resource's replies, status, route and output
-    recording: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    recording: Mapped[dict[str, Any] | None] = mapped_column(SealedJson)
     # G-10: the run's events, compact (`runtime/trajectory.py`): the trajectory view once they left memory
-    events: Mapped[list[Any] | None] = mapped_column(Json)
+    events: Mapped[list[Any] | None] = mapped_column(SealedJson)
     # a deployment run's answer and the pauses it ended with, whole: what its caller reads later, on any server.
     # Deferred: only the run's result reads them
-    output: Mapped[dict[str, Any] | None] = mapped_column(Json, deferred=True)
-    interrupts: Mapped[list[Any] | None] = mapped_column(Json, deferred=True)
+    output: Mapped[dict[str, Any] | None] = mapped_column(SealedJson, deferred=True)
+    interrupts: Mapped[list[Any] | None] = mapped_column(SealedJson, deferred=True)
     # FR-X-10: stopped by a server shutdown before it finished; the next instance continues the thread
     handover: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     # someone asked to stop it (Stop, Delete conversation, the F-5 kill switch), maybe on another instance: the one
@@ -761,7 +763,7 @@ class Run(Base):
     queued: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     # a waiting run's start arguments (its input, an answer, debug options): no checkpoint holds them before it takes
     # a slot, so a hand-over starts it again with these; emptied when it takes its slot
-    pending: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    pending: Mapped[dict[str, Any] | None] = mapped_column(SealedJson)
     # its place among runs of its priority (oldest first): the id of the run it continues, for a hand-over; else
     # empty, and its own id counts
     queue_key: Mapped[str | None] = mapped_column(Text)
@@ -788,7 +790,7 @@ class RunEvent(Base):
     __tablename__ = "run_event"
     run_id: Mapped[str] = mapped_column(ForeignKey("run.id", ondelete="CASCADE"), primary_key=True)
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    payload: Mapped[dict[str, Any]] = mapped_column(Json)
+    payload: Mapped[dict[str, Any]] = mapped_column(SealedJson)
     created_at: Mapped[datetime] = _now()
 
 
@@ -885,7 +887,7 @@ class RunSearch(Base):
     thread_id: Mapped[str] = mapped_column(Text, index=True)
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"), index=True)
     project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
-    text: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(SealedText)
     vector: Mapped[bytes | None] = mapped_column(LargeBinary)  # float32, little-endian
     model: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
@@ -942,7 +944,7 @@ class InterruptTask(Base):
     run_id: Mapped[str] = mapped_column(ForeignKey("run.id", ondelete="CASCADE"))
     canvas_node_id: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(Text)
-    payload: Mapped[dict[str, Any]]
+    payload: Mapped[dict[str, Any]] = mapped_column(SealedJson)
     status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"), default="pending")
     # who may decide (services/approvers.py): the step's `approvers` setting as it was when the run paused, and the
     # role the item was escalated to when nobody decided in time
@@ -951,7 +953,7 @@ class InterruptTask(Base):
     # the person whose run asked (a resumed run keeps the first one): with self-approval off, not the one to decide.
     # A plain id, not a foreign key: it is a record of who asked, kept as it was.
     requested_by: Mapped[str | None] = mapped_column(Text)
-    decision: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    decision: Mapped[dict[str, Any] | None] = mapped_column(SealedJson)
     decided_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = _now()
     decided_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
@@ -1048,7 +1050,7 @@ class A2AReply(Base):
     __tablename__ = "a2a_reply"
     thread_id: Mapped[str] = mapped_column(ForeignKey("thread.id", ondelete="CASCADE"), primary_key=True)
     step: Mapped[str] = mapped_column(Text, primary_key=True)  # checkpoint namespace | canvas node id
-    replies: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    replies: Mapped[list[Any]] = mapped_column(SealedJson, server_default=text("'[]'"), default=list)
     updated_at: Mapped[datetime] = mapped_column(
         UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
     )
@@ -1061,7 +1063,7 @@ class AnswerCacheRow(Base):
     __table_args__ = (Index("answer_cache_expires_idx", "project_id", "expires_at"),)
     project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), primary_key=True)
     key: Mapped[str] = mapped_column(String, primary_key=True)  # the request's hash
-    answer: Mapped[dict[str, Any]] = mapped_column(Json)  # the AIMessage
+    answer: Mapped[dict[str, Any]] = mapped_column(SealedJson)  # the AIMessage
     created_at: Mapped[datetime] = _now()
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
 
@@ -1381,8 +1383,8 @@ class ExperimentResult(Base):
     thread_id: Mapped[str | None] = mapped_column(Text)
     run_status: Mapped[str | None] = mapped_column(Text)  # success / interrupted / error / cancelled / timeout
     error: Mapped[str | None] = mapped_column(Text)
-    output: Mapped[dict[str, Any] | None] = mapped_column(Json)
-    trajectory: Mapped[list[Any] | None] = mapped_column(Json)
+    output: Mapped[dict[str, Any] | None] = mapped_column(SealedJson)
+    trajectory: Mapped[list[Any] | None] = mapped_column(SealedJson)
     scores: Mapped[list[Any] | None] = mapped_column(Json)  # [{evaluator, score, passed, comment}]
     tokens_in: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
     tokens_out: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
@@ -2165,9 +2167,9 @@ class EventLog(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
     type: Mapped[str] = mapped_column(Text)
     source: Mapped[str] = mapped_column(Text, server_default=text("'api'"), default="api")
-    data: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    data: Mapped[dict[str, Any]] = mapped_column(SealedJson, server_default=text("'{}'"), default=dict)
     status: Mapped[str] = mapped_column(Text)  # handled | ignored | error
-    results: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    results: Mapped[list[Any]] = mapped_column(SealedJson, server_default=text("'[]'"), default=list)
     created_at: Mapped[datetime] = _now()
 
 

@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     # the kinds of key an organisation admin may name as their own (BYOK, Settings > Organisation > Security):
     # any of aws, gcp, azure, vault, reached with this server's credentials; [] turns it off
     kms_org_keys: list[Literal["aws", "gcp", "azure", "vault"]] = ["aws", "gcp", "azure", "vault"]
+    # run content (inputs, answers, events, recordings, approvals' questions, conversation transcripts, checkpoints)
+    # encrypted with each organisation's data key before it is stored (SEC-8); an organisation may turn it on for
+    # itself when this is off. Existing rows stay readable; `python -m agentcanvas.security.run_content seal`
+    # encrypts them
+    encrypt_run_content: bool = False
     # the secret-manager references a project secret may name instead of a value (vault://, azurekv://, awssm://,
     # gcpsm://), read with this server's credentials: a JSON list of prefixes such as
     # ["vault://secret/agentcanvas/{org}/"], where {org} is the organisation's id; empty = references are off

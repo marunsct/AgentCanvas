@@ -32,6 +32,7 @@ from agentcanvas.db.repositories import AuditRepo, MemberRepo, PolicyRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
 from agentcanvas.log import get_logger
+from agentcanvas.security import run_content
 from agentcanvas.security.auth import PROVIDER_MODES
 from agentcanvas.services import (
     matura,
@@ -953,6 +954,9 @@ async def put_org_settings(
         org.settings = {k: v for k, v in merged.items() if v is not None} or None
         request.app.state.org_settings.forget()  # this replica reads the new values at once
         request.app.state.spend_caps.forget()
+        if (content := getattr(request.app.state, "run_content", None)) is not None:  # SEC-8: at once here
+            content.note_org(org.id, org.settings)
+            await run_content.ready(org.id)  # its key unwrapped now: a key that cannot be had is said here
     if body.security is not None and "allowed_networks" in body.security.model_fields_set:
         allowed = networks.parse(body.security.allowed_networks or [])
         here = networks.client_ip(request)

@@ -148,14 +148,61 @@ SETUP_LOCK = 0x6163_7365_7475_70  # Postgres advisory lock id held while migrati
 POOL_SIZE = int(os.getenv("AGENTCANVAS_PERSISTENCE_POOL_SIZE", "20"))  # checkpoint/store connections per process
 
 
-def checkpoint_serde() -> Any:
-    """AES-encrypted checkpoints when `LANGGRAPH_AES_KEY` (16, 24 or 32 bytes) is set (S14); None = plain JSON.
-    Checkpoints written before the key was set stay readable."""
-    if not os.getenv("LANGGRAPH_AES_KEY"):
-        return None
-    from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
+def checkpoint_serde(default: Any = None) -> Any:
+    """How checkpoints are written: encrypted with the run's organisation's data key when its run content is
+    (SEC-8, `OrgSealedSerde`), else AES-encrypted with `LANGGRAPH_AES_KEY` (16, 24 or 32 bytes) when that is set
+    (S14), else as `default` (the saver's own). Checkpoints written either earlier way stay readable."""
+    inner = default
+    if os.getenv("LANGGRAPH_AES_KEY"):
+        from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
 
-    return EncryptedSerializer.from_pycryptodome_aes()
+        inner = EncryptedSerializer.from_pycryptodome_aes()
+    if inner is None:
+        from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+        inner = JsonPlusSerializer()
+    return OrgSealedSerde(inner)
+
+
+ORG_SEALED = "+acorg:"  # the type of a checkpoint encrypted with an organisation's key: "<type>+acorg:<org id>"
+
+
+class OrgSealedSerde:
+    """LangGraph's serializer protocol: a checkpoint (and each channel value and pending write) written while a run of
+    an organisation whose run content is encrypted (`db/sealed.py` CONTENT_ORG) is encrypted with that organisation's
+    data key; its type names the organisation. Anything else is `inner`'s (plain, or LANGGRAPH_AES_KEY's)."""
+
+    def __init__(self, inner: Any):
+        from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
+
+        self.inner = inner
+        self.base = inner.serde if isinstance(inner, EncryptedSerializer) else inner  # the plain encoding
+
+    def dumps_typed(self, obj: Any) -> tuple[str, bytes]:
+        from agentcanvas.db import sealed
+
+        org, policy = sealed.CONTENT_ORG.get(), sealed.installed()
+        if org is None or policy is None or not policy.seals(org):
+            return self.inner.dumps_typed(obj)
+        typ, data = self.base.dumps_typed(obj)
+        return f"{typ}{ORG_SEALED}{org}", policy.encrypt(org, data).encode()
+
+    def loads_typed(self, data: tuple[str, bytes]) -> Any:
+        typ, blob = data
+        if ORG_SEALED not in typ:
+            return self.inner.loads_typed(data)
+        from agentcanvas.db import sealed
+
+        base_typ, org = typ.split(ORG_SEALED, 1)
+        policy = sealed.installed()
+        if policy is None:
+            from agentcanvas.security.kms import KeyUnavailable
+
+            raise KeyUnavailable("this checkpoint is encrypted, and this process has no keyring to read it")
+        return self.base.loads_typed((base_typ, policy.decrypt(org, bytes(blob).decode())))
+
+    def __getattr__(self, name: str) -> Any:  # anything else a saver asks of its serializer
+        return getattr(self.inner, name)
 
 
 async def _try_lock(conn: Any) -> bool:
@@ -187,7 +234,8 @@ async def open_persistence(
         # PgBouncer in transaction pooling must be 1.21+ with max_prepared_statements (operations guide).
         kwargs = {"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}
         async with AsyncConnectionPool(conn, min_size=1, max_size=POOL_SIZE, kwargs=kwargs, open=False) as pool:
-            saver = AsyncPostgresSaver(conn=pool, serde=checkpoint_serde())  # type: ignore[arg-type]
+            saver = AsyncPostgresSaver(conn=pool)  # type: ignore[arg-type]
+            saver.serde = checkpoint_serde(saver.serde)
             if index:  # pgvector: an HNSW index over cosine distance (halfvec beyond the 2000 dimensions of vector)
                 vector_type = "halfvec" if index["dims"] > 2000 else "vector"
                 index = {
@@ -238,8 +286,7 @@ async def open_persistence(
             AsyncSqliteSaver.from_conn_string(path) as saver,
             AsyncSqliteStore.from_conn_string(path, index=index) as st,  # type: ignore[arg-type]
         ):
-            if (serde := checkpoint_serde()) is not None:
-                saver.serde = serde
+            saver.serde = checkpoint_serde(saver.serde)
             await saver.setup()
             await st.setup()
             p = Persistence(saver, st, "sqlite", _background(st, memory, index))

@@ -35,6 +35,7 @@ from agentcanvas.db.models import (
     WorkflowRow,
 )
 from agentcanvas.db.repositories import AuditRepo, ScopeRepo
+from agentcanvas.db.sealed import CONTENT_ORG
 from agentcanvas.db.session import Database
 from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unavailable
 from agentcanvas.ids import new_id
@@ -49,6 +50,7 @@ from agentcanvas.runtime.identity import CURRENT, GUARDS, RunIdentity
 from agentcanvas.runtime.tracing import trace_ref
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMode, RunSpec
+from agentcanvas.security import run_content
 from agentcanvas.services import dispatch, offboarding, outbound
 from agentcanvas.services.approvers import answered, escalate_at, node_approvers, still_waits, withdraw
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
@@ -623,6 +625,7 @@ class Runner:
             f"thread '{thread_id}' already has an active run", **({"run_id": run_id} if h is not None else {})
         )
 
+    @run_content.keeps_org
     async def start(
         self,
         wf: Workflow,
@@ -692,6 +695,10 @@ class Runner:
             # prepare hooks (the secrets refresh, the security gate) read it too, so it is known before they run.
             async with self.db.sessionmaker() as s:
                 project_id = await s.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == wf.id))
+                content_org = await run_content.org_of_project(s, project_id)
+            # SEC-8: what the run writes is its organisation's (its key ready: a key that cannot be had starts nothing)
+            CONTENT_ORG.set(content_org)
+            await run_content.ready(content_org)
             if project_id is not None:
                 from agentcanvas.services.projects import PROJECT_OF
 
@@ -959,6 +966,7 @@ class Runner:
         here = sum(1 for h in self.handles.values() if h.task and not h.done.is_set() and h.caller_run_id is None)
         return max(self.max_runs - here, 0)
 
+    @run_content.keeps_org
     async def adopt(self, run_id: str) -> RunHandle:
         """Run here a run an API server dispatched (AGENTCANVAS_ROLE=api) and this server claimed
         (services/dispatch.py), under the id its caller holds. Its start was checked and saved there (the
@@ -967,6 +975,10 @@ class Runner:
         apply to it are read again, since time passed and this is another server."""
         if self.draining:
             raise Unavailable("this server is restarting", retry_after=5)
+        async with self.db.sessionmaker() as s:
+            content_org = await ScopeRepo(s).org_of("run", run_id)
+        CONTENT_ORG.set(content_org)  # SEC-8: its start arguments and events are its organisation's
+        await run_content.ready(content_org)
         async with self.db.sessionmaker() as s:
             row = await s.get(Run, run_id)
             thread = await s.get(Thread, row.thread_id) if row is not None else None
@@ -1350,6 +1362,7 @@ class Runner:
         started = time.perf_counter()
         # app connectors that sign in read it per call (G-7), and A2A and MCP calls name the run (runtime/nesting.py)
         CURRENT.set(RunIdentity(spec.org_id, spec.user_id, spec.service_connection, run_id=h.run_id))
+        CONTENT_ORG.set(spec.org_id)  # SEC-8: what the run stores is encrypted with its organisation's key
         GUARDS.set(h.guards)  # tool results, knowledge and what steps send pass the organisation's guards there
         MODEL_OVERLAY.set(h.models)  # the run's model calls are priced with the organisation's registry (AIQ-06a)
         status, error, interrupts = "error", None, []

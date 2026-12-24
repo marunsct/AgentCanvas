@@ -25,6 +25,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.types import ResumeSpec
+from agentcanvas.security import run_content
 from agentcanvas.workspace import remote
 
 log = get_logger(__name__)
@@ -114,6 +115,8 @@ class EventService:
         )
         if not dry_run:
             async with self.db.sessionmaker() as s:
+                org = await run_content.org_of_project(s, project_id)
+            async with run_content.for_org(org), self.db.sessionmaker() as s:  # what came in is run content (SEC-8)
                 s.add(
                     EventLog(
                         id=event_id,

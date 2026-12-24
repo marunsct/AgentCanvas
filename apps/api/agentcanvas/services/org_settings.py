@@ -18,7 +18,9 @@ server later tightens every organisation too):
 - `mcp_registry`: who may browse the MCP registry (off < approved < open): an organisation may narrow it, never widen
   it past the server's;
 - `audit_reads`: which reads the audit log records (off < sensitive < all, SEC-6a): an organisation may record more
-  than the server does, never less.
+  than the server does, never less;
+- `encrypt_run_content`: run content encrypted with the organisation's data key (SEC-8, security/run_content.py): an
+  organisation may switch it on, never off when the server has it on.
 
 Conversation retention (`Organization.retention_days`) was already an organisation setting and has no ceiling.
 
@@ -63,7 +65,8 @@ NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of
 LEVELS: dict[str, tuple[str, ...]] = {"mcp_registry": ("off", "approved", "open")}
 # choices in order, from the least: the organisation may pick the server's or more, never less
 FLOORS: dict[str, tuple[str, ...]] = {"audit_reads": ("off", "sensitive", "all")}
-FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED, *LEVELS, *FLOORS)
+ENFORCED = ("encrypt_run_content",)  # the organisation may switch them on, never off
+FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED, *LEVELS, *FLOORS, *ENFORCED)
 OPERATOR = "operator"  # Organization.settings: the service operator's own values (services/operator.py)
 UNITS = {"max_concurrent_runs": " runs at once", "max_run_seconds": " seconds a run", "max_token_days": " days",
          "max_cost_usd_day": " USD a day", "max_cost_usd_month": " USD a month",
@@ -134,6 +137,11 @@ class OrgLimits(BaseModel):
         description="which reads the audit log records: sensitive = run details and traces, conversation state, "
         "downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's",
     )
+    encrypt_run_content: bool | None = Field(
+        None,
+        description="true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's "
+        "key; not false when the server encrypts every organisation's",
+    )
 
 
 def stored(org_settings: dict[str, Any] | None) -> dict[str, Any]:
@@ -191,6 +199,8 @@ def effective(server: Settings, org_settings: dict[str, Any] | None) -> dict[str
             out[key] = own[key]
     for key in FLOORS:
         out[key] = floor_level(server, key, own)
+    for key in ENFORCED:
+        out[key] = bool(getattr(server, key)) or own.get(key) is True
     return out
 
 
@@ -258,6 +268,12 @@ def check(server: Settings, changes: dict[str, Any], org_settings: dict[str, Any
             raise InvalidInput(
                 f"the server sets this to {least} (AGENTCANVAS_{key.upper()}): an organisation may record more, not "
                 "less"
+            )
+    for key in ENFORCED:
+        if changes.get(key) is False and getattr(server, key):
+            raise InvalidInput(
+                f"this server encrypts every organisation's run content (AGENTCANVAS_{key.upper()}): an organisation "
+                "cannot switch it off"
             )
     days = changes.get("audit_retention_days")
     floor = server.audit_retention_days
