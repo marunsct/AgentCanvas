@@ -396,8 +396,9 @@ subgraphs included, and **publishing** is refused until every applicable policy 
 
 Policies are also checked every time a run starts, whatever starts it: the editor, a test, a schedule, a webhook, an
 event, a deployment's API, MCP, A2A or AG-UI endpoint, or a share link. The check uses the workflow as that run
-executes it and the run's environment (a deployment's own, such as `prod`; drafts only meet the policies without
-environments). So a policy added after a version was published applies to that version's next run too. Each policy
+executes it and the run's environment (a deployment's own, such as `prod`; drafts meet the policies without
+environments and those that name `draft`: a policy for `prod` and `draft` also covers a
+[trigger that runs the draft](publish.md#what-a-trigger-runs)). So a policy added after a version was published applies to that version's next run too. Each policy
 says what happens, under **At run start**:
 
 | Setting | What a run that breaks the policy does |

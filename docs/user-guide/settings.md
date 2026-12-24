@@ -92,6 +92,7 @@ runs the server decides how much an organisation may ask of it.
 | Spending caps a day and a month (`AGENTCANVAS_MAX_COST_USD_DAY`, `_MONTH`, in USD; no cap by default) | set a lower cap, or one when the server has none | set one above the server's |
 | Cap alert share (`AGENTCANVAS_COST_WARN_PERCENT`, 80) | choose any percent from 1 to 100 | |
 | Reads in the audit log (`AGENTCANVAS_AUDIT_READS`, off) | record more: sensitive reads, or every read ([Audit log](security.md#audit-log)) | record fewer than the server does |
+| Triggers that run a draft (`AGENTCANVAS_DRAFT_TRIGGERS`, `unless_rules`) | be stricter: no new ones, or none at all ([What a trigger runs](publish.md#what-a-trigger-runs)) | be looser than the server is |
 | Encrypt run content (`AGENTCANVAS_ENCRYPT_RUN_CONTENT`, off) | switch it on: runs' inputs, answers, events, approvals and transcripts are stored encrypted with the organisation's key ([Encryption](security.md#encryption)) | switch it off when the server has it on |
 | Language (`AGENTCANVAS_DEFAULT_LOCALE`, `en`) | choose English, German, or the reader's browser ([Languages](#languages)) | |
 

@@ -92,7 +92,7 @@ where it is done.
 | Someone hears when it fails | a failure alert is set | **Send failures to** your address (needs a mail server), or open Results & alerts |
 | It is published | a version is live | open Publish & API |
 | Shared where people ask | a job made to be asked (answers from documents) is shared as an app, a widget or in Slack or Teams | open Share & embed |
-| Something starts it | a trigger or schedule is on | **Turn it on** (at the published version), or add a trigger |
+| Something starts it | a trigger or schedule is on, and runs a published version | **Turn it on** (at the published version), **Run what prod serves** for one that runs the draft, or add a trigger |
 
 A wizard's trigger is made switched off; **Turn it on** switches it on and points it at the published version (or
 the draft, before the first publish). The Copilot reads the same list in Ask and Build mode (`go_live_check`): ask it
@@ -763,9 +763,31 @@ Under **Publish › Triggers & schedules**:
   A workflow with an AI step that an e-mail, form or app trigger starts reads text anyone can write. The trigger
   warns until the workflow checks its input with **Check for prompt injection** before the AI step reads it.
 
-A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft: the panel warns
-when nothing is published, and marks each trigger that runs the draft, since every edit changes what it runs. For starting
-workflows from your own domain events, see [Events](workspace.md#events).
+#### What a trigger runs
+
+A trigger runs its deployment's pinned version when it names an environment (`environment` or `deployment_id` in the
+API), otherwise the draft: the panel warns when nothing is published, and marks each trigger that runs the draft, since
+every edit changes what it runs. **Run prod v1.2.0 instead** on such a trigger binds it to that environment in one step.
+
+A draft never passed a release gate, an approval or a policy for `prod`. So where the project has release rules (a
+[release gate](evaluate.md) on any of its workflows, or an environment whose
+[release rules](#release-rules-and-approvals) ask for approvals, a promotion or no direct publishing), a new trigger,
+or one switched on again, must name an environment: without one the answer is `422`, with the environments to choose
+from. Triggers made before, or before the rule was, keep running as they did. They are listed for the whole
+organisation under **Settings › Policies › Triggers that run a draft** (`GET /v1/org/draft-triggers`), with the same
+button, and the Go-live checklist asks for them.
+
+An admin chooses how strict the organisation is in **Settings › Organisation › Limits and policies › Triggers that run a
+draft** (`draft_triggers`; the server's `AGENTCANVAS_DRAFT_TRIGGERS` is the least):
+
+| Setting | New triggers on a draft | Those there are |
+|---|---|---|
+| `unless_rules` (the default) | allowed, unless the project has release rules | run |
+| `no_new` | refused | run |
+| `never` | refused | start nothing, and say why; event handlers too |
+
+An organisation policy for the environment `draft` covers the runs of drafts ([Policies](accounts.md#policies)). For
+starting workflows from your own domain events, see [Events](workspace.md#events).
 
 ## Results and alerts
 

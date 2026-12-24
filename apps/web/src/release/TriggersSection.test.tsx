@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 let deployments: unknown[] = [];
+let rule: unknown = { draft_triggers: "unless_rules", needs_environment: false, why: null, environments: [] };
 vi.mock("../api/client", () => ({
   API_BASE: "/api/v1",
   apiFetch: vi.fn(async (path: string) =>
@@ -12,7 +13,7 @@ vi.mock("../api/client", () => ({
       next_runs: ["2027-01-18T08:00:00Z", "2027-01-19T08:00:00Z", "2027-01-20T08:00:00Z"],
       last_fired: "2027-01-15T08:00:00Z", last_run_status: "error",
       warnings: ["'github' signs in as the person who started the run, but a trigger's runs have no person"] }]
-      : path.endsWith("/deployments") ? deployments : []),
+      : path.endsWith("/trigger-rule") ? rule : path.endsWith("/deployments") ? deployments : []),
 }));
 
 const { TriggersSection } = await import("./TriggersSection");
@@ -124,5 +125,28 @@ describe("TriggersSection (C-10)", () => {
     })));
     expect(useInputDrafts.getState().byWf.wf_1.audience).toBe("the team"); // the Run tab sees it too
     useEditor.setState({ wf: null });
+  });
+
+  it("binds a trigger that runs the draft to an environment in one step (N1)", async () => {
+    rule = { draft_triggers: "unless_rules", needs_environment: true, why: "prod has a release gate in this project",
+      environments: [{ environment: "prod", deployment_id: "d1", semver: "1.0.0" }] };
+    render(<QueryClientProvider client={new QueryClient()}><TriggersSection wfId="wf_1" /></QueryClientProvider>);
+    const row = await screen.findByTestId("trigger-on-draft");
+    await waitFor(() => expect(row.textContent).toContain("goes past your release rules (prod has a release gate in this project)"));
+    fireEvent.click(screen.getByRole("button", { name: "Run prod v1.0.0 instead" }));
+    const { apiFetch } = await import("../api/client");
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/triggers/tr1", { method: "PATCH", json: { environment: "prod" } }));
+  });
+
+  it("makes a trigger on the environment chosen, when more than one serves the workflow (N1)", async () => {
+    deployments = [{ id: "d1", environment: "prod", semver: "1.0.0", active: true }, { id: "d2", environment: "staging", semver: "1.1.0", active: true }];
+    render(<QueryClientProvider client={new QueryClient()}><TriggersSection wfId="wf_1" /></QueryClientProvider>);
+    fireEvent.change(await screen.findByTestId("trigger-environment"), { target: { value: "staging" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Schedule" }));
+    const { apiFetch } = await import("../api/client");
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/workflows/wf_1/triggers", expect.objectContaining({
+      json: expect.objectContaining({ deployment_id: "d2" }),
+    })));
+    deployments = [];
   });
 });

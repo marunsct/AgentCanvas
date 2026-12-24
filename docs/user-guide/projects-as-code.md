@@ -68,6 +68,10 @@ A trigger in `triggers.yaml`:
     timezone: Europe/Berlin
 ```
 
+`environment: prod` makes it run what `prod` serves; without it, it runs the draft. Where the project has release rules
+a new trigger that is on and names no environment is skipped, and the plan says why
+([What a trigger runs](publish.md#what-a-trigger-runs)).
+
 An app trigger (a new item in a connected app) names its connector, its event and the event's settings. The
 organisation's service connection reads the app, so no credential is in the file:
 
