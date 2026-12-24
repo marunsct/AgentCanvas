@@ -120,6 +120,10 @@ class Settings(BaseSettings):
     # in all with the default, then kept as undelivered (dead) for an operator to retry
     audit_forward_max_attempts: int = Field(default=24, ge=1)
     audit_forward_interval_s: float = Field(default=2.0, gt=0)  # how often each server looks for entries to deliver
+    # which reads go to the audit log: off, sensitive (run details and traces, conversation state, file downloads,
+    # exports, the audit log, tokens, keys and secret names) or all; a person's repeats within a minute count once.
+    # The least for every organisation: an organisation may record more, not less
+    audit_reads: Literal["off", "sensitive", "all"] = "off"
     matura_sync_interval_s: int = 3600  # how often the change feed is read (webhooks bring changes in between)
     # emails that become admins of the default organisation on first sign-in (bootstraps an empty install)
     bootstrap_admin_emails: list[str] = []

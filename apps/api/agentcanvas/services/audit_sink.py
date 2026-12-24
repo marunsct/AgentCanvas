@@ -96,7 +96,8 @@ SECURITY_ACTIONS = frozenset({
     # service accounts, their tokens, and tokens traded for a workload's identity (SEC-5)
     "create_service_account", "update_service_account", "delete_service_account", "create_service_account_token",
     "revoke_service_account_token", "token_exchange",
-    "sign_in", "auth_logout", "backchannel_logout",  # web sign-ins and sign-outs (cookie sessions)
+    "sign_in", "auth_logout", "backchannel_logout",  # web sign-ins and sign-outs (cookie sessions), bearer sign-ins
+    "sign_in_refused",  # a sign-in refused in an organisation (services/read_audit.py)
     "saml_acs", "saml_slo_post",  # SAML sign-ins and the provider's sign-outs (their rows: sign_in, backchannel_logout)
     "sign_out_everywhere", "end_my_session", "sign_out_member",  # sessions ended by the person or an admin
     "create_scim_token", "delete_scim_token",  # who may provision members over SCIM
@@ -118,6 +119,19 @@ SECURITY_ACTIONS = frozenset({
     "operator_create_org", "operator_set_quotas", "operator_suspend_org", "operator_resume_org",
     "operator_grant_support", "operator_end_support", "support_access_ended",
     "operator_list_orgs", "operator_read_org", "operator_usage",
+})  # fmt: skip
+
+# reads (GET routes, by name) the audit log records at `audit_reads = sensitive` (SEC-6a, `api/audit.note_read`): what
+# runs said and did, conversations' state, files and exports leaving, the log itself, and who holds which credential.
+# They are security-relevant: forwarded like the actions above
+AUDITED_READS = frozenset({
+    "get_run", "run_events", "open_trace", "thread_runs",  # a run's input, output, steps and trace
+    "get_thread", "thread_history", "thread_checkpoint",  # a conversation's state
+    "download_file", "get_app_run_file", "download_table",  # files and tables leaving
+    "export_dataset", "items",  # a dataset's examples, long-term memories
+    "audit_log",  # the audit log (its export reads it a page at a time)
+    "org_tokens", "list_service_account_tokens", "list_deployment_keys",  # who holds which credential
+    "list_secrets",  # the names of a project's secrets
 })  # fmt: skip
 
 FORWARDED, FORWARD_FAILED, FORWARD_DEAD, OUTBOX = (
@@ -264,7 +278,7 @@ class Forwarding:
     forward_all: bool = False
 
     def forwards(self, action: str) -> bool:
-        return self.forward_all or action in SECURITY_ACTIONS
+        return self.forward_all or action in SECURITY_ACTIONS or action in AUDITED_READS
 
 
 _forwarding = Forwarding()

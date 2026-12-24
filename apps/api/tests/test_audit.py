@@ -119,3 +119,88 @@ async def test_the_audit_target_filter_matches_its_text_literally(api_client):
     assert await log(api_client, target="AUDIT_T")
     assert await log(api_client, target="%") == []
     assert await log(api_client, target="AUDIT__") == []
+
+
+# ------------------------------------------------------------------------------------- reads (SEC-6a) ----
+async def _reads(app, action: str | None = None) -> list:
+    from sqlalchemy import select
+
+    from agentcanvas.db.models import AuditLog
+
+    async with app.state.db.sessionmaker() as s:
+        q = select(AuditLog).where(AuditLog.detail["read"].as_boolean().is_(True))
+        rows = (await s.scalars(q.order_by(AuditLog.id))).all()
+    return [r for r in rows if action is None or r.action == action]
+
+
+async def _set_reads(api, level: str | None) -> None:
+    r = await api.put("/v1/org/settings", json={"limits": {"audit_reads": level}})
+    assert r.status_code == 200, r.text
+
+
+async def _a_run(api) -> tuple[str, str]:
+    from test_retention import converse
+
+    wf = await make_greeter(api)
+    await converse(api, wf, "th_read")
+    run = (await api.get("/v1/threads/th_read/runs")).json()[0]["id"]
+    return wf, run
+
+
+async def test_sensitive_reads_are_noted_on_the_request_and_written_in_a_batch(app, api_client):
+    wf, run = await _a_run(api_client)
+    await api_client.get(f"/v1/runs/{run}")  # off by default: not noted
+    assert app.state.read_audit.pending == 0
+    await _set_reads(api_client, "sensitive")
+    from test_efficiency import statements
+
+    with statements(app) as seen:
+        for _ in range(3):  # read again and again: one entry, counting the repeats
+            assert (await api_client.get(f"/v1/runs/{run}")).status_code == 200
+        assert (await api_client.get("/v1/threads/th_read")).status_code == 200
+        assert (await api_client.get(f"/v1/workflows/{wf}")).status_code == 200  # not sensitive
+    assert not [x for x in seen if "audit_log" in x], "a read wrote to the audit log on the request's path"
+    assert app.state.read_audit.pending == 2
+    assert await app.state.read_audit.flush() == 2
+    entry, thread = await _reads(app)
+    assert (entry.action, entry.target, entry.actor_id) == ("get_run", f"run_id={run}", "usr_dev")
+    assert entry.detail["repeats"] == 2 and entry.detail["method"] == "GET" and entry.row_hash
+    assert (thread.action, thread.target) == ("get_thread", "thread_id=th_read")
+    await api_client.get(f"/v1/runs/{run}")  # within the minute: already recorded
+    assert await app.state.read_audit.flush() == 0
+    from agentcanvas.services.audit_sink import AUDITED_READS, forwarding
+
+    assert forwarding().forwards("get_run") and "get_run" in AUDITED_READS
+
+
+async def test_every_read_with_all_and_the_server_sets_the_least(app, api_client):
+    wf, _ = await _a_run(api_client)
+    await _set_reads(api_client, "all")
+    assert (await api_client.get(f"/v1/workflows/{wf}")).status_code == 200
+    await app.state.read_audit.flush()
+    assert [e.target for e in await _reads(app, "get_workflow")] == [f"wf_id={wf}"]
+
+    app.state.settings = app.state.settings.model_copy(update={"audit_reads": "sensitive"})
+    r = await api_client.put("/v1/org/settings", json={"limits": {"audit_reads": "off"}})
+    assert r.status_code == 422 and "record more, not less" in r.json()["detail"]
+    await _set_reads(api_client, None)  # like the server: sensitive
+    out = (await api_client.get("/v1/org/settings")).json()["limits"]
+    assert out["effective"]["audit_reads"] == "sensitive" and out["server"]["audit_reads"] == "sensitive"
+    await api_client.get(f"/v1/workflows/{wf}")
+    assert app.state.read_audit.pending == 0
+
+
+async def test_noted_entries_are_bounded_and_written_at_shutdown(app, api_client):
+    from agentcanvas.db.models import AuditLog
+    from agentcanvas.services.read_audit import ReadAudit
+
+    noted = ReadAudit(app.state.db, max_pending=2)
+    for i in range(3):
+        noted.note(("k", i), AuditLog(org_id="org_default", action="get_run", target=f"run_id={i}",
+                                      detail={"read": True}))  # fmt: skip
+    assert noted.pending == 2  # the third was dropped (and counted), memory does not grow
+    assert await noted.flush() == 2
+    noted.note(("k", 9), AuditLog(org_id="org_nowhere", action="sign_in_refused", target="-", detail={}))
+    noted.start()
+    await noted.aclose()  # stopping writes what waits; an organisation that does not exist gets nothing
+    assert [e.target for e in await _reads(app)] == ["run_id=0", "run_id=1"]

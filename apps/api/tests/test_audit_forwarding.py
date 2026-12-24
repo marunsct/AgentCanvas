@@ -110,7 +110,8 @@ def test_security_actions_name_routes_or_the_rows_services_write():
         "export_member",  # a person's data export (record_read)
         "approval_escalated",  # the notifier and retention jobs, when nobody decided an approval in time
         "flow_action",  # a run's step that acts (services/actions.py), as it sends
-        "sign_in",  # a web sign-in (cookie sessions), written when the session starts
+        "sign_in",  # a web sign-in (cookie sessions) when the session starts, a bearer token's first request
+        "sign_in_refused",  # a refused sign-in in the organisation it names (services/read_audit.py)
         "operator_list_orgs", "operator_read_org", "operator_usage",  # an operator's reads (services/operator.py)
         "support_access_ended",  # the retention job, when an operator's support access ran out
     }  # fmt: skip

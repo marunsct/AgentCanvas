@@ -28,6 +28,7 @@ from agentcanvas.services import (
     networks,
     offboarding,
     org_settings,
+    read_audit,
     roles,
     sessions,
     sso_groups,
@@ -127,24 +128,67 @@ async def current_user(
     sessions see only the organisation it acts in (Postgres row-level security, `db/rls.py`).
 
     An organisation being deleted refuses everyone (E-7), but for what its admins may still do then
-    (`WHILE_DELETING`).
+    (`WHILE_DELETING`). A refused sign-in that names an organisation (the one it acts in, or the `X-Org-Id` asked
+    for) is noted in that organisation's audit log (`sign_in_refused`, SEC-6a).
     """
-    user = await _signed_in(request, credentials, org, session)
-    own, state = await org_state(request, session, user.org_id)
-    networks.check(request, user.org_id, own, "API token" if user.token_id else "sign-in")
+    user: CurrentUser | None = None
+    try:
+        user = await _signed_in(request, credentials, org, session)
+        own, state = await org_state(request, session, user.org_id)
+        networks.check(request, user.org_id, own, "API token" if user.token_id else "sign-in")
+        if user.claims is not None:  # the organisation may require multi-factor sign-in (services/mfa.py)
+            mfa.check_org(request.app.state.settings, own, user.claims)
+        if user.session_id is not None:  # a web session: the organisation's own timeouts, then note its use
+            await _session_in_org(request, own)
+        if state is not None:
+            route = getattr(request.scope.get("route"), "path", request.url.path).removeprefix("/v1")
+            # what an admin may still do is only while it is being deleted, not when Matura or the operator closed it
+            deleting = state.deleted_at is None and state.by_matura is None and state.by_operator is None
+            if not deleting or user.role != "admin" or (request.method, route) not in WHILE_DELETING:
+                raise offboarding.refusal(state)
+    except (Unauthorized, Forbidden) as exc:
+        _note_refusal(request, user, org, exc)
+        raise
     if user.token_id and (per_minute := request.app.state.settings.api_token_rate_per_minute) > 0:
         await request.app.state.ratelimit.hit((f"token:{user.token_id}", per_minute))  # DEV-3: 429 when over
-    if user.claims is not None:  # the organisation may require multi-factor sign-in (services/mfa.py)
-        mfa.check_org(request.app.state.settings, own, user.claims)
-    if user.session_id is not None:  # a web session: the organisation's own timeouts, then note its use
-        await _session_in_org(request, own)
-    if state is not None:
-        route = getattr(request.scope.get("route"), "path", request.url.path).removeprefix("/v1")
-        # what an admin may still do is only while it is being deleted, not when Matura or the operator closed it
-        deleting = state.deleted_at is None and state.by_matura is None and state.by_operator is None
-        if not deleting or user.role != "admin" or (request.method, route) not in WHILE_DELETING:
-            raise offboarding.refusal(state)
     return user
+
+
+def _note_refusal(request: Request, user: CurrentUser | None, org: str | None, exc: Unauthorized | Forbidden) -> None:
+    """Note a refused sign-in in the organisation it names (`services/read_audit.py` writes it, if that organisation
+    exists). The same refusal from the same address within a minute counts once."""
+    from agentcanvas.api.audit import credential_hint
+    from agentcanvas.db.models import AuditLog
+
+    noted = read_audit.of(request.app.state)
+    org_id = user.org_id if user is not None else org
+    if noted is None or not org_id:
+        return
+    ip = request.client.host if request.client else None
+    reason, credential = exc.detail[:300], credential_hint(request)
+    route = getattr(request.scope.get("route"), "path", request.url.path)
+    detail = {"status": exc.status, "reason": reason, "credential": credential, "method": request.method,
+              "route": route}  # fmt: skip
+    row = AuditLog(org_id=org_id, actor_id=user.id if user is not None and user.role != "api" else None,
+                   action="sign_in_refused", target=f"user_id={user.id}" if user is not None else f"org_id={org_id}",
+                   detail=detail, ip=ip)  # fmt: skip
+    noted.note(("refused", org_id, user.id if user else None, ip, credential.split(" ")[0], reason), row)
+
+
+def _note_sign_in(request: Request, user: CurrentUser, token: str, claims: dict[str, Any] | None, how: str) -> None:
+    """The first request of an identity provider's token on this server is a sign-in: noted in the organisation it
+    acts in (`services/read_audit.py`), once per token while it lives."""
+    from agentcanvas.db.models import AuditLog
+
+    noted = read_audit.of(request.app.state)
+    digest = auth_cache.token_key(token)
+    if noted is None or not noted.first_sighting(digest, read_audit.token_expiry(claims)):
+        return
+    detail = {"method": how, "token_sha256": digest.hex()[:16], "acr": (claims or {}).get("acr"),
+              "amr": (claims or {}).get("amr")}  # fmt: skip
+    row = AuditLog(org_id=user.org_id, actor_id=user.id, action="sign_in", target=f"user_id={user.id}",
+                   detail=detail, ip=request.client.host if request.client else None)  # fmt: skip
+    noted.note(("sign_in", digest), row)
 
 
 async def _session_in_org(request: Request, own: dict[str, Any] | None) -> None:
@@ -235,9 +279,11 @@ async def _caller(
         uid, org_id, role, email, memberships = await matura.sign_in(
             session, identity.claims, org, matura.portal_base(settings)
         )
-        return CurrentUser(
+        found = CurrentUser(
             id=uid, org_id=org_id, role=role, email=email, memberships=memberships, claims=identity.claims
         )
+        _note_sign_in(request, found, credentials.credentials, identity.claims, "matura")
+        return found
     cache = auth_cache.of(request.app.state)
     key = (auth_cache.token_key(credentials.credentials), org)
     if (known := cache.get("sign_in", key)) is not None:
@@ -245,6 +291,7 @@ async def _caller(
     read_at = cache.generation
     user = await _provisioned(request, session, identity, org, bearer=True)
     cache.put("sign_in", key, replace(user, claims=None), read_at)
+    _note_sign_in(request, user, credentials.credentials, identity.claims, "bearer")
     return user
 
 

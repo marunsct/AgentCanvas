@@ -162,6 +162,7 @@ BACKGROUND_JOBS: dict[str, str] = {
     "online": "services/online.py: online evaluation metrics of every deployment",
     "secrets": "services/secrets.py: each project's secrets, kept in step across servers",
     "audit_forward": "services/audit_sink.py AuditForwarder: the audit outbox, to its destinations",
+    "read_audit": "services/read_audit.py ReadAudit: reads and refused sign-ins noted by requests, written in batches",
     "matura_feed": "services/matura.py MaturaFeed: Matura's change feed (organisations, members, workspaces)",
     "startup": "api/main.py lifespan: migrations, seed data, paused runs and A2A replies kept across restarts",
 }
