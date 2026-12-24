@@ -510,8 +510,11 @@ class Runner:
         # raises to refuse the run, or returns events the run publishes first (`ac.policy`)
         self.start_checks: list[Callable[[StartCheck], Awaitable[list[dict[str, Any]]]]] = []
         self.draining = False  # shutting down: no new runs (FR-X-10)
-        # picks the models of blocks that list `cheapest_of` (db session, workflow, project id -> workflow, notes)
-        self.router: Callable[[Any, Workflow, str], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None = None
+        # picks the models of blocks that list `cheapest_of` (db session, workflow, project id, and the
+        # run id when its scores will count for the models that answer it -> workflow, notes)
+        self.router: (
+            Callable[[Any, Workflow, str, str | None], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None
+        ) = None
         # a draft's run: blocks that take a saved prompt get the text its label points at now (AIQ-10; db session,
         # workflow, project id -> workflow, notes). Published versions hold their text: never for a deployment's run
         self.prompts: Callable[[Any, Workflow, str], Awaitable[tuple[Workflow, list[dict[str, Any]]]]] | None = None
@@ -765,7 +768,9 @@ class Runner:
                         log.exception("run.prompts_failed", run_id=run_id)
                 if self.router is not None and project_id is not None:
                     try:
-                        routed, routing = await self.router(s, routed, project_id)
+                        # a deployment's run is scored: a few of them try a model scored too little (routing.py)
+                        scored = run_id if deployment_id is not None and origin != "shadow" else None
+                        routed, routing = await self.router(s, routed, project_id, scored)
                     except Exception:
                         log.exception("run.routing_failed", run_id=run_id)
                 # Only reads so far: end the transaction, so the connection goes back to the pool while the start

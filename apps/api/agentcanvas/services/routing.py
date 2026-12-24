@@ -14,9 +14,12 @@ and is the cheapest by price (input plus output per million tokens; the organisa
 without a price is chosen only when no priced candidate qualifies, since a USD budget cannot count its calls.
 
 The block's `route_by` may ask for another order (AIQ-06b, services/model_stats.py): `fastest` (the shortest average
-call the organisation measured lately) or `best_quality` (the highest share of passing scores its deployments' runs
-got). A candidate measured too little to compare comes after the measured ones; among themselves such candidates go
-by price, so a block picks the cheapest until there is something to compare.
+call the organisation measured lately) or `best_quality` (the highest share of passing scores this workflow's
+deployment runs got from the same evaluators, N7). A candidate measured too little to compare comes after the measured
+ones; among themselves such candidates go by price, so a block picks the cheapest until there is something to compare.
+Once a workflow's runs are scored, up to 10% of its deployment runs try a candidate with too few scores (`_explore`):
+every routed block of that run together, so the run's scores speak for the one model. When another step always uses one
+of the candidates, scores cannot tell them apart: the block then picks the cheapest and says so.
 
 The winner becomes the block's `model` for this run (a winner from another provider uses that provider's own key and
 address, as backup models do, never the block's); the block's own `model` stays the one used when no candidate
@@ -30,6 +33,7 @@ from __future__ import annotations
 import copy
 import os
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -39,6 +43,8 @@ from agentcanvas.db.repositories import PolicyRepo
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.registry import ModelInfo, Registry
+from agentcanvas.services import model_stats
+from agentcanvas.services.model_stats import EXPLORE_SHARE, EXPLORE_UNTIL, MIN_CALLS, MIN_SCORES
 from agentcanvas.validation.policies import Policy, check_policies
 
 log = get_logger(__name__)
@@ -174,17 +180,47 @@ def route(
     hosted: bool = False,
     refused: Callable[[str], str | None] | None = None,
     measures: Mapping[str, Any] | None = None,
+    ratings: Mapping[Any, list[int]] | None = None,
+    explore: bool = False,
 ) -> tuple[Workflow, list[dict[str, Any]]]:
     """The workflow with each routed block's model chosen, and one note per block: its name, the model chosen, and
     every candidate with the reason it was not (ready, allowed, or dearer, slower or less well rated than the one
     chosen). `refused`: why the organisation does not allow a model (its approved lists), None when it does.
-    `measures`: the organisation's measures by model (services/model_stats.py `Measured`), for `route_by`."""
+    `measures`: the organisation's measures by model (services/model_stats.py `Measured`), for `fastest`; `ratings`:
+    how this workflow's runs were scored (`Ratings`), for `best_quality`; `explore`: this run is one of the few that
+    try a candidate with too few scores."""
     if not routed(wf):
         return wf, []
     data = wf.model_dump(mode="json")
     notes: list[dict[str, Any]] = []
-    _route(data, "", registry, secrets, policies, demo, notes, hosted, refused, measures or {})
+    from agentcanvas.services.workflows import model_blocks
+
+    fixed = {str(b["config"].get("model")) for b in model_blocks(data) if not candidates(b["config"])}
+    scored = _Scored(ratings or {}, explore, fixed)
+    _route(data, "", registry, secrets, policies, demo, notes, hosted, refused, measures or {}, scored)
     return Workflow.model_validate(data), notes
+
+
+@dataclass(frozen=True)
+class _Scored:
+    """What `best_quality` reads: the workflow's scores, whether this run explores, and the models of the steps that
+    do not choose (their runs' scores are those steps' too)."""
+
+    ratings: Mapping[Any, list[int]]
+    explore: bool = False
+    fixed: set[str] = field(default_factory=set)
+
+    def of(self, usable: list[str], listed: list[str]) -> dict[str, Any]:
+        return {} if self.fixed & set(listed) else model_stats.compare(self.ratings, usable, listed)
+
+
+def _explore(viable: list[tuple[tuple[Any, ...], str]], rated: Mapping[str, Any], best: str) -> str | None:
+    """The usable candidate to try: the one with the fewest scores, below what settles it; None: all are settled, or
+    nothing scores this workflow's runs, so trying one would teach nothing."""
+    if not any(r.scores for r in rated.values()):
+        return None
+    open_ones = [(rated[m].scores, rank, m) for rank, m in viable if m != best and rated[m].scores < EXPLORE_UNTIL]
+    return min(open_ones)[2] if open_ones else None
 
 
 def _order(by: RouteBy, cost: float | None, measure: Any, i: int) -> tuple[Any, ...]:
@@ -215,9 +251,7 @@ def _why_not(by: RouteBy, c: dict[str, Any], chosen: str, chosen_measured: bool)
     """Why a usable candidate lost to `chosen`."""
     if by in MEASURED and chosen_measured:
         if not c["measured"]:
-            from agentcanvas.services.model_stats import MIN_CALLS, MIN_SCORES
-
-            enough = f"{MIN_CALLS} timed calls" if by == "fastest" else f"{MIN_SCORES} scores"
+            enough = f"{MIN_CALLS} timed calls" if by == "fastest" else f"{MIN_SCORES} scores in this workflow"
             return f"not measured enough to compare (fewer than {enough} lately)"
         return ("slower than " if by == "fastest" else "rated lower than ") + chosen
     return "dearer than " + chosen if c["price_per_mtok"] is not None else "has no price"
@@ -234,8 +268,9 @@ def _route(
     hosted: bool = False,
     refused: Callable[[str], str | None] | None = None,
     measures: Mapping[str, Any] | None = None,
+    scored: _Scored | None = None,
 ) -> None:
-    measures = measures or {}
+    speeds, scored = measures or {}, scored or _Scored({})
     for r in data.get("resources") or []:
         config = r.get("config") or {}
         if r.get("type") != "model.chat" or not candidates(config):
@@ -245,40 +280,53 @@ def _route(
         here = _workflow(data)
         baseline = _errors(here, policies, registry)
         by = route_by(config)
+        listed = list(dict.fromkeys(candidates(config)))
         considered: list[dict[str, Any]] = []
-        viable: list[tuple[tuple[Any, ...], str]] = []
-        for i, model in enumerate(dict.fromkeys(candidates(config))):
+        for model in listed:
             why = unready(model, config, registry, secrets, demo, hosted)
             if why is None and refused is not None:
                 why = refused(model)
             if why is None and policies and _errors(_swapped(data, r["id"], model), policies, registry) - baseline:
                 why = "an organisation policy does not allow it"
-            if why is not None:
-                considered.append({"model": model, "usable": False, "reason": why})
+            considered.append({"model": model, "usable": why is None, **({"reason": why} if why else {})})
+        usable = [c["model"] for c in considered if c["usable"]]
+        rated = scored.of(usable, listed) if by == "best_quality" else {}
+        measures = rated if by == "best_quality" else speeds
+        viable: list[tuple[tuple[Any, ...], str]] = []
+        for i, c in enumerate(considered):
+            if not c["usable"]:
                 continue
+            model = c["model"]
             cost = price(registry.model(model))
             rank = _order(by, cost, measures.get(model), i)
-            considered.append({
-                "model": model, "usable": True, "price_per_mtok": cost, **_measure_note(measures.get(model)),
-                **({"measured": rank[0] is False} if by in MEASURED else {}),
-            })  # fmt: skip
+            c |= {"price_per_mtok": cost, **_measure_note(measures.get(model))}
+            if by in MEASURED:
+                c["measured"] = rank[0] is False
             viable.append((rank, model))
         own = str(config.get("model", ""))
         best = min(viable) if viable else None
         chosen = best[1] if best else own
         chosen_measured = by in MEASURED and best is not None and best[0][0] is False
+        tried = _explore(viable, rated, chosen) if scored.explore and rated and best else None
         for c in considered:
-            if c["usable"] and c["model"] != chosen:
-                c["reason"] = _why_not(by, c, chosen, chosen_measured)
+            if c["usable"] and c["model"] != (tried or chosen):
+                c["reason"] = f"this run tries {tried}" if tried else _why_not(by, c, chosen, chosen_measured)
+        chosen = tried or chosen
         switch(config, chosen)
         if config.get("fallbacks"):
             config["fallbacks"] = [b for b in config["fallbacks"] if b != chosen]
         if not viable:
             reason = "no candidate usable; the block's own model"
+        elif tried:
+            reason = (f"tried on up to {EXPLORE_SHARE:.0%} of runs until it has {EXPLORE_UNTIL} scores in this "
+                      "workflow to compare")  # fmt: skip
+        elif by == "best_quality" and scored.fixed & set(listed):
+            reason = ("another step always uses one of these models, so scores cannot tell them apart; the cheapest "
+                      "of the usable candidates")  # fmt: skip
         elif by == "fastest" and chosen_measured:
             reason = "fastest of the usable candidates (average call, last days)"
         elif by == "best_quality" and chosen_measured:
-            reason = "best rated of the usable candidates (share of passing scores, last days)"
+            reason = "best rated of the usable candidates (share of passing scores in this workflow, last days)"
         elif by in MEASURED:
             reason = "no usable candidate measured enough to compare yet; the cheapest"
         else:
@@ -291,13 +339,17 @@ def _route(
         inner = (n.get("config") or {}).get("workflow")
         if n.get("type") == "core.subgraph" and isinstance(inner, dict):
             _route(
-                inner, f"{path}{n.get('name')}/", registry, secrets, policies, demo, notes, hosted, refused, measures
-            )
+                inner, f"{path}{n.get('name')}/", registry, secrets, policies, demo, notes, hosted, refused, speeds,
+                scored,
+            )  # fmt: skip
 
 
-async def route_run(app: Any, session: Any, wf: Workflow, project_id: str) -> tuple[Workflow, list[dict[str, Any]]]:
+async def route_run(
+    app: Any, session: Any, wf: Workflow, project_id: str, scored_run: str | None = None
+) -> tuple[Workflow, list[dict[str, Any]]]:
     """`route` for a run starting in `project_id` on the running app: the project's keys, registry and policies. The
-    blocks that follow the project's model get the project's model as it is now, first."""
+    blocks that follow the project's model get the project's model as it is now, first. `scored_run`: the id of a
+    deployment's run, whose scores count for its models: a few of those try a model scored too little."""
     from agentcanvas.services.workflows import follows_project_model, project_default_model, with_project_model
 
     if follows_project_model(wf.model_dump(mode="json")):
@@ -313,16 +365,19 @@ async def route_run(app: Any, session: Any, wf: Workflow, project_id: str) -> tu
         registry = overlay.registry(registry) if overlay.models else registry
         refused = lists.model_refusal if lists.models or lists.blocked else None
     stats = getattr(app.state, "model_stats", None)  # how fast and how well rated its models were lately (AIQ-06b)
-    measures = None
+    measures = ratings = None
     if stats is not None and measured(wf):
         try:
-            measures = await stats.of_project(project_id)
+            measures, ratings = await stats.of_project(project_id), await stats.of_workflow(wf.id)
         except Exception:  # without its measures a block picks the cheapest: the run still starts
             log.warning("routing.measures_failed", project_id=project_id, exc_info=True)
+    from agentcanvas.services.online import sampled
+
     with own.using(await own.of_project(session, project_id, wf)):  # policies read what its connectors may do
         return route(
             wf, registry, app.state.projects.secrets.get(project_id, {}),
             [Policy.model_validate(row, from_attributes=True) for row in rows],
             demo=bool(getattr(app.state, "demo_models", False)), hosted=app.state.settings.edition == "hosted",
-            refused=refused, measures=measures,
+            refused=refused, measures=measures, ratings=ratings,
+            explore=scored_run is not None and sampled(scored_run, "model-routing", EXPLORE_SHARE),
         )  # fmt: skip
