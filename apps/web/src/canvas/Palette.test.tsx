@@ -10,9 +10,10 @@ const connectors = [
     local: true, sandboxable: true,
   },
 ];
+const fixtures: { catalog: unknown; nodeTypes: unknown[] } = { catalog: undefined, nodeTypes: [] };
 vi.mock("../api/queries", () => ({
-  useNodeTypes: () => ({ data: [], isLoading: false }),
-  useWorkspaceCatalog: () => ({ data: undefined }),
+  useNodeTypes: () => ({ data: fixtures.nodeTypes, isLoading: false }),
+  useWorkspaceCatalog: () => ({ data: fixtures.catalog }),
   useMcpConnectors: () => ({ data: connectors }),
   useSetup: () => ({ data: undefined }),
 }));
@@ -28,7 +29,7 @@ vi.mock("../settings/businessConnectors", () => ({ useBusinessConnectors: () => 
 const { Palette } = await import("./Palette");
 const { addElement } = await import("./Canvas");
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); fixtures.catalog = undefined; fixtures.nodeTypes = []; });
 
 describe("the connector gallery", () => {
   it("says which connectors start a program and which of those also run in the sandbox", () => {
@@ -61,5 +62,32 @@ describe("the MCP registry", () => {
     expect(screen.getByRole("dialog", { name: "Browse the MCP registry" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByTestId("registry-browser")).toBeNull();
+  });
+});
+
+describe("the organisation library (DEV-9b)", () => {
+  it("lists the pinned version's blocks, tools and scripts in their own section, apart from the project's code", () => {
+    fixtures.catalog = {
+      tools: [
+        { name: "lookup", import_path: "org.tools.crm:lookup", description: "", workflow: null, library: true },
+        { name: "mine", import_path: "tools.mine:mine", description: "", workflow: null },
+      ],
+      scripts: [{ name: "tidy", import_path: "org.scripts.tidy:run", description: "", workflow: null, library: true }],
+      nodes: ["org.acme.enrich"], handlers: [], problems: [], schemas: [],
+    };
+    fixtures.nodeTypes = [{
+      type: "org.acme.enrich", kind: "runtime", label: "Enrich", category: "Organisation library", description: "Adds a suffix.",
+      provenance: "workspace", outputs: [], inputs: [], config_schema: {},
+    }];
+    render(<Palette />);
+    const section = screen.getByTestId("palette-library");
+    expect(section.textContent).toContain("Organisation library");
+    expect(section.textContent).toContain("Enrich");
+    expect(screen.getByTestId("palette-lib-lookup").textContent).toContain("organisation library tool");
+    expect(screen.getByTestId("palette-lib-tidy").textContent).toContain("organisation library script");
+    expect(screen.queryByTestId("palette-ws-lookup")).toBeNull(); // not among the project's own code
+    expect(screen.getAllByText("Organisation library")).toHaveLength(1); // one section, not one per kind
+    fireEvent.doubleClick(screen.getByTestId("palette-lib-tidy"));
+    expect(addElement).toHaveBeenCalledWith("core.script", undefined, { name: "tidy", config: { import_path: "org.scripts.tidy:run" } });
   });
 });

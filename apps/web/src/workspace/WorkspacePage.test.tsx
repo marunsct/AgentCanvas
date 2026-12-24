@@ -13,6 +13,7 @@ class ApiError extends Error {
 }
 vi.mock("../api/client", () => ({ ApiError, apiFetch: (p: string, i?: Init) => apiFetch(p, i) }));
 vi.mock("./CodeHelp", () => ({ CodeHelp: () => null }));
+vi.mock("./LibraryPanel", async (real) => ({ ...(await real<typeof import("./LibraryPanel")>()), LibraryPanel: () => null }));
 
 const { WorkspacePage } = await import("./WorkspacePage");
 const { DialogHost } = await import("../ui/dialog");
@@ -150,6 +151,22 @@ describe("WorkspacePage", () => {
     await act(() => router.navigate(-1));
     fireEvent.click(within(await screen.findByRole("dialog", { name: /Discard your changes/ })).getByRole("button", { name: "Discard changes" }));
     expect(await screen.findByText("Home")).toBeTruthy();
+  });
+
+  it("shows the organisation library's copy read-only, and offers publishing the project's own code", async () => {
+    server["org/tools/crm.py"] = "X = 1\n";
+    renderPage("org/tools/crm.py");
+    await ready();
+    expect(screen.getByTestId("library-read-only")).toBeTruthy();
+    expect(screen.getByTestId("library-note").textContent).toContain("when another version is pinned");
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByTestId("publish-to-library")).toBeNull();
+    cleanup();
+    renderPage("tools/a.py");
+    await ready();
+    expect(screen.queryByTestId("library-read-only")).toBeNull();
+    expect(screen.getByTestId("publish-to-library")).toBeTruthy();
   });
 
   it("leaves without asking when nothing is unsaved", async () => {
