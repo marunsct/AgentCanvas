@@ -35,6 +35,16 @@
   "line": "exec(compile(str(source), \"flow_generated.py\", \"exec\"), module)  # code generated from flow.json"
  },
  {
+  "rule": "S103",
+  "file": "agentcanvas/sandbox/deps.py",
+  "line": "os.chmod(p, 0o555)"
+ },
+ {
+  "rule": "S103",
+  "file": "agentcanvas/sandbox/deps.py",
+  "line": "os.chmod(root, 0o555)"
+ },
+ {
   "rule": "S104",
   "file": "agentcanvas/sandbox/egress.py",
   "line": "async def start(self, host: str = \"0.0.0.0\", port: int = 3128) -> int:"
@@ -45,9 +55,44 @@
   "line": "parser.add_argument(\"--host\", default=\"0.0.0.0\")"
  },
  {
+  "rule": "S104",
+  "file": "agentcanvas/sandbox/service.py",
+  "line": "def serve_metrics(app: FastAPI, port: int, addr: str = \"0.0.0.0\") -> Any:"
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/api/v1/service_accounts.py",
+  "line": "token_type: Literal[\"Bearer\"] = \"Bearer\""
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/connectors/manifest.py",
+  "line": "password_label: str = \"Password\""
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/connectors/manifest.py",
+  "line": "token_auth: Literal[\"post\", \"basic\"] = \"post\"  # client_secret_post or client_secret_basic"
+ },
+ {
   "rule": "S105",
   "file": "agentcanvas/security/auth.py",
   "line": "DEV_SECRET_KEY = \"dev-only-change-me\""
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/security/kms_http.py",
+  "line": "K8S_TOKEN = \"/var/run/secrets/kubernetes.io/serviceaccount/token\""
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/services/run_summaries.py",
+  "line": "TOKEN_PREFIX = \"rsum_\""
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/services/secret_refs.py",
+  "line": "K8S_TOKEN = \"/var/run/secrets/kubernetes.io/serviceaccount/token\""
  },
  {
   "rule": "S105",
@@ -56,8 +101,33 @@
  },
  {
   "rule": "S105",
+  "file": "agentcanvas/services/triggers.py",
+  "line": "elif p is not None and p.secret == \"vendor\":"
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/services/triggers.py",
+  "line": "if patch.rotate_secret and p is not None and p.secret == \"vendor\":"
+ },
+ {
+  "rule": "S105",
+  "file": "agentcanvas/services/webhook_auth.py",
+  "line": "secret_label: str = \"Secret\""
+ },
+ {
+  "rule": "S105",
   "file": "agentcanvas/settings.py",
   "line": "secret_key: str = \"dev-only-change-me\"  # signs sessions and links; staging and prod refuse the default"
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/deps_docker.py",
+  "line": "\"--memory\", \"1024m\", \"--cpus\", \"1\", \"--pids-limit\", \"64\", \"--read-only\", \"--tmpfs\", \"/tmp:size=1024m\","
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/deps_docker.py",
+  "line": "env = [a for k, v in deps.installer_env(\"/tmp\", proxy).items() if k != \"PATH\" for a in (\"-e\", f\"{k}={v}\")]"
  },
  {
   "rule": "S108",
@@ -77,12 +147,37 @@
  {
   "rule": "S108",
   "file": "agentcanvas/sandbox/runners.py",
+  "line": "\"--read-only\", \"--tmpfs\", \"/tmp:size=16m\", \"--cap-drop\", \"ALL\", \"--security-opt\", \"no-new-privileges\","
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/runners.py",
   "line": "env = {\"PATH\": \"/usr/bin:/bin\", \"AC_BLOCK_NETWORK\": \"1\", \"PYTHONDONTWRITEBYTECODE\": \"1\", \"HOME\": \"/tmp\"}"
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/runners.py",
+  "line": "return [node, *flags, str(CHILD_JS), import_path], {\"HOME\": \"/tmp\"}, workspace"
+ },
+ {
+  "rule": "S108",
+  "file": "agentcanvas/sandbox/service.py",
+  "line": "SHARED_DIRS = (Path(\"/dev/shm\"), Path(\"/dev/mqueue\"))"
+ },
+ {
+  "rule": "S110",
+  "file": "agentcanvas/adapters/langchain/actions.py",
+  "line": "except Exception:  # noqa: BLE001 - outside a graph run there is no stream to record to"
  },
  {
   "rule": "S110",
   "file": "agentcanvas/adapters/langchain/interop.py",
   "line": "except Exception:  # noqa: BLE001 - outside a graph run there is no stream to record to"
+ },
+ {
+  "rule": "S110",
+  "file": "agentcanvas/adapters/langchain/nodes.py",
+  "line": "except Exception:  # noqa: BLE001 - outside a graph run there is no stream to note it in"
  },
  {
   "rule": "S110",
@@ -100,8 +195,18 @@
   "line": "except Exception:  # noqa: BLE001 - the tag is a convenience; the push itself succeeded"
  },
  {
+  "rule": "S110",
+  "file": "agentcanvas/services/mail_in.py",
+  "line": "except Exception:  # noqa: BLE001 - a broken page still gives what was read"
+ },
+ {
+  "rule": "S110",
+  "file": "agentcanvas/validation/rules/actions.py",
+  "line": "except Exception:  # noqa: BLE001 - a broken subgraph is reported by its own rule"
+ },
+ {
   "rule": "S112",
-  "file": "agentcanvas/adapters/langchain/deploykit.py",
+  "file": "agentcanvas/adapters/deploykit.py",
   "line": "except Exception:  # noqa: BLE001 - an invalid subgraph cannot be exported anyway"
  },
  {
@@ -131,12 +236,22 @@
  },
  {
   "rule": "S311",
+  "file": "agentcanvas/sandbox/runners.py",
+  "line": "await asyncio.sleep(min(left, pause * random.uniform(0.5, 1.0)))"
+ },
+ {
+  "rule": "S311",
   "file": "agentcanvas/services/audit_sink.py",
   "line": "return min(BASE_DELAY_S * 2 ** max(attempts - 1, 0), MAX_DELAY_S) * random.uniform(0.8, 1.2)"
  },
  {
   "rule": "S311",
-  "file": "agentcanvas/services/callbacks.py",
+  "file": "agentcanvas/services/dispatch.py",
+  "line": "await asyncio.wait_for(self._wake.wait(), self.poll_s * random.uniform(0.75, 1.25))"
+ },
+ {
+  "rule": "S311",
+  "file": "agentcanvas/services/outbox.py",
   "line": "return min(30 * 3 ** (attempts - 1), 3600) * random.uniform(0.8, 1.2)"
  },
  {
@@ -150,9 +265,19 @@
   "line": "root = ET.fromstring(xml)"
  },
  {
+  "rule": "S314",
+  "file": "agentcanvas/storage/blob.py",
+  "line": "return ET.fromstring(body)  # no DTD (refused above): no entity to expand or fetch"
+ },
+ {
   "rule": "S324",
   "file": "agentcanvas/workspace/loader.py",
   "line": "name = \"_acws_\" + hashlib.sha1(str(root).encode()).hexdigest()[:10]"
+ },
+ {
+  "rule": "S506",
+  "file": "agentcanvas/connectors/openapi.py",
+  "line": "doc = json.loads(text) if text.lstrip().startswith(\"{\") else yaml.load(text, Loader=_NoAliases)"
  },
  {
   "rule": "S603",
@@ -176,6 +301,21 @@
  },
  {
   "rule": "S603",
+  "file": "agentcanvas/ops/backup.py",
+  "line": "done = subprocess.run("
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/ops/restore.py",
+  "line": "done = subprocess.run("
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/ops/restore.py",
+  "line": "listed = subprocess.run("
+ },
+ {
+  "rule": "S603",
   "file": "agentcanvas/sandbox/mcp_child.py",
   "line": "proc = subprocess.Popen(argv, env=env)  # stdin, stdout and stderr are this process's"
  },
@@ -183,6 +323,11 @@
   "rule": "S603",
   "file": "agentcanvas/services/ocr.py",
   "line": "done = subprocess.run("
+ },
+ {
+  "rule": "S603",
+  "file": "agentcanvas/workspace/remote.py",
+  "line": "return subprocess.run("
  },
  {
   "rule": "S603",
@@ -198,6 +343,26 @@
   "rule": "S607",
   "file": "agentcanvas/adapters/langchain/codegen.py",
   "line": "[\"ruff\", \"format\", \"-\"], input=source, capture_output=True, text=True, check=False, timeout=RUFF_TIMEOUT_S"
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/ops/backup.py",
+  "line": "[\"pg_dump\", \"--format=custom\", \"--enable-row-security\", f\"--file={out}\", f\"--dbname={dsn}\"],"
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/ops/restore.py",
+  "line": "[\"pg_restore\", \"--clean\", \"--if-exists\", \"--no-owner\", \"--no-privileges\", \"--single-transaction\","
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/ops/restore.py",
+  "line": "[\"pg_restore\", \"--list\", str(dump)], capture_output=True, text=True, check=False, timeout=600"
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/workspace/remote.py",
+  "line": "[\"git\", *args], cwd=root, capture_output=True, text=True, check=False, timeout=GIT_TIMEOUT_S,"
  },
  {
   "rule": "S607",
@@ -232,7 +397,7 @@
  {
   "rule": "S608",
   "file": "agentcanvas/services/knowledge.py",
-  "line": "f\"WITH m AS (SELECT id, tsv FROM knowledge_chunk WHERE kb_id = :kb AND tsv @@ ({any_term})), \""
+  "line": "f\"WITH m AS (SELECT id, doc_id, tsv FROM knowledge_chunk WHERE kb_id = :kb AND tsv @@ ({any_term})), \""
  },
  {
   "rule": "S608",
