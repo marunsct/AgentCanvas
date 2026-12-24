@@ -7,13 +7,16 @@ handlers, custom blocks, evaluation) and still work the moment it is opened.
         "dataset": {"name": "Tickets", "examples": [{"input": {...}, "reference": {...}}]},
         "evaluators": [{"name": "has a reply", "kind": "regex", "config": {...}}],
         "tests": [{"name": "urgent goes to a manager", "input": {...}, "expect": {"status": "interrupted"}}],
-        "triggers": [{"kind": "cron", "config": {"schedule": "0 9 * * 1-5"}}]
+        "triggers": [{"kind": "cron", "config": {"schedule": "0 9 * * 1-5"}}],
+        "prompts": [{"name": "triage", "text": "Sort {{ state.ticket }}", "labels": ["production"]}]
     }}
 
 `{{workflow_id}}` and `{{workflow_key}}` (the id in lower case, fit for a module name) are filled in, in file paths
 and contents. A file already in the workspace is kept as it is (the person's code wins). Evaluators are the kinds
 that need no model, so a template works before a model is chosen; triggers are created switched off, since a
-template should not start running on its own.
+template should not start running on its own. Saved prompts (AIQ-10) the workflow's blocks name are made in the
+project with the kit's text as version 1 and the labels the blocks use; a prompt the project has already is kept
+as it is (the person's prompt wins, like their files).
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.services.testcases import Expect
@@ -53,12 +57,20 @@ class KitTrigger(BaseModel):
     config: dict[str, Any]
 
 
+class KitPrompt(BaseModel):
+    name: str = Field(min_length=1, max_length=63)
+    description: str = Field("", max_length=2000)
+    text: str = Field(min_length=1, max_length=100_000)
+    labels: list[str] = Field(default_factory=list, max_length=20)
+
+
 class Kit(BaseModel):
     files: dict[str, str] = Field(default_factory=dict, description="workspace path -> content")
     dataset: KitDataset | None = None
     evaluators: list[KitEvaluator] = Field(default_factory=list)
     tests: list[KitTest] = Field(default_factory=list)
     triggers: list[KitTrigger] = Field(default_factory=list)
+    prompts: list[KitPrompt] = Field(default_factory=list, max_length=50)
 
 
 class KitOut(BaseModel):
@@ -70,6 +82,8 @@ class KitOut(BaseModel):
     evaluators: int = 0
     tests: int = 0
     triggers: int = 0
+    prompts: list[str] = Field(default_factory=list, description="saved prompts made in the project")
+    prompts_kept: list[str] = Field(default_factory=list, description="the project's own: left as they were")
 
 
 def kit_of(doc: dict[str, Any] | None) -> Kit:
@@ -92,6 +106,8 @@ def summary(kit: Kit) -> list[str]:
         out.append(f"{len(kit.tests)} saved test{'s' if len(kit.tests) != 1 else ''}")
     if kit.triggers:
         out.append("a schedule (off)")
+    if kit.prompts:
+        out.append(f"{len(kit.prompts)} saved prompt{'s' if len(kit.prompts) != 1 else ''}")
     return out
 
 
@@ -104,16 +120,22 @@ def check(kit: Kit) -> None:
     from agentcanvas.errors import InvalidInput
     from agentcanvas.evaluation import check_config
     from agentcanvas.services.datasets import Example
+    from agentcanvas.services.prompts import check_label, check_name, check_text
     from agentcanvas.services.triggers import CronConfig
 
     try:
+        for p in kit.prompts:
+            check_name(p.name)
+            check_text(p.text)
+            for label in p.labels:
+                check_label(label)
         for e in kit.evaluators:
             check_config(e.kind, e.config)
         for t in kit.triggers:
             CronConfig.model_validate(t.config)
         for x in kit.dataset.examples if kit.dataset else []:
             Example.model_validate(x)
-    except ValueError as exc:  # pydantic's ValidationError is a ValueError
+    except (ValueError, InvalidInput) as exc:  # pydantic's ValidationError is a ValueError
         raise InvalidInput(f"the template's kit is not valid: {exc}") from exc
 
 
@@ -131,14 +153,28 @@ def write_files(ws: Any, kit: Kit, wf_id: str, template: str) -> KitOut:
 
 
 async def add_records(session: AsyncSession, kit: Kit, wf_id: str, user_id: str | None, out: KitOut) -> KitOut:
-    """The dataset, evaluators, saved tests and (switched off) schedule of a workflow just created."""
-    from agentcanvas.db.models import Evaluator, Trigger
+    """The dataset, evaluators, saved tests and (switched off) schedule of a workflow just created, and the saved
+    prompts it names that its project does not have yet."""
+    from agentcanvas.db.models import Evaluator, Prompt, Trigger, WorkflowRow
     from agentcanvas.evaluation import check_config
     from agentcanvas.ids import new_id
     from agentcanvas.services.datasets import DatasetService, Example
+    from agentcanvas.services.prompts import PromptService
     from agentcanvas.services.testcases import TestCaseService
     from agentcanvas.services.triggers import CronConfig
 
+    if kit.prompts:
+        project_id = await session.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == wf_id))
+        prompts = PromptService(session)
+        for p in kit.prompts:
+            if project_id is None:
+                break
+            if await session.scalar(select(Prompt.id).where(Prompt.project_id == project_id, Prompt.name == p.name)):
+                out.prompts_kept.append(p.name)
+                continue
+            await prompts.create(project_id, p.name, p.text, description=p.description, labels=p.labels,
+                                 message="from a template or pack", user_id=user_id)  # fmt: skip
+            out.prompts.append(p.name)
     if kit.dataset:
         datasets = DatasetService(session)
         version = await datasets.create(wf_id, kit.dataset.name, kit.dataset.description, user_id)

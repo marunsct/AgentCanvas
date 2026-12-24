@@ -308,7 +308,48 @@ async def records(session: AsyncSession, wf_id: str) -> tuple[dict[str, Any], li
         schedules.append({"kind": "cron", "config": config.model_dump(mode="json")})
     if schedules:
         kit["triggers"] = schedules
-    return kit, left_out
+    prompts, missed = await _saved_prompts(session, wf_id)
+    if prompts:
+        kit["prompts"] = prompts
+    return kit, left_out + missed
+
+
+async def _saved_prompts(session: AsyncSession, wf_id: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """The saved prompts (AIQ-10) the draft's blocks name, each with the text its first link's label points at and
+    every label the blocks use (which point at that text in the importing project), and what a pack cannot carry."""
+    from agentcanvas.db.models import Prompt, WorkflowRow
+    from agentcanvas.ir.models import LATEST
+    from agentcanvas.services.prompts import PromptService, links
+
+    row = await session.get(WorkflowRow, wf_id)
+    found = list(links(row.draft_ir or {})) if row is not None else []
+    if row is None or not found:
+        return [], []
+    svc = PromptService(session)
+    texts = await svc.texts(row.project_id, {(lk.name, lk.label) for lk in found})
+    q = select(Prompt.name, Prompt.description).where(
+        Prompt.project_id == row.project_id, Prompt.name.in_({lk.name for lk in found})
+    )
+    described = dict((await session.execute(q)).all())
+    out: dict[str, dict[str, Any]] = {}
+    versions: dict[str, set[int]] = {}
+    left_out: list[str] = []
+    for lk in found:
+        hit = texts.get((lk.name, lk.label))
+        if hit is None:
+            left_out.append(f"saved prompt '{lk.name}' ({lk.label}): not found; the block's own text goes instead")
+            continue
+        entry = out.setdefault(lk.name, {"name": lk.name, "description": described.get(lk.name) or "",
+                                         "text": hit[1], "labels": []})  # fmt: skip
+        versions.setdefault(lk.name, set()).add(hit[0])
+        if lk.label != LATEST and lk.label not in entry["labels"]:
+            entry["labels"].append(lk.label)
+    left_out += [
+        f"saved prompt '{name}': its blocks use versions {', '.join(map(str, sorted(v)))}; the pack carries one text"
+        for name, v in versions.items()
+        if len(v) > 1
+    ]
+    return [out[n] for n in sorted(out)], left_out
 
 
 def readme_for(info: PackInfo) -> str:

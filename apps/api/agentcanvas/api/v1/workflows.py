@@ -150,22 +150,31 @@ async def create_with_kit(
         added = await _off_loop(ws, lambda: template_kit.write_files(ws, kit, wf_id, str(template or name)))
     try:
         view = await svc.create(project_id, name, template, user_id, wf_id=wf_id, doc=doc, keep_models=keep_models)
-        if kit.dataset or kit.evaluators or kit.tests or kit.triggers:
+        if kit.dataset or kit.evaluators or kit.tests or kit.triggers or kit.prompts:
             added = await template_kit.add_records(svc.repo.s, kit, wf_id, user_id, added)
     except Exception:  # the kit's services commit as they go: undo all of it, never a workflow with half a kit
-        await undo_create(request, svc, project_id, wf_id, added.files_written)
+        await undo_create(request, svc, project_id, wf_id, added.files_written, added.prompts)
         raise
     return view, added
 
 
 async def undo_create(
-    request: Request, svc: WorkflowService, project_id: str, wf_id: str, files_written: list[str]
+    request: Request,
+    svc: WorkflowService,
+    project_id: str,
+    wf_id: str,
+    files_written: list[str],
+    prompts_made: list[str] | None = None,
 ) -> None:
     """Take back a workflow made by `create_with_kit` and what came with it (its dataset, evaluators, tests,
-    triggers and alert rules go with the workflow; the files it wrote are deleted)."""
+    triggers and alert rules go with the workflow; the files it wrote and the saved prompts it made are deleted)."""
+    from agentcanvas.services.prompts import PromptService
+
     await svc.repo.s.rollback()
     if await svc.repo.s.get(WorkflowRow, wf_id) is not None:
         await svc.delete(wf_id)
+    for name in prompts_made or []:
+        await PromptService(svc.repo.s).delete(project_id, name)
     if files_written:
         here = request.app.state.projects.workspace(project_id)
         await _off_loop(here, lambda: [here.delete(rel) for rel in files_written])

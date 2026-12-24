@@ -246,3 +246,32 @@ async def test_prompts_round_trip_through_the_manifest(api_client):
     assert not [c for c in changed(await plan(api_client, bare, prune=True, project=copy)) if c[0] == "prompt"]
     bad = {**files, "prompts/greet.yaml": "versions:\n- version: 2\n  text: x\n"}
     assert (await api_client.post(f"{copy}/manifest/plan", json={"files": bad})).status_code == 422
+
+
+# ---------------------------------------------------------------------------------------------------- packs ----
+async def test_a_pack_brings_the_saved_prompts_its_blocks_name(app, api_client):
+    import base64
+
+    from agentcanvas.db.models import Project
+
+    await save(api_client, "greet", "Hello {{ state.who }}", description="hi", labels=["production"])
+    wf = await make(api_client, asking(ref={"name": "greet", "label": "production"}))
+    r = await api_client.get(f"/v1/workflows/{wf}/pack")
+    assert r.status_code == 200, r.text
+    async with app.state.db.sessionmaker() as s:
+        s.add(Project(id="prj_two", org_id="org_default", name="Two"))
+        await s.commit()
+    archive = base64.b64encode(r.content).decode()
+    preview = (await api_client.post("/v1/projects/prj_two/packs/inspect", json={"archive": archive})).json()
+    assert "1 saved prompt" in preview["kit"]
+    made = await api_client.post("/v1/projects/prj_two/packs/import", json={"archive": archive})
+    assert made.status_code == 201, made.text
+    assert made.json()["kit"]["prompts"] == ["greet"]
+    got = (await api_client.get("/v1/projects/prj_two/prompts/greet")).json()
+    assert (got["text"], got["labels"], got["description"]) == ("Hello {{ state.who }}", {"production": 1}, "hi")
+    diags = (await api_client.post(f"/v1/workflows/{made.json()['id']}/validate")).json()
+    assert not [d for d in diags if d["code"] in ("W133", "E133")]
+
+    # into a project that has its own: kept as it is
+    again = await api_client.post("/v1/projects/prj_default/packs/import", json={"archive": archive})
+    assert again.status_code == 201 and again.json()["kit"]["prompts_kept"] == ["greet"]
