@@ -250,3 +250,16 @@ async def test_the_bucket_is_reached_through_the_pinned_transport():
             await store.s3.put("x.json", b"{}")
     finally:
         await store.aclose()
+
+
+async def test_only_organisations_whose_chain_moved_are_due(app, api_client, job):
+    """Organisations with nothing new are not due, so a round's limit is spent on those with something to fix."""
+    now = datetime.now(UTC)
+    assert await job.due(now) == []  # nothing recorded anywhere yet
+    await changes(api_client, 1)
+    assert await job.due(now) == ["org_default"]
+    await job.tick(now)
+    later = now + timedelta(hours=5)
+    assert await job.due(later) == [] and await job.due(later, force=True) == []
+    await changes(api_client, 1, prefix="again")
+    assert await job.due(later) == ["org_default"]

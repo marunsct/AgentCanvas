@@ -408,12 +408,21 @@ class CheckpointJob:
             )  # fmt: skip
 
     async def due(self, now: datetime, force: bool = False) -> list[str]:
-        """Organisations whose last checkpoint is `interval_s` old (or that have none), the longest waiting first."""
+        """Organisations whose chain moved since their last checkpoint (or that have none yet) and whose last one is
+        `interval_s` old (`force`: however old), the longest waiting first. An organisation where nothing happened
+        is not due, however old its checkpoint: it would only say the same again."""
         cutoff = now - timedelta(seconds=self.interval_s)
+        moved = (
+            select(AuditLog.id)
+            .where(AuditLog.org_id == Organization.id, AuditLog.row_hash.is_not(None))
+            .where((AuditCheckpoint.through_id.is_(None)) | (AuditLog.id > AuditCheckpoint.through_id))
+            .exists()
+        )
         async with self.db.sessionmaker() as s:
             q = (
                 select(Organization.id)
                 .outerjoin(AuditCheckpoint, AuditCheckpoint.org_id == Organization.id)
+                .where(moved)
                 .order_by(AuditCheckpoint.written_at.is_not(None), AuditCheckpoint.written_at, Organization.id)
                 .limit(ROUND_MAX)
             )
