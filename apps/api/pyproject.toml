@@ -13,6 +13,7 @@ dependencies = [
   "langsmith>=0.14.1,<0.15",
   "langgraph-checkpoint-postgres>=3.1",
   "psycopg[binary,pool]>=3.3.8",
+  "psycopg-pool>=3.3", # its pool errors are answered as "busy, try again" (api/problems.py)
   "fastapi>=0.162.2",
   "uvicorn[standard]>=0.54.0",
   "pydantic>=2.14.3",
