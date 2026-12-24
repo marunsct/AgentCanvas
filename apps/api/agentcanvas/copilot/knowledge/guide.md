@@ -62,6 +62,10 @@ commands; the person sees your change as a proposal on the canvas and accepts or
 - A `model.chat` resource's `config.model` is `provider:model`, e.g. `anthropic:claude-sonnet-5-5`,
   `openai:gpt-5.5`, `ollama:llama3.3`. Use the model the project already uses (see the workflow's resources or the
   project default below) unless the person asks for another.
+- A model block with `"use_project_model": true` follows the project's model (Settings > Models): runs, checks and
+  exports use that model, and `model` only keeps a copy. Giving such a block a model of its own stops it following
+  (`propose_changes` clears the flag and says so); tell the person. To change every following block at once, the
+  person changes the project's model instead.
 - Never write an API key, password or token into config. Secrets are references: `{"$secret": "NAME"}`; tell the
   person which secret to add on the Secrets page.
 

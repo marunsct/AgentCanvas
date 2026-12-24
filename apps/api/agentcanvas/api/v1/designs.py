@@ -90,10 +90,12 @@ class AgentCodeOut(BaseModel):
 async def agent_code(
     wf_id: str, node_id: str, request: Request, framework: str | None = None, svc: WorkflowService = Depends(service)
 ) -> AgentCodeOut:
-    """An Agent block as a native agent for `framework` (default: the block's engine): the code that runs."""
+    """An Agent block as a native agent for `framework` (default: the block's engine): the code that runs, with the
+    project's model where the block's model follows it (as the export)."""
     view = await svc.get(wf_id)
-    wf = view.workflow
-    node, fw = _agent(wf, node_id, framework)
+    node, fw = _agent(view.workflow, node_id, framework)
+    wf = await svc.for_export(view.workflow, view.row.project_id)
+    node = wf.node(node.id) or node
     design = designs.design_for(wf, node)
     if fw == managed.ID:
         await remote.fresh(view.row.project_id)
@@ -122,8 +124,9 @@ async def agent_code_file(
     wf_id: str, node_id: str, request: Request, framework: str | None = None, svc: WorkflowService = Depends(service)
 ) -> str:
     view = await svc.get(wf_id)
-    wf = view.workflow
-    node, fw = _agent(wf, node_id, framework)
+    node, fw = _agent(view.workflow, node_id, framework)
+    wf = await svc.for_export(view.workflow, view.row.project_id)  # the project's model, where a block follows it
+    node = wf.node(node.id) or node
     if fw == managed.ID:  # the agent file, as `ant apply` reads it
         await remote.fresh(view.row.project_id)
         workspace = request.app.state.projects.workspace(view.row.project_id).root

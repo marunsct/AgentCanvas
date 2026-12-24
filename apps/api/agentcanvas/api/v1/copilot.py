@@ -396,13 +396,17 @@ async def _start_turn(
             out = await _checklist(request, s, settings, wf_id, await _email(s, user))
         return out.model_dump(mode="json")
 
+    async def exported(wf: Workflow) -> Workflow:  # the stream outlives this request's session
+        async with db.sessionmaker() as s:
+            return await WorkflowService(s, settings, request.app.state.projects.registry).for_export(wf, project_id)
+
     await remote.fresh(project_id)  # the Copilot reads the workspace's code
     ctx = ToolContext(
         workflow=view.workflow, registry=registry, templates=templates, validate=validate, brief=conv.brief,
         runs=runs, run_finder=RunFinder(request.app.state.run_search, project_id),
         secret_names=sorted(request.app.state.projects.secrets.get(project_id, {})),
         allow_real_runs=body.allow_real_runs, workspace=request.app.state.projects.workspace(project_id),
-        knowledge=knowledge_bases, go_live=go_live_list,
+        knowledge=knowledge_bases, go_live=go_live_list, exported=exported,
     )  # fmt: skip
     carry_pending(ctx, list(conv.proposals or []))
     factory = getattr(request.app.state, "resources_factory", None)
