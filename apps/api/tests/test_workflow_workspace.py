@@ -7,13 +7,14 @@ import json
 import os
 import subprocess
 import sys
+import time
 import zipfile
 
 from test_copilot import script
 
 from agentcanvas.api.v1.copilot import CodeHelpIn, code_prompt, split_reply
 from agentcanvas.workspace import Workspace
-from agentcanvas.workspace.bundle import collect, entry_points
+from agentcanvas.workspace.bundle import REQUIREMENT, collect, entry_points
 from agentcanvas.workspace.catalog import scan
 
 P = "/v1/projects/prj_default"
@@ -252,3 +253,15 @@ async def test_every_git_call_runs_off_the_event_loop_one_at_a_time(app, api_cli
     assert max(s[2] for s in seen) == 1, "two git commands ran at once in one workspace"
     status = subprocess.run(["git", "status", "--porcelain"], cwd=ws.root, capture_output=True, text=True, check=True)
     assert status.stdout == "", status.stdout  # every save was committed
+
+
+def test_a_requirements_line_is_judged_in_one_pass():
+    """`>1,>1,...` could be split at its commas in twice as many ways for each part: an export stood still."""
+    started = time.perf_counter()
+    assert not REQUIREMENT.match("a>1" + ",>1" * 1_000 + " ;")
+    assert REQUIREMENT.match("a>1" + ",>1" * 1_000)
+    assert time.perf_counter() - started < 1
+    for line in ("rapidfuzz", "a>=1,<2", "a[x,y]>=1", "a===1.0", "a~=1.2, !=1.3", "a>=1,"):
+        assert REQUIREMENT.match(line), line
+    for line in ("-r other.txt", "https://evil.example/pkg.whl", "a>=1 ; extra", "a>=1,b"):
+        assert not REQUIREMENT.match(line), line
