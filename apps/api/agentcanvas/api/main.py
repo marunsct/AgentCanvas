@@ -75,6 +75,7 @@ from agentcanvas.services.policy_gate import PolicyGate
 from agentcanvas.services.presence import PresenceHub
 from agentcanvas.services.projects import ProjectRegistry
 from agentcanvas.services.ratelimit import RateLimiter
+from agentcanvas.services.red_teaming import RedTeamScheduler
 from agentcanvas.services.redeploy import HandoverJob
 from agentcanvas.services.releases import ReleaseAnnouncer
 from agentcanvas.services.retention import RetentionJob
@@ -437,6 +438,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 db, runner, handover_target, settings.handover_interval_s, settings.orphan_after_s
             )
             app.state.experiments = ExperimentJob(db, runner, settings.handover_interval_s, settings.orphan_after_s)
+            # AIQ-05: red-team schedules, polled by the cron scheduler's tick
+            app.state.cron.red_team = RedTeamScheduler(db, runner, app.state.experiments, app.state.projects.registry)
             # workers (and servers that do everything) take the runs api servers dispatched; with SQLite nobody does
             app.state.dispatch = (
                 dispatch.DispatchJob(db, runner, settings.dispatch_poll_s) if role != "api" and db.is_postgres else None

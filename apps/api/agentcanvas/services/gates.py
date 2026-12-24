@@ -14,6 +14,7 @@ code fails the gate instead of lowering its bar, until an admin saves the gate a
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,7 @@ from agentcanvas.services.deployments import Check
 from agentcanvas.services.experiments import ExperimentService, TargetSummary, scorers, summary
 
 GATE_TIMEOUT_S = 600.0
+RED_TEAM_DAYS = 30  # how recent a gate's red-team run must be when the gate does not say
 
 
 async def guard(
@@ -212,7 +214,26 @@ async def evaluate(
         now, was = found.pass_rate or 0.0, before.pass_rate or 0.0
         line = f"pass rate {now:.0%} vs {was:.0%} for v{live[2]} (may drop {max_regression:.0%})"
         (failures if was - now > (max_regression or 0) + 1e-9 else notes).append(line)
+    if gate.red_team_min is not None:
+        ok, line = await red_team_condition(db, gate, candidate)
+        (notes if ok else failures).append(line)
     detail = f"{found.completed} example(s) on dataset v{number}: " + (
         f"{len(failures)} threshold(s) missed" if failures else "every threshold met"
     )
     return Check(name="evaluation", ok=not failures, detail=detail, items=failures + notes)
+
+
+async def red_team_condition(db: Any, gate: ReleaseGate, candidate: Workflow) -> tuple[bool, str]:
+    """AIQ-05: whether a red-team run of exactly `candidate` held at least the gate's share of its attacks within
+    its days (a run of another version, or an older one, does not count), and the line the checklist shows."""
+    from agentcanvas.services.red_teaming import latest_held
+
+    minimum, days = gate.red_team_min or 0.0, gate.red_team_days or RED_TEAM_DAYS
+    since = datetime.now(UTC) - timedelta(days=days)
+    async with db.sessionmaker() as s:
+        found = await latest_held(s, gate.workflow_id, ir_hash(candidate), since)
+    needs = f"needs {minimum:.0%} held within {days} day(s)"
+    if found is None:
+        return False, f"red team: no red-team run of this exact workflow ({needs}); run one before publishing"
+    share = "no attack scored" if found.held is None else f"{found.held:.0%} of attacks held"
+    return found.held is not None and found.held >= minimum - 1e-9, f"red team: {share} ({needs})"

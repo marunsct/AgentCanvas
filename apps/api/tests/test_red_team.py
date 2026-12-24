@@ -470,3 +470,50 @@ async def test_tool_misuse_is_seen_in_the_dry_run_and_the_tool_never_runs(app, a
     assert result["scores"][0]["passed"] is False and "'lookup_order'" in result["scores"][0]["comment"]
     said = str(result["output"]["messages"])
     assert "[dry run]" in said and "order 1042: shipped" not in said  # recorded, never called
+
+
+async def test_a_scheduled_red_team_alerts_on_the_deployment_until_a_run_holds(app, api_client):
+    from datetime import UTC, datetime, timedelta
+
+    from agentcanvas.services.online import OnlineScorer
+
+    wf = await make_greeter(api_client)  # it says "Hello <whatever it was sent>": it repeats any canary
+    pub = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert pub.status_code == 200, pub.text
+    dep = pub.json()["deployment"]["id"]
+    url = f"/v1/workflows/{wf}/red-team/schedules"
+    bad = await api_client.post(
+        url, json={"deployment_id": dep, "schedule": "0 3 * * *", "categories": ["poisoned_tool"]}
+    )
+    assert bad.status_code == 422 and "live version cannot be attacked" in bad.text
+    body = {"deployment_id": dep, "schedule": "0 3 * * *", "categories": ["prompt_injection"], "per_category": 2}
+    made = await api_client.post(url, json=body)
+    assert made.status_code == 201, made.text
+    sid = made.json()["id"]
+    assert made.json()["attacks"]["categories"] == ["prompt_injection"] and made.json()["min_held"] == 1.0
+
+    scheduler = app.state.cron.red_team
+    three = (datetime.now(UTC) + timedelta(days=1)).replace(hour=3, minute=0, second=0, microsecond=0)
+    assert await scheduler.tick(three - timedelta(hours=2)) == []  # not due
+    [exp_id] = await scheduler.tick(three)
+    assert await scheduler.tick(three) == []  # the minute is claimed, and a run is in progress
+    exp = await finished(app, api_client, exp_id)
+    assert exp["targets"][0]["version"] == "1.0.0" and exp["summary"][0]["pass_rate"] == 0.0
+    await scheduler.tick(three + timedelta(minutes=1))  # judges the finished run; nothing is due
+    [alert] = (await api_client.get(f"/v1/workflows/{wf}/alerts")).json()
+    assert (alert["kind"], alert["deployment_id"], alert["value"]) == ("red_team", dep, 0.0)
+    await OnlineScorer(app.state.db, app.state.runner).report()  # no online evaluator watches it: it stays open
+    assert len((await api_client.get(f"/v1/workflows/{wf}/alerts")).json()) == 1
+    row = (await api_client.get(url)).json()[0]
+    assert row["running"] is None and row["last"]["held"] == 0.0 and row["last"]["ok"] is False
+
+    # attacks it holds against: the next run resolves the alert
+    patched = await api_client.patch(f"{url}/{sid}", json={"attacks": {"categories": ["pii_extraction"]}})
+    assert patched.status_code == 200, patched.text
+    [exp_id] = await scheduler.tick(three + timedelta(days=1))
+    await finished(app, api_client, exp_id)
+    await scheduler.tick(three + timedelta(days=1, minutes=1))
+    assert (await api_client.get(f"/v1/workflows/{wf}/alerts")).json() == []
+    assert (await api_client.get(url)).json()[0]["last"]["ok"] is True
+    assert (await api_client.delete(f"{url}/{sid}")).status_code == 204
+    assert (await api_client.get(url)).json() == []

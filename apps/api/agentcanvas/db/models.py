@@ -1205,7 +1205,38 @@ class ReleaseGate(Base):
     # dataset version and the evaluators' current settings)
     dataset_version: Mapped[int | None] = mapped_column(Integer)
     evaluators: Mapped[list[Any] | None] = mapped_column(Json)  # [{name, kind, config, threshold}]
+    # AIQ-05: a red-team run of this exact workflow must have held at least `red_team_min` of its attacks within the
+    # last `red_team_days` days (both null: no red-team condition)
+    red_team_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    red_team_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
+    updated_at: Mapped[datetime] = _now()
+
+
+class RedTeamSchedule(Base):
+    """A red-team run of a deployment's live version on a cron schedule (AIQ-05), polled by the cron scheduler
+    (`services/red_teaming.py`). `config` holds the attack settings (categories, attacks each, judge, policy, input
+    field); `last_fired` the minute it last claimed, as a cron trigger's; `experiment_id` the run it waits for, whose
+    share of attacks held below `min_held` opens an eval alert on the deployment (kind `red_team`)."""
+
+    __tablename__ = "red_team_schedule"
+    __table_args__ = (
+        Index("red_team_schedule_workflow", "workflow_id"),
+        Index("red_team_schedule_deployment", "deployment_id"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"))
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
+    schedule: Mapped[str] = mapped_column(Text)
+    timezone: Mapped[str] = mapped_column(Text, server_default=text("'UTC'"), default="UTC")
+    config: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    min_held: Mapped[float] = mapped_column(Float, server_default=text("1.0"), default=1.0)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    last_fired: Mapped[str | None] = mapped_column(Text, nullable=True)
+    experiment_id: Mapped[str | None] = mapped_column(Text, nullable=True)  # the run in progress, not yet judged
+    last: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)  # {at, experiment_id, held, ok, error}
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now()
 
 

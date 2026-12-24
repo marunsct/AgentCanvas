@@ -28,6 +28,8 @@ ROUTINE = {
     "test_connector", "try_action", "test_webhook", "redeliver", "test_notify_rule", "withdraw_release",
     # asking a remote MCP server how it signs in (Browse the MCP registry): no credentials, nothing changes
     "probe_mcp_server",
+    # red-team schedules (AIQ-05): what is attacked how often, an evaluation setting like the experiments'
+    "create_red_team_schedule", "update_red_team_schedule", "delete_red_team_schedule",
     # workflows, versions, canvases and their code
     "create_workflow", "replace_workflow", "rename_workflow", "duplicate_workflow", "apply_commands", "create_version",
     "restore_version", "import_file", "import_agent_spec", "refactor_inline", "refactor_to_subgraph", "pull",

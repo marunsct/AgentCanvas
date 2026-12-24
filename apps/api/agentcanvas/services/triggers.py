@@ -996,6 +996,8 @@ class CronScheduler:
         self._seen: dict[str, tuple[str, datetime]] = {}
         # called with (trigger id, why) when a run could not start for good (run_notify: "could not start" alerts)
         self.start_failed_hooks: list[Callable[[str, str], Awaitable[None]]] = []
+        # red-team schedules (services/red_teaming.py RedTeamScheduler), polled each tick after the triggers
+        self.red_team: Any = None
 
     def start(self) -> None:
         observability.job_started("cron")
@@ -1061,6 +1063,11 @@ class CronScheduler:
         for (trig, _), outcome in zip(due, fired, strict=True):
             if isinstance(outcome, Exception):  # its minute was not claimed (the claim failed): the next tick tries
                 log.warning("cron.claim_failed", trigger=trig.id, error=str(outcome) or type(outcome).__name__)
+        if self.red_team is not None:
+            try:
+                await self.red_team.tick(now)
+            except Exception:  # the triggers have run: a red-team failure only waits for the next tick
+                log.exception("cron.red_team_failed")
         return [run_id for run_id in fired if isinstance(run_id, str)]
 
     async def _fire(self, trig: Trigger, due: datetime, now: datetime, gate: asyncio.Semaphore) -> str | None:

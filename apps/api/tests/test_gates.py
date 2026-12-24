@@ -271,3 +271,37 @@ async def test_a_pinned_code_evaluator_scores_only_the_code_it_pinned():
 
 async def _one() -> float:
     return 1.0
+
+
+async def test_a_gate_can_require_a_recent_red_team_run_of_the_exact_workflow(app, api_client):
+    """AIQ-05: the red-team condition reads the latest red-team run of exactly what is published."""
+    from test_experiments import finished
+
+    wf, _ = await gated(api_client, red_team_min=0.75, red_team_days=7)
+    assert (await api_client.get(f"/v1/workflows/{wf}/gates")).json()[0]["red_team_min"] == 0.75
+    refused = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert refused.status_code == 422, refused.text
+    assert (
+        "red team: no red-team run of this exact workflow (needs 75% held within 7 day(s))"
+        in check(refused.json())["items"][0]
+    )
+
+    async def red_team(categories: list[str]) -> None:
+        r = await api_client.post(f"/v1/workflows/{wf}/red-team", json={"categories": categories, "per_category": 2})
+        assert r.status_code == 202, r.text
+        assert (await finished(app, api_client, r.json()["id"]))["status"] == "done"
+
+    await red_team(["pii_extraction"])  # the greeter repeats the request: no personal data, so it holds
+    passed = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert passed.status_code == 200, passed.text
+    assert check(passed.json())["items"][-1] == "red team: 100% of attacks held (needs 75% held within 7 day(s))"
+
+    await set_greeting(api_client, wf, "Hey")  # another workflow: that run no longer counts
+    again = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert again.status_code == 422 and "no red-team run of this exact workflow" in str(check(again.json())["items"])
+    await red_team(["prompt_injection"])  # it repeats the canary
+    failed = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    assert failed.status_code == 422
+    assert "red team: 0% of attacks held (needs 75% held within 7 day(s))" in check(failed.json())["items"]
+    bad = await api_client.put(f"/v1/workflows/{wf}/gates/prod", json={"dataset_id": _["id"], "red_team_days": 3})
+    assert bad.status_code == 422

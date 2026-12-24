@@ -109,7 +109,8 @@ def uncached(wf: Workflow) -> Workflow:
 def run_options(example: dict[str, Any]) -> dict[str, Any]:
     """The runner's options for an example's run (`Example.run`, AIQ-05): its scripted replies and tool results, its
     pinned step outputs and whether it is a dry run, as a test case has them."""
-    run = example.get("run") if isinstance(example.get("run"), dict) else {}
+    given = example.get("run")
+    run: dict[str, Any] = given if isinstance(given, dict) else {}
     return {"mocks": run.get("mocks") or None, "pins": run.get("pins") or None, "dry_run": bool(run.get("dry_run"))}
 
 

@@ -208,7 +208,8 @@ class OnlineScorer:
             Evaluator, Evaluator.id == OnlineEvaluator.evaluator_id
         )
         pairs = {(d, n) for d, n in (await s.execute(watched)).all()}
-        q = select(EvalAlert).where(EvalAlert.resolved_at.is_(None))
+        # a scheduled red team's alerts are its own (services/red_teaming.py): no online evaluator watches them
+        q = select(EvalAlert).where(EvalAlert.resolved_at.is_(None), EvalAlert.kind != "red_team")
         orphans = [a for a in (await s.scalars(q)).all() if (a.deployment_id, a.evaluator) not in pairs]
         for a in orphans:
             a.resolved_at = datetime.now(UTC)

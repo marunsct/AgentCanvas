@@ -92,6 +92,7 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "release_gate": ("workflow_id", "workflow"),
     "run_score": ("workflow_id", "workflow"),
     "eval_alert": ("workflow_id", "workflow"),
+    "red_team_schedule": ("workflow_id", "workflow"),
     "cost_alert": ("workflow_id", "workflow"),
     "annotation_queue": ("workflow_id", "workflow"),
     "trigger": ("workflow_id", "workflow"),
@@ -140,7 +141,7 @@ EXEMPT: dict[str, str] = {
 # work that is no request's and keeps seeing every organisation (its connections stay in all-tenants mode): each
 # finds what is due in any organisation, then acts on one row at a time
 BACKGROUND_JOBS: dict[str, str] = {
-    "cron": "services/triggers.py CronScheduler: schedules that are due, in every organisation",
+    "cron": "services/triggers.py CronScheduler: schedules and red-team schedules that are due, in every organisation",
     "timers": "services/timers.py TimerJob: Wait steps whose time came or whose event arrived",
     "handover": "services/redeploy.py HandoverJob: runs left by a server that stopped, and redeploys",
     "experiments": "services/experiments.py ExperimentJob: experiments left by a server that stopped",
