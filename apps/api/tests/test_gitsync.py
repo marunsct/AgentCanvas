@@ -467,13 +467,13 @@ def test_a_long_diff_is_cut_and_the_description_fits_github():
 def _export_files(name: str) -> dict[str, bytes]:
     from test_export_secrets import PACKAGERS, _workflow
 
-    from agentcanvas.services import github
+    from agentcanvas.services import git_hosts
 
     out = PACKAGERS[name](_workflow({}))
     if isinstance(out, tuple):  # (file name, zip) or (files, ...)
         out = next(x for x in out if isinstance(x, bytes | dict))
     if isinstance(out, bytes):
-        return github.files_of(out)
+        return git_hosts.files_of(out)
     assert isinstance(out, dict), type(out)
     tops = {k.split("/", 1)[0] for k in out}
     strip = len(tops) == 1 and all("/" in k for k in out)  # one top folder, as in a zip

@@ -1148,11 +1148,16 @@ class ReleaseGate(Base):
 
 
 class GitLink(Base):
-    """G-14: a workflow connected to a branch of a GitHub repository (pull requests out, imports back)."""
+    """G-14: a workflow connected to a branch of a Git repository (pull requests out, imports back); DEV-8: on
+    GitHub, GitLab, Bitbucket or Azure DevOps, their clouds or a self-managed server, with a token or a GitHub App."""
 
     __tablename__ = "git_link"
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"), primary_key=True)
-    repo: Mapped[str] = mapped_column(Text)  # owner/name
+    provider: Mapped[str] = mapped_column(Text, default="github", server_default=text("'github'"))
+    host: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))  # "" = the provider's cloud
+    auth: Mapped[str] = mapped_column(Text, default="pat", server_default=text("'pat'"))  # pat | app (GitHub App)
+    installation_id: Mapped[int | None] = mapped_column(BigInteger)  # auth app: the App's installation found
+    repo: Mapped[str] = mapped_column(Text)  # owner/name (GitLab: group/…/project; Azure: org/project/repo)
     branch: Mapped[str] = mapped_column(Text)
     folder: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     token_secret: Mapped[str] = mapped_column(Text, default="GITHUB_TOKEN", server_default=text("'GITHUB_TOKEN'"))

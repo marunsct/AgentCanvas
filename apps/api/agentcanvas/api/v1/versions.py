@@ -249,11 +249,16 @@ async def _export(
 
 
 class GitHubPushIn(BaseModel):
-    repo: str = Field(description="owner/name of the repository", max_length=200)
+    provider: Literal["github", "gitlab", "bitbucket", "azure"] = Field("github", description="the Git host (DEV-8)")
+    host: str = Field("", max_length=300, description="a self-managed server's https address ('' = the cloud)")
+    repo: str = Field(description="owner/name of the repository", max_length=300)
     branch: str = Field(min_length=1, max_length=200, description="created from the default branch if it is new")
     folder: str = Field("", max_length=200, description="where the export goes in the repository ('' = the root)")
     message: str | None = Field(None, max_length=2000, description="the commit message")
-    token_secret: str = Field("GITHUB_TOKEN", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", description="project secret")
+    token_secret: str | None = Field(
+        None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$",
+        description="project secret (default: GITHUB_TOKEN, GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN)",
+    )  # fmt: skip
     version: str | None = None
     target: ExportTarget = "local"
 
@@ -274,24 +279,33 @@ async def push_to_github(
     session: AsyncSession = Depends(get_session),
     svc: WorkflowService = Depends(service),
 ) -> GitHubPushOut:
-    """Push the export (as `export.zip` would download it) to a GitHub repository as one commit (S31)."""
-    from agentcanvas.services import github
+    """Push the export (as `export.zip` would download it) to a Git repository as one commit (S31; any Git host
+    since DEV-8, GitHub by default)."""
+    from agentcanvas.services import git_hosts
 
-    github.check(body.repo, body.branch, body.folder.strip("/"))
+    public_only = request.app.state.settings.edition == "hosted"
+    folder = body.folder.strip("/")
+    git_hosts.check(body.provider, body.repo, body.branch, folder)
+    remote = git_hosts.Remote(body.provider, body.repo, git_hosts.normalise_host(body.provider, body.host,
+                                                                                 public_only=public_only))  # fmt: skip
+    secret = body.token_secret or git_hosts.DEFAULT_SECRET[body.provider]
     view, _, data = await _export(request, session, svc, wf_id, body.version, body.target)
-    token = request.app.state.projects.secrets.get(view.row.project_id, {}).get(body.token_secret)
+    token = request.app.state.projects.secrets.get(view.row.project_id, {}).get(secret)
     if not token:
         raise InvalidInput(
-            f"add a project secret named {body.token_secret} holding a GitHub token with Contents read and write "
-            "on the repository"
+            f"add a project secret named {secret} holding a token for {remote.label} that can write to the repository"
+            + (" (Contents read and write)" if body.provider == "github" else "")
         )
     label = f"version {body.version}" if body.version else "the draft"
-    pushed = await github.push(
-        github.files_of(data), repo=body.repo, branch=body.branch, folder=body.folder.strip("/"),
-        message=body.message or f"{view.row.name}: export of {label} from AgentCanvas", token=token,
-        transport=getattr(request.app.state, "github_transport", None),
-    )  # fmt: skip
-    return GitHubPushOut(**vars(pushed))
+    state = request.app.state
+    transport = getattr(state, "git_transport", None) or getattr(state, "github_transport", None)
+    async with git_hosts.connect(remote, token, transport=transport, public_only=public_only) as host:
+        pushed = await host.push(
+            git_hosts.files_of(data), branch=body.branch, folder=folder,
+            message=body.message or f"{view.row.name}: export of {label} from AgentCanvas",
+        )  # fmt: skip
+    return GitHubPushOut(commit=pushed.commit, url=pushed.url, branch=pushed.branch,
+                         created_branch=pushed.created_branch, files=pushed.files)  # fmt: skip
 
 
 # ---------------------------------------------------------------------------------------------- test cases ----

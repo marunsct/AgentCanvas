@@ -305,7 +305,7 @@ def test_budget_limits_an_export_does_not_enforce_are_listed_and_warned_about():
     import pytest
     from test_export_secrets import PACKAGERS, _workflow
 
-    from agentcanvas.services import github
+    from agentcanvas.services import git_hosts
     from agentcanvas.validation import validate
 
     base = _workflow({}).model_dump(mode="json")
@@ -314,7 +314,7 @@ def test_budget_limits_an_export_does_not_enforce_are_listed_and_warned_about():
     for name, pack in PACKAGERS.items():
         out: Any = pack(wf)
         out = next(x for x in out if isinstance(x, bytes | dict)) if isinstance(out, tuple) else out
-        files = github.files_of(out) if isinstance(out, bytes) else {k.split("/", 1)[-1]: v for k, v in out.items()}
+        files = git_hosts.files_of(out) if isinstance(out, bytes) else {k.split("/", 1)[-1]: v for k, v in out.items()}
         gaps: Any = files.get("GAPS.md", b"")
         gaps = gaps if isinstance(gaps, str) else gaps.decode()
         assert "cost per day (3)" in gaps, name
@@ -324,7 +324,7 @@ def test_budget_limits_an_export_does_not_enforce_are_listed_and_warned_about():
     from agentcanvas.adapters.langchain import packager
 
     _, zipped = packager.package(plain, source="")
-    assert "GAPS.md" not in github.files_of(zipped)  # nothing to list: no file
+    assert "GAPS.md" not in git_hosts.files_of(zipped)  # nothing to list: no file
     [w] = [d for d in validate(wf) if d.code == "W026"]
     assert "cost per day" in w.message and "cost per run" not in w.message and "LangGraph" in w.message
     crew = Workflow.model_validate({**base, "framework": "crewai", "settings": {"budget": {"max_seconds": 9}}})

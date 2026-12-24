@@ -8607,6 +8607,75 @@
         "title": "GeneratedBy",
         "type": "object"
       },
+      "GitHostOut": {
+        "properties": {
+          "id": {
+            "enum": [
+              "github",
+              "gitlab",
+              "bitbucket",
+              "azure"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "repo_hint": {
+            "title": "Repo Hint",
+            "type": "string"
+          },
+          "self_managed": {
+            "description": "a self-managed server's address may be given",
+            "title": "Self Managed",
+            "type": "boolean"
+          },
+          "token_secret": {
+            "description": "the project secret a link uses by default",
+            "title": "Token Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "self_managed",
+          "token_secret",
+          "repo_hint"
+        ],
+        "title": "GitHostOut",
+        "type": "object"
+      },
+      "GitHostsOut": {
+        "properties": {
+          "github_app": {
+            "description": "the server's GitHub App can be used by this organisation",
+            "title": "Github App",
+            "type": "boolean"
+          },
+          "github_app_host": {
+            "default": "",
+            "description": "where the App is registered ('' = github.com)",
+            "title": "Github App Host",
+            "type": "string"
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/components/schemas/GitHostOut"
+            },
+            "title": "Hosts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hosts",
+          "github_app"
+        ],
+        "title": "GitHostsOut",
+        "type": "object"
+      },
       "GitHubPushIn": {
         "properties": {
           "branch": {
@@ -8623,6 +8692,13 @@
             "title": "Folder",
             "type": "string"
           },
+          "host": {
+            "default": "",
+            "description": "a self-managed server's https address ('' = the cloud)",
+            "maxLength": 300,
+            "title": "Host",
+            "type": "string"
+          },
           "message": {
             "anyOf": [
               {
@@ -8636,9 +8712,21 @@
             "description": "the commit message",
             "title": "Message"
           },
+          "provider": {
+            "default": "github",
+            "description": "the Git host (DEV-8)",
+            "enum": [
+              "github",
+              "gitlab",
+              "bitbucket",
+              "azure"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
           "repo": {
             "description": "owner/name of the repository",
-            "maxLength": 200,
+            "maxLength": 300,
             "title": "Repo",
             "type": "string"
           },
@@ -8656,11 +8744,17 @@
             "type": "string"
           },
           "token_secret": {
-            "default": "GITHUB_TOKEN",
-            "description": "project secret",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-            "title": "Token Secret",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "project secret (default: GITHUB_TOKEN, GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN)",
+            "title": "Token Secret"
           },
           "version": {
             "anyOf": [
@@ -8716,6 +8810,16 @@
       },
       "GitLinkIn": {
         "properties": {
+          "auth": {
+            "default": "pat",
+            "description": "pat: a token in a project secret; app: the server's GitHub App (GitHub)",
+            "enum": [
+              "pat",
+              "app"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
           "auto": {
             "default": "publish",
             "description": "open or update the pull request on every publish, every version, or never",
@@ -8741,9 +8845,28 @@
             "title": "Folder",
             "type": "string"
           },
+          "host": {
+            "default": "",
+            "description": "a self-managed server's https address (GitHub Enterprise Server, GitLab, Azure DevOps Server); '' = the provider's cloud",
+            "maxLength": 300,
+            "title": "Host",
+            "type": "string"
+          },
+          "provider": {
+            "default": "github",
+            "description": "the Git host",
+            "enum": [
+              "github",
+              "gitlab",
+              "bitbucket",
+              "azure"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
           "repo": {
-            "description": "owner/name of the repository",
-            "maxLength": 200,
+            "description": "owner/name (GitLab: group/\u2026/project; Azure DevOps: organisation/project/repository)",
+            "maxLength": 300,
             "title": "Repo",
             "type": "string"
           },
@@ -8761,11 +8884,17 @@
             "type": "string"
           },
           "token_secret": {
-            "default": "GITHUB_TOKEN",
-            "description": "project secret",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-            "title": "Token Secret",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "project secret holding the token (default: GITHUB_TOKEN, GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN)",
+            "title": "Token Secret"
           }
         },
         "required": [
@@ -8777,6 +8906,15 @@
       },
       "GitLinkOut": {
         "properties": {
+          "auth": {
+            "default": "pat",
+            "enum": [
+              "pat",
+              "app"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
           "auto": {
             "enum": [
               "off",
@@ -8793,6 +8931,23 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "host": {
+            "default": "",
+            "title": "Host",
+            "type": "string"
+          },
+          "installation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "auth app: the GitHub App's installation on the repository",
+            "title": "Installation Id"
           },
           "last_error": {
             "anyOf": [
@@ -8850,6 +9005,17 @@
               }
             ],
             "title": "Pr Url"
+          },
+          "provider": {
+            "default": "github",
+            "enum": [
+              "github",
+              "gitlab",
+              "bitbucket",
+              "azure"
+            ],
+            "title": "Provider",
+            "type": "string"
           },
           "repo": {
             "title": "Repo",
@@ -34997,6 +35163,73 @@
         ]
       }
     },
+    "/v1/git/hosts": {
+      "get": {
+        "description": "The Git hosts a workflow can be connected to, and whether this organisation can use the server's GitHub App.",
+        "operationId": "hosts_v1_git_hosts_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHostsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Hosts",
+        "tags": [
+          "git"
+        ]
+      }
+    },
     "/v1/guide": {
       "get": {
         "description": "The guide's pages, the introduction first.",
@@ -58797,7 +59030,7 @@
     },
     "/v1/workflows/{wf_id}/git": {
       "delete": {
-        "description": "Forget the connection (the branch and its pull requests stay on GitHub).",
+        "description": "Forget the connection (the branch and its pull requests stay on the Git host).",
         "operationId": "disconnect_v1_workflows__wf_id__git_delete",
         "parameters": [
           {
@@ -58946,7 +59179,7 @@
         ]
       },
       "put": {
-        "description": "Connect the workflow to a branch of a GitHub repository (or change where it is connected to).",
+        "description": "Connect the workflow to a branch of a Git repository (or change where it is connected to). With `auth: app`\nthe server's GitHub App must be offered to the organisation and registered on the link's host.",
         "operationId": "connect_v1_workflows__wf_id__git_put",
         "parameters": [
           {
@@ -59204,7 +59437,7 @@
     },
     "/v1/workflows/{wf_id}/github": {
       "post": {
-        "description": "Push the export (as `export.zip` would download it) to a GitHub repository as one commit.",
+        "description": "Push the export (as `export.zip` would download it) to a Git repository as one commit (S31; any Git host\nsince DEV-8, GitHub by default).",
         "operationId": "push_to_github_v1_workflows__wf_id__github_post",
         "parameters": [
           {

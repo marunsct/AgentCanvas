@@ -278,6 +278,15 @@ class Settings(BaseSettings):
     # a cron occurrence no scheduler ticked in (a restart, an outage) fires once when ticking resumes, if it is no
     # older than this; 0 = only the minute a scheduler ticks in
     cron_catchup_s: int = Field(default=3600, ge=0)
+    # Git round trip with a GitHub App instead of a token (Export > Connect to Git, auth "app"): the App's id (or client
+    # id) and its private key (the PEM, with \n for line breaks, or file:<path>), and where the App is registered
+    # ("" = github.com, else the GitHub Enterprise Server's address, e.g. https://github.example.com). Every
+    # organisation on the server may use the App's installations unless github_app_orgs lists the organisation ids
+    # that may; the hosted edition never offers it
+    github_app_id: str = ""
+    github_app_private_key: str | None = None
+    github_app_host: str = ""
+    github_app_orgs: list[str] = []
     # the largest file a person may attach to a run (Run tab, share links, inline in API calls), in MB; at most 20,
     # the largest request body the web server accepts (infra/nginx.conf)
     max_upload_mb: float = Field(default=10, gt=0, le=20)
@@ -381,6 +390,10 @@ def setting_warnings(settings: Settings, environ: Mapping[str, str]) -> list[tup
     for name, close in unknown_env(environ):
         hint = f"did you mean {close}?" if close else "no setting has this name"
         out.append(("settings.unknown", f"{name} is not read by anything: {hint}"))
+    if bool(settings.github_app_id) != bool(settings.github_app_private_key):
+        hint = ("AGENTCANVAS_GITHUB_APP_ID and AGENTCANVAS_GITHUB_APP_PRIVATE_KEY go together: the GitHub App is not "
+                "offered until both are set")  # fmt: skip
+        out.append(("settings.github_app_incomplete", hint))
     if settings.smtp_host and not settings.smtp_from:
         hint = "AGENTCANVAS_SMTP_HOST is set but AGENTCANVAS_SMTP_FROM is not: e-mail is not offered until it is"
         out.append(("settings.smtp_without_sender", hint))

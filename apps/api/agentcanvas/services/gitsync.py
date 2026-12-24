@@ -1,15 +1,17 @@
-"""Git round trip (G-14): a workflow connected to a branch of a GitHub repository.
+"""Git round trip (G-14): a workflow connected to a branch of a Git repository (DEV-8: on GitHub, GitLab, Bitbucket
+or Azure DevOps, their clouds or a self-managed server; services/git_hosts).
 
-Out: a version (or the draft) is committed to the branch as its export plus `workflow.ir.json`, with a CI file at
-`.github/workflows/` that runs the export's own tests on the pull request, and a pull request into the repository's
-default branch is opened or updated. Its description is the IR diff against what the default branch holds (the same
-structural diff the Versions tab shows), rendered as Markdown, and the contract changes that break callers.
+Out: a version (or the draft) is committed to the branch as its export plus `workflow.ir.json` (on GitHub with a CI
+file at `.github/workflows/` that runs the export's own tests on the pull request), and a pull request (a merge
+request on GitLab) into the repository's default branch is opened or updated. Its description is the IR diff
+against what the default branch holds (the same structural diff the Versions tab shows), rendered as Markdown, and
+the contract changes that break callers.
 
 Back: `workflow.ir.json` on the branch is imported into the draft. Both directions refuse to overwrite what the other
 side changed since the last sync: the link keeps the hash of the IR the branch held when AgentCanvas last pushed or
 pulled, and a push or an import is a conflict when the branch (or, for an import, the draft too) moved from it.
 
-Nothing here prints or returns a token; GitHub's own messages are all that reach an error.
+Nothing here prints or returns a token; the host's own messages are all that reach an error.
 """
 
 from __future__ import annotations
@@ -31,12 +33,14 @@ from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.contract import breaking_changes, contract
 from agentcanvas.ir.diff import diff_workflows, markdown
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import github
+from agentcanvas.services import git_hosts
+from agentcanvas.services.git_hosts import GitHost, Remote
 
 IR_FILE = "workflow.ir.json"
 MANIFEST = ".agentcanvas-files"  # the files a push wrote, one per line: the next push removes only those it drops
 AUTO = ("off", "publish", "version")
-MAX_BODY = 60_000  # GitHub takes 65536 characters in a pull request description
+AUTH = ("pat", "app")
+MAX_BODY = 60_000  # GitHub takes 65536 characters in a pull request description (each host says its own limit)
 
 
 def slug(name: str) -> str:
@@ -125,6 +129,22 @@ jobs:
 {steps}"""
 
 
+def ci_files(link: GitLink, base: str, name: str, files: Iterable[str] = ()) -> dict[str, bytes]:
+    """The CI files a push writes at the repository's root: GitHub Actions' on GitHub; none yet elsewhere (GitLab,
+    Bitbucket and Azure DevOps read one pipeline file per repository, which a push must not replace; DEV-7)."""
+    if provider_of(link) != "github":
+        return {}
+    return {ci_path(link.workflow_id): ci_file(link, base, name, files).encode()}
+
+
+def provider_of(link: GitLink) -> str:
+    return link.provider or "github"  # a link made in memory has no defaults until it is saved
+
+
+def remote_of(link: GitLink) -> Remote:
+    return Remote(provider_of(link), link.repo, link.host or "")  # type: ignore[arg-type]
+
+
 def pull_decision(draft: str, remote: str, synced: str | None) -> Literal["same", "unchanged", "apply", "conflict"]:
     """What importing the branch's IR does, from the hashes of the draft, the branch, and the branch at last sync."""
     if remote == draft:
@@ -134,7 +154,11 @@ def pull_decision(draft: str, remote: str, synced: str | None) -> Literal["same"
     return "apply" if draft == synced else "conflict"
 
 
-def pr_body(link: GitLink, name: str, label: str, message: str, before: Workflow | None, after: Workflow) -> str:
+def pr_body(
+    link: GitLink, name: str, label: str, message: str, before: Workflow | None, after: Workflow,
+    limit: int = MAX_BODY,
+) -> str:  # fmt: skip
+    """The pull request's description, at most `limit` characters (the host's)."""
     parts = [f"Exported from AgentCanvas: **{label}** of the workflow `{name.replace('`', chr(39))}`."]
     if message.strip():
         parts += ["", "> " + " ".join(message.split())[:300].replace("`", "'")]
@@ -148,14 +172,17 @@ def pr_body(link: GitLink, name: str, label: str, message: str, before: Workflow
         if breaking:
             parts += ["", "### Breaking changes for callers", ""]
             parts += [f"- {' '.join(c.message.split())[:200].replace('`', chr(39))}" for c in breaking[:20]]
-    parts += [
-        "", "### Checks", "",
-        f"`{ci_path(link.workflow_id)}` runs the export's own tests (`uv run pytest`) here, with no API keys.",
-        "", "### After merging", "",
-        "In AgentCanvas, **Import from branch** brings the merged workflow back into the draft.",
-    ]  # fmt: skip
+    checks = (
+        f"`{ci_path(link.workflow_id)}` runs the export's own tests (`uv run pytest`) here, with no API keys."
+        if provider_of(link) == "github"
+        else "Run the export's own tests (`uv run pytest`, or `npm test` for a TypeScript export) in the folder: they "
+        "need no API keys."
+    )
+    parts += ["", "### Checks", "", checks, "", "### After merging", "",
+              "In AgentCanvas, **Import from branch** brings the merged workflow back into the draft."]  # fmt: skip
     body = "\n".join(parts) + "\n"
-    return body if len(body) <= MAX_BODY else body[:MAX_BODY] + "\n\n… (cut: the description was too long)\n"
+    cut = "\n\n… (cut: the description was too long)\n"
+    return body if len(body) <= limit else body[: limit - len(cut)] + cut
 
 
 @dataclass
@@ -174,17 +201,27 @@ class Pushed:
 async def push(
     link: GitLink, wf: Workflow, files: dict[str, bytes], *, name: str, label: str, message: str, token: str,
     note: str = "", overwrite: bool = False, transport: httpx.AsyncBaseTransport | None = None,
+    public_only: bool = False,
 ) -> Pushed:  # fmt: skip
     """Commit `files` (the export of `wf`) to the link's branch and open or update the pull request. Updates `link`
     (the caller saves it). Raises Conflict when the branch changed since the last sync, unless `overwrite`."""
+    git_hosts.check(provider_of(link), link.repo, link.branch, link.folder)
+    async with git_hosts.connect(remote_of(link), token, transport=transport, public_only=public_only) as host:
+        return await _push(host, link, wf, files, name=name, label=label, message=message, note=note,
+                           overwrite=overwrite)  # fmt: skip
+
+
+async def _push(
+    host: GitHost, link: GitLink, wf: Workflow, files: dict[str, bytes], *, name: str, label: str, message: str,
+    note: str, overwrite: bool,
+) -> Pushed:  # fmt: skip
     wf_id = link.workflow_id
-    github.check(link.repo, link.branch, link.folder)
-    base = await github.default_branch(link.repo, token, transport)
+    base = await host.default_branch()
     if link.branch == base:
         raise InvalidInput(f"the branch '{base}' is the repository's default branch: pick another, then merge it by "
                            "pull request")  # fmt: skip
     path = ir_path(link.folder)
-    remote_data = await github.read_file(link.repo, path, link.branch, token, transport)
+    remote_data = await host.read_file(path, link.branch)
     remote, why = parse_ir(remote_data, wf_id)
     new_hash = hash_of(wf, wf_id)
     remote_hash = hash_of(remote, wf_id) if remote is not None else ("unreadable" if why else None)
@@ -195,22 +232,22 @@ async def push(
             + ": import them first (Import from branch), or push again with overwrite to replace them",
             reason="branch_changed",
         )
-    base_ir, _ = parse_ir(await github.read_file(link.repo, path, base, token, transport), wf_id)
+    base_ir, _ = parse_ir(await host.read_file(path, base), wf_id)
     all_files = {**files, IR_FILE: ir_bytes(wf, wf_id)}
     all_files[MANIFEST] = ("\n".join(sorted([*all_files, MANIFEST])) + "\n").encode()
     manifest = f"{link.folder}/{MANIFEST}" if link.folder else MANIFEST
-    before = await github.read_file(link.repo, manifest, link.branch, token, transport)
+    before = await host.read_file(manifest, link.branch)
     if before is None:  # a new branch starts from the default branch: what a merged earlier push left there
-        before = await github.read_file(link.repo, manifest, base, token, transport)
+        before = await host.read_file(manifest, base)
     written = [p for p in (before or b"").decode("utf-8", "replace").splitlines() if safe_relative(p)]
-    pushed = await github.push(
-        all_files, repo=link.repo, branch=link.branch, folder=link.folder, message=message, token=token,
-        transport=transport, root_files={ci_path(wf_id): ci_file(link, base, name, all_files).encode()},
-        delete=[p for p in written if p not in all_files], skip_unchanged=True,
+    pushed = await host.push(
+        all_files, branch=link.branch, folder=link.folder, message=message,
+        root_files=ci_files(link, base, name, all_files), delete=[p for p in written if p not in all_files],
+        skip_unchanged=True,
     )  # fmt: skip
-    pr = await github.open_pull_request(
-        repo=link.repo, branch=link.branch, base=base, title=f"{name}: {label} from AgentCanvas"[:200],
-        body=pr_body(link, name, label, note, base_ir, wf), token=token, transport=transport,
+    pr = await host.open_pull_request(
+        branch=link.branch, base=base, title=f"{name}: {label} from AgentCanvas"[:200],
+        body=pr_body(link, name, label, note, base_ir, wf, limit=host.max_body),
     )  # fmt: skip
     link.repo_hash = new_hash
     link.last_version = label
@@ -229,10 +266,13 @@ class Pulled:
     workflow: Workflow | None
 
 
-async def fetch(link: GitLink, token: str, transport: httpx.AsyncBaseTransport | None = None) -> Workflow:
+async def fetch(
+    link: GitLink, token: str, transport: httpx.AsyncBaseTransport | None = None, public_only: bool = False
+) -> Workflow:
     """The workflow on the link's branch."""
-    github.check(link.repo, link.branch, link.folder)
-    data = await github.read_file(link.repo, ir_path(link.folder), link.branch, token, transport)
+    git_hosts.check(provider_of(link), link.repo, link.branch, link.folder)
+    async with git_hosts.connect(remote_of(link), token, transport=transport, public_only=public_only) as host:
+        data = await host.read_file(ir_path(link.folder), link.branch)
     if data is None:
         raise InvalidInput(f"'{ir_path(link.folder)}' is not on the branch '{link.branch}' of {link.repo}")
     found, why = parse_ir(data, link.workflow_id)
@@ -250,19 +290,25 @@ class GitLinks:
 
     async def save(
         self, wf_id: str, *, repo: str, branch: str, folder: str, token_secret: str, target: str, auto: str,
-        user_id: str | None,
+        user_id: str | None, provider: str = "github", host: str = "", auth: str = "pat", public_only: bool = False,
     ) -> GitLink:  # fmt: skip
-        github.check(repo, branch, folder)
+        git_hosts.check(provider, repo, branch, folder)
+        host = git_hosts.normalise_host(provider, host, public_only=public_only)
         if auto not in AUTO:
             raise InvalidInput(f"auto is one of {', '.join(AUTO)}")
+        if auth not in AUTH or (auth == "app" and provider != "github"):
+            raise InvalidInput("auth is pat (a token in a project secret), or app (the server's GitHub App) on GitHub")
         link = await self.get(wf_id)
+        place = (provider, host, repo, branch, folder)
         if link is None:
             link = GitLink(workflow_id=wf_id, created_by=user_id)
             self.s.add(link)
-        elif (link.repo, link.branch, link.folder) != (repo, branch, folder):  # another place: nothing is known of it
+        elif (link.provider, link.host, link.repo, link.branch, link.folder) != place:  # nothing is known of it
             link.repo_hash = link.pr_number = link.pr_url = link.last_version = link.last_synced_at = None
-        link.repo, link.branch, link.folder = repo, branch, folder
-        link.token_secret, link.target, link.auto, link.last_error = token_secret, target, auto, None
+        if link.installation_id is not None and (link.host, link.repo, link.auth) != (host, repo, auth):
+            link.installation_id = None  # found again for the new repository
+        link.provider, link.host, link.repo, link.branch, link.folder = place
+        link.auth, link.token_secret, link.target, link.auto, link.last_error = auth, token_secret, target, auto, None
         link.updated_at = datetime.now(UTC)
         await self.s.commit()
         await self.s.refresh(link)

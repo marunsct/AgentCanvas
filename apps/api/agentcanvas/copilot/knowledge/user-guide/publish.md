@@ -29,8 +29,8 @@ written for the workflow. See [Export and deploy](export.md).
 
 ## Pull requests for versions
 
-A workflow connected to a Git branch opens or updates a pull request with its export and the diff of what changed on
-every publish. See [Git round trip](export.md#git-round-trip-a-pull-request-for-every-change).
+A workflow connected to a Git branch (on GitHub, GitLab, Bitbucket or Azure DevOps) opens or updates a pull request
+with its export and the diff of what changed on every publish. See [Git round trip](export.md#git-round-trip-a-pull-request-for-every-change).
 
 ## Publish
 
