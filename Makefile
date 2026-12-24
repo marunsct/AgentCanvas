@@ -138,7 +138,7 @@ lint:       ## ruff, pyright, import contracts, tsc, oxlint (the API clients in 
 fmt:        ## format Python
 	cd apps/api && uv run ruff format . && uv run ruff check --fix .
 
-schema:     ## export IR JSON Schema + node manifests to packages/ir-schema, then the API clients from its openapi.json
+schema:     ## export IR JSON Schema + node manifests to packages/ir-schema, the site's API reference, then the API clients from its openapi.json
 	cd apps/api && uv run python scripts/export_ir_schema.py
 	$(MAKE) clients
 
@@ -151,7 +151,7 @@ migrate:    ## apply database migrations (DATABASE_URL)
 # what `make schema` and `pnpm gen` write from a source (tests/test_generated_copies.py compares two of them too)
 GENERATED := packages/ir-schema apps/web/src/api/generated.ts apps/web/src/ir/generated.ts \
   apps/web/src/help/diagnostics.generated.json apps/api/agentcanvas/copilot/knowledge/user-guide \
-  packages/client-python packages/client-ts
+  packages/client-python packages/client-ts docs/user-guide/api-reference
 check:      ## every CI gate except e2e and the docs build (lint, formats, types, contracts, schema/type drift, tests, build)
 	$(MAKE) lint
 	$(MAKE) schema

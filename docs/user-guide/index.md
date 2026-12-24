@@ -41,7 +41,9 @@ Then dive into the area you need:
 - [Workspace: code, secrets and events](workspace.md)
 - [Memory](memory.md)
 - [Evaluation Studio](evaluation.md)
-- [Publish and integrate](publish.md) and the [API reference](api.md) (errors, versioning, the OpenAPI document)
+- [Publish and integrate](publish.md); for developers, the [API conventions](api.md) (errors, pages, retries,
+  versioning), the [client libraries](clients.md), the [cookbook](cookbook.md), the [command line](cli.md) and
+  [every endpoint](api-reference/index.md)
 - [Event webhooks](events.md): tell your own systems when runs fail, versions publish and more
 - [Settings and moving around](settings.md)
 - [Organisations, roles and policies](accounts.md)

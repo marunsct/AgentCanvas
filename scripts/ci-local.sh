@@ -70,7 +70,7 @@ s_api() {
     partial "SQLite only, no Postgres"
   fi
   ( cd apps/api && uv sync --frozen && uv run python scripts/export_ir_schema.py \
-      && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide \
+      && git diff --exit-code ../../packages/ir-schema agentcanvas/copilot/knowledge/user-guide ../../docs/user-guide/api-reference \
       && uv run python scripts/smoke_mcp_gallery.py && uv run python scripts/check_part_envs.py \
       && uv run pytest -q -n "${API_TEST_WORKERS:-4}" --durations=25 )   # a Postgres database per worker (tests/worker_db.py)
 }

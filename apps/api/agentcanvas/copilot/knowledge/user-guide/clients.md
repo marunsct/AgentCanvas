@@ -1,0 +1,157 @@
+# Client libraries
+
+AgentCanvas comes with a Python and a TypeScript client for its [API](api.md). Both are generated from the server's
+OpenAPI document for each release, so a client has one method for every endpoint of the release it comes with, and
+the types of every body. They follow the [API conventions](api.md) for you: the token, safe retries with an
+`Idempotency-Key`, `Retry-After`, the rate-limit headers, problem documents as errors, page by page lists and
+server-sent events. The [command line](cli.md) is built on the Python client.
+
+| Client | Where | Needs |
+|---|---|---|
+| Python, `agentcanvas_client` | `packages/client-python` | Python 3.11 or later and httpx |
+| TypeScript, `@agentcanvas/client` | `packages/client-ts` | `fetch`, `crypto.randomUUID` and web streams: Node.js 22.18 or later, Deno, Bun or a browser. No dependencies |
+
+Every endpoint, with its client method, is in the [API reference](api-reference/index.md). The
+[cookbook](cookbook.md) has whole tasks: calling a workflow from your app, streaming, webhooks, CI.
+
+## Install
+
+The clients are not on PyPI or npm yet. Use the copy in the release your server runs, so the client and the
+server match (**Settings › You › About** shows the server's release):
+
+```bash
+git clone --depth 1 --branch v<release> https://github.com/marunsct/AgentCanvas.git agentcanvas
+pip install ./agentcanvas/packages/client-python            # Python
+npm install ./agentcanvas/packages/client-ts                # TypeScript: or copy the folder into your project
+```
+
+The TypeScript client is TypeScript source that Node.js 22.18 or later runs as it is; bundlers and `tsc` take it too
+(`allowImportingTsExtensions`).
+
+## Which token
+
+| You call | Send |
+|---|---|
+| A published workflow (`/v1/deployments/{id}/runs…`, its MCP, A2A and AG-UI faces) | The deployment's key ([Deployment keys](publish.md#deployment-keys)) |
+| Anything else, as yourself | A personal API token, `act_…` (**Settings › You › API tokens**) |
+| Anything else, from a service or CI | A service account's token, `acs_…`, or a one-hour one traded for the job's own identity token ([below](#in-ci-without-a-stored-secret)) |
+
+A token never acts beyond the role and the limits it was made with ([API tokens](accounts.md#api-tokens)). Both
+clients read `AGENTCANVAS_URL` and `AGENTCANVAS_TOKEN` when you pass no address or token. Through the web server
+the API's address ends in `/api` (`https://agentcanvas.example.com/api`).
+
+## Python
+
+```python
+from agentcanvas_client import ApiError, Client
+
+with Client("https://agentcanvas.example.com/api", token="act_…") as api:
+    me = api.me()
+    for project in api.iter_list_projects(limit=100):          # every page
+        print(project["id"], project["name"])
+    try:
+        api.get_workflow("wf_does_not_exist")
+    except ApiError as e:
+        print(e.status, e.code, e.detail)                       # 404 not-found …
+```
+
+- A method is named after its endpoint on the server (`get_workflow`, `publish`, `api_run_wait`); the
+  [API reference](api-reference/index.md) names it under each endpoint. Path parameters come first, in the order
+  the endpoint lists them, then the body; query and header parameters are keywords (`limit=`, `if_match=`).
+- Bodies are plain dicts, typed as TypedDicts in `agentcanvas_client.models` (`models.WorkflowOut`): your editor
+  completes them, and fields a later server adds arrive in the dict too.
+- `org_id="org_…"` acts in another of your organisations.
+
+`AsyncClient` has the same methods as coroutines, and `iter_…` methods are async iterators:
+
+```python
+import asyncio
+from agentcanvas_client import AsyncClient
+
+async def main() -> None:
+    async with AsyncClient("https://agentcanvas.example.com/api", token="act_…") as api:
+        async for thread in api.iter_list_threads(workflow_id="wf_1", limit=100):
+            print(thread["id"], thread["status"], thread["cost_usd"])
+
+asyncio.run(main())
+```
+
+## TypeScript
+
+```ts
+import { AgentCanvasClient, ApiError } from "@agentcanvas/client";
+
+const api = new AgentCanvasClient({
+  baseUrl: "https://agentcanvas.example.com/api",
+  token: process.env.AGENTCANVAS_TOKEN,        // or a function that answers a fresh token for each request
+});
+
+const wf = await api.getWorkflow("wf_1");
+for await (const version of api.iterListVersions(wf.id, { query: { limit: 50 } })) {
+  console.log(version.semver, version.message);
+}
+try {
+  await api.getWorkflow("wf_does_not_exist");
+} catch (e) {
+  if (e instanceof ApiError) console.log(e.status, e.code, e.detail);   // 404 not-found …
+}
+```
+
+Methods are the Python names in camelCase (`getWorkflow`, `apiRunWait`). Path parameters are arguments, the body
+comes next, and the last argument holds `query`, header parameters (`ifMatch`), `idempotencyKey`, `headers` and an
+AbortSignal (`signal`). Every body type is exported: `import type { WorkflowOut } from "@agentcanvas/client"`.
+
+In a browser, never put a deployment key or an API token in the page's code: call AgentCanvas from your server, or
+[share the workflow as an app or a chat widget](publish.md#share-as-an-app-or-a-chat-widget) instead.
+
+## What the clients do for you
+
+| | Python | TypeScript |
+|---|---|---|
+| **Retries.** A `429` after its `Retry-After` and a `409` `idempotency-key-in-use`, always. A `502`, `503`, `504` or a lost connection only when a retry is safe: a GET, PUT or DELETE, or a request with an `Idempotency-Key` (Python also sends again any request whose connection never reached the server) | `retry=Retry(attempts=3, backoff=0.5, max_backoff=8, max_wait=60)`; `Retry(attempts=0)`: never | `retry: { attempts, backoffMs, maxBackoffMs, maxWaitMs }` |
+| **Idempotency keys.** Every request that starts or releases something sends one, the same on each retry, so the server does it once ([Retries](api.md#retries)) | yours with `idempotency_key="…"`, or a new UUID | `idempotencyKey`, or a new UUID |
+| **Rate limits.** The last answer's `RateLimit-*` headers | `api.rate_limit` | `api.rateLimit` |
+| **Errors.** An error answer raises with its [problem document](api.md#errors) | `ApiError`: `status`, `code`, `title`, `detail`, `errors`, `retry_after`, `problem` | `ApiError`: `status`, `code`, `type`, `title`, `detail`, `errors`, `retryAfter`, `problem` |
+| **Pages.** Each list that pages has a method that reads every page ([Pages](api.md#pages)) | `iter_list_…` | `iterList…`, an async generator |
+| **Events.** Streaming endpoints answer an event stream; each event has `event`, `data`, `id` and `json()` | `with api.api_run_stream(…) as stream: for event in stream` | `for await (const event of await api.apiRunStream(…))` |
+| **Anything else.** Any route, with the same credentials, retries and errors | `api.request("GET", "/v1/…", query={…})`, `api.stream(…)` | `api.request("GET", "/v1/…", { query })`, `api.stream(…)` |
+
+A stream also says which run it is: `stream.run_id` and `stream.thread_id` in Python, `stream.runId` and
+`stream.threadId` in TypeScript (from the `x-run-id` and `x-thread-id` headers).
+
+## In CI, without a stored secret
+
+A job that has its own identity token (GitHub Actions' OIDC token, a Kubernetes service account's projected token)
+trades it at `POST /v1/auth/token-exchange` for a one-hour token of a service account that trusts it
+([Service accounts](accounts.md#service-accounts)). Nothing secret is stored in the CI system.
+
+```python
+import os
+from agentcanvas_client import Client
+
+api = Client.from_workload_identity(
+    "https://agentcanvas.example.com/api",
+    service_account_id="sa_…",
+    subject_token=os.environ["ID_TOKEN"],   # the job's identity token
+    scopes=["deployment.publish"],          # optional: narrower than the account's own
+)
+```
+
+```ts
+const baseUrl = "https://agentcanvas.example.com/api";
+const exchanged = await new AgentCanvasClient({ baseUrl }).tokenExchange({
+  service_account_id: "sa_…",
+  subject_token: process.env.ID_TOKEN!,
+});
+const api = new AgentCanvasClient({ baseUrl, token: exchanged.access_token });
+```
+
+The [command line](cli.md#in-ci-without-a-stored-secret) and the [GitHub Action](ci.md#github-actions) do this by
+themselves.
+
+## Versions
+
+A client's version is the release it was generated from (`agentcanvas_client.__version__`, `VERSION` in
+TypeScript). Within `/v1` the API only adds ([Versioning and deprecation](api.md#versioning-and-deprecation)), so
+a client keeps working with later servers; it just does not have their new endpoints as methods (call them with
+`request`). Methods of deprecated endpoints say so in their documentation.

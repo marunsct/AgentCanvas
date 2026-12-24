@@ -49,6 +49,14 @@ run it for a team, read the [user guide](../user-guide/index.md) instead.
   `apps/api/agentcanvas/copilot/knowledge/user-guide/`, which the Copilot searches; commit the copies with the page.
   [Server settings](../user-guide/server-settings.md) is generated from `apps/api/agentcanvas/settings.py` by
   `apps/api/scripts/export_settings_reference.py`; `tests/test_settings_reference.py` fails when it is stale.
+- **The API reference is generated.** `make schema` also writes `docs/user-guide/api-reference/` (one page per
+  OpenAPI tag, the schemas, what is deprecated) from `packages/ir-schema/openapi.json` with
+  `apps/api/scripts/gen_api_reference.py`, which takes each endpoint's sign-in from `security/permissions.py` and its
+  client method from `scripts/gen_clients.py`. Never edit those pages: change the route's docstring, its
+  `Field(description=…)` or its tag, and regenerate; `tests/test_api_reference.py` fails when they are stale, and a
+  new route that takes no bearer token needs its sign-in in `OWN_SIGN_IN`. `tests/test_developer_docs.py` checks the
+  endpoints, client calls, commands and event types that the developer pages (API conventions, client libraries,
+  cookbook, event webhooks) show.
 - **Tests read some pages by path:** `test_deploy_files.py` (Deploy and operate, and the Operations reference, whose
   runbook anchors `infra/observability/alerts.yaml` links to), `test_copilot_evals.py` (the Copilot page and
   build-guide/14), `test_framework_pins.py` (Connect to other agents and tools) and `test_settings_reference.py`.

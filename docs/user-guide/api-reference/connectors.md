@@ -1,0 +1,207 @@
+<!-- Generated from packages/ir-schema/openapi.json by apps/api/scripts/gen_api_reference.py (make schema). Do not edit. -->
+
+# API reference: connectors
+
+The 9 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+
+| Endpoint | Python client |
+|---|---|
+| [`GET /v1/connectors`](#list_connectors) | `list_connectors` |
+| [`GET /v1/connectors/{connector_id}`](#get_connector) | `get_connector` |
+| [`POST /v1/connectors/{connector_id}/actions/{action}/try`](#try_action) | `try_action` |
+| [`POST /v1/connectors/{connector_id}/authorize`](#authorize_connector) | `authorize_connector` |
+| [`GET /v1/connectors/{connector_id}/browse`](#browse_connector) | `browse_connector` |
+| [`PUT /v1/connectors/{connector_id}/credentials`](#put_credentials) | `put_credentials` |
+| [`POST /v1/connectors/{connector_id}/test`](#test_connector) | `test_connector` |
+| [`GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample`](#connector_trigger_sample) | `connector_trigger_sample` |
+| [`PUT /v1/org/connectors/{connector_id}`](#put_org_connector) | `put_org_connector` |
+
+## `GET /v1/connectors` { #list_connectors }
+
+The business connectors this server ships, with this organisation's set-up and your connection to each.
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `list_connectors`, TypeScript `listConnectors`
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ConnectorCatalogueOut`](schemas.md#connectorcatalogueout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/connectors/{connector_id}` { #get_connector }
+
+One connector: its actions and triggers, settings, sign-in, and this organisation's set-up.
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `get_connector`, TypeScript `getConnector`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ConnectorDetail`](schemas.md#connectordetail) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `POST /v1/connectors/{connector_id}/actions/{action}/try` { #try_action }
+
+Try an action while building: the request it would send, and with `send` its result. A write action is
+really carried out when sent.
+
+- **Sign-in:** permission `connections.manage` (built-in roles from builder up)
+- **Clients:** Python `try_action`, TypeScript `tryAction`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+| `action` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`ConnectorTryIn`](schemas.md#connectortryin)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `args` | object |  |  |
+| `send` | boolean |  | false: show the request without sending it; true: send it Default `false`. |
+| `service` | boolean |  | sign with the service connection (admins) instead of yours Default `false`. |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ConnectorTryOut`](schemas.md#connectortryout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `POST /v1/connectors/{connector_id}/authorize` { #authorize_connector }
+
+Start signing in to an OAuth connector's provider: the address to send the browser to. It comes back
+through `POST /connections/callback`.
+
+- **Sign-in:** any signed-in person or token, for themselves
+- **Clients:** Python `authorize_connector`, TypeScript `authorizeConnector`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`ConnectorConnectIn`](schemas.md#connectorconnectin)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `return_to` | string |  | the page of this app to come back to Default `"/"`. |
+| `service` | boolean |  | connect the organisation's service identity (admins) instead of you Default `false`. |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`AuthorizeOut`](schemas.md#authorizeout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/connectors/{connector_id}/browse` { #browse_connector }
+
+The folders inside the folder `path` (left out: the top level, My Drive for Google Drive), as the organisation's
+service connection sees them: to pick the folder a knowledge source follows. Admins only, as it is their
+connection.
+
+- **Sign-in:** permission `knowledge.manage` (built-in roles from builder up)
+- **Clients:** Python `browse_connector`, TypeScript `browseConnector`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+| `path` | query | string or null |  |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | array of [`FolderOut`](schemas.md#folderout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `PUT /v1/connectors/{connector_id}/credentials` { #put_credentials }
+
+Connect a connector that takes a key (or a user name and password): yours, or (admins) the organisation's
+service connection. Kept encrypted; never shown again.
+
+- **Sign-in:** any signed-in person or token, for themselves
+- **Clients:** Python `put_credentials`, TypeScript `putCredentials`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`ConnectorCredentialsIn`](schemas.md#connectorcredentialsin)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `api_key` | string or null |  | for a connector that takes a key |
+| `password` | string or null |  |  |
+| `service` | boolean |  | the organisation's service identity (admins) instead of you Default `false`. |
+| `username` | string or null |  | for a connector that takes a user name |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ConnectorConnectionState`](schemas.md#connectorconnectionstate) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `POST /v1/connectors/{connector_id}/test` { #test_connector }
+
+Check a connection works, with the connector's own read-only test call: yours, or (admins) the service's.
+
+- **Sign-in:** any signed-in person or token, for themselves
+- **Clients:** Python `test_connector`, TypeScript `testConnector`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`ConnectorTestIn`](schemas.md#connectortestin)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `service` | boolean |  | Default `false`. |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ConnectorTestOut`](schemas.md#connectortestout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample` { #connector_trigger_sample }
+
+A connector trigger's settings and one item as its app sends it (from the connector's manifest, no call to the
+app), to pick which of its fields fill a workflow's input before any real item arrived. A trigger's own newest
+item is `GET /triggers/{trigger_id}/sample` once it polled.
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `connector_trigger_sample`, TypeScript `connectorTriggerSample`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+| `trigger_name` | path | string | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`TriggerSampleOut`](schemas.md#triggersampleout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `PUT /v1/org/connectors/{connector_id}` { #put_org_connector }
+
+Switch a connector on or off for the organisation, give its settings and (OAuth) the provider app's client id
+and secret (admins). The client credentials are used for this connector only.
+
+- **Sign-in:** permission `org.settings` (built-in roles from admin up)
+- **Clients:** Python `put_org_connector`, TypeScript `putOrgConnector`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`OrgConnectorIn`](schemas.md#orgconnectorin)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `client_id` | string or null |  | OAuth: the client id of the provider's app |
+| `client_secret` | string or null |  | OAuth: kept encrypted; left out with the same client id, the old one stays |
+| `enabled` | boolean or null |  |  |
+| `params` | object of string or null |  | the connector's settings; replaces them all |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ConnectorDetail`](schemas.md#connectordetail) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
