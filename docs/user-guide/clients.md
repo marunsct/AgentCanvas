@@ -151,19 +151,28 @@ from agentcanvas_client import Client
 api = Client.from_workload_identity(
     "https://agentcanvas.example.com/api",
     service_account_id="sa_…",
-    subject_token=os.environ["ID_TOKEN"],   # the job's identity token
+    subject_token=os.environ["ID_TOKEN"],   # the job's identity token, or a function that answers a current one
     scopes=["deployment.publish"],          # optional: narrower than the account's own
 )
 ```
 
 ```ts
+import { AgentCanvasClient, workloadToken } from "@agentcanvas/client";
+
 const baseUrl = "https://agentcanvas.example.com/api";
-const exchanged = await new AgentCanvasClient({ baseUrl }).tokenExchange({
-  service_account_id: "sa_…",
-  subject_token: process.env.ID_TOKEN!,
-});
-const api = new AgentCanvasClient({ baseUrl, token: exchanged.access_token });
+const token = workloadToken({ service_account_id: "sa_…", subject_token: process.env.ID_TOKEN! }, { baseUrl });
+const api = new AgentCanvasClient({ baseUrl, token });
 ```
+
+Both clients trade again before the hour ends. Identity tokens end too (GitHub's after a few minutes), so a process
+that works for longer than an hour gives `subject_token` as a function that answers a current one, for example by
+reading the file Kubernetes keeps fresh:
+
+```python
+subject_token=lambda: open("/var/run/secrets/agentcanvas/token").read().strip()
+```
+
+Any other token that is renewed works the same way: `token` may be a function, asked before each request.
 
 The [command line](cli.md#in-ci-without-a-stored-secret) and the [GitHub Action](ci.md#github-actions) do this by
 themselves.

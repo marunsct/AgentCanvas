@@ -1,7 +1,7 @@
 // The generated TypeScript client against scripted answers (a fetch that records each request): the API's
 // conventions as the Python client's tests check them against the real API (apps/api/tests/test_client_python.py).
-import { describe, expect, test } from "vitest";
-import { AgentCanvasClient, ApiError, SseParser, type ServerEvent } from "../src/index.ts";
+import { describe, expect, test, vi } from "vitest";
+import { AgentCanvasClient, ApiError, SseParser, workloadToken, type ServerEvent } from "../src/index.ts";
 
 type Answer = Response | Error;
 
@@ -58,6 +58,33 @@ describe("requests", () => {
     await client.getWorkflow("a");
     await client.getWorkflow("b");
     expect(seen.map((r) => r.headers.get("authorization"))).toEqual(["Bearer acs_1", "Bearer acs_2"]);
+  });
+
+  test("a workload's token is traded once, and again before it ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const subjects: string[] = [];
+      let down = false;
+      const exchange: typeof fetch = async (_, init) => {
+        expect(new Headers(init?.headers).get("authorization")).toBeNull();
+        if (down) return problem(400, "invalid");
+        subjects.push((JSON.parse(String(init?.body)) as { subject_token: string }).subject_token);
+        return json(200, { access_token: `acs_${subjects.length}`, expires_in: 3600 });
+      };
+      const identity = { service_account_id: "sa_1", subject_token: () => `jwt-${subjects.length + 1}` };
+      const token = workloadToken(identity, { baseUrl: "https://ac.example", fetch: exchange });
+      expect(await Promise.all([token(), token()])).toEqual(["acs_1", "acs_1"]);
+      vi.setSystemTime(Date.now() + 3_400_000);
+      expect(await token()).toBe("acs_2");
+      expect(subjects).toEqual(["jwt-1", "jwt-2"]);
+      down = true;
+      vi.setSystemTime(Date.now() + 3_400_000);
+      expect(await token()).toBe("acs_2"); // it still works
+      vi.setSystemTime(Date.now() + 300_000);
+      await expect(token()).rejects.toMatchObject({ status: 400 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("answers that are not JSON", async () => {

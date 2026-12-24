@@ -347,3 +347,66 @@ def test_a_workload_trades_its_identity_token_for_a_service_account_token(monkey
     assert "authorization" not in seen[0].headers
     assert json.loads(seen[0].content) == {"service_account_id": "sa_1", "subject_token": "jwt"}
     assert seen[1].headers["authorization"] == "Bearer acs_1h"
+
+
+def test_a_token_can_be_a_function_asked_before_each_try():
+    seen: list[httpx.Request] = []
+    n = iter(range(1, 9))
+    api = scripted([problem(429, "rate-limited"), httpx.Response(200, json={}), httpx.Response(200, json={})], seen)
+    api.token = lambda: f"acs_{next(n)}"
+    api.get_workflow("wf")
+    api.get_workflow("wf")
+    assert [r.headers["authorization"] for r in seen] == ["Bearer acs_1", "Bearer acs_2", "Bearer acs_3"]
+
+
+class Exchange:
+    """A server that trades identity tokens for one-hour tokens, on a clock the test moves."""
+
+    def __init__(self, monkeypatch):
+        self.now, self.subjects, self.sent, self.down = 1000.0, [], [], False
+        monkeypatch.setattr("agentcanvas_client.client.time.monotonic", lambda: self.now)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("/v1/auth/token-exchange"):
+            self.sent.append(request.headers["authorization"].removeprefix("Bearer "))
+            return httpx.Response(200, json={"id": "wf"})
+        assert "authorization" not in request.headers, "an ended token never goes with the trade"
+        if self.down:
+            return problem(400, "invalid")
+        self.subjects.append(json.loads(request.content)["subject_token"])
+        return httpx.Response(200, json={"access_token": f"acs_{len(self.subjects)}", "expires_in": 3600})
+
+
+def test_a_workloads_token_is_renewed_before_it_ends(monkeypatch):
+    server = Exchange(monkeypatch)
+    api = Client.from_workload_identity(
+        "https://ac.example", service_account_id="sa_1", transport=httpx.MockTransport(server),
+        subject_token=lambda: f"jwt-{len(server.subjects) + 1}",
+    )  # fmt: skip
+    api.get_workflow("wf")
+    server.now += 3000  # 50 minutes: still good
+    api.get_workflow("wf")
+    server.now += 400
+    api.get_workflow("wf")
+    assert server.sent == ["acs_1", "acs_1", "acs_2"] and server.subjects == ["jwt-1", "jwt-2"]
+    server.now, server.down = server.now + 3400, True  # a trade that fails while the token still works
+    api.get_workflow("wf")
+    assert server.sent[-1] == "acs_2"
+    server.now += 300  # it ended
+    with pytest.raises(ApiError):
+        api.get_workflow("wf")
+
+
+async def test_an_async_workloads_token_is_renewed_too(monkeypatch):
+    server = Exchange(monkeypatch)
+
+    async def subject() -> str:
+        return f"jwt-{len(server.subjects) + 1}"
+
+    async with await AsyncClient.from_workload_identity(
+        "https://ac.example", service_account_id="sa_1", subject_token=subject, transport=httpx.MockTransport(server)
+    ) as api:
+        await asyncio.gather(*(api.get_workflow("wf") for _ in range(3)))
+        server.now += 3600
+        await asyncio.gather(*(api.get_workflow("wf") for _ in range(3)))
+    assert server.sent == ["acs_1"] * 3 + ["acs_2"] * 3 and server.subjects == ["jwt-1", "jwt-2"]

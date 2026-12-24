@@ -1,6 +1,7 @@
 /** A TypeScript client for the AgentCanvas API (DEV-6a): generated from packages/ir-schema/openapi.json, with the
  * API's conventions done once in runtime.ts. See the package's README. */
 export { AgentCanvasClient, VERSION } from "./client.ts";
+export { workloadToken, type WorkloadIdentity } from "./identity.ts";
 export {
   ApiError,
   EventStream,

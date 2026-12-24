@@ -34,6 +34,7 @@ EXIT = {
     AUTH: "not signed in, or not allowed",
     UNAVAILABLE: "the server could not be reached, or failed",
 }
+USER_AGENT = {"User-Agent": f"agentcanvas-cli/{__version__}"}
 TERMINAL_RUN = {"success": OK, "interrupted": OK, "error": FAILED, "cancelled": FAILED}
 
 
@@ -70,6 +71,7 @@ class Ctx:
         self.args, self.env, self.out, self.err, self.transport, self.sleep = args, env, out, err, transport, sleep
         self.saved = config.load(env)
         self._api: Client | None = None
+        self._traded: Client | None = None
         self._project: str | None = None
 
     @property
@@ -90,10 +92,9 @@ class Ctx:
             raise Usage(f"the server's address starts with https:// (got {url[:100]!r})")
         return url.rstrip("/")
 
-    def client(self, token: str | None) -> Client:
+    def client(self, token: str | Callable[[], str] | None) -> Client:
         org = self.setting("org", "AGENTCANVAS_ORG", "org")
-        headers = {"User-Agent": f"agentcanvas-cli/{__version__}"}
-        api = _Api(self.url(), token=token or "", org_id=org, transport=self.transport, headers=headers)
+        api = _Api(self.url(), token=token or "", org_id=org, transport=self.transport, headers=USER_AGENT)
         api.call_timeout = self.timeout()
         return api
 
@@ -110,25 +111,30 @@ class Ctx:
             raise Usage(f"--timeout {given!r}: a number of seconds above 0")
         return seconds
 
-    def token(self) -> str | None:
-        """The credential: AGENTCANVAS_TOKEN, a service account's token traded for the job's identity token, or the
-        one `login` saved."""
+    def token(self) -> str | Callable[[], str] | None:
+        """The credential: AGENTCANVAS_TOKEN, a service account's token traded for the job's identity token (and
+        traded again before it ends: a command may work for longer than an hour), or the one `login` saved."""
         if token := self.env.get("AGENTCANVAS_TOKEN"):
             return token.strip()
         if account := self.env.get("AGENTCANVAS_SERVICE_ACCOUNT"):
             audience = self.env.get("AGENTCANVAS_AUDIENCE") or config.origin(self.url())
-            subject = config.subject_token(self.env, audience, self.transport)
-            with self.client(None) as anonymous:
-                try:
-                    return anonymous.token_exchange({"service_account_id": account, "subject_token": subject})[
-                        "access_token"
-                    ]
-                except ApiError as e:
-                    if e.status in (400, 401, 403, 422):
-                        raise NotSignedIn(
-                            f"the server did not trade the identity token for {account}: {e.detail or e.title}"
-                        ) from None
-                    raise
+            try:
+                traded = Client.from_workload_identity(
+                    self.url(),
+                    service_account_id=account,
+                    subject_token=lambda: config.subject_token(self.env, audience, self.transport),
+                    transport=self.transport,
+                    org_id=self.setting("org", "AGENTCANVAS_ORG", "org"),
+                    headers=USER_AGENT,
+                )
+            except ApiError as e:
+                if e.status in (400, 401, 403, 422):
+                    raise NotSignedIn(
+                        f"the server did not trade the identity token for {account}: {e.detail or e.title}"
+                    ) from None
+                raise
+            self._traded = traded
+            return cast(Callable[[], str], traded.token)
         return self.saved.get("token")
 
     @property
@@ -138,8 +144,9 @@ class Ctx:
         return self._api
 
     def close(self) -> None:
-        if self._api is not None:
-            self._api.close()
+        for client in (self._api, self._traded):
+            if client is not None:
+                client.close()
 
     # -------------------------------------------------------------------------------------------- names ----
     def project(self) -> str:
@@ -214,11 +221,10 @@ def cmd_login(ctx: Ctx) -> Result:
             raise Usage("no token: pipe it with --token-stdin, or set AGENTCANVAS_TOKEN")
         token = getpass.getpass("API token (act_… or acs_…): ").strip()
     if ctx.env.get("AGENTCANVAS_SERVICE_ACCOUNT") and not token:
-        token = ctx.token()  # checks the trade works; a traded token lasts an hour, so it is not kept
-        keep = None
+        credential, keep = ctx.token(), None  # checks the trade works; a traded token lasts an hour: not kept
     else:
-        keep = token
-    with ctx.client(token) as api:
+        credential = keep = token
+    with ctx.client(credential) as api:
         me = api.me()
     saved = {
         **ctx.saved,

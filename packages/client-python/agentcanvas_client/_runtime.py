@@ -3,7 +3,8 @@
 The API's conventions (docs/user-guide/api.md), done here once for every operation:
 
 - **Credentials.** `Authorization: Bearer <token>`: a personal API token (`act_…`), a service account's (`acs_…`), a
-  deployment key, or the identity provider's access token. `X-Org-Id` when the client is made for one organisation.
+  deployment key, or the identity provider's access token; or a function that answers one, asked before each try, for
+  a token that is renewed. `X-Org-Id` when the client is made for one organisation.
 - **Retries.** A request that was not done is sent again: a 429 (after `Retry-After`), a 409 `idempotency-key-in-use`,
   and a connection that never reached the server. A 502, 503 or 504, or a connection lost after sending, is sent again
   only when that is safe: a GET, PUT or DELETE, or a request with an `Idempotency-Key`.
@@ -23,12 +24,13 @@ from __future__ import annotations
 
 import asyncio
 import email.utils
+import inspect
 import json
 import os
 import random
 import time
 import uuid
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Self, cast
@@ -41,6 +43,8 @@ from ._version import __version__
 DEFAULT_TIMEOUT = 30.0
 IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
 SAFE_TO_REPEAT = frozenset({502, 503, 504})
+Token = str | Callable[[], str]
+AsyncToken = str | Callable[[], str | Awaitable[str]]
 KEY_IN_USE = "idempotency-key-in-use"
 IN_USE_WAIT = 660.0  # a request lost with its server frees its key after 10 minutes: a retry then does it
 STREAM_QUIET = 30.0  # a stream says something at least every 15 seconds: never cut before this much silence
@@ -316,7 +320,7 @@ class _Core:
     def __init__(
         self,
         base_url: str | None = None,
-        token: str | None = None,
+        token: AsyncToken | None = None,
         *,
         org_id: str | None = None,
         retry: Retry | None = None,
@@ -328,7 +332,7 @@ class _Core:
                 "the API's address: pass base_url, or set AGENTCANVAS_URL (e.g. https://agentcanvas.example.com/api)"
             )
         self.base_url = base_url.rstrip("/")
-        self.token: str | None = token if token is not None else (os.environ.get("AGENTCANVAS_TOKEN") or None)
+        self.token: AsyncToken | None = token if token is not None else (os.environ.get("AGENTCANVAS_TOKEN") or None)
         self.org_id = org_id
         self.retry = retry or Retry()
         self.rate_limit: RateLimit | None = None
@@ -359,8 +363,6 @@ class _Core:
         for name, value in (path or {}).items():
             url = url.replace("{" + name + "}", quote(str(value), safe=""))
         h = dict(self._headers)
-        if self.token:
-            h["Authorization"] = f"Bearer {self.token}"
         if self.org_id:
             h["X-Org-Id"] = self.org_id
         h.update({k: str(v) for k, v in (headers or {}).items() if v is not None})
@@ -419,7 +421,7 @@ class SyncBase(_Core):
     def __init__(
         self,
         base_url: str | None = None,
-        token: str | None = None,
+        token: Token | None = None,
         *,
         org_id: str | None = None,
         timeout: float = DEFAULT_TIMEOUT,
@@ -445,13 +447,21 @@ class SyncBase(_Core):
     def _timeouts(self) -> httpx.Timeout:
         return self.http.timeout
 
+    def _bearer(self) -> str | None:
+        return cast(str | None, self.token() if callable(self.token) else self.token)
+
     def _sleep(self, seconds: float) -> None:
         time.sleep(seconds)
 
-    def _send(self, method: str, template: str, *, stream: bool = False, **kw: Any) -> httpx.Response:
+    def _send(
+        self, method: str, template: str, *, stream: bool = False, anonymous: bool = False, **kw: Any
+    ) -> httpx.Response:
         request, repeatable = self._prepare(method, template, stream=stream, **kw)
+        own = anonymous or "authorization" in {k.lower() for k in request["headers"]}
         attempt, polls, in_use = 0, 0, 0.0
         while True:
+            if not own and (token := self._bearer()):
+                request["headers"]["Authorization"] = f"Bearer {token}"
             try:
                 response = self.http.send(self.http.build_request(**request), stream=stream)
             except httpx.TransportError as e:
@@ -513,7 +523,7 @@ class AsyncBase(_Core):
     def __init__(
         self,
         base_url: str | None = None,
-        token: str | None = None,
+        token: AsyncToken | None = None,
         *,
         org_id: str | None = None,
         timeout: float = DEFAULT_TIMEOUT,
@@ -539,13 +549,22 @@ class AsyncBase(_Core):
     def _timeouts(self) -> httpx.Timeout:
         return self.http.timeout
 
+    async def _bearer(self) -> str | None:
+        token = self.token() if callable(self.token) else self.token
+        return await token if inspect.isawaitable(token) else token
+
     async def _sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
 
-    async def _send(self, method: str, template: str, *, stream: bool = False, **kw: Any) -> httpx.Response:
+    async def _send(
+        self, method: str, template: str, *, stream: bool = False, anonymous: bool = False, **kw: Any
+    ) -> httpx.Response:
         request, repeatable = self._prepare(method, template, stream=stream, **kw)
+        own = anonymous or "authorization" in {k.lower() for k in request["headers"]}
         attempt, polls, in_use = 0, 0, 0.0
         while True:
+            if not own and (token := await self._bearer()):
+                request["headers"]["Authorization"] = f"Bearer {token}"
             try:
                 response = await self.http.send(self.http.build_request(**request), stream=stream)
             except httpx.TransportError as e:
