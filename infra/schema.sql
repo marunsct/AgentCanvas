@@ -1265,6 +1265,37 @@ CREATE TABLE public.org_guard (
 ALTER TABLE ONLY public.org_guard FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: org_model; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.org_model (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    model_id text NOT NULL,
+    custom boolean DEFAULT false NOT NULL,
+    label text,
+    price_in_per_mtok double precision,
+    price_out_per_mtok double precision,
+    price_cache_read_per_mtok double precision,
+    price_cache_write_per_mtok double precision,
+    context_window integer,
+    vision boolean,
+    tools boolean,
+    reasoning boolean,
+    retires date,
+    replacement text,
+    region text,
+    zero_retention boolean,
+    notes text DEFAULT ''::text NOT NULL,
+    created_by character varying,
+    updated_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.org_model FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: org_notifier; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2545,6 +2576,20 @@ ALTER TABLE ONLY public.org_guard
 
 ALTER TABLE ONLY public.org_guard
     ADD CONSTRAINT org_guard_pkey PRIMARY KEY (id);
+
+--
+-- Name: org_model org_model_org_id_model_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_model
+    ADD CONSTRAINT org_model_org_id_model_id_key UNIQUE (org_id, model_id);
+
+--
+-- Name: org_model org_model_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_model
+    ADD CONSTRAINT org_model_pkey PRIMARY KEY (id);
 
 --
 -- Name: org_notifier org_notifier_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4228,6 +4273,27 @@ ALTER TABLE ONLY public.org_guard
     ADD CONSTRAINT org_guard_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
 
 --
+-- Name: org_model org_model_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_model
+    ADD CONSTRAINT org_model_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: org_model org_model_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_model
+    ADD CONSTRAINT org_model_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: org_model org_model_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_model
+    ADD CONSTRAINT org_model_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
 -- Name: org_notifier org_notifier_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5024,6 +5090,12 @@ CREATE POLICY agentcanvas_tenant ON public.org_export_part USING (((current_sett
 CREATE POLICY agentcanvas_tenant ON public.org_guard USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
+-- Name: org_model agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.org_model USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: org_notifier agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5526,6 +5598,12 @@ ALTER TABLE public.org_export_part ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.org_guard ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: org_model; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.org_model ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: org_notifier; Type: ROW SECURITY; Schema: public; Owner: -
