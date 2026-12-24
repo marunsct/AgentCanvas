@@ -3,6 +3,7 @@ require calibrated AI judges. No real model answers: judges here are fakes."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -187,7 +188,8 @@ async def test_a_release_gate_can_require_calibrated_judges(app, api_client, mon
     wf, ds = await gated(api_client)
     judge = await new(api_client, wf, "polite", "llm_judge", {"model": HAIKU, "rubric": "Is it polite?"})
     url = f"/v1/workflows/{wf}/gates/prod"
-    body = {"dataset_id": ds["id"], "min_scores": {"exact": 0.9, "polite": 0.5}, "judge_min_kappa": 0.6}
+    body = {"dataset_id": ds["id"], "min_scores": {"exact": 0.9, "polite": 0.5}, "judge_min_kappa": 0.6,
+            "judge_min_labels": 20, "judge_max_age_days": None}  # fmt: skip
     r = await api_client.put(url, json=body)
     assert r.status_code == 200 and r.json()["judge_min_kappa"] == 0.6
     assert (await api_client.put(url, json={**body, "judge_min_kappa": 1.5})).status_code == 422
@@ -195,6 +197,9 @@ async def test_a_release_gate_can_require_calibrated_judges(app, api_client, mon
     refused = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert refused.status_code == 422, refused.text
     assert "judge polite: not calibrated against people's labels (needs κ ≥ 0.6)" in check(refused.json())["items"]
+
+    def plain(r) -> list[str]:
+        return [x.split(" (95%")[0] + x.split(")", 1)[1] if " (95%" in x else x for x in check(r.json())["items"]]
 
     async def calibrated(found: list[Pair], spec: dict) -> None:
         cal = calibration.result(spec, found, unscored=0, split=0, source={"labels": "feedback"}, by="usr_dev",
@@ -207,13 +212,13 @@ async def test_a_release_gate_can_require_calibrated_judges(app, api_client, mon
     await calibrated(pairs(5, 0, 0, 5), spec)  # perfect, but on too few runs
     few = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert few.status_code == 422
-    assert "judge polite: κ 1.00 on 10 run(s) (needs κ ≥ 0.6 on ≥ 20)" in check(few.json())["items"]
+    assert "judge polite: κ 1.00 on 10 run(s) (needs κ ≥ 0.6 on ≥ 20)" in plain(few)
     await calibrated(pairs(6, 4, 4, 6), spec)  # κ 0.2
     assert (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).status_code == 422
     await calibrated(pairs(9, 1, 1, 9), spec)  # κ 0.8 on 20 runs
     passed = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert passed.status_code == 200, passed.text
-    assert "judge polite: κ 0.80 on 20 run(s) (needs κ ≥ 0.6 on ≥ 20)" in check(passed.json())["items"]
+    assert "judge polite: κ 0.80 on 20 run(s) (needs κ ≥ 0.6 on ≥ 20)" in plain(passed)
 
     # calibrated with other settings than the gate's copy: it does not count
     await calibrated(pairs(9, 1, 1, 9), {**spec, "config": {**spec["config"], "rubric": "Kind?"}})
@@ -246,3 +251,83 @@ def test_the_judges_a_gate_requires_calibrated(kind: str):
     composite = {"name": "c", "kind": "composite", "config": {"parts": [judge, {"name": "r", "kind": "regex"}]}}
     pair = {"name": "p", "kind": "pairwise", "config": {}}
     assert calibration.judges_of([composite, judge, pair, {"name": "x", "kind": "exact"}]) == [judge]
+
+
+async def test_a_new_judge_condition_asks_for_enough_labels_and_a_recent_calibration(app, api_client):
+    """N6: κ on 20 runs is uncertain by about 0.2, never expired, and could be tried until it passed. A new condition
+    asks for more; one saved before keeps what it asked for."""
+    from agentcanvas.db.models import ReleaseGate
+
+    wf, ds = await gated(api_client)
+    url = f"/v1/workflows/{wf}/gates/prod"
+    body = {"dataset_id": ds["id"], "judge_min_kappa": 0.6}
+    new_one = (await api_client.put(url, json=body)).json()
+    assert (new_one["judge_min_labels"], new_one["judge_max_age_days"]) == (40, 180)
+    async with app.state.db.sessionmaker() as s:  # as an upgrade leaves it
+        await s.execute(update(ReleaseGate).values(judge_min_labels=None, judge_max_age_days=None))
+        await s.commit()
+    again = (await api_client.put(url, json={**body, "judge_min_kappa": 0.7})).json()  # a caller that is older
+    assert (again["judge_min_kappa"], again["judge_min_labels"], again["judge_max_age_days"]) == (0.7, None, None)
+    assert (await api_client.put(url, json={"dataset_id": ds["id"], "judge_min_labels": 50})).status_code == 422
+
+
+SPEC = {"name": "polite", "kind": "llm_judge", "config": {"model": HAIKU, "rubric": "Is it polite?"}, "threshold": None}
+
+
+def _calibrated(found: list[Pair]) -> dict:
+    return calibration.result(SPEC, found, unscored=0, split=0, source={"labels": "feedback"}, by=None,
+                              judge_tokens=0, judge_cost_usd=0.0)  # fmt: skip
+
+
+class _One:
+    """A session that finds one evaluator."""
+
+    def __init__(self, cal: dict):
+        self.found = Evaluator(id="e", workflow_id="w", name="polite", kind="llm_judge", config={}, calibration=cal)
+
+    async def scalars(self, _):
+        return self
+
+    def all(self):
+        return [self.found]
+
+    def __iter__(self):
+        return iter([self.found])
+
+
+async def _line(cal: dict, **asks) -> tuple[bool, str]:
+    [found] = await calibration.gate_condition(_One(cal), "w", [SPEC], 0.6, **asks)
+    return found
+
+
+async def test_a_gate_reads_the_interval_the_age_and_the_tries_of_a_calibration():
+    cal = _calibrated(pairs(18, 2, 2, 18))  # κ 0.8 on 40 runs
+    low, high = cal["kappa_interval"]
+    assert 0.5 < low < 0.6 and 0.9 < high < 1
+    ok, said = await _line(cal, labels=40, days=180)
+    assert ok and f"κ 0.80 (95% interval {low:.2f} to {high:.2f}) on 40 run(s)" in said and "within 180 days" in said
+    ok, said = await _line(cal, labels=40, lower=True)
+    assert not ok and "needs the lower end of κ ≥ 0.6" in said
+    assert not (await _line(cal, labels=60))[0]
+    old = {**cal, "at": (datetime.now(UTC) - timedelta(days=200)).isoformat()}
+    ok, said = await _line(old, days=180)
+    assert not ok and "calibrated 200 days ago" in said
+    assert (await _line(old))[0]  # a gate that sets no age takes it, as before
+    first = calibration.with_earlier(_calibrated(pairs(12, 8, 8, 12)), _calibrated(pairs(15, 5, 5, 15)))
+    tried = calibration.with_earlier(cal, first)
+    assert "calibrated 2 time(s) before with these settings, lowest κ 0.20" in (await _line(tried))[1]
+    assert "earlier" not in calibration.with_earlier(cal, {**first, "fingerprint": "another"})
+
+
+async def test_a_calibration_is_stale_when_the_judges_instructions_change(monkeypatch):
+    from agentcanvas import evaluation
+
+    cal = _calibrated(pairs(18, 2, 2, 18))
+    assert calibration.stale(cal, SPEC) is None
+    before = {k: v for k, v in cal.items() if k != "instructions"}  # from before they were kept
+    monkeypatch.setattr(evaluation, "JUDGE_SYSTEM", "Grade it.")
+    assert "what AgentCanvas tells the judge changed" in (calibration.stale(cal, SPEC) or "")
+    assert calibration.stale(before, SPEC) is None
+    ok, said = await _line(cal)
+    assert not ok and "calibrate it again" in said
+    assert calibration.instructions_hash("regex") is None and calibration.instructions_hash("classifier")

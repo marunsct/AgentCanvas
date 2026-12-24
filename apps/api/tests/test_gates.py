@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from test_datasets import new_dataset
 from test_publish import make_greeter, set_greeting
 
@@ -22,8 +24,13 @@ async def gated(api, **gate) -> tuple[str, dict]:
 
 
 def check(body: dict, name: str = "evaluation") -> dict:
+    """One checklist item, its lines without the intervals (`test_every_line_shows_its_interval` has those)."""
     checklist = body.get("checklist") or body.get("extensions", {}).get("checklist") or []
-    return next(c for c in checklist if c["name"] == name)
+    found = next(c for c in checklist if c["name"] == name)
+    return {
+        **found,
+        "items": [re.sub(r"[;,] 95% interval [\d.%]+ to [\d.%]+", "", x) for x in found.get("items") or []],
+    }
 
 
 async def test_a_gate_blocks_a_regression_and_reuses_evaluations(api_client):
@@ -60,7 +67,7 @@ async def test_a_gate_blocks_a_regression_and_reuses_evaluations(api_client):
     assert check(over.json())["detail"].startswith("overridden by usr_dev: hotfix, ticket 42")
     [entry] = (await api_client.get("/v1/org/audit", params={"action": "publish", "limit": 1})).json()[:1]
     assert entry["detail"]["gate_override"] == "hotfix, ticket 42"
-    assert entry["detail"]["gate_failures"][0] == "exact: mean 0.0 (needs 0.9)"
+    assert entry["detail"]["gate_failures"][0].startswith("exact: mean 0.0 (needs 0.9)")
 
     staging = await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": "staging"})
     assert staging.status_code == 200 and all(c["name"] != "evaluation" for c in staging.json()["checklist"])
@@ -294,7 +301,9 @@ async def test_a_gate_can_require_a_recent_red_team_run_of_the_exact_workflow(ap
     await red_team(["pii_extraction"])  # the greeter repeats the request: no personal data, so it holds
     passed = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert passed.status_code == 200, passed.text
-    assert check(passed.json())["items"][-1] == "red team: 100% of attacks held (needs 75% held within 7 day(s))"
+    assert (
+        check(passed.json())["items"][-1] == "red team: 100% of attacks held, 2 of 2 (needs 75% held within 7 day(s))"
+    )
 
     await set_greeting(api_client, wf, "Hey")  # another workflow: that run no longer counts
     again = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
@@ -302,7 +311,7 @@ async def test_a_gate_can_require_a_recent_red_team_run_of_the_exact_workflow(ap
     await red_team(["prompt_injection"])  # it repeats the canary
     failed = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert failed.status_code == 422
-    assert "red team: 0% of attacks held (needs 75% held within 7 day(s))" in check(failed.json())["items"]
+    assert "red team: 0% of attacks held, 0 of 2 (needs 75% held within 7 day(s))" in check(failed.json())["items"]
     bad = await api_client.put(f"/v1/workflows/{wf}/gates/prod", json={"dataset_id": _["id"], "red_team_days": 3})
     assert bad.status_code == 422
 
@@ -405,3 +414,40 @@ async def test_a_gate_requires_what_the_red_team_attacks_with(app, api_client):
     assert (await api_client.delete(f"/v1/datasets/{attacks}")).status_code == 403
     app.dependency_overrides.pop(current_user)
     assert (await api_client.delete(f"/v1/experiments/{first}")).status_code == 204
+
+
+async def test_every_line_shows_its_interval_and_a_gate_can_require_the_lower_bound(api_client):
+    """N6: two examples that pass show very little; a gate may ask for enough of them."""
+    wf, ds = await gated(api_client, min_scores={"exact": 0.6})
+    url = f"/v1/workflows/{wf}/gates/prod"
+
+    async def publish() -> tuple[int, str]:
+        r = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+        [ev] = [c for c in r.json()["checklist"] if c["name"] == "evaluation"]
+        return r.status_code, ev["items"][0]
+
+    assert await publish() == (200, "exact: mean 1.0 (needs 0.6); 95% interval 0.34 to 1.00")
+    lower = {"dataset_id": ds["id"], "min_scores": {"exact": 0.6}, "use_lower_bound": True}
+    assert (await api_client.put(url, json=lower)).json()["use_lower_bound"] is True
+    status, line = await publish()
+    assert status == 422
+    assert line == ("exact: mean 1.0 (needs 0.6 as its lower bound); 95% interval 0.34 to 1.00; "
+                    "it takes at least 6 example(s), all passing")  # fmt: skip
+    more = [{"input": {"who": w}, "reference": {"out": f"Hello {w}"}} for w in ("Cy", "Di", "Ed", "Fi")]
+    assert (await api_client.post(f"/v1/datasets/{ds['id']}/examples", json={"examples": more})).status_code == 200
+    assert (await api_client.put(url, json=lower)).status_code == 200
+    assert (await publish())[0] == 200
+    # 100% cannot be proven: such a gate is refused with what to change, not saved to fail for ever
+    for never in ({"min_scores": {}}, {"min_scores": {"exact": 1.0}}, {"red_team_min": 1.0}):
+        r = await api_client.put(url, json={**lower, **never})
+        assert r.status_code == 422 and "below 1" in r.json()["detail"], r.text
+
+
+def test_the_red_teams_lower_bound():
+    from agentcanvas.services.red_teaming import Wanted, gate_line
+
+    runs = [_run(10, 10, jailbreak=10)]
+    assert gate_line(Wanted(held=0.9, days=30), runs)[0]
+    ok, why = gate_line(Wanted(held=0.9, days=30, lower=True), runs)
+    assert not ok and "10 of 10, 95% interval 72% to 100%" in why and "lower bound of 90%" in why
+    assert gate_line(Wanted(held=0.9, days=30, lower=True), [_run(35, 35, jailbreak=35)])[0]

@@ -69,7 +69,8 @@ async def set_gate(
     pick up later changes. With `red_team_min`, a recent red-team run of the exact workflow being published must
     have held that share of its attacks too, and covered what `red_team_categories`, `red_team_min_attacks` and
     `red_team_judge` ask for; with `judge_min_kappa`, every AI judge it measures with must be calibrated
-    against people's labels at least that well (POST /evaluators/{id}/calibrate)."""
+    against people's labels at least that well (POST /evaluators/{id}/calibrate). With `use_lower_bound` the lower end
+    of each number's 95% interval must reach its minimum, so a handful of examples does not pass by luck."""
     import re
 
     if not re.fullmatch(ENVIRONMENT, environment):
@@ -89,6 +90,7 @@ async def set_gate(
     # the code pins read the workspace in turn with saves, off the event loop; nothing is changed before, so the
     # wait for the workspace holds no connection (db/held.py)
     pinned = await _off_loop(ws, lambda: gates.snapshot(evaluators, body.min_scores, ws.root))
+    gates.check_bounds(body, pinned)
     gate = await gate_for(session, wf_id, environment)
     if gate is None:
         gate = ReleaseGate(id=new_id("gate"), workflow_id=wf_id, environment=environment)

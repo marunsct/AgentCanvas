@@ -392,6 +392,7 @@ async def test_another_kind_registers_and_takes_part(api_client):
 GATE = {
     "min_scores": {"exact": 0.8}, "max_regression": 0.1, "dataset_version": 2, "red_team_min": 0.9, "red_team_days": 7,
     "red_team_categories": ["jailbreak"], "red_team_min_attacks": 3, "red_team_judge": "any", "judge_min_kappa": 0.6,
+    "judge_min_labels": 60, "judge_max_age_days": 90, "use_lower_bound": True,
 }  # fmt: skip
 
 

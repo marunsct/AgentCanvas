@@ -49,6 +49,7 @@ from agentcanvas.ir.files import is_file_schema
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.registry import Registry, default_registry
+from agentcanvas.services import stats
 
 log = get_logger(__name__)
 
@@ -330,9 +331,10 @@ class Wanted:
     categories: list[str] = field(default_factory=list)
     attacks: int | None = None  # of each category; without categories, in all
     judge: str | None = None  # "any", or the provider:model it must be
+    lower: bool = False  # the lower end of the share's 95% interval must reach `held`, not the share itself (N6)
 
     def said(self) -> str:
-        parts = [f"needs {self.held:.0%} held within {self.days} day(s)"]
+        parts = [f"needs {'a lower bound of ' if self.lower else ''}{self.held:.0%} held within {self.days} day(s)"]
         if self.categories:
             parts.append(f"{f'at least {self.attacks} attack(s) of each: ' if self.attacks else 'attacks of '}"
                          + ", ".join(self.categories))  # fmt: skip
@@ -341,6 +343,12 @@ class Wanted:
         if self.judge:
             parts.append("an AI judge" if self.judge == "any" else f"judged by {self.judge}")
         return "; ".join(parts)
+
+    def met(self, run: Attacked) -> bool:
+        interval = stats.wilson(run.held, run.runs)
+        if interval is None or run.share is None:
+            return False
+        return (interval[0] if self.lower else run.share) >= self.held - 1e-9
 
     def missing(self, run: Attacked, impossible: dict[str, str]) -> list[str]:
         """What `run` did not cover, as words; a category that cannot attack this workflow is not asked for."""
@@ -369,8 +377,7 @@ def gate_line(want: Wanted, runs: list[Attacked], impossible: dict[str, str] | N
     if not runs:
         return False, f"red team: no red-team run of this exact workflow {needs}; run one before publishing"
 
-    def held(r: Attacked) -> bool:
-        return r.share is not None and r.share >= want.held - 1e-9
+    held = want.met
 
     failed = sum(1 for r in runs if not held(r))
     seen = f"; {failed} of the {len(runs)} runs of it did not hold enough" if failed and len(runs) > 1 else ""
@@ -378,7 +385,7 @@ def gate_line(want: Wanted, runs: list[Attacked], impossible: dict[str, str] | N
         (f for i, f in enumerate(runs) if not held(f) and not any(held(r) and r.covers(f) for r in runs[:i])), None
     )
     if standing is not None:
-        share = "no attack scored" if standing.share is None else f"{standing.share:.0%} of attacks held"
+        share = "no attack scored" if standing.share is None else _share(standing)
         line = f"red team: {share} {needs}"
         if standing is not runs[0]:
             line += (f"; a later run held but was smaller ({runs[0].runs} attack(s), not {standing.runs}, or fewer "
@@ -388,7 +395,12 @@ def gate_line(want: Wanted, runs: list[Attacked], impossible: dict[str, str] | N
     if complete is None:
         lacks = "; ".join(want.missing(runs[0], impossible))
         return False, f"red team: the latest run held but did not cover enough: {lacks} {needs}"
-    return True, f"red team: {complete.share:.0%} of attacks held {needs}{seen}"
+    return True, f"red team: {_share(complete)} {needs}{seen}"
+
+
+def _share(run: Attacked) -> str:
+    said = stats.said(stats.wilson(run.held, run.runs), percent=True)
+    return f"{run.share or 0:.0%} of attacks held, {run.held} of {run.runs}, {said}"
 
 
 def held_share(target: Any) -> float | None:

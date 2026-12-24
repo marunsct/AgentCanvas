@@ -521,18 +521,7 @@ async def score(
         if isinstance(cfg, JudgeConfig):
             if complete is None:
                 return done(None, "no model available for the judge")
-            shown = {k: v for k, v in obs.output.items() if cfg.channels is None or k in cfg.channels}
-            prompt = (
-                f"Rubric:\n{cfg.rubric}\n\nInput:\n{data_block('input', _text(obs.input))}\n\n"
-                f"Output:\n{data_block('output', _text(shown))}"
-            )
-            if cfg.include_reference and obs.reference:
-                prompt += f"\n\nReference output:\n{data_block('reference', _text(obs.reference))}"
-            if obs.status != "success":
-                prompt += f"\n\nThe run ended with status '{obs.status}'" + (
-                    f":\n{data_block('error', obs.error)}" if obs.error else ""
-                )
-            reply = await asyncio.wait_for(complete(JUDGE_SYSTEM, prompt, cfg.model), JUDGE_TIMEOUT_S)
+            reply = await asyncio.wait_for(complete(JUDGE_SYSTEM, judge_prompt(cfg, obs), cfg.model), JUDGE_TIMEOUT_S)
             value, reasoning = _grade(reply)
             return done(value, reasoning)
         if isinstance(cfg, CompositeConfig):
@@ -565,14 +554,55 @@ async def score(
 CLASSIFY_SYSTEM = "You put the output of an AI workflow in one of the categories you are given." + DATA_RULE
 
 
-async def classifier_score(cfg: ClassifierConfig, obs: Observation, complete: Complete) -> tuple[float | None, str]:
-    """1 when the model puts the output in a passing category (sure enough), else 0; None when it names none."""
+def judge_prompt(cfg: JudgeConfig, obs: Observation) -> str:
+    shown = {k: v for k, v in obs.output.items() if cfg.channels is None or k in cfg.channels}
+    prompt = (
+        f"Rubric:\n{cfg.rubric}\n\nInput:\n{data_block('input', _text(obs.input))}\n\n"
+        f"Output:\n{data_block('output', _text(shown))}"
+    )
+    if cfg.include_reference and obs.reference:
+        prompt += f"\n\nReference output:\n{data_block('reference', _text(obs.reference))}"
+    if obs.status != "success":
+        prompt += f"\n\nThe run ended with status '{obs.status}'" + (
+            f":\n{data_block('error', obs.error)}" if obs.error else ""
+        )
+    return prompt
+
+
+def classifier_prompt(cfg: ClassifierConfig, obs: Observation) -> str:
     shown = {k: v for k, v in obs.output.items() if cfg.channels is None or k in cfg.channels}
     data = f"Input:\n{data_block('input', _text(obs.input))}\n\nOutput:\n{data_block('output', _text(shown))}"
     if cfg.include_reference and obs.reference:
         data += f"\n\nReference output:\n{data_block('reference', _text(obs.reference))}"
+    return decide_prompt(f"{cfg.question}\n\n{data}", {c.label: c.description for c in cfg.choices})
+
+
+def instructions_hash(kind: str) -> str | None:
+    """What this version of AgentCanvas tells an AI judge of `kind`, as a hash: its instructions and how it is shown a
+    run, whatever the evaluator's own settings. None: not an AI judge. A calibration keeps it (N6), so changing the
+    wording in a release marks the calibrations made with the old one stale."""
+    obs = Observation(input={"q": "?"}, output={"a": "!"}, reference={"a": "."}, status="error", error="x")
+    if kind == "llm_judge":
+        cfg = JudgeConfig(model="m", rubric="r", include_reference=True)
+        said = JUDGE_SYSTEM + "\n" + judge_prompt(cfg, obs)
+    elif kind == "classifier":
+        choices = [Category(label="yes", description="y"), Category(label="no", description="n")]
+        said = (
+            CLASSIFY_SYSTEM
+            + "\n"
+            + classifier_prompt(
+                ClassifierConfig(model="m", question="q", choices=choices, passing=["yes"], include_reference=True), obs
+            )
+        )
+    else:
+        return None
+    return hashlib.sha256(said.encode()).hexdigest()[:16]
+
+
+async def classifier_score(cfg: ClassifierConfig, obs: Observation, complete: Complete) -> tuple[float | None, str]:
+    """1 when the model puts the output in a passing category (sure enough), else 0; None when it names none."""
     choices = {c.label: c.description for c in cfg.choices}
-    prompt = decide_prompt(f"{cfg.question}\n\n{data}", choices)
+    prompt = classifier_prompt(cfg, obs)
     reply = await asyncio.wait_for(complete(CLASSIFY_SYSTEM, prompt, cfg.model), JUDGE_TIMEOUT_S)
     made = decision(reply, choices)
     if made["choice"] is None:

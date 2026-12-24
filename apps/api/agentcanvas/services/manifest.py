@@ -1364,9 +1364,11 @@ class GateKind(Kind):
         if gate is None:
             gate = ReleaseGate(id=new_id("gate"), workflow_id=wf_id, environment=env)
             ctx.session.add(gate)
-        gates.set_rules(gate, GateSpec.model_validate(spec))
-        gate.dataset_id, gate.dataset_version = found[0].id, version.number
-        gate.evaluators = await ctx.hooks.snapshot_gate(evaluators, spec["min_scores"])
+        rules = GateSpec.model_validate(spec if item.before else item.after)
+        measures = await ctx.hooks.snapshot_gate(evaluators, spec["min_scores"])
+        gates.check_bounds(rules, measures)
+        gates.set_rules(gate, rules)
+        gate.dataset_id, gate.dataset_version, gate.evaluators = found[0].id, version.number, measures
         gate.updated_by, gate.updated_at = ctx.user_id, datetime.now(UTC)
         await ctx.session.commit()
         return f"measures with version {version.number} of '{spec['dataset']}'"

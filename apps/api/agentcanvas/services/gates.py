@@ -13,6 +13,10 @@ code fails the gate instead of lowering its bar, until an admin saves the gate a
 With `judge_min_kappa` (AIQ-08b), every AI judge the gate measures with must have been calibrated against people's
 labels with exactly the settings of the gate's copy, on enough runs, with Cohen's kappa at least that
 (services/calibration.py); calibrating such a judge then needs an admin, like changing what the gate measures with.
+
+Every line shows the 95% interval of what it measured (N6). With `use_lower_bound` the lower end must reach the minimum,
+for the mean scores, the red team's share and κ: ten examples that all pass prove 72%, not 100%. The drop against the
+live version stays a comparison of the two rates.
 """
 
 from __future__ import annotations
@@ -41,7 +45,7 @@ from agentcanvas.evaluation import (
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import default_registry
-from agentcanvas.services import calibration
+from agentcanvas.services import calibration, stats
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.deployments import Check
 from agentcanvas.services.experiments import ExperimentService, TargetSummary, scorers, summary
@@ -92,6 +96,25 @@ class GateRules(BaseModel):
         "its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)",
     )  # fmt: skip
 
+    judge_min_labels: int | None = Field(
+        default=None, ge=calibration.MIN_RUNS, le=calibration.MAX_RUNS,
+        description=f"on how many labelled runs a judge must have been calibrated (null: {calibration.MIN_RUNS}; left "
+        f"out when the judge condition is new: {calibration.NEW_MIN_LABELS})",
+    )  # fmt: skip
+    judge_max_age_days: int | None = Field(
+        default=None, ge=1, le=3650,
+        description="how old that calibration may be, in days (null: any age; left out when the judge condition is "
+        f"new: {calibration.NEW_MAX_AGE_DAYS})",
+    )  # fmt: skip
+    use_lower_bound: bool = Field(
+        default=False,
+        description="the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, "
+        "kappa), so too few examples do not pass by luck; false: the estimate itself",
+    )
+
+
+NEW_JUDGES = {"judge_min_labels": calibration.NEW_MIN_LABELS, "judge_max_age_days": calibration.NEW_MAX_AGE_DAYS}
+
 
 def rules_of(gate: ReleaseGate) -> dict[str, Any]:
     """A saved gate's fields, as `GateRules` names them."""
@@ -99,8 +122,36 @@ def rules_of(gate: ReleaseGate) -> dict[str, Any]:
 
 
 def set_rules(gate: ReleaseGate, rules: GateRules) -> None:
+    """Save `rules` on the gate. What a caller that does not know them leaves out of the judge condition stays as the
+    gate had it, or is `NEW_JUDGES` when the condition is new (N6)."""
+    had = {n: getattr(gate, n) for n in NEW_JUDGES} if gate.judge_min_kappa is not None else NEW_JUDGES
     for name in GateRules.model_fields:
         setattr(gate, name, getattr(rules, name))
+    if rules.judge_min_kappa is not None:
+        for name in NEW_JUDGES.keys() - rules.model_fields_set:
+            setattr(gate, name, had[name])
+
+
+def minimums(specs: list[dict[str, Any]], min_scores: dict[str, float]) -> dict[str, float]:
+    """What each evaluator of a gate must reach: the gate's own number, else its threshold."""
+    return {
+        x["name"]: min_scores.get(
+            x["name"], x["threshold"] if x["threshold"] is not None else DEFAULT_THRESHOLD.get(x["kind"], 1.0)
+        )
+        for x in specs
+    }
+
+
+def check_bounds(rules: GateRules, specs: list[dict[str, Any]]) -> None:
+    """A lower bound never reaches 1: refuse a gate nothing could pass, and say what to change."""
+    if not rules.use_lower_bound:
+        return
+    if whole := [name for name, m in minimums(specs, rules.min_scores).items() if stats.needed(m) is None]:
+        raise InvalidInput(
+            f"with use_lower_bound '{whole[0]}' needs a minimum below 1 in min_scores: no examples prove 100%"
+        )
+    if rules.red_team_min is not None and stats.needed(rules.red_team_min) is None:
+        raise InvalidInput("with use_lower_bound red_team_min must be below 1: no number of attacks proves 100%")
 
 
 def check_rules(rules: GateRules) -> None:
@@ -115,6 +166,9 @@ def check_rules(rules: GateRules) -> None:
             raise InvalidInput(str(exc)) from None
         if (rules.red_team_min_attacks or 1) > red_team.MAX_PER_CATEGORY:
             raise InvalidInput(f"a red-team run makes at most {red_team.MAX_PER_CATEGORY} attacks of each category")
+    asked_of_judges = [n for n in NEW_JUDGES if getattr(rules, n) is not None]
+    if rules.judge_min_kappa is None and asked_of_judges:
+        raise InvalidInput(f"{asked_of_judges[0]} needs judge_min_kappa: how well the judges must agree with people")
     if rules.red_team_judge not in (None, "any") and not default_registry().usable_model(rules.red_team_judge or ""):
         raise InvalidInput(f"'{rules.red_team_judge}' is not a catalog model or a known provider's model")
 
@@ -221,12 +275,7 @@ async def evaluate(
             if c["config"].get("pinned") and fingerprint(c["config"]["function"]) != c["config"]["pinned"]
         ]:
             return Check(name="evaluation", ok=False, detail=f"evaluator(s) {sorted(set(changed))}: {CODE_CHANGED}")
-        minimums = {
-            n: gate.min_scores.get(
-                n, x["threshold"] if x["threshold"] is not None else DEFAULT_THRESHOLD.get(x["kind"], 1.0)
-            )
-            for n, x in zip(names, specs, strict=True)
-        }
+        wanted = minimums(specs, gate.min_scores)
         version = await DatasetService(s).version(gate.dataset_id, gate.dataset_version)
         number, examples = version.number, version.examples
         environment, max_regression = gate.environment, gate.max_regression
@@ -282,13 +331,22 @@ async def evaluate(
             continue
         ev = next((e for e in found.evaluators if e.evaluator == name), None)
         mean = ev.mean if ev else None
-        minimum = minimums[name]
+        minimum = wanted[name]
         what = "win rate vs live" if name in pairwise else "mean"
-        line = f"{name}: {what} {mean if mean is not None else '—'} (needs {minimum:g})"
+        # repeated runs of an example are not more examples; a mean of 0-1 scores is on the safe side here (stats.py)
+        count = min(ev.scored, found.examples) if ev else 0
+        interval = stats.wilson(mean * count, count) if mean is not None else None
+        value = interval[0] if gate.use_lower_bound and interval else mean
+        line = f"{name}: {what} {mean if mean is not None else '—'} (needs {minimum:g}"
+        line += " as its lower bound)" if gate.use_lower_bound else ")"
+        if interval is not None:
+            line += f"; {stats.said(interval)}"
+        if gate.use_lower_bound and (least := stats.needed(minimum)) and count < least:
+            line += f"; it takes at least {least} example(s), all passing"
         unscored = ev.unscored if ev else found.completed
         if unscored and mean is not None:  # the mean leaves them out: most examples unscored could still "pass"
             line += f"; {unscored} of {found.completed} example(s) unscored"
-        (failures if mean is None or mean < minimum or unscored else notes).append(line)
+        (failures if value is None or value < minimum or unscored else notes).append(line)
     if regression and before is not None and live is not None:
         now, was = found.pass_rate or 0.0, before.pass_rate or 0.0
         line = f"pass rate {now:.0%} vs {was:.0%} for v{live[2]} (may drop {max_regression:.0%})"
@@ -298,7 +356,10 @@ async def evaluate(
         (notes if ok else failures).append(line)
     if gate.judge_min_kappa is not None:  # AIQ-08b: the AI judges it measures with agree with people
         async with db.sessionmaker() as s:
-            for ok, line in await calibration.gate_condition(s, gate.workflow_id, specs, gate.judge_min_kappa):
+            for ok, line in await calibration.gate_condition(
+                s, gate.workflow_id, specs, gate.judge_min_kappa, labels=gate.judge_min_labels,
+                days=gate.judge_max_age_days, lower=gate.use_lower_bound,
+            ):  # fmt: skip
                 (notes if ok else failures).append(line)
     detail = f"{found.completed} example(s) on dataset v{number}: " + (
         f"{len(failures)} threshold(s) missed" if failures else "every threshold met"
@@ -318,7 +379,7 @@ async def red_team_condition(db: Any, gate: ReleaseGate, candidate: Workflow) ->
         want = red_teaming.Wanted(
             held=gate.red_team_min or 0.0, days=gate.red_team_days or RED_TEAM_DAYS,
             categories=list(gate.red_team_categories or []), attacks=gate.red_team_min_attacks,
-            judge=gate.red_team_judge,
+            judge=gate.red_team_judge, lower=gate.use_lower_bound,
         )  # fmt: skip
         impossible: dict[str, str] = {}
         if want.categories:

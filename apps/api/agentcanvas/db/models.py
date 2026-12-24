@@ -1563,6 +1563,11 @@ class ReleaseGate(Base):
     # AIQ-08b: every AI judge the gate measures with must be calibrated with its settings, with kappa at least this
     # (null: no calibration condition)
     judge_min_kappa: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # N6: on how many labelled runs (null: calibration.MIN_RUNS), and how old it may be (null: any age)
+    judge_min_labels: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    judge_max_age_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # N6: compare the lower end of the 95% interval, not the estimate itself (services/stats.py)
+    use_lower_bound: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     updated_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     updated_at: Mapped[datetime] = _now()
 
