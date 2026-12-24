@@ -527,7 +527,8 @@ CREATE TABLE public.deployment_share (
     frame_origins jsonb DEFAULT '[]'::jsonb NOT NULL,
     ai_notice text DEFAULT ''::text NOT NULL,
     token_hash text,
-    token_enc bytea
+    token_enc bytea,
+    voice boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.deployment_share FORCE ROW LEVEL SECURITY;
