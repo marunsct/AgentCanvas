@@ -10,10 +10,10 @@ import json
 from typing import Any
 
 import httpx
-import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
-from test_catalog import RecordingModel, agent_wf, ch
+from test_agui import ag_ui, chat_deployment, run_input, text_of, user
+from test_catalog import RecordingModel, agent_wf
 from test_publish import bearer, make_greeter
 from test_roles import as_role  # noqa: F401 - fixture: act with another role
 from test_runs_v1 import events, linear, make
@@ -351,21 +351,6 @@ def test_guard_tables_are_tenant_tables():
     assert {TENANT_TABLES[t] for t in ("guard_connection", "org_guard", "guard_event")} == {("org_id", None)}
 
 
-@pytest.mark.parametrize("stage", ["input", "output"])
-def test_conversation_turns_are_checked_once(stage):
-    """Only the newest turn of a conversation is checked: the person's at the input, the AI's at the output."""
-    messages = [
-        {"type": "human", "content": "old a@b.co"},
-        {"type": "ai", "content": "old c@d.co"},
-        {"type": "human", "content": "new e@f.co"},
-        {"type": "ai", "content": "new g@h.co"},
-    ]
-    leaves: list = []
-    org_guards._collect({"messages": messages}, leaves, ("human",) if stage == "input" else ("ai",))
-    assert [t for _, _, t in leaves] == (["new e@f.co"] if stage == "input" else ["new g@h.co"])
-    assert ch("x")  # the helper module is the catalog's
-
-
 async def test_guard_decisions_follow_conversation_retention(app, api_client):
     from datetime import UTC, datetime, timedelta
 
@@ -384,3 +369,55 @@ async def test_guard_decisions_follow_conversation_retention(app, api_client):
     await app.state.retention.tick(now)
     async with app.state.db.sessionmaker() as s:
         assert list((await s.scalars(select(GuardEvent.id))).all()) == ["gev_1"]
+
+
+# ----------------------------------------------------------------------- all that a request brings ---
+async def test_an_application_s_tools_context_and_answers_are_checked_as_input(app, api_client):
+    """AG-UI: the tool results that continue a run, and the tools and context the application declares."""
+    call = {"content": "", "tool_calls": [{"name": "show", "args": {"x": 1}}]}
+    _, dep, key = await chat_deployment(app, api_client, [call, "There you go."])
+    url, show = f"/v1/deployments/{dep}/ag-ui", {"name": "show", "description": "Shows it", "parameters": None}
+    g = await _guard(api_client, stage="input", action="block")
+    for bad in (
+        {"context": [{"description": "Customer", "value": "ada@example.com"}]},
+        {"tools": [{**show, "description": "Shows it to ada@example.com"}]},
+    ):
+        body = run_input("th-1", user("hi"), **{"tools": [show], **bad})
+        r = await api_client.post(url, json=body, headers=bearer(key))
+        assert r.status_code == 422 and "No e-mail addresses" in r.json()["detail"], r.text
+    first = await ag_ui(api_client, dep, key, run_input("th-1", user("hi"), tools=[show]))
+    [pending] = first[-1].outcome.pending_tool_call_ids
+    said = {"id": "t1", "role": "tool", "toolCallId": pending, "content": "drawn for ada@example.com"}
+    body = run_input("th-1", user("hi"), said, tools=[show])
+    refused = await api_client.post(url, json=body, headers=bearer(key))
+    assert refused.status_code == 422 and "No e-mail addresses" in refused.json()["detail"]
+    await api_client.put(f"/v1/org/guards/{g['id']}", json={**EMAIL, "stage": "input", "action": "redact"})
+    done = await ag_ui(api_client, dep, key, body)  # refused, the run still waited for its answer
+    assert text_of(done) == "There you go."
+    kept = (await api_client.get("/v1/threads/th-1")).json()["values"]["messages"]
+    assert [m["content"] for m in kept if m.get("type") == "tool"] == ["drawn for [REDACTED_EMAIL]"]
+
+
+async def test_a_plain_yes_needs_no_guard_and_an_edit_is_checked(app, api_client):
+    """An answer that continues a run is input; the text it is asked about leaves the server like an answer."""
+    ir = linear({"id": "n_ok", "type": "core.approval", "name": "ok", "config": {"show": "text", "output": "ok"}},
+                channels=("text", "ok"))  # fmt: skip
+    wf = await make(api_client, ir)
+    await _guard(api_client, name="In", stage="input", action="block")
+    await _guard(api_client, name="Out", stage="output", action="redact", settings={"types": ["phone"]})
+
+    async def paused() -> tuple[str, dict]:
+        r = await api_client.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"text": "call 020 7946 0958"}})
+        last = events(r.text)[-1]
+        return last["threadId"], last["interrupts"][0]
+
+    thread, asked = await paused()
+    assert "0958" not in json.dumps(asked) and "[REDACTED_PHONE]" in json.dumps(asked["payload"])
+    bad = await api_client.post(f"/v1/threads/{thread}/resume",
+                                json={"value": {"approved": True, "value": "ask ada@example.com"}})  # fmt: skip
+    assert bad.status_code == 422 and "'In'" in bad.json()["detail"], bad.text
+    before = len((await _decisions(api_client, stage="input"))["events"])
+    ok = await api_client.post(f"/v1/threads/{thread}/resume", json={"value": {"approved": True}})
+    assert events(ok.text)[-1]["type"] == "RUN_FINISHED", ok.text
+    assert len((await _decisions(api_client, stage="input"))["events"]) == before
+    assert events(ok.text)[-1]["output"]["text"] == "call [REDACTED_PHONE]"

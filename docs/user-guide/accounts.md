@@ -443,10 +443,10 @@ them out. Each guard checks one thing at one stage:
 
 | Stage | What it checks | When it blocks |
 |---|---|---|
-| **What people send in** (`input`) | What a run starts with (the newest message of a conversation), before the run is saved | The run does not start: `422` `policy-refused`, naming the guard in `policies` (code `E140` in `errors`), like a policy. Refused runs send the `run.refused` [event](events.md). |
-| **What the AI sends out** (`output`) | The run's answer before it leaves (the newest AI message of a conversation), and what a step is about to send: an e-mail, a message, a row, a web request | The run ends with an error (`guard_blocked`) that names the guard; a share link's visitor sees a polite message. A step is not sent and its run stops, naming the guard. |
+| **What people send in** (`input`) | Everything a request brings, before the run is saved: what a run starts with, the answer that continues a paused run, the context a run is given, and the tools and tool answers an application sends over AG-UI | The run does not start: `422` `policy-refused`, naming the guard in `policies` (code `E140` in `errors`), like a policy. Refused runs send the `run.refused` [event](events.md). |
+| **What the AI sends out** (`output`) | The run's answer before it leaves, what a paused run shows the person it asks, and what a step is about to send: an e-mail, a message, a row, a web request | The run ends with an error (`guard_blocked`) that names the guard; a share link's visitor sees a polite message. A step is not sent and its run stops, naming the guard. |
 | **What tools give an agent** (`tool_result`) | Each tool's or app connector's answer, before the agent reads it | The agent is told the answer was withheld, and carries on. |
-| **What knowledge searches find** (`retrieval`) | Each passage a knowledge search finds | The passage is left out. |
+| **What knowledge searches find** (`retrieval`) | Each passage a knowledge search finds, with its title and details | The passage is left out. |
 
 **Checks with** the built-in checks (personal data, prompt injection, harmful content: the same as the safety
 blocks), or an outside service through a **guard connection**: Microsoft Presidio, Amazon Bedrock Guardrails, Azure
@@ -460,8 +460,25 @@ keeping it.
 
 While a guard on answers covers a run, the deployment's API stream, share links and AG-UI show the run's steps and
 then the checked answer, never text written before the check (as with a safety block in the workflow). Runs on
-MCP and A2A answer with the checked result. Tool and model checks inside an agent need the LangGraph framework; on
-other frameworks the guards check what a run starts with and what it answers.
+MCP and A2A answer with the checked result.
+
+**What a guard reads.** Every text in the value, however deep: field names as well as their values, every message of a
+conversation with its tool calls and other fields, the text of attached files (plain text, PDF, Word), and files sent
+inside a value as `data:` URLs. Only what is plainly not text is left out: a message's role and type, and ids that look
+like ids. Some limits:
+
+- A text is checked to its end, in pieces for a service that takes only short texts. A value with more than two million
+  characters, a single text with more than one million, or one nested more than 100 levels deep cannot be checked. It
+  is treated like a service that does not answer: stopped, unless the guard lets texts through then.
+- Pictures, audio, video and other binary files are not read. Use an outside service that reads them in front of the
+  model.
+- What a guard finds in a PDF, a Word file or an attached file cannot be hidden there, so *redact* stops it.
+- A conversation's answer holds its earlier turns too. The new answer is stopped when it breaks a rule. What an earlier
+  turn said is hidden or withheld in its place, so one bad turn does not stop the conversation. What the person has just
+  sent comes back to them as they sent it.
+
+Tool checks inside an agent need the LangGraph framework; on other frameworks the guards check what a run starts with
+and what it answers.
 
 **What the guards decided** lists each decision of the last week (guard, stage, outcome, what kind of problem it found,
 how long it took), never the text it checked, and counts them; the server also counts them as
