@@ -1911,6 +1911,7 @@ CREATE TABLE public.workflow_version (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     copilot_changes jsonb DEFAULT '[]'::jsonb NOT NULL
 );
+
 ALTER TABLE ONLY public.workflow_version FORCE ROW LEVEL SECURITY;
 
 --

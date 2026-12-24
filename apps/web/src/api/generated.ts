@@ -130,6 +130,10 @@ export type ProjectId = string;
 export type UpdatedAt = string;
 export type Version = number;
 /**
+ * the environment this is the connection of (e.g. prod), replacing every environment's of the same name there; null: every environment's
+ */
+export type Environment = string | null;
+/**
  * smtp: an e-mail server; http_auth: how to sign in to a web API; slack_webhook: a Slack incoming webhook; slack_bot: a Slack app's bot token; teams_webhook: a Teams workflow webhook; webhook: any address that takes messages and rows as JSON (Zapier, Make, Power Automate…)
  */
 export type Kind1 = "smtp" | "http_auth" | "slack_webhook" | "slack_bot" | "teams_webhook" | "webhook";
@@ -138,6 +142,10 @@ export type Kind1 = "smtp" | "http_auth" | "slack_webhook" | "slack_bot" | "team
  */
 export type Name7 = string;
 export type CreatedAt1 = string;
+/**
+ * null: every environment's; else that environment's own
+ */
+export type Environment1 = string | null;
 export type Id10 = string;
 export type Kind2 = string;
 /**
@@ -290,7 +298,7 @@ export type ApiKey = string | null;
 export type Active = boolean;
 export type CreatedAt5 = string;
 export type Endpoint1 = string;
-export type Environment = string;
+export type Environment2 = string;
 export type Id15 = string;
 export type KeyPrefix = string | null;
 /**
@@ -320,7 +328,7 @@ export type DecisionComment = string | null;
  * the deployment it released, once approved
  */
 export type DeploymentId1 = string | null;
-export type Environment1 = string;
+export type Environment3 = string;
 export type Detail = string;
 export type Items = string[];
 export type Name12 = string;
@@ -1375,7 +1383,7 @@ export type CreatedAt17 = string;
  */
 export type Current = boolean;
 export type DeploymentId2 = string;
-export type Environment2 = string;
+export type Environment4 = string;
 export type FromEnvironment1 = string | null;
 export type Id38 = string;
 export type Message9 = string;
@@ -2064,7 +2072,7 @@ export type DatasetId7 = string;
  * the dataset version to gate on (default: latest)
  */
 export type DatasetVersion6 = number | null;
-export type Environment3 = string;
+export type Environment5 = string;
 /**
  * the evaluators the gate measures with, as saved (null: a gate saved before they were kept)
  */
@@ -2327,7 +2335,7 @@ export type Peers = Peer[];
 export type Action4 = string;
 export type At2 = string;
 export type Detail6 = string;
-export type Environment4 = string | null;
+export type Environment6 = string | null;
 export type Version12 = string | null;
 export type Who = string | null;
 export type Id54 = string | null;
@@ -2605,7 +2613,7 @@ export type CreatedAt32 = string;
  * the draft differs from the published version
  */
 export type DraftChanged = boolean;
-export type Environment5 = string;
+export type Environment7 = string;
 export type Id62 = string;
 /**
  * the deployment as an MCP server (Streamable HTTP)
@@ -4888,7 +4896,7 @@ export type Module = string;
 export type Notes4 = string;
 export type OptionalKeyEnv = string | null;
 export type Package = string;
-export type Environment6 = string;
+export type Environment8 = string;
 export type Message15 = string;
 /**
  * admins: publish although the release gate fails (audited)
@@ -5556,7 +5564,7 @@ export type Configured = boolean;
  * false: the draft is never published here, only promoted
  */
 export type DirectPublish = boolean;
-export type Environment7 = string;
+export type Environment9 = string;
 /**
  * versions come only by promotion from this environment; publishing the draft is refused
  */
@@ -5867,6 +5875,10 @@ export type Mode7 = "warn" | "block";
 export type Models2 = string[];
 export type DryRun2 = boolean;
 export type Durability = ("exit" | "async" | "sync") | null;
+/**
+ * run the draft with this environment's secrets, variables and connections (people who may publish, in an environment that takes the draft without approval); left out: every environment's values
+ */
+export type Environment10 = string | null;
 export type Mocks2 = {
   [k: string]: unknown[];
 } | null;
@@ -6011,6 +6023,10 @@ export type Results1 = SearchResult[];
  */
 export type Value10 = string;
 export type CreatedAt48 = string;
+/**
+ * null: every environment's value; else that environment's own
+ */
+export type Environment11 = string | null;
 export type Name89 = string;
 /**
  * used for this request only; omit to use the saved key
@@ -6439,7 +6455,7 @@ export type Active4 = boolean;
 export type Approvals1 = Approval[];
 export type DeploymentId12 = string;
 export type Description33 = string;
-export type Environment8 = string;
+export type Environment12 = string;
 export type GeneratedAt = string;
 export type Guardrails = Guardrail[];
 export type History = HistoryEntry[];
@@ -6898,6 +6914,17 @@ export type Version23 = number | null;
  */
 export type Workflows2 = number;
 /**
+ * shown to everyone in the project: no keys or passwords
+ */
+export type Value12 = string;
+/**
+ * null: every environment's value; else that environment's own
+ */
+export type Environment13 = string | null;
+export type Name106 = string;
+export type UpdatedAt20 = string;
+export type Value13 = string;
+/**
  * the Copilot proposals accepted since the version before, and by whom
  */
 export type CopilotChanges = CopilotChange[];
@@ -7072,7 +7099,7 @@ export type ProjectId11 = string | null;
  * the event types it gets ('*': every one)
  */
 export type Types2 = string[];
-export type UpdatedAt20 = string;
+export type UpdatedAt21 = string;
 export type Url13 = string;
 export type Active7 = boolean | null;
 export type Description38 = string | null;
@@ -7209,10 +7236,10 @@ export type Secret9 = string | null;
  * the event types it gets ('*': every one)
  */
 export type Types4 = string[];
-export type UpdatedAt21 = string;
+export type UpdatedAt22 = string;
 export type Url15 = string;
 export type Model17 = string | null;
-export type Name106 = string;
+export type Name107 = string;
 export type SystemPrompt1 = string;
 export type Temperature1 = number | null;
 /**
@@ -7355,28 +7382,28 @@ export type Tools7 =
     ];
 export type Deployments = LiveDeploymentOut[];
 export type Id111 = string;
-export type Name107 = string;
+export type Name108 = string;
 export type Triggers3 = LiveTriggerOut[];
-export type UpdatedAt22 = string;
+export type UpdatedAt23 = string;
 export type Version24 = number;
 export type CreatedAt64 = string;
 export type Diagnostics5 = Diagnostic[];
 export type Id112 = string;
 export type IrHash6 = string;
-export type Name108 = string;
+export type Name109 = string;
 export type ProjectId14 = string;
-export type UpdatedAt23 = string;
+export type UpdatedAt24 = string;
 export type Version25 = number;
 export type Id113 = string;
-export type Name109 = string;
-export type UpdatedAt24 = string;
+export type Name110 = string;
+export type UpdatedAt25 = string;
 export type Version26 = number;
 export type Items3 = WorkflowSummary[];
 export type NextCursor2 = string | null;
-export type Name110 = string;
+export type Name111 = string;
 export type Id114 = string;
 export type IsDefault = boolean;
-export type Name111 = string;
+export type Name112 = string;
 /**
  * default: the latest version
  */
@@ -7387,7 +7414,7 @@ export type Kind25 = string;
  * what the content is, read from its first bytes
  */
 export type MediaType = string;
-export type Name112 = string;
+export type Name113 = string;
 export type Size4 = number;
 /**
  * the commit message
@@ -7899,6 +7926,8 @@ export interface ApiSchemas {
   UsageRow?: UsageRow;
   UsedProjectModel?: UsedProjectModel;
   UserMessage?: UserMessage;
+  VariableIn?: VariableIn;
+  VariableOut?: VariableOut;
   VersionDetail?: VersionDetail;
   VersionIn?: VersionIn;
   VersionInfo?: VersionInfo;
@@ -8304,6 +8333,7 @@ export interface Layout {
  */
 export interface ActionConnectionIn {
   config?: Config2;
+  environment?: Environment;
   kind: Kind1;
   name: Name7;
   secret?: Secret;
@@ -8327,6 +8357,7 @@ export interface Secret {
 export interface ActionConnectionOut {
   config: Config3;
   created_at: CreatedAt1;
+  environment: Environment1;
   id: Id10;
   kind: Kind2;
   kind_label: KindLabel;
@@ -8623,7 +8654,7 @@ export interface DeploymentOut {
   active: Active;
   created_at: CreatedAt5;
   endpoint: Endpoint1;
-  environment: Environment;
+  environment: Environment2;
   id: Id15;
   key_prefix: KeyPrefix;
   oauth?: Oauth;
@@ -8645,7 +8676,7 @@ export interface ReleaseRequestOut {
   decided_by: DecidedBy;
   decision_comment: DecisionComment;
   deployment_id: DeploymentId1;
-  environment: Environment1;
+  environment: Environment3;
   evidence: Evidence;
   expires_at: ExpiresAt;
   from_environment: FromEnvironment;
@@ -9877,7 +9908,7 @@ export interface DeploymentReleaseOut {
   created_at: CreatedAt17;
   current: Current;
   deployment_id: DeploymentId2;
-  environment: Environment2;
+  environment: Environment4;
   from_environment: FromEnvironment1;
   id: Id38;
   message: Message9;
@@ -10742,7 +10773,7 @@ export interface MinScores1 {
 export interface GateOut {
   dataset_id: DatasetId7;
   dataset_version?: DatasetVersion6;
-  environment: Environment3;
+  environment: Environment5;
   evaluators: Evaluators5;
   id: Id51;
   max_regression?: MaxRegression2;
@@ -11064,7 +11095,7 @@ export interface HistoryEntry {
   action: Action4;
   at: At2;
   detail?: Detail6;
-  environment?: Environment4;
+  environment?: Environment6;
   version?: Version12;
   who: Who;
 }
@@ -11456,7 +11487,7 @@ export interface LiveDeploymentOut {
   api_url: ApiUrl;
   created_at: CreatedAt32;
   draft_changed: DraftChanged;
-  environment: Environment5;
+  environment: Environment7;
   id: Id62;
   mcp_url: McpUrl;
   policy_drift?: PolicyDrift;
@@ -12681,7 +12712,7 @@ export interface ProviderInfo {
  * via the `definition` "PublishIn".
  */
 export interface PublishIn {
-  environment?: Environment6;
+  environment?: Environment8;
   message?: Message15;
   override_reason?: OverrideReason3;
 }
@@ -12958,7 +12989,7 @@ export interface ReleaseRequestOut1 {
   decided_by: DecidedBy;
   decision_comment: DecisionComment;
   deployment_id: DeploymentId1;
-  environment: Environment1;
+  environment: Environment3;
   evidence: Evidence;
   expires_at: ExpiresAt;
   from_environment: FromEnvironment;
@@ -12991,7 +13022,7 @@ export interface ReleaseRule {
   approver_roles?: ApproverRoles1;
   configured?: Configured;
   direct_publish?: DirectPublish;
-  environment: Environment7;
+  environment: Environment9;
   must_come_from?: MustComeFrom;
   request_ttl_hours?: RequestTtlHours;
   required_approvals?: RequiredApprovals1;
@@ -13382,6 +13413,7 @@ export interface RunRequest {
   context?: Context6;
   dry_run?: DryRun2;
   durability?: Durability;
+  environment?: Environment10;
   input?: Input7;
   mocks?: Mocks2;
   mode?: Mode8;
@@ -13578,6 +13610,7 @@ export interface SecretIn {
  */
 export interface SecretOut {
   created_at: CreatedAt48;
+  environment: Environment11;
   name: Name89;
 }
 /**
@@ -14017,7 +14050,7 @@ export interface SystemRecordOut {
   data_handling: DataHandling;
   deployment_id: DeploymentId12;
   description: Description33;
-  environment: Environment8;
+  environment: Environment12;
   evaluation: Evaluation;
   generated_at: GeneratedAt;
   guardrails: Guardrails;
@@ -14508,6 +14541,23 @@ export interface UsedProjectModel {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "VariableIn".
+ */
+export interface VariableIn {
+  value: Value12;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "VariableOut".
+ */
+export interface VariableOut {
+  environment: Environment13;
+  name: Name106;
+  updated_at: UpdatedAt20;
+  value: Value13;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "VersionDetail".
  */
 export interface VersionDetail {
@@ -14603,7 +14653,7 @@ export interface WebhookOut {
   id: Id109;
   project_id: ProjectId11;
   types: Types2;
-  updated_at: UpdatedAt20;
+  updated_at: UpdatedAt21;
   url: Url13;
 }
 /**
@@ -14632,7 +14682,7 @@ export interface WebhookSaved {
   project_id: ProjectId13;
   secret?: Secret9;
   types: Types4;
-  updated_at: UpdatedAt21;
+  updated_at: UpdatedAt22;
   url: Url15;
 }
 /**
@@ -14641,7 +14691,7 @@ export interface WebhookSaved {
  */
 export interface WorkflowIn {
   model?: Model17;
-  name?: Name106;
+  name?: Name107;
   system_prompt?: SystemPrompt1;
   temperature?: Temperature1;
   tools?: Tools7;
@@ -14657,9 +14707,9 @@ export interface WorkflowLiveOut {
    * its newest run, not counting tests and experiments
    */
   last_run?: LastRunOut | null;
-  name: Name107;
+  name: Name108;
   triggers: Triggers3;
-  updated_at: UpdatedAt22;
+  updated_at: UpdatedAt23;
   version: Version24;
 }
 /**
@@ -14677,9 +14727,9 @@ export interface WorkflowOut {
    */
   kit?: KitOut | null;
   layout: Layout4;
-  name: Name108;
+  name: Name109;
   project_id: ProjectId14;
-  updated_at: UpdatedAt23;
+  updated_at: UpdatedAt24;
   version: Version25;
 }
 export interface Ir5 {
@@ -14702,8 +14752,8 @@ export interface WorkflowPage {
  */
 export interface WorkflowSummary {
   id: Id113;
-  name: Name109;
-  updated_at: UpdatedAt24;
+  name: Name110;
+  updated_at: UpdatedAt25;
   version: Version26;
 }
 /**
@@ -14711,7 +14761,7 @@ export interface WorkflowSummary {
  * via the `definition` "WorkflowPatch".
  */
 export interface WorkflowPatch {
-  name: Name110;
+  name: Name111;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -14720,7 +14770,7 @@ export interface WorkflowPatch {
 export interface WorkspaceOut {
   id: Id114;
   is_default: IsDefault;
-  name: Name111;
+  name: Name112;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -14739,7 +14789,7 @@ export interface FileOut1 {
   id: Id115;
   kind?: Kind25;
   media_type: MediaType;
-  name: Name112;
+  name: Name113;
   size: Size4;
 }
 /**
