@@ -115,9 +115,7 @@ def _paths() -> set[tuple[str, str]]:
 
 def test_every_endpoint_named_exists():
     known = _paths() | UNLISTED
-    named = {
-        (page.name, m, re.sub(r"\{[^}]*\}", "{}", p)) for page in PAGES for m, p in ENDPOINT.findall(_text(page))
-    }
+    named = {(page.name, m, re.sub(r"\{[^}]*\}", "{}", p)) for page in PAGES for m, p in ENDPOINT.findall(_text(page))}
     assert len(named) > 20
     assert not {n for n in named if n[1:] not in known}, sorted(n for n in named if n[1:] not in known)
 
