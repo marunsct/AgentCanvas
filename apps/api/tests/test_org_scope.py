@@ -187,7 +187,7 @@ CHILD_PARAMS = {
     "doc_id": "a knowledge document looked up within {kb_id}",
     "source_id": "a knowledge source looked up within {kb_id} (COMP-6)",
     "file_id": "an uploaded file looked up within {project_id}, or a file the result of {app_run_id} shows (HELP-6)",
-    "binding_id": "a deployment's Slack app: public routes, Slack's signature with that app's own signing secret is the "
+    "binding_id": "a deployment's Slack app: public routes, Slack's signature with that app's signing secret is the "
     "check, and the session is narrowed to its organisation (HELP-5a)",
     "app_id": "AppService.open compares the app's organisation with the caller's, and its audience (HELP-6)",
     "app_run_id": "own_run: a run of {app_id}'s deployment the caller started as its end user (HELP-6)",
