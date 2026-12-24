@@ -40,7 +40,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Budget, Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.registry import default_registry
+from agentcanvas.registry import MODEL_OVERLAY, ModelOverlay, model_info
 from agentcanvas.runtime import masking
 from agentcanvas.runtime.admission import Admission, Priority, QueueTimeout, priority_of
 from agentcanvas.runtime.identity import CURRENT, GUARDS, RunIdentity
@@ -118,6 +118,7 @@ class RunHandle:
     routing: list[dict[str, Any]] = field(default_factory=list)  # the model each routed block got (services/routing.py)
     start_notes: list[dict[str, Any]] = field(default_factory=list)  # the start checks' events (`ac.policy`)
     guards: Any = None  # the organisation guards that apply to the run (services/org_guards.py `RunGuards`), or None
+    models: ModelOverlay | None = None  # the organisation's model registry its calls are priced with (AIQ-06a)
     workflow: Any = None  # the workflow as the run executes it (its public streams ask runtime/streaming.py about it)
     fresh: bool = False  # it started a new conversation (created its thread)
     project_id: str | None = None
@@ -270,15 +271,26 @@ def _without_secrets(text: str) -> str:
 
 
 def price(
-    model_id: str | None, tokens_in: int, tokens_out: int, cache_read: int = 0, cache_write: int = 0
+    model_id: str | None,
+    tokens_in: int,
+    tokens_out: int,
+    cache_read: int = 0,
+    cache_write: int = 0,
+    overlay: ModelOverlay | None = None,
 ) -> float | None:
     """USD for a model call from catalog prices; None when the model or its prices are unknown. `tokens_in`
     includes the input read from (`cache_read`) and written to (`cache_write`) the prompt cache, each at its own
     price when the catalog has one. A prompt above the model's long-context threshold is charged its long-context
-    prices (the cache prices scaled like the input price)."""
-    info = default_registry().model(model_id or "")
+    prices (the cache prices scaled like the input price).
+
+    The organisation's registry (`overlay`, else the one in force for this task: registry.MODEL_OVERLAY) comes
+    first: its own prices, and for a model with none its fallback price when it charges one (AIQ-06a)."""
+    info = model_info(model_id, overlay)
     if info is None or info.price_in_per_mtok is None or info.price_out_per_mtok is None:
-        return None
+        org = overlay or MODEL_OVERLAY.get()
+        if org is None or org.unpriced != "price" or org.fallback is None:
+            return None
+        return (tokens_in * org.fallback[0] + tokens_out * org.fallback[1]) / 1_000_000
     p_in, p_out, scale = info.price_in_per_mtok, info.price_out_per_mtok, 1.0
     if (
         info.price_above_tokens is not None
@@ -294,11 +306,11 @@ def price(
     return (plain * p_in + cache_read * read + cache_write * write + tokens_out * p_out) / 1_000_000
 
 
-def usage_price(model_id: str | None, usage: dict[str, Any]) -> float | None:
+def usage_price(model_id: str | None, usage: dict[str, Any], overlay: ModelOverlay | None = None) -> float | None:
     """`price` of a usage record (`input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`)."""
     return price(
         model_id, int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)),
-        int(usage.get("cache_read_tokens", 0)), int(usage.get("cache_write_tokens", 0)),
+        int(usage.get("cache_read_tokens", 0)), int(usage.get("cache_write_tokens", 0)), overlay,
     )  # fmt: skip
 
 
@@ -315,12 +327,12 @@ def add_call(usage: dict[str, int], model_id: str | None, counts: dict[str, int]
         usage[COST_KEY] = usage.get(COST_KEY, 0) + round(cost * 1e9)
 
 
-def usage_cost(model_id: str | None, usage: dict[str, Any]) -> float | None:
+def usage_cost(model_id: str | None, usage: dict[str, Any], overlay: ModelOverlay | None = None) -> float | None:
     """What a usage record cost: the sum of its calls' own prices, else (a record kept before calls were priced one
     by one) the price of its totals; None when the model has no price."""
     if COST_KEY in usage:
         return int(usage[COST_KEY]) / 1e9
-    return usage_price(model_id, usage)
+    return usage_price(model_id, usage, overlay)
 
 
 def tokens_of(usage: dict[str, Any]) -> dict[str, Any]:
@@ -486,6 +498,8 @@ class Runner:
         # (AGENTCANVAS_RUN_CLOSE_TIMEOUT_S)
         self.close_timeout_s = 30.0
         self.caps: SpendCaps | None = None  # the organisations' and projects' spending caps (services/spend_caps.py)
+        # the organisations' model registries (services/org_models.py `OrgModels`): AI judges' models and prices
+        self.org_models: Any = None
         # workflow id -> (good until, USD spent today, this month, its running runs' share): `_concurrent_spend`
         self._spend_reads: dict[str, tuple[float, float, float, dict[str, tuple[float, float]]]] = {}
 
@@ -781,6 +795,7 @@ class Runner:
         handle.routing = routing
         handle.start_notes = notes
         handle.guards = check.changes.get("guards")  # the organisation guards that apply to this run (AIQ-02b)
+        handle.models = check.changes.get("models")  # the organisation's prices (services/org_models.py)
         handle.workflow = routed
         handle.project_id, handle.priority = project_id, priority_of(priority, origin)
         handle.fresh = fresh
@@ -930,6 +945,7 @@ class Runner:
         # app connectors that sign in read it per call (G-7), and A2A and MCP calls name the run (runtime/nesting.py)
         CURRENT.set(RunIdentity(spec.org_id, spec.user_id, spec.service_connection, run_id=h.run_id))
         GUARDS.set(h.guards)  # tool results, knowledge and what steps send pass the organisation's guards there
+        MODEL_OVERLAY.set(h.models)  # the run's model calls are priced with the organisation's registry (AIQ-06a)
         status, error, interrupts = "error", None, []
         # The run's last events are published only after the run is finalised (saved, thread released): a client
         # that sends its next message the moment it reads RUN_FINISHED must find the thread free, not 'already has
@@ -1288,7 +1304,7 @@ class Runner:
         if v.get("failed"):  # ... or a backup model answered
             h.usage["fallbacks"] += 1
         has_tokens = v["input_tokens"] or v["output_tokens"]
-        v["cost_usd"] = usage_price(v.get("model"), v) if has_tokens else 0.0
+        v["cost_usd"] = usage_price(v.get("model"), v, h.models) if has_tokens else 0.0
         h.usage["input_tokens"] += v["input_tokens"]
         h.usage["output_tokens"] += v["output_tokens"]
         if v["cost_usd"] is None:
