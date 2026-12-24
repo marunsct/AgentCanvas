@@ -81,6 +81,7 @@ HOLDS: dict[tuple[str, str], int] = {
     ("post", "/v1/deployments/{dep_id}/rollback"): _MODEL,  # the quick checks, and a wait for another release
     ("post", "/v1/release-requests/{req_id}/approve"): _MODEL,
     ("post", "/v1/projects/{project_id}/manifest/plan"): _MODEL,
+    ("post", "/v1/projects/import/plan"): _MODEL,
     ("post", "/v1/projects/{project_id}/manifest/apply"): _WORK,
     ("post", "/v1/projects/import"): _WORK,
     ("get", "/v1/projects/{project_id}/manifest"): _MODEL,

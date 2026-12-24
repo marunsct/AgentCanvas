@@ -260,6 +260,28 @@ async def test_a_viewer_plans_but_never_applies_and_each_change_needs_its_permis
     assert "org/policies.yaml" not in await export(api_client)
 
 
+async def test_the_plan_of_a_new_project_is_what_import_makes(api_client, act_as):  # noqa: F811
+    await rich_project(api_client)
+    files = await export(api_client)
+    before = [p["id"] for p in (await api_client.get("/v1/projects")).json()]
+    planned = await ok(await api_client.post("/v1/projects/import/plan", json={"files": files}))
+    assert planned["name"] == "Default project"
+    # everything is new but the organisation's policies, which a new project has already
+    assert {i["kind"] for i in planned["items"] if i["action"] != "create"} == {"policy"}
+    assert [p["id"] for p in (await api_client.get("/v1/projects")).json()] == before  # it made nothing
+    made = await ok(await api_client.post("/v1/projects/import", json={"files": files, "name": "Copy"}), 201)
+
+    def named(items):
+        return sorted((i["kind"], i["name"]) for i in items)
+
+    assert named(i for i in planned["items"] if i["action"] != "none" and not i["skipped"]) == named(made["applied"])
+    assert named(i for i in planned["items"] if i["skipped"]) == named(made["skipped"])
+
+    act_as("viewer")  # reading what files hold is anyone's, making the project is not
+    assert (await api_client.post("/v1/projects/import/plan", json={"files": files})).status_code == 200
+    assert (await api_client.post("/v1/projects/import", json={"files": files, "name": "V"})).status_code == 403
+
+
 async def test_apply_is_idempotent_with_a_key(api_client):
     await rich_project(api_client)
     files = await export(api_client)

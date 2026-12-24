@@ -15,6 +15,7 @@
     "ui/dialog.tsx",
     "forms/",
     "settings/NotificationSettings.tsx",
+    "settings/ProjectFiles.tsx",
     "settings/WhichPage.tsx",
     "settings/YourNotices.tsx",
     "inbox/ApprovalLinkPage.tsx",

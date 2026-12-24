@@ -43,7 +43,7 @@ the Project sections that is your role in the project, which can differ from you
 
 | Section | What it holds | Who changes it |
 |---|---|---|
-| Project › **General** | The project's name and id; deleting the project with everything in it (you type its name to confirm; an organisation keeps at least one project) | organisation admins |
+| Project › **General** | The project's name and id; deleting the project with everything in it (you type its name to confirm; an organisation keeps at least one project). Below them, **The project as files**: download the project as a zip, or import one after seeing what it would change ([Projects as code](projects-as-code.md#in-the-app)) | organisation admins; importing files: builders |
 | Project › **Models** | The project's model and its key (the first-run screen), and the [default model for each purpose](models.md#which-model-is-used-when-nothing-names-one): judges, simulated users, knowledge embeddings | builders |
 | Project › **Copilot** | Whether the Copilot is on, its model (the project's, or a separate one with its own address and key), a model for questions, privacy, the project notes it always reads, its token limit | builders |
 | Project › **Secrets** | API keys and passwords workflows use; values are write-only. A secret can have its own value in an environment ([A value per environment](workspace.md#a-value-per-environment)). Deleting one asks first | builders |

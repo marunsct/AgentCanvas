@@ -29,6 +29,7 @@ import { OrgSettings } from "./OrgSettings";
 import { LegalHolds, MyData, OrgData } from "./OrgData";
 import { StopRuns } from "./StopRuns";
 import { KnowledgeSettings } from "./KnowledgeSettings";
+import { ProjectFiles } from "./ProjectFiles";
 import { ProjectMembers } from "./ProjectMembers";
 import { ProjectSettings } from "./ProjectSettings";
 import { OrgRunQueue, ProjectRunLimit } from "./RunQueue";
@@ -56,7 +57,7 @@ interface Section {
 }
 
 export const SECTIONS: Section[] = [
-  { id: "general", group: "Project", label: msg("settings.nav.general"), render: () => <><ProjectSettings /><ProjectRunLimit /></> },
+  { id: "general", group: "Project", label: msg("settings.nav.general"), render: () => <><ProjectSettings /><ProjectRunLimit /><ProjectFiles /></> },
   { id: "models", group: "Project", label: msg("settings.nav.models"), render: () => <><ModelSettings /><ModelDefaults /></> },
   { id: "copilot", group: "Project", label: msg("settings.nav.copilot"), render: () => <CopilotSettings /> },
   { id: "secrets", group: "Project", label: msg("settings.nav.secrets"), render: () => <SecretsSettings /> },

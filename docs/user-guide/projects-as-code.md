@@ -11,6 +11,21 @@ a form's link or any token. Code goes into the files as it is, so keep keys out 
 The [command line](cli.md) does it in two commands: `agentcanvas pull` writes a project's files into a folder,
 `agentcanvas push` shows the plan for a folder and, with `--apply`, applies it.
 
+## In the app
+
+**Settings › Project › General › The project as files** does it without a command line:
+
+- **Download the files** gives the project's zip. Everyone who may read the project may download it.
+- **Import files…** takes such a zip and first shows what it would change: each item to create, change or delete, what
+  differs, and what is left as it is, with why. Nothing happens until you press **Import these changes**. When the
+  project changed meanwhile, nothing is imported and the new list is shown.
+- **Also delete what the files leave out** is `prune` ([Apply](#apply)); it asks once more before it deletes.
+- **As a new project** makes a project from the files instead, under a name you choose. Afterwards the page lists what
+  is left for you to do, such as secrets to set and versions to publish.
+
+Importing needs the Builder role, in this project or, for a new one, in the organisation, and each change its own
+permission. The app takes a zip of up to 14 MB, the command line files of up to about 20 MB.
+
 ## The files
 
 Download a project's manifest with `GET /v1/projects/{id}/manifest` (a zip), or `?format=json` for the files as
@@ -250,7 +265,8 @@ no longer the one you reviewed, for example because someone changed the project 
 
 ## A new project from a manifest
 
-`POST /v1/projects/import` with `{"files": {...}, "name": "Support (staging server)"}` makes a project and creates
+`POST /v1/projects/import/plan` with the files answers what the new project would hold, item by item, and makes
+nothing. `POST /v1/projects/import` with `{"files": {...}, "name": "Support (staging server)"}` makes a project and creates
 everything in the files (the name defaults to `project.name`). The answer lists what was made and what was skipped
 (secrets to set, versions to publish). A connection's `note` says which secret to enter. When something fails, the new project is deleted again.
 

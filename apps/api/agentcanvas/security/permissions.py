@@ -300,6 +300,7 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("DELETE", "/workflows/{wf_id}/copilot/threads/{conv_id}"): "workspace.read",
     ("POST", "/workflows/{wf_id}/presence"): "workspace.read",
     ("POST", "/projects/{project_id}/manifest/plan"): "workspace.read",  # projects as code: a plan changes nothing
+    ("POST", "/projects/import/plan"): "workspace.read",  # what a new project from files would hold: makes nothing
     ("POST", "/projects/{project_id}/packs/inspect"): "workspace.read",  # what a pack holds (COMP-10): changes nothing
     # a new version of the organisation's block library, from a project's code (DEV-9b)
     ("POST", "/projects/{project_id}/library/versions"): "library.publish",

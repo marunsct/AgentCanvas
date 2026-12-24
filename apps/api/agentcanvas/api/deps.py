@@ -569,6 +569,7 @@ ROLE_EXCEPTIONS = {
     ("POST", "/workflows/{wf_id}/copilot/stop"): "viewer",  # stop your own answer, in either mode
     ("POST", "/projects/{project_id}/runs/ask"): "viewer",  # a question about runs everyone may read; changes nothing
     ("POST", "/projects/{project_id}/manifest/plan"): "viewer",  # what applying files would change; changes nothing
+    ("POST", "/projects/import/plan"): "viewer",  # what a new project from files would hold; makes nothing
     ("POST", "/projects/{project_id}/packs/inspect"): "viewer",  # what a pack holds (COMP-10); changes nothing
     ("DELETE", "/workflows/{wf_id}/copilot"): "viewer",  # anyone starts their own chat over
     ("POST", "/workflows/{wf_id}/copilot/threads/{conv_id}/open"): "viewer",  # their own conversations
