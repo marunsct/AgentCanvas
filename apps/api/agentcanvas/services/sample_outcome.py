@@ -101,7 +101,7 @@ def _sends(events: list[dict[str, Any]], names: dict[str, str]) -> list[WouldSen
 
 async def follow(
     runner: Any, wf: Workflow, case: TestCase, events: list[dict[str, Any]], thread_id: str, user_id: str | None,
-    timeout_s: float,
+    timeout_s: float, version_id: str | None = None, code_commit: str | None = None,
 ) -> Outcome:  # fmt: skip
     """The outcome of a sample whose first run left `events` on `thread_id`."""
     names = labels(wf)
@@ -126,7 +126,7 @@ async def follow(
                 wf, thread_id=thread_id, resume=ResumeSpec(approval_links.decision(kind, payload, "approve", None),
                                                            pause.get("id")),
                 mode="debug", dry_run=True, mocks=case.mocks or None, pins=case.pins or None, user_id=user_id,
-                decided_by=user_id, origin="test",
+                decided_by=user_id, origin="test", version_id=version_id, code_commit=code_commit,
             )  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - said to the person who tried it
             out.stopped = str(exc)

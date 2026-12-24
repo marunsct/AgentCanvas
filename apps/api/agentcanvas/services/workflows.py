@@ -238,7 +238,7 @@ class WorkflowService:
     def registry(self, project_id: str) -> Registry | None:
         from agentcanvas.services import projects
 
-        provider = self.registry_for or (projects.CURRENT.registry if projects.CURRENT else None)
+        provider = self.registry_for or (projects.CURRENT.run_registry if projects.CURRENT else None)
         return provider(project_id) if provider else None
 
     async def policies(self, project_id: str) -> list[Policy]:
@@ -330,7 +330,7 @@ class WorkflowService:
 
     async def _library(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
         """E150: the organisation library's code the workflow uses and the project does not pin (DEV-9b)."""
-        from agentcanvas.services import projects
+        from agentcanvas.services import projects, version_code
         from agentcanvas.workspace import library
 
         if not project_id or projects.CURRENT is None or f'"{library.LIBRARY_DIR}.' not in wf.model_dump_json():
@@ -338,7 +338,9 @@ class WorkflowService:
         reg = projects.CURRENT
 
         def check() -> list[Diagnostic]:
-            return library.check_workflow(wf, reg.workspace(project_id).root, reg.catalog(project_id))
+            code = version_code.current(project_id)  # a version's own files, while it is checked for a release
+            root = code.root if code is not None else reg.workspace(project_id).root
+            return library.check_workflow(wf, root, reg.catalog(project_id, code))
 
         return await asyncio.to_thread(check)
 

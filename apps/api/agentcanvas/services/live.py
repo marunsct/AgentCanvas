@@ -62,6 +62,7 @@ class LiveDeployment:
     share_enabled: bool
     share_token: str | None  # kept in clear from before SEC-10 (until moved to `share_sealed`)
     share_sealed: bytes | None = None  # the link's token, encrypted with the organisation's data key
+    version_id: str = ""
 
 
 @dataclass
@@ -106,6 +107,7 @@ async def project_live(session: AsyncSession, project_id: str, now: datetime | N
 
     deps = await session.execute(
         select(Deployment.id, Deployment.workflow_id, Deployment.environment, Deployment.active, Deployment.created_at,
+               Deployment.version_id,
                WorkflowVersion.semver, WorkflowVersion.ir_hash, DeploymentShare.enabled, DeploymentShare.legacy_token,
                DeploymentShare.token_enc)
         .join(WorkflowVersion, WorkflowVersion.id == Deployment.version_id)
@@ -117,7 +119,7 @@ async def project_live(session: AsyncSession, project_id: str, now: datetime | N
         out[d.workflow_id].deployments.append(LiveDeployment(
             id=d.id, environment=d.environment, semver=d.semver, active=d.active, created_at=d.created_at,
             ir_hash=d.ir_hash, share_enabled=bool(d.enabled), share_token=d.legacy_token,
-            share_sealed=d.token_enc,
+            share_sealed=d.token_enc, version_id=d.version_id,
         ))  # fmt: skip
 
     trigs = await session.execute(

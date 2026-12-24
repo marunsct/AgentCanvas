@@ -357,7 +357,7 @@ async def route_run(
     if not routed(wf):
         return wf, []
     rows = await PolicyRepo(session).of_project(project_id)
-    registry = app.state.projects.registry(project_id)
+    registry = app.state.projects.run_registry(project_id)  # of the version that runs
     org_models = getattr(app.state, "org_models", None)  # the organisation's prices and approved models (AIQ-06a)
     refused = None
     if org_models is not None:

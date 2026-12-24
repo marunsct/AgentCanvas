@@ -951,6 +951,33 @@ export interface ClientsOut {
   redirect_uri: string;
 }
 
+export interface CodeChanges {
+  added?: number;
+  changed?: number;
+  /** the first 200, by path */
+  files?: CodeFileChange[];
+  /** of the two versions, those whose files are not in the workspace's history any more: nothing could be compared */
+  missing?: string[];
+  removed?: number;
+  /** of the two versions, those saved before a version kept its workspace files: their runs load the workspace as it is now, and that is what was compared */
+  unpinned?: string[];
+}
+
+export interface CodeFileChange {
+  change: "added" | "changed" | "removed";
+  path: string;
+}
+
+export interface CodeFileDiff {
+  /** none: not a file of the second version */
+  after: string | null;
+  /** none: not a file of the first version */
+  before: string | null;
+  /** why the text is left out (too large, not text) */
+  note?: string | null;
+  path: string;
+}
+
 export interface CodeHelpIn {
   action: "write" | "explain" | "fix";
   /** the file as it is in the editor, unsaved edits included */
@@ -1508,6 +1535,8 @@ export interface DeploymentOut {
   key_prefix: string | null;
   /** people may also sign in to its endpoints and API with OAuth */
   oauth?: boolean;
+  /** its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them */
+  runs_live_code?: boolean;
   semver: string;
   /** app connector -> the tools its runs leave out because the server changed them since publishing (added, changed, outcome); cleared when the workflow is published again */
   tool_drift?: { [key: string]: unknown } | null;
@@ -1531,6 +1560,8 @@ export interface DeploymentReleaseOut {
   released_by: string | null;
   released_by_email: string | null;
   request_id: string | null;
+  /** the version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now */
+  runs_live_code?: boolean;
   semver: string;
   /** none: the version was deleted since */
   version_id: string | null;
@@ -1569,6 +1600,8 @@ export interface DiffEvidence {
   /** breaking changes of its contract (input/output) */
   breaking?: string[];
   changed?: string[];
+  /** the workspace files that differ between the live version and this one; none: nothing is live, or neither uses workspace code */
+  code?: CodeChanges | null;
   /** Copilot proposals accepted for this version */
   copilot?: string[];
   /** the live version's semver; none: the environment's first release */
@@ -1581,6 +1614,8 @@ export interface DiffOut {
   a: string;
   b: string;
   channels?: ElementDiff;
+  /** the workspace files that differ between what the two run; none: neither uses workspace code */
+  code?: CodeChanges | null;
   edges?: ElementDiff;
   nodes?: ElementDiff;
   resources?: ElementDiff;
@@ -3341,6 +3376,8 @@ export interface LiveDeploymentOut {
   mcp_url: string;
   /** organisation policies, approved models or connectors the published version breaks now (they changed after it was published): `block` ones refuse its runs, `warn` ones are noted on each run */
   policy_drift?: PolicyDriftOut[];
+  /** its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them */
+  runs_live_code?: boolean;
   semver: string;
   /** the public chat page (/s/<token>) when sharing is on; only builders and admins see it */
   share_path?: string | null;
@@ -7727,6 +7764,8 @@ export interface VariableOut {
 }
 
 export interface VersionDetail {
+  /** its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again */
+  code_pinned?: boolean;
   /** the Copilot proposals accepted since the version before, and by whom */
   copilot_changes?: CopilotChange[];
   created_at: string;
@@ -7756,6 +7795,8 @@ export interface VersionInfo {
 }
 
 export interface VersionOut {
+  /** its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again */
+  code_pinned?: boolean;
   /** the Copilot proposals accepted since the version before, and by whom */
   copilot_changes?: CopilotChange[];
   created_at: string;

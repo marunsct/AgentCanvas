@@ -15,8 +15,9 @@ Each project has a **workspace**: a git repository of Python code used by its wo
 Click a file to edit it (with lint markers), **New file** to add one. Changes are kept only when you press **Save**
 (or Ctrl/Cmd+S): leaving a file with unsaved changes (opening another file, going to another page, **Back to
 workflow**, the browser's Back, or closing the tab) asks first. Every save is a git commit, and a workflow
-**version** records the workspace commit it was made with. Published workflows run the code as it is now, so saving a
-file a deployment uses changes that deployment at once ([Publish](publish.md#publish)).
+**version** keeps the workspace files it was made with. Drafts and test runs in the editor use the files as they are
+now; a published workflow runs those of its version, so saving a file changes a deployment only when you publish again
+([Publish](publish.md#publish)).
 
 If the file changes elsewhere while it is open (a teammate saves it, you accept a Copilot proposal that edits it, or a
 Git pull updates it), the editor shows the new version as long as you have not typed anything. With unsaved changes,
@@ -140,8 +141,8 @@ project's own code, with `org.` in front:
 | `nodes/enrich.py` with `@canvas_node(name="acme.enrich", ...)` | the block `org.acme.enrich` |
 
 Runs import the pinned copy (in the sandbox when the project has one), an export carries the files the workflow uses
-with `org/block.yaml` (which version they are), and a workflow version keeps the code it was made with, as for any
-workspace code. A workflow that uses library code the project does not pin, or that the pinned version does not have,
+with `org/block.yaml` (which version they are), and a workflow version keeps the library files it was made with, as for
+any workspace code: pinning another library version reaches a deployment when its workflow is published again. A workflow that uses library code the project does not pin, or that the pinned version does not have,
 gets the error **E150**. A [pack](templates.md#packs-and-the-gallery) leaves the library's code out: the project it goes into pins its own
 organisation's library.
 

@@ -16,7 +16,9 @@ website widget), **Triggers & schedules** (webhooks, cron, e-mail and forms) and
 ## Versions
 
 **Save version** freezes the workflow together with its workspace commit as a semantic version (`1.0.0`, …).
-Pick two versions to see a field-level diff drawn on the canvas, and **Restore** an old one into the draft.
+**Compare** draws a field-level diff between a version and the draft on the canvas and lists the workspace files that
+differ (choose one to see its lines), and **Restore** puts an old version into the draft. Restoring brings back the
+workflow, not its workspace files.
 
 The **Contract** panel shows the workflow's API: input and output fields and where it may pause. Publishing
 reports breaking contract changes (a removed input, a changed type) against the version currently live.
@@ -42,11 +44,26 @@ always pinned to a version. Editing the draft never changes what callers get unt
 does an app connector's server: the version offers only the tools you browsed, as they were then
 ([Published tools are pinned](agents-and-connectors.md#published-tools-are-pinned)).
 
-**Workspace code is not pinned.** A version records the workspace commit it was made with, but its runs load the code
-of Run code steps, custom widgets and Python tools from the project's workspace as it is now. Saving such a file, or
-pinning another version of the organisation library, therefore changes what a deployment does at once, without the
-release rules, gate or approvals. Until that changes, give **Edit code** only to people who may change production, or
-keep the code of a protected environment in a project of its own.
+**Workspace code is pinned with the version.** A version's runs load the project's workspace files as they were when
+the version was saved: Run code steps, custom widgets, Python tools, file knowledge bases, the organisation library's
+copy in `org/`, `requirements.txt` and `sandbox.json`. Saving a file, or pinning another version of the library,
+changes the draft; what is live changes when you publish or promote. This holds however the run starts (API, schedule,
+trigger, app, form, embed, batch, canary, shadow, experiment or test of a version) and in every framework and sandbox.
+A paused conversation goes on with the code it began with, also after a newer version went live.
+
+What a version does not freeze: secrets, variables and connections (they are the environment's), the organisation's
+policies and approved packages, and event handlers, which belong to the project.
+
+- **Files a version can hold.** Everything the workspace's git history holds. A file that `.gitignore` names, a
+  symbolic link and a nested repository are not part of a version. A pinned run cannot write into its workspace files.
+- **Versions saved before this existed are not pinned.** They keep running the workspace as it is now, as before.
+  **Live**, the environment's **History** and the [Go-live list](#the-go-live-checklist) say so when such a version
+  uses workspace code; publish the workflow again to pin it. Promoting or rolling back to such a version does not pin
+  it.
+- **When the files are gone.** If a version's commit is no longer in the workspace's history (it was rewritten, or the
+  workspace was restored from an older backup than the database), its runs are refused with *Workspace code missing*
+  (HTTP 409) and the audit log gets a `run_code_missing` entry; the live files are never used in its place. Publish the
+  workflow again, or restore a workspace that has the commit.
 
 Publishing first runs a checklist, and refuses on a failure:
 
@@ -98,7 +115,7 @@ where it is done.
 | People know an AI is involved | its chat page, app or bot says so, or a person approves what goes out | add an approval, or say in the message that an AI wrote it |
 | Spending has a limit | the workflow has a daily cost limit | **Limit it to 10 USD a day** (an editor change) |
 | Someone hears when it fails | a failure alert is set | **Send failures to** your address (needs a mail server), or open Results & alerts |
-| It is published | a version is live | open Publish & API |
+| It is published | a version is live, and its workspace code is [pinned](#publish) | open Publish & API |
 | Shared where people ask | a job made to be asked (answers from documents) is shared as an app, a widget or in Slack or Teams | open Share & embed |
 | Something starts it | a trigger or schedule is on, and runs a published version | **Turn it on** (at the published version), **Run what prod serves** for one that runs the draft, or add a trigger |
 
@@ -112,7 +129,8 @@ the draft, before the first publish). The Copilot reads the same list in Ask and
 `staging`, `prod`), the version each one serves and what its rule asks.
 
 - **Promote to <next>** releases the version one environment serves to the next one **unchanged**: the same version,
-  not a new snapshot of the draft, so what staging tested is exactly what prod runs. The checklist above runs first,
+  not a new snapshot of the draft, and with the same workspace files, so what staging tested is exactly what prod
+  runs. The question before it names the workspace files that change in the target. The checklist above runs first,
   against that version and the target environment (its policies, secrets, tests, contract and release gate, compared
   with what the target serves now). An admin may promote over a failed release gate with a reason, which is audited.
   You can also promote a version by number: `POST /v1/workflows/{id}/promote` with `{"version": "1.4.0",
@@ -142,7 +160,8 @@ takes releases as before.
 When an environment needs approval, **Publish** or **Promote** pins the version and answers *waiting for approval*
 (HTTP 202 with the request). Approvers see it in their **Inbox** and get a notification on the organisation's
 channels. A request shows the **evidence** taken when it was asked: what changed against the live version (steps
-added, removed and changed, breaking contract changes, Copilot changes), the checklist, the release gate's result,
+added, removed and changed, workspace files added, removed and changed, breaking contract changes, Copilot changes),
+the checklist, the release gate's result,
 the latest red-team run, and any override of a failed gate with its reason. The last approval it needs releases that
 exact version, after the quick checks run once more. Approving needs a real sign-in, not an API token.
 

@@ -4,10 +4,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
-import type { DeploymentOut, DeploymentReleaseOut, PublishOut, ReleasePendingOut, ReleaseRule } from "../api/generated";
+import type { DeploymentOut, DeploymentReleaseOut, DiffOut, PublishOut, ReleasePendingOut, ReleaseRule } from "../api/generated";
 import { can } from "../api/session";
+import { useT } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
+import { codeSummary } from "./CodeChanges";
 
 export function ruleText(rule: ReleaseRule | undefined): string[] {
   if (!rule) return [];
@@ -23,6 +25,7 @@ export function ruleText(rule: ReleaseRule | undefined): string[] {
 }
 
 function History({ dep, onRollback }: { dep: DeploymentOut; onRollback: (version: string) => void }) {
+  const t = useT();
   const q = useQuery({ queryKey: ["releases", dep.id], queryFn: () => apiFetch<DeploymentReleaseOut[]>(`/deployments/${dep.id}/releases`) });
   if (q.isPending) return <p className="muted small" role="status">Loading…</p>;
   if (q.isError) return <p className="error-text small" role="alert">Could not load the history: {(q.error as Error).message}</p>;
@@ -36,6 +39,7 @@ function History({ dep, onRollback }: { dep: DeploymentOut; onRollback: (version
           {r.approved_by_emails.length > 0 && <>, approved by {r.approved_by_emails.join(", ")}</>}
           {" "}· <span title={exact(r.created_at)}>{ago(r.created_at)}</span>
           {r.current && <span className="badge">live</span>}
+          {r.runs_live_code && <> <span className="badge" title={t("release.unpinned.text")}>{t("release.unpinned.badge")}</span></>}
           {!r.current && r.version_id && r.version_id !== dep.version_id && dep.active && can("builder") && (
             <button type="button" className="link small" onClick={() => onRollback(r.version_id!)}>Roll back to this</button>
           )}
@@ -48,6 +52,7 @@ function History({ dep, onRollback }: { dep: DeploymentOut; onRollback: (version
 export function EnvironmentLadder({ wfId, environments, deployments }: {
   wfId: string; environments: string[]; deployments: DeploymentOut[];
 }) {
+  const t = useT();
   const qc = useQueryClient();
   const rules = useQuery({ queryKey: ["environment-rules"], queryFn: () => apiFetch<ReleaseRule[]>("/org/environment-rules") });
   const [open, setOpen] = useState<string | null>(null);
@@ -67,10 +72,14 @@ export function EnvironmentLadder({ wfId, environments, deployments }: {
     try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const promote = (from: string, to: string) => run(async () => {
-    const d = byEnv.get(from);
+    const d = byEnv.get(from), served = byEnv.get(to);
+    // what the promotion changes besides the workflow; it is asked for all the same when this cannot be read
+    const code = d && served?.active && served.version_id !== d.version_id
+      ? await apiFetch<DiffOut>(`/workflows/${wfId}/versions/${served.version_id}/diff/${d.version_id}`).then((x) => codeSummary(x.code), () => "")
+      : "";
     if (!(await confirmDialog({
       title: `Promote v${d?.semver} from ${from} to ${to}?`,
-      body: `${to} will serve exactly the version ${from} serves now, after the checklist runs against ${to}.`,
+      body: `${to} will serve exactly the version ${from} serves now, after the checklist runs against ${to}.${code && ` ${code}`}`,
       confirm: "Promote",
     }))) return;
     const out = await apiFetch<PublishOut | ReleasePendingOut>(`/workflows/${wfId}/promote`, {
@@ -104,7 +113,7 @@ export function EnvironmentLadder({ wfId, environments, deployments }: {
               <div className="row gap">
                 <b>{env}</b>
                 {live ? <span>v{live.semver}</span> : <span className="muted small">nothing live</span>}
-                {ruleText(ruleOf(env)).map((t) => <span key={t} className="badge">{t}</span>)}
+                {ruleText(ruleOf(env)).map((text) => <span key={text} className="badge">{text}</span>)}
                 <span className="spacer" />
                 {live && next && can("builder") && (
                   <button type="button" className="small" disabled={busy} onClick={() => void promote(env, next)}>Promote to {next}</button>
@@ -116,6 +125,7 @@ export function EnvironmentLadder({ wfId, environments, deployments }: {
                   <button type="button" className="link small" aria-expanded={open === env} onClick={() => setOpen(open === env ? null : env)}>History</button>
                 )}
               </div>
+              {live?.runs_live_code && <p className="warn-text small" data-testid={`unpinned-${env}`}>{t("release.unpinned.text")}</p>}
               {d && open === env && <History dep={d} onRollback={(v) => void rollback(d, v)} />}
             </li>
           );

@@ -14,6 +14,7 @@ from __future__ import annotations
 import builtins
 import hashlib
 import importlib
+import importlib.machinery
 import importlib.util
 import sys
 import threading
@@ -22,14 +23,28 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas.security.imports import WORKSPACE_IMPORT_PREFIXES, is_allowed_import_path
+from agentcanvas.workspace.store import _REVISIONS
 
 _lock = threading.RLock()  # re-entrant: executing a module imports its workspace neighbours
 ROOTS = tuple(p.rstrip(".") for p in WORKSPACE_IMPORT_PREFIXES)
 _loaded: dict[Path, tuple[int, types.ModuleType]] = {}
 
 
-def _package(root: Path) -> str:
+class _FromSource(importlib.machinery.SourceFileLoader):
+    """Compiles the file itself, always: a kept `__pycache__` file is used when size and second match, which a quick
+    edit of the same length does too, and none is written beside the workspace's files."""
+
+    def get_code(self, fullname: str) -> types.CodeType:
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
+def _package_name(root: Path) -> str:
     name = "_acws_" + hashlib.sha1(str(root).encode()).hexdigest()[:10]
+    return name
+
+
+def _package(root: Path) -> str:
+    name = _package_name(root)
     if name not in sys.modules:
         pkg = types.ModuleType(name)
         pkg.__path__ = [str(root)]  # type: ignore[attr-defined]
@@ -119,8 +134,9 @@ def load_module(root: Path, module: str) -> types.ModuleType:
         name = f"{_package(root)}.{module}"
         is_pkg = path.name == "__init__.py"
         spec = importlib.util.spec_from_file_location(
-            name, path, submodule_search_locations=[str(path.parent)] if is_pkg else None
-        )
+            name, path, loader=_FromSource(name, str(path)),
+            submodule_search_locations=[str(path.parent)] if is_pkg else None,
+        )  # fmt: skip
         assert spec and spec.loader
         mod = importlib.util.module_from_spec(spec)
         mod.__dict__["__builtins__"] = _importer(root)
@@ -132,6 +148,17 @@ def load_module(root: Path, module: str) -> types.ModuleType:
             raise
         _loaded[path] = (mtime, mod)
         return mod
+
+
+def forget(root: Path) -> None:
+    """Drop the modules loaded from the workspace at `root` (a version's files that were cleaned up)."""
+    with _lock:
+        name = _package_name(root)
+        for mod in [m for m in sys.modules if m == name or m.startswith(f"{name}.")]:
+            sys.modules.pop(mod, None)
+        for path in [p for p in _loaded if p.is_relative_to(root)]:
+            del _loaded[path]
+    _REVISIONS.pop(root, None)
 
 
 def load_attr(import_path: str, workspace: Path | None = None) -> Any:

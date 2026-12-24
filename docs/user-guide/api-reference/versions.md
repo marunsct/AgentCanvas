@@ -2,7 +2,7 @@
 
 # API reference: versions
 
-The 15 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 16 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
@@ -19,6 +19,7 @@ The 15 endpoints of this area, as the server of this release describes them. Wha
 | [`POST /v1/workflows/{wf_id}/versions`](#create_version) | `create_version` |
 | [`GET /v1/workflows/{wf_id}/versions/{a}/contract-diff/{b}`](#contract_diff) | `contract_diff` |
 | [`GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}`](#diff_versions) | `diff_versions` |
+| [`GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path}`](#diff_version_file) | `diff_version_file` |
 | [`GET /v1/workflows/{wf_id}/versions/{ref}`](#get_version) | `get_version` |
 | [`POST /v1/workflows/{wf_id}/versions/{ref}/restore`](#restore_version) | `restore_version` |
 
@@ -283,7 +284,8 @@ Contract changes from `a` to `b` (version or `draft`); `breaking` ones affect ex
 
 ## `GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}` { #diff_versions }
 
-What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field.
+What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field, and
+the workspace files that differ between them.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `diff_versions`, TypeScript `diffVersions`
@@ -297,6 +299,25 @@ What changed from `a` to `b` (version id, semver or `draft`): elements added/rem
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | [`DiffOut`](schemas.md#diffout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path}` { #diff_version_file }
+
+One workspace file as `a` runs it and as `b` does (see the diff's `code`).
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `diff_version_file`, TypeScript `diffVersionFile`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `wf_id` | path | string | yes |  |
+| `a` | path | string | yes |  |
+| `b` | path | string | yes |  |
+| `path` | path | string | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`CodeFileDiff`](schemas.md#codefilediff) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/workflows/{wf_id}/versions/{ref}` { #get_version }

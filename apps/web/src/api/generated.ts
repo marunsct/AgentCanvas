@@ -741,6 +741,10 @@ export type KeyPrefix = string | null;
  * people may also sign in to its endpoints and API with OAuth
  */
 export type Oauth = boolean;
+/**
+ * its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them
+ */
+export type RunsLiveCode = boolean;
 export type Semver = string;
 /**
  * app connector -> the tools its runs leave out because the server changed them since publishing (added, changed, outcome); cleared when the workflow is published again
@@ -782,6 +786,23 @@ export type Added = string[];
  */
 export type Breaking = string[];
 export type Changed = string[];
+export type Added1 = number;
+export type Changed1 = number;
+export type Change = "added" | "changed" | "removed";
+export type Path2 = string;
+/**
+ * the first 200, by path
+ */
+export type Files2 = CodeFileChange[];
+/**
+ * of the two versions, those whose files are not in the workspace's history any more: nothing could be compared
+ */
+export type Missing = string[];
+export type Removed = number;
+/**
+ * of the two versions, those saved before a version kept its workspace files: their runs load the workspace as it is now, and that is what was compared
+ */
+export type Unpinned = string[];
 /**
  * Copilot proposals accepted for this version
  */
@@ -790,7 +811,7 @@ export type Copilot = string[];
  * the live version's semver; none: the environment's first release
  */
 export type Previous = string | null;
-export type Removed = string[];
+export type Removed1 = string[];
 export type Summary = string;
 export type GateFailures = string[];
 export type CreatedAt7 = string | null;
@@ -1222,7 +1243,7 @@ export type Sheet2 = string | null;
 /**
  * PDF, Word, HTML, Markdown, text, CSV or JSON files
  */
-export type Files2 = string[];
+export type Files3 = string[];
 /**
  * an image (PNG, JPEG, GIF, WebP), a PDF, a .docx or a text file
  */
@@ -1473,7 +1494,7 @@ export type HeldWhen = string;
 /**
  * why it cannot attack this workflow; null: it can
  */
-export type Missing = string | null;
+export type Missing1 = string | null;
 export type Name23 = string;
 /**
  * the OWASP Top 10 for LLM applications (2025) labels it tests
@@ -1484,8 +1505,8 @@ export type Title6 = string;
 /**
  * steps and resources added, by name
  */
-export type Added1 = string[];
-export type Changed1 = string[];
+export type Added2 = string[];
+export type Changed2 = string[];
 /**
  * Copilot proposals accepted for this version
  */
@@ -1494,7 +1515,7 @@ export type Copilot1 = string[];
  * the semver of the version before; none: the first version
  */
 export type Previous1 = string | null;
-export type Removed1 = string[];
+export type Removed2 = string[];
 export type Summary4 = string;
 /**
  * @minItems 1
@@ -1701,6 +1722,19 @@ export type Clients = ClientOut[];
  * register this as the redirect (callback) address at the provider
  */
 export type RedirectUri = string;
+/**
+ * none: not a file of the second version
+ */
+export type After1 = string | null;
+/**
+ * none: not a file of the first version
+ */
+export type Before1 = string | null;
+/**
+ * why the text is left out (too large, not text)
+ */
+export type Note2 = string | null;
+export type Path3 = string;
 export type Action2 = "write" | "explain" | "fix";
 /**
  * the file as it is in the editor, unsaved edits included
@@ -1710,7 +1744,7 @@ export type Content3 = string;
  * what to write, or what to change
  */
 export type Instruction = string;
-export type Path2 = string;
+export type Path4 = string;
 /**
  * ruff findings shown for the file
  *
@@ -2332,6 +2366,10 @@ export type PreviousSemver = string | null;
 export type ReleasedBy = string | null;
 export type ReleasedByEmail = string | null;
 export type RequestId = string | null;
+/**
+ * the version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now
+ */
+export type RunsLiveCode1 = boolean;
 export type Semver3 = string;
 /**
  * none: the version was deleted since
@@ -2348,13 +2386,13 @@ export type Role3 = "developer";
 export type Subagentrunid2 = string | null;
 export type A = string;
 export type B = string;
-export type Added2 = string[];
-export type Path3 = string;
+export type Added3 = string[];
+export type Path5 = string;
 export type Fields4 = FieldChange[];
 export type Id47 = string;
 export type Name41 = string | null;
-export type Changed2 = ElementChange[];
-export type Removed2 = string[];
+export type Changed3 = ElementChange[];
+export type Removed3 = string[];
 export type Summary6 = string;
 export type Workflow1 = FieldChange[];
 export type CostUsd1 = number;
@@ -2547,7 +2585,7 @@ export type Conversations1 = number;
 /**
  * files given to the deployment that their runs used
  */
-export type Files3 = number;
+export type Files4 = number;
 /**
  * conversations and files kept because a legal hold covers them (SEC-6a)
  */
@@ -2576,7 +2614,7 @@ export type CopilotConversations = number;
 /**
  * files they attached, deleted (with `conversations: true`)
  */
-export type Files4 = number;
+export type Files5 = number;
 /**
  * conversations, files and bulk runs kept because a legal hold covers them (SEC-6a)
  */
@@ -2890,7 +2928,7 @@ export type ExpiresAt3 = string;
 /**
  * GET it once, without signing in; behind the web server it is under /api
  */
-export type Path4 = string;
+export type Path6 = string;
 export type CreatedAt24 = string;
 export type DownloadedAt = string | null;
 export type Error8 = string | null;
@@ -2940,7 +2978,7 @@ export type EndLine = number;
 export type Line = number;
 export type Message14 = string;
 export type Diagnostics2 = LintItem[];
-export type Path5 = string;
+export type Path7 = string;
 /**
  * send it back as If-Match when saving: a file changed since is not overwritten
  */
@@ -2948,16 +2986,16 @@ export type Version9 = string;
 /**
  * the file to move
  */
-export type Path6 = string;
+export type Path8 = string;
 /**
  * its new path (a new name, or another folder)
  */
 export type To1 = string;
 export type Content6 = string;
 export type Modified = number;
-export type Path7 = string;
+export type Path9 = string;
 export type Size2 = number;
-export type Files5 = FileOut[];
+export type Files6 = FileOut[];
 /**
  * the workflow's own code folder, when `workflow_id` was given
  */
@@ -3663,7 +3701,7 @@ export type Split6 = string;
 export type CreatedAt26 = string;
 export type Description24 = string;
 export type Examples7 = number;
-export type Added3 = number;
+export type Added4 = number;
 export type Calls = number;
 /**
  * what the calls cost (0 for a model without a price)
@@ -3740,7 +3778,7 @@ export type Version14 = string | null;
 export type Branch1 = string;
 export type Commit = string;
 export type CreatedBranch = boolean;
-export type Files6 = number;
+export type Files7 = number;
 export type Url4 = string;
 /**
  * pat: a token in a project secret; app: the server's GitHub App (GitHub)
@@ -4310,7 +4348,7 @@ export type Id77 = string;
 export type Name69 = string;
 export type ProjectId8 = string;
 export type EveryHours = number | null;
-export type Added4 = number;
+export type Added5 = number;
 export type At6 = string;
 /**
  * [{url, error}]: pages that could not be fetched or added
@@ -4318,7 +4356,7 @@ export type At6 = string;
 export type Failed3 = {
   [k: string]: string;
 }[];
-export type Removed3 = number;
+export type Removed4 = number;
 export type Unchanged = number;
 export type Updated = number;
 export type Sitemaps = string[];
@@ -4405,7 +4443,7 @@ export type CreatedBy7 = string | null;
  * sha256 over its files: the same files, the same digest
  */
 export type Digest = string;
-export type Files7 = string[];
+export type Files8 = string[];
 export type Message17 = string;
 /**
  * bytes of all its files
@@ -4482,7 +4520,7 @@ export type CreatedBy8 = string | null;
  * sha256 over its files: the same files, the same digest
  */
 export type Digest2 = string;
-export type Files9 = string[];
+export type Files10 = string[];
 export type Message19 = string;
 /**
  * bytes of all its files
@@ -4568,6 +4606,10 @@ export type Policy = string;
  * organisation policies, approved models or connectors the published version breaks now (they changed after it was published): `block` ones refuse its runs, `warn` ones are noted on each run
  */
 export type PolicyDrift = PolicyDriftOut[];
+/**
+ * its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them
+ */
+export type RunsLiveCode2 = boolean;
 export type Semver5 = string;
 /**
  * the public chat page (/s/<token>) when sharing is on; only builders and admins see it
@@ -4621,7 +4663,7 @@ export type Archive1 = string | null;
 /**
  * path -> text, as in the downloaded manifest
  */
-export type Files10 = {
+export type Files11 = {
   [k: string]: string;
 } | null;
 /**
@@ -4636,7 +4678,7 @@ export type Action6 = "create" | "update" | "delete" | "none";
 /**
  * what changes, as a dotted path (nodes.<id>.config.prompt, value, …)
  */
-export type Path8 = string;
+export type Path10 = string;
 export type Diff = ManifestDiffOut[];
 /**
  * variable, secret, connection, prompt, library, knowledge_base, knowledge_source, workflow, code, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
@@ -4649,7 +4691,7 @@ export type Name72 = string;
 /**
  * what to know about it, e.g. 'needs secret'
  */
-export type Note2 = string | null;
+export type Note3 = string | null;
 /**
  * why apply leaves it as it is (a secret's value, a release, …)
  */
@@ -4667,7 +4709,7 @@ export type Archive2 = string | null;
 /**
  * path -> text, as in the downloaded manifest
  */
-export type Files11 = {
+export type Files12 = {
   [k: string]: string;
 } | null;
 /**
@@ -4689,7 +4731,7 @@ export type Archive3 = string | null;
 /**
  * path -> text, as in the downloaded manifest
  */
-export type Files12 = {
+export type Files13 = {
   [k: string]: string;
 } | null;
 /**
@@ -5391,7 +5433,7 @@ export type Id85 = string | null;
 /**
  * a line of your own at the top of each message
  */
-export type Note3 = string;
+export type Note4 = string;
 /**
  * e-mail: who gets it
  *
@@ -5549,7 +5591,7 @@ export type Enabled11 = boolean;
 export type Events2 = string[];
 export type Fields7 = string[];
 export type Id86 = string;
-export type Note4 = string;
+export type Note5 = string;
 /**
  * where it goes, as may be shown (e-mail addresses, or a URL's host)
  */
@@ -6209,7 +6251,7 @@ export type Exports = number;
 /**
  * files attached to runs
  */
-export type Files13 = number;
+export type Files14 = number;
 export type At8 = string;
 /**
  * the operator's email
@@ -7026,7 +7068,7 @@ export type Exists = boolean;
 /**
  * where it goes in the workspace ({{workflow_key}}: the new workflow's folder)
  */
-export type Path9 = string;
+export type Path11 = string;
 export type Size6 = number;
 /**
  * the pack's code was reviewed (`code` in the preview): needed when it brings any
@@ -7067,7 +7109,7 @@ export type Category10 = string | null;
  */
 export type Code8 = string[];
 export type Description38 = string;
-export type Files14 = PackFileOut[];
+export type Files15 = PackFileOut[];
 export type HasScreenshot = boolean;
 /**
  * what it adds beside the workflow
@@ -7252,7 +7294,7 @@ export type Headers1 = string[];
  * the sign-in server, when auth is oauth
  */
 export type Issuer6 = string | null;
-export type Note5 = string;
+export type Note6 = string;
 /**
  * oauth with an admin's client: false until an admin enters one for this server
  */
@@ -7511,7 +7553,7 @@ export type Description46 = string;
 /**
  * the blocks whose text was brought up to date (top-level block ids)
  */
-export type Changed3 = string[];
+export type Changed4 = string[];
 /**
  * the draft's version after it (If-Match)
  */
@@ -7704,7 +7746,7 @@ export type Commands2 = number[] | null;
 /**
  * accepted: the indices of the files to write; null = all
  */
-export type Files15 = number[] | null;
+export type Files16 = number[] | null;
 /**
  * accepted: add the proposal's notes to the project's Copilot notes
  */
@@ -7759,11 +7801,11 @@ export type Branch4 = string;
 /**
  * false: the branch already held exactly this export
  */
-export type Changed4 = boolean;
+export type Changed5 = boolean;
 export type Commit1 = string;
 export type CreatedBranch1 = boolean;
 export type Label35 = string;
-export type Note6 = string | null;
+export type Note7 = string | null;
 export type PrCreated = boolean;
 export type PrNumber2 = number | null;
 export type PrUrl2 = string | null;
@@ -9291,7 +9333,7 @@ export type Messages4 = SavedMessage[];
 export type ThreadId17 = string | null;
 export type Diagnostics5 = LintItem[];
 export type Modified2 = number;
-export type Path10 = string;
+export type Path12 = string;
 export type Size8 = number;
 /**
  * the saved text's version, for the next save's If-Match
@@ -9853,7 +9895,7 @@ export type Inputs1 = string[];
 /**
  * the chat page, relative to the web app (/s/<token>); none without a token
  */
-export type Path11 = string | null;
+export type Path13 = string | null;
 export type Suggestions1 = string[];
 export type Title28 = string;
 /**
@@ -9886,7 +9928,7 @@ export type Visitor2 = string;
  *
  * @maxItems 10
  */
-export type Files16 =
+export type Files17 =
   | []
   | [string]
   | [string, string]
@@ -10030,7 +10072,7 @@ export type Documents1 = number;
 export type EveryHours3 = number | null;
 export type Id121 = string;
 export type KbId = string;
-export type Added5 = number;
+export type Added6 = number;
 export type At9 = string;
 /**
  * why the sync stopped (nothing was removed then)
@@ -10046,7 +10088,7 @@ export type Failed5 = {
  * more files changed than one sync fetches: the next sync goes on
  */
 export type More = boolean;
-export type Removed4 = number;
+export type Removed5 = number;
 /**
  * files of a type the knowledge base cannot read
  */
@@ -10291,7 +10333,7 @@ export type Id126 = string;
 /**
  * the page, relative to the web app
  */
-export type Path12 = string;
+export type Path14 = string;
 export type RevokedAt5 = string | null;
 export type RunId20 = string;
 export type ShowSteps1 = boolean;
@@ -10939,6 +10981,10 @@ export type Name147 = string;
 export type UpdatedAt30 = string;
 export type Value17 = string;
 /**
+ * its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again
+ */
+export type CodePinned = boolean;
+/**
  * the Copilot proposals accepted since the version before, and by whom
  */
 export type CopilotChanges = CopilotChange[];
@@ -10951,6 +10997,10 @@ export type Semver8 = string;
 export type WorkspaceCommit1 = string | null;
 export type Bump = "major" | "minor" | "patch";
 export type Message33 = string;
+/**
+ * its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again
+ */
+export type CodePinned1 = boolean;
 /**
  * the Copilot proposals accepted since the version before, and by whom
  */
@@ -11326,6 +11376,9 @@ export interface ApiSchemas {
   ClientIn?: ClientIn;
   ClientOut?: ClientOut;
   ClientsOut?: ClientsOut;
+  CodeChanges?: CodeChanges;
+  CodeFileChange?: CodeFileChange;
+  CodeFileDiff?: CodeFileDiff;
   CodeHelpIn?: CodeHelpIn;
   CodeHelpOut?: CodeHelpOut;
   CommandBatch?: CommandBatch;
@@ -12925,6 +12978,7 @@ export interface DeploymentOut {
   id: Id18;
   key_prefix: KeyPrefix;
   oauth?: Oauth;
+  runs_live_code?: RunsLiveCode;
   semver: Semver;
   tool_drift?: ToolDrift;
   version_id: VersionId;
@@ -13013,10 +13067,34 @@ export interface DiffEvidence {
   added?: Added;
   breaking?: Breaking;
   changed?: Changed;
+  /**
+   * the workspace files that differ between the live version and this one; none: nothing is live, or neither uses workspace code
+   */
+  code?: CodeChanges | null;
   copilot?: Copilot;
   previous: Previous;
-  removed?: Removed;
+  removed?: Removed1;
   summary: Summary;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "CodeChanges".
+ */
+export interface CodeChanges {
+  added?: Added1;
+  changed?: Changed1;
+  files?: Files2;
+  missing?: Missing;
+  removed?: Removed;
+  unpinned?: Unpinned;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "CodeFileChange".
+ */
+export interface CodeFileChange {
+  change: Change;
+  path: Path2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13488,7 +13566,7 @@ export interface BodyStartBatchV1Apps_AppId_BatchesPost {
  * via the `definition` "Body_upload_documents_v1_knowledge__kb_id__documents_post".
  */
 export interface BodyUploadDocumentsV1Knowledge_KbId_DocumentsPost {
-  files: Files2;
+  files: Files3;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13765,7 +13843,7 @@ export interface CategoryOut {
   default: Default1;
   description: Description8;
   held_when: HeldWhen;
-  missing: Missing;
+  missing: Missing1;
   name: Name23;
   owasp: Owasp;
   pack: Pack;
@@ -13776,11 +13854,11 @@ export interface CategoryOut {
  * via the `definition` "Changes".
  */
 export interface Changes {
-  added?: Added1;
-  changed?: Changed1;
+  added?: Added2;
+  changed?: Changed2;
   copilot?: Copilot1;
   previous: Previous1;
-  removed?: Removed1;
+  removed?: Removed2;
   summary: Summary4;
 }
 /**
@@ -13893,13 +13971,23 @@ export interface ClientsOut {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "CodeFileDiff".
+ */
+export interface CodeFileDiff {
+  after: After1;
+  before: Before1;
+  note?: Note2;
+  path: Path3;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "CodeHelpIn".
  */
 export interface CodeHelpIn {
   action: Action2;
   content?: Content3;
   instruction?: Instruction;
-  path: Path2;
+  path: Path4;
   problems?: Problems3;
   selection?: Selection;
 }
@@ -14601,6 +14689,7 @@ export interface DeploymentReleaseOut {
   released_by: ReleasedBy;
   released_by_email: ReleasedByEmail;
   request_id: RequestId;
+  runs_live_code?: RunsLiveCode1;
   semver: Semver3;
   version_id: VersionId3;
 }
@@ -14628,6 +14717,10 @@ export interface DiffOut {
   a: A;
   b: B;
   channels?: ElementDiff;
+  /**
+   * the workspace files that differ between what the two run; none: neither uses workspace code
+   */
+  code?: CodeChanges | null;
   edges?: ElementDiff;
   nodes?: ElementDiff;
   resources?: ElementDiff;
@@ -14639,9 +14732,9 @@ export interface DiffOut {
  * via the `definition` "ElementDiff".
  */
 export interface ElementDiff {
-  added?: Added2;
-  changed?: Changed2;
-  removed?: Removed2;
+  added?: Added3;
+  changed?: Changed3;
+  removed?: Removed3;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -14657,14 +14750,14 @@ export interface ElementChange {
  * via the `definition` "FieldChange".
  */
 export interface FieldChange {
-  after?: After1;
-  before?: Before1;
-  path: Path3;
+  after?: After2;
+  before?: Before2;
+  path: Path5;
 }
-export interface After1 {
+export interface After2 {
   [k: string]: unknown;
 }
-export interface Before1 {
+export interface Before2 {
   [k: string]: unknown;
 }
 /**
@@ -14872,7 +14965,7 @@ export interface EraseMemberIn {
  */
 export interface ErasedEndUserOut {
   conversations: Conversations1;
-  files: Files3;
+  files: Files4;
   held?: Held;
   memories: Memories;
 }
@@ -14886,7 +14979,7 @@ export interface ErasedMemberOut {
   connections: Connections;
   conversations?: Conversations2;
   copilot_conversations: CopilotConversations;
-  files?: Files4;
+  files?: Files5;
   held?: Held1;
   memories: Memories1;
   tokens: Tokens1;
@@ -15242,7 +15335,7 @@ export interface Score {
  */
 export interface ExportLinkOut {
   expires_at: ExpiresAt3;
-  path: Path4;
+  path: Path6;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -15332,7 +15425,7 @@ export interface FeedbackIn {
 export interface FileContent {
   content: Content5;
   diagnostics?: Diagnostics2;
-  path: Path5;
+  path: Path7;
   version: Version9;
 }
 /**
@@ -15352,7 +15445,7 @@ export interface LintItem {
  * via the `definition` "FileMove".
  */
 export interface FileMove {
-  path: Path6;
+  path: Path8;
   to: To1;
 }
 /**
@@ -15367,7 +15460,7 @@ export interface FileSave {
  * via the `definition` "FilesOut".
  */
 export interface FilesOut {
-  files: Files5;
+  files: Files6;
   folder?: Folder;
 }
 /**
@@ -15376,7 +15469,7 @@ export interface FilesOut {
  */
 export interface FileOut {
   modified: Modified;
-  path: Path7;
+  path: Path9;
   size: Size2;
 }
 /**
@@ -15789,7 +15882,7 @@ export interface GeneratedOut {
  * via the `definition` "GenerationReport".
  */
 export interface GenerationReport {
-  added: Added3;
+  added: Added4;
   calls: Calls;
   cost_usd: CostUsd6;
   dropped: Dropped1;
@@ -15847,7 +15940,7 @@ export interface GitHubPushOut {
   branch: Branch1;
   commit: Commit;
   created_branch: CreatedBranch;
-  files: Files6;
+  files: Files7;
   url: Url4;
 }
 /**
@@ -16542,10 +16635,10 @@ export interface RecrawlOut {
  * via the `definition` "RecrawlResult".
  */
 export interface RecrawlResult {
-  added: Added4;
+  added: Added5;
   at: At6;
   failed: Failed3;
-  removed: Removed3;
+  removed: Removed4;
   unchanged: Unchanged;
   updated: Updated;
 }
@@ -16673,7 +16766,7 @@ export interface LibraryVersionOut {
   created_at: CreatedAt37;
   created_by: CreatedBy7;
   digest: Digest;
-  files: Files7;
+  files: Files8;
   message: Message17;
   size: Size4;
   source?: Source19;
@@ -16713,7 +16806,7 @@ export interface LibraryPinOut {
  */
 export interface LibraryPublishIn {
   base?: Base;
-  files?: Files8;
+  files?: Files9;
   message?: Message18;
   paths?: Paths1;
   remove?: Remove;
@@ -16722,7 +16815,7 @@ export interface LibraryPublishIn {
 /**
  * library files to add or replace, by their path in the library (text)
  */
-export interface Files8 {
+export interface Files9 {
   [k: string]: string;
 }
 /**
@@ -16735,7 +16828,7 @@ export interface LibraryVersionFiles {
   created_at: CreatedAt38;
   created_by: CreatedBy8;
   digest: Digest2;
-  files: Files9;
+  files: Files10;
   message: Message19;
   size: Size5;
   source?: Source20;
@@ -16810,6 +16903,7 @@ export interface LiveDeploymentOut {
   id: Id79;
   mcp_url: McpUrl;
   policy_drift?: PolicyDrift;
+  runs_live_code?: RunsLiveCode2;
   semver: Semver5;
   share_path?: SharePath;
 }
@@ -16854,7 +16948,7 @@ export interface LogoutOut {
  */
 export interface ManifestApplyIn {
   archive?: Archive1;
-  files?: Files10;
+  files?: Files11;
   plan_hash: PlanHash;
   prune?: Prune;
 }
@@ -16876,7 +16970,7 @@ export interface ManifestItemOut {
   diff?: Diff;
   kind: Kind27;
   name: Name72;
-  note?: Note2;
+  note?: Note3;
   skipped?: Skipped3;
 }
 /**
@@ -16884,14 +16978,14 @@ export interface ManifestItemOut {
  * via the `definition` "ManifestDiffOut".
  */
 export interface ManifestDiffOut {
-  after?: After2;
-  before?: Before2;
-  path: Path8;
+  after?: After3;
+  before?: Before3;
+  path: Path10;
 }
-export interface After2 {
+export interface After3 {
   [k: string]: unknown;
 }
-export interface Before2 {
+export interface Before3 {
   [k: string]: unknown;
 }
 /**
@@ -16900,7 +16994,7 @@ export interface Before2 {
  */
 export interface ManifestImportIn {
   archive?: Archive2;
-  files?: Files11;
+  files?: Files12;
   name?: Name73;
 }
 /**
@@ -16920,7 +17014,7 @@ export interface ManifestImportOut {
  */
 export interface ManifestPlanIn {
   archive?: Archive3;
-  files?: Files12;
+  files?: Files13;
   prune?: Prune1;
 }
 /**
@@ -17371,7 +17465,7 @@ export interface NotifyRuleIn {
   events: Events1;
   fields?: Fields6;
   id?: Id85;
-  note?: Note3;
+  note?: Note4;
   to?: To3;
   trigger_id?: TriggerId;
   url?: Url7;
@@ -17393,7 +17487,7 @@ export interface NotifyRuleOut {
    * the latest message and how it went
    */
   last: NotifyLastMessage | null;
-  note: Note4;
+  note: Note5;
   target_hint: TargetHint;
   to: To4;
   trigger_id: TriggerId1;
@@ -17693,7 +17787,7 @@ export interface Quotas {
  */
 export interface StorageBytes {
   exports: Exports;
-  files: Files13;
+  files: Files14;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -18060,7 +18154,7 @@ export interface PackFileOut {
   code: Code7;
   content?: Content8;
   exists: Exists;
-  path: Path9;
+  path: Path11;
   size: Size6;
 }
 /**
@@ -18125,7 +18219,7 @@ export interface PackPreview {
   category?: Category10;
   code?: Code8;
   description: Description38;
-  files?: Files14;
+  files?: Files15;
   has_screenshot?: HasScreenshot;
   kit?: Kit;
   left_out?: LeftOut;
@@ -18271,7 +18365,7 @@ export interface ProbeOut {
   client?: Client;
   headers?: Headers1;
   issuer?: Issuer6;
-  note?: Note5;
+  note?: Note6;
   ready?: Ready2;
 }
 /**
@@ -18519,7 +18613,7 @@ export interface PromptPatch {
  * via the `definition` "PromptSyncOut".
  */
 export interface PromptSyncOut {
-  changed: Changed3;
+  changed: Changed4;
   version: Version24;
 }
 /**
@@ -18596,7 +18690,7 @@ export interface PromptVersionPage {
  */
 export interface ProposalDecision {
   commands?: Commands2;
-  files?: Files15;
+  files?: Files16;
   notes?: Notes6;
   status: Status33;
   tests?: Tests2;
@@ -18667,11 +18761,11 @@ export interface PullOut {
 export interface PushOut {
   base: Base1;
   branch: Branch4;
-  changed: Changed4;
+  changed: Changed5;
   commit: Commit1;
   created_branch: CreatedBranch1;
   label: Label35;
-  note?: Note6;
+  note?: Note7;
   pr_created?: PrCreated;
   pr_number?: PrNumber2;
   pr_url?: PrUrl2;
@@ -19817,7 +19911,7 @@ export interface SavedMessage {
 export interface SavedFile {
   diagnostics?: Diagnostics5;
   modified: Modified2;
-  path: Path10;
+  path: Path12;
   size: Size8;
   version: Version30;
 }
@@ -20232,7 +20326,7 @@ export interface ShareOut {
   input: InputShape;
   input_field: InputField3;
   inputs: Inputs1;
-  path: Path11;
+  path: Path13;
   suggestions: Suggestions1;
   title: Title28;
   token: Token4;
@@ -20254,7 +20348,7 @@ export interface ShareResumeIn {
  * via the `definition` "ShareRunIn".
  */
 export interface ShareRunIn {
-  files?: Files16;
+  files?: Files17;
   input?: Input12;
   message?: Message29;
   thread_id?: ThreadId19;
@@ -20365,12 +20459,12 @@ export interface Config14 {
  * via the `definition` "SyncResult".
  */
 export interface SyncResult {
-  added: Added5;
+  added: Added6;
   at: At9;
   error: Error26;
   failed: Failed5;
   more: More;
-  removed: Removed4;
+  removed: Removed5;
   skipped: Skipped9;
   unchanged: Unchanged1;
   updated: Updated1;
@@ -20627,7 +20721,7 @@ export interface SummaryLinkMade {
   expires_at: ExpiresAt11;
   hidden: Hidden2;
   id: Id126;
-  path: Path12;
+  path: Path14;
   revoked_at?: RevokedAt5;
   run_id: RunId20;
   show_steps: ShowSteps1;
@@ -21320,6 +21414,7 @@ export interface VariableOut {
  * via the `definition` "VersionDetail".
  */
 export interface VersionDetail {
+  code_pinned?: CodePinned;
   copilot_changes?: CopilotChanges;
   created_at: CreatedAt78;
   created_by: CreatedBy15;
@@ -21350,6 +21445,7 @@ export interface VersionIn {
  * via the `definition` "VersionOut".
  */
 export interface VersionOut {
+  code_pinned?: CodePinned1;
   copilot_changes?: CopilotChanges1;
   created_at: CreatedAt79;
   created_by: CreatedBy16;

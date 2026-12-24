@@ -35,6 +35,7 @@ from agentcanvas.services.experiments import (
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.services.red_teaming import CategoryOut, RedTeamSpec
 from agentcanvas.services.simulation import Simulation, is_chat
+from agentcanvas.services.version_code import VersionCode
 from agentcanvas.services.versions import VersionService
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.validation.policies import CODES as POLICY_CODES
@@ -135,14 +136,15 @@ def _result(r: ExperimentResult) -> ExperimentResultOut:
 
 
 async def _target(
-    session: AsyncSession, svc: WorkflowService, wf_id: str, project_id: str, t: TargetIn, i: int
+    session: AsyncSession, svc: WorkflowService, codes: VersionCode, wf_id: str, project_id: str, t: TargetIn, i: int
 ) -> dict[str, Any]:
     versions = VersionService(session)
     if t.version is None:
-        wf, version_id, semver = await versions.workflow_at(wf_id, "draft"), None, None
+        wf, version_id, semver, commit = await versions.workflow_at(wf_id, "draft"), None, None, None
     else:
         v = await versions.get(wf_id, t.version)
         wf, version_id, semver = Workflow.model_validate(v.ir), v.id, v.semver
+        commit = v.workspace_commit if v.code_pinned else None
     wf = apply_overrides(wf, t.overrides)
     label = t.label or (f"v{semver}" if semver else "draft") + (" (variant)" if t.overrides else "")
     if t.framework and t.framework != wf.framework:  # convert and compare (S25): the same workflow on another one
@@ -151,16 +153,18 @@ async def _target(
             raise InvalidInput(f"target {i + 1}: this server has no framework '{t.framework}'")
         wf = wf.model_copy(update={"framework": t.framework})
         label = t.label or f"{label} on {found.label}"
+    async with codes.using(wf, project_id, version_id):  # checked with the version's own workspace files
+        diagnostics = await svc._validate(wf, project_id)
     errors = [
         d.model_dump()
-        for d in await svc._validate(wf, project_id)
+        for d in diagnostics
         if d.severity == "error" and d.code not in POLICY_CODES  # policies apply at publish, not to experiments
     ]
     if errors:
         raise WorkflowHasErrors(f"target {i + 1} ({label}) has {len(errors)} error(s)", errors=errors)
     return {
         "label": label, "version": semver, "version_id": version_id, "overrides": t.overrides,
-        "framework": t.framework, "ir": wf.model_dump(mode="json"),
+        "commit": commit, "framework": t.framework, "ir": wf.model_dump(mode="json"),
     }  # fmt: skip
 
 
@@ -196,7 +200,10 @@ async def _start(
         if missing := [i for i in body.evaluator_ids if i not in known]:
             raise InvalidInput(f"evaluator '{missing[0]}' is not an evaluator of this workflow")
         evaluators = [known[i] for i in body.evaluator_ids]
-    targets = [await _target(session, svc, wf_id, view.row.project_id, t, i) for i, t in enumerate(body.targets)]
+    targets = [
+        await _target(session, svc, request.app.state.version_code, wf_id, view.row.project_id, t, i)
+        for i, t in enumerate(body.targets)
+    ]
     if body.simulation is not None:
         if not body.simulation.model:  # the project's simulated-user model, fixed in the experiment from now on
             project = await ProjectRepo(session).require(view.row.project_id)

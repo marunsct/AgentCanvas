@@ -2502,7 +2502,8 @@ CREATE TABLE public.workflow_version (
     message text DEFAULT ''::text NOT NULL,
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    copilot_changes jsonb DEFAULT '[]'::jsonb NOT NULL
+    copilot_changes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    code_pinned boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.workflow_version FORCE ROW LEVEL SECURITY;
@@ -3728,6 +3729,7 @@ CREATE INDEX approval_notice_due_idx ON public.approval_notice USING btree (stat
 --
 
 CREATE INDEX approval_notice_interrupt_idx ON public.approval_notice USING btree (interrupt_id);
+
 --
 -- Name: approval_notice_org_idx; Type: INDEX; Schema: public; Owner: -
 --
@@ -6243,7 +6245,6 @@ CREATE POLICY agentcanvas_tenant ON public.experiment_result USING (((current_se
 --
 -- Name: gallery_item agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
-
 CREATE POLICY agentcanvas_tenant ON public.gallery_item USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --

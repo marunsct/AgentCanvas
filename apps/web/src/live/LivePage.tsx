@@ -5,6 +5,7 @@ import { Radio } from "lucide-react";
 import { Link } from "react-router";
 import { PROJECT_NAME } from "../api/queries";
 import { type LiveDeployment, type LiveTrigger, publishState, runState, until, useLive, withSomethingLive, type WorkflowLive } from "../app/live";
+import { useT } from "../i18n";
 import { Badge } from "../ui/Badge";
 import { toast } from "../ui/dialog";
 import { EmptyState } from "../ui/EmptyState";
@@ -44,6 +45,7 @@ function PolicyDrift({ d }: { d: LiveDeployment }) {
 }
 
 function Deployment({ d }: { d: LiveDeployment }) {
+  const t = useT();
   return (
     <li className="live-item" data-testid={`live-deployment-${d.id}`}>
       <div className="row gap">
@@ -54,6 +56,7 @@ function Deployment({ d }: { d: LiveDeployment }) {
         <span className="muted small" title={exact(d.created_at)}>published {ago(d.created_at)}</span>
       </div>
       {(d.policy_drift ?? []).length > 0 && <PolicyDrift d={d} />}
+      {d.runs_live_code && <p className="warn-text small" role="status" data-testid={`live-unpinned-${d.id}`}>{t("release.unpinned.text")}</p>}
       <div className="live-addresses">
         <Address label="API" url={`${d.api_url}/runs/wait`} />
         <Address label="MCP" url={d.mcp_url} />

@@ -954,6 +954,33 @@ class ClientsOut(TypedDict):
     redirect_uri: str
 
 
+class CodeChanges(TypedDict):
+    added: NotRequired[int]
+    changed: NotRequired[int]
+    #: the first 200, by path
+    files: NotRequired['list[CodeFileChange]']
+    #: of the two versions, those whose files are not in the workspace's history any more: nothing could be compared
+    missing: NotRequired[list[str]]
+    removed: NotRequired[int]
+    #: of the two versions, those saved before a version kept its workspace files: their runs load the workspace as it is now, and that is what was compared
+    unpinned: NotRequired[list[str]]
+
+
+class CodeFileChange(TypedDict):
+    change: Literal["added", "changed", "removed"]
+    path: str
+
+
+class CodeFileDiff(TypedDict):
+    #: none: not a file of the second version
+    after: str | None
+    #: none: not a file of the first version
+    before: str | None
+    #: why the text is left out (too large, not text)
+    note: NotRequired[str | None]
+    path: str
+
+
 class CodeHelpIn(TypedDict):
     action: Literal["write", "explain", "fix"]
     #: the file as it is in the editor, unsaved edits included
@@ -1511,6 +1538,8 @@ class DeploymentOut(TypedDict):
     key_prefix: str | None
     #: people may also sign in to its endpoints and API with OAuth
     oauth: NotRequired[bool]
+    #: its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them
+    runs_live_code: NotRequired[bool]
     semver: str
     #: app connector -> the tools its runs leave out because the server changed them since publishing (added, changed, outcome); cleared when the workflow is published again
     tool_drift: NotRequired[dict[str, Any] | None]
@@ -1534,6 +1563,8 @@ class DeploymentReleaseOut(TypedDict):
     released_by: str | None
     released_by_email: str | None
     request_id: str | None
+    #: the version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now
+    runs_live_code: NotRequired[bool]
     semver: str
     #: none: the version was deleted since
     version_id: str | None
@@ -1572,6 +1603,8 @@ class DiffEvidence(TypedDict):
     #: breaking changes of its contract (input/output)
     breaking: NotRequired[list[str]]
     changed: NotRequired[list[str]]
+    #: the workspace files that differ between the live version and this one; none: nothing is live, or neither uses workspace code
+    code: NotRequired['CodeChanges | None']
     #: Copilot proposals accepted for this version
     copilot: NotRequired[list[str]]
     #: the live version's semver; none: the environment's first release
@@ -1584,6 +1617,8 @@ class DiffOut(TypedDict):
     a: str
     b: str
     channels: NotRequired['ElementDiff']
+    #: the workspace files that differ between what the two run; none: neither uses workspace code
+    code: NotRequired['CodeChanges | None']
     edges: NotRequired['ElementDiff']
     nodes: NotRequired['ElementDiff']
     resources: NotRequired['ElementDiff']
@@ -3354,6 +3389,8 @@ class LiveDeploymentOut(TypedDict):
     mcp_url: str
     #: organisation policies, approved models or connectors the published version breaks now (they changed after it was published): `block` ones refuse its runs, `warn` ones are noted on each run
     policy_drift: NotRequired['list[PolicyDriftOut]']
+    #: its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them
+    runs_live_code: NotRequired[bool]
     semver: str
     #: the public chat page (/s/<token>) when sharing is on; only builders and admins see it
     share_path: NotRequired[str | None]
@@ -7762,6 +7799,8 @@ class VariableOut(TypedDict):
 
 
 class VersionDetail(TypedDict):
+    #: its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again
+    code_pinned: NotRequired[bool]
     #: the Copilot proposals accepted since the version before, and by whom
     copilot_changes: NotRequired['list[CopilotChange]']
     created_at: str
@@ -7791,6 +7830,8 @@ class VersionInfo(TypedDict):
 
 
 class VersionOut(TypedDict):
+    #: its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again
+    code_pinned: NotRequired[bool]
     #: the Copilot proposals accepted since the version before, and by whom
     copilot_changes: NotRequired['list[CopilotChange]']
     created_at: str
@@ -8085,6 +8126,9 @@ __all__ = [
     "ClientIn",
     "ClientOut",
     "ClientsOut",
+    "CodeChanges",
+    "CodeFileChange",
+    "CodeFileDiff",
     "CodeHelpIn",
     "CodeHelpOut",
     "CommandBatch",

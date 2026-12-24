@@ -46,7 +46,15 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import app_states, approver_notices, draft_triggers, notifier, org_settings, spend_caps
+from agentcanvas.services import (
+    app_states,
+    approver_notices,
+    draft_triggers,
+    notifier,
+    org_settings,
+    spend_caps,
+    version_code,
+)
 from agentcanvas.services.org_models import usd_budget
 from agentcanvas.services.workflows import PROJECT_MODEL, model_blocks
 from agentcanvas.settings import Settings
@@ -490,6 +498,7 @@ async def _published(s: AsyncSession, row: WorkflowRow, deps: list[Deployment]) 
             fix=open_,
         )
     ver = await s.get(WorkflowVersion, deps[0].version_id)
+    live_code = await version_code.live_code_of(s, [d.version_id for d in deps])
     where = ", ".join(sorted({d.environment for d in deps}))
     if ver is not None and ver.ir_hash != row.ir_hash:
         return GoLiveCheck(
@@ -498,6 +507,16 @@ async def _published(s: AsyncSession, row: WorkflowRow, deps: list[Deployment]) 
             status="warn",
             why=f"Published in {where} (v{ver.semver}); the draft has changes since.",
             fix=open_,
+        )
+    if live_code:
+        unpinned = ", ".join(sorted({d.environment for d in deps if d.version_id in live_code}))
+        return GoLiveCheck(
+            id="published",
+            title=title,
+            status="warn",
+            why=f"Published in {where}, but {unpinned} runs the Workspace's code as it is now: an edit there reaches "
+            "it at once. Its version was made before versions kept their code; publish it again to pin the code.",
+            fix=GoLiveFix(kind="open", label="Publish it again", to="publish:api"),
         )
     return GoLiveCheck(id="published", title=title, status="ok", why=f"Published in {where}.")
 

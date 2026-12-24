@@ -38,9 +38,11 @@ allows this kind of release), `request()`, `approve()`, `reject()`, `withdraw()`
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -75,6 +77,7 @@ from agentcanvas.services.system_record import ExperimentEvidence
 from agentcanvas.services.triggers import sign
 from agentcanvas.services.versions import VersionService
 from agentcanvas.validation.policies import CODES as POLICY_CODES
+from agentcanvas.workspace.changes import CodeChanges
 
 log = get_logger(__name__)
 COMPLETE = "complete_high_risk_records"  # the organisation setting `record_check` reads
@@ -150,6 +153,11 @@ class Checker:
     evaluate: Callable[[ReleaseGate, Workflow, tuple[Workflow, str, str] | None, str | None], Awaitable[Check]]
     # environment -> the project's variable names there (DEV-2); None: no variables
     variables: Callable[[str], set[str]] | None = None
+    # (workflow, version id, commit) -> a block in which everything loads that version's workspace files (or the
+    # commit's, for a version not saved yet); None: the live ones (services/version_code.py)
+    code: Callable[[Workflow, str | None, str | None], AbstractAsyncContextManager[None]] | None = None
+    # (the live version, the version to release) -> the workspace files that differ (services/version_code.py)
+    compare: Callable[[WorkflowVersion, WorkflowVersion], Awaitable[CodeChanges | None]] | None = None
 
 
 @dataclass
@@ -158,6 +166,7 @@ class Checked:
     overridden: dict[str, Any] | None = None  # an admin released over a failed release gate: the audit's details
     evaluated: bool = False  # the release gate ran (it held no database connection meanwhile)
     gate_id: str | None = None  # the release gate that ran
+    compare: Callable[[WorkflowVersion, WorkflowVersion], Awaitable[CodeChanges | None]] | None = None  # `Checker`'s
 
     @property
     def ok(self) -> bool:
@@ -242,6 +251,34 @@ async def check(
     override_reason: str | None = None,
     may_override: bool = False,
     quick: bool = False,
+    version_id: str | None = None,
+) -> Checked:
+    """`checklist` with the workspace files the release will run: those of the version `version_id`, or, for a version
+    about to be saved, those of `commit`."""
+    code = checker.code(wf, version_id, None if version_id else commit) if checker.code else contextlib.nullcontext()
+    async with code:
+        out = await checklist(
+            s, checker, wf_id=wf_id, project_id=project_id, org_id=org_id, wf=wf, environment=environment,
+            commit=commit, user_id=user_id, override_reason=override_reason, may_override=may_override, quick=quick,
+        )  # fmt: skip
+    out.compare = checker.compare
+    return out
+
+
+async def checklist(
+    s: AsyncSession,
+    checker: Checker,
+    *,
+    wf_id: str,
+    project_id: str,
+    org_id: str,
+    wf: Workflow,
+    environment: str,
+    commit: str | None,
+    user_id: str | None,
+    override_reason: str | None,
+    may_override: bool,
+    quick: bool,
 ) -> Checked:
     """The pre-release checklist of `wf` (the draft, or a pinned version's IR) for `environment`: validation and the
     organisation's policies as they apply there, secrets, model keys, test cases, the contract and the AI-system
@@ -303,6 +340,11 @@ class DiffEvidence(BaseModel):
     changed: list[str] = Field(default_factory=list)
     copilot: list[str] = Field(default_factory=list, description="Copilot proposals accepted for this version")
     breaking: list[str] = Field(default_factory=list, description="breaking changes of its contract (input/output)")
+    code: CodeChanges | None = Field(
+        default=None,
+        description="the workspace files that differ between the live version and this one; none: nothing is live, or "
+        "neither uses workspace code",
+    )
 
 
 class Evidence(BaseModel):
@@ -327,6 +369,8 @@ async def evidence(
     changes = system_record.changes_between(version, live)
     if live is not None and live.id == version.id:
         changes = system_record.Changes(previous=live.semver, summary="the same version")
+    same = live is None or live.id == version.id
+    code = None if same or checked.compare is None else await checked.compare(live, version)  # type: ignore[arg-type]
     contract_item = next((c for c in checked.checks if c.name == "contract"), None)
     _, red_team = await system_record.latest_experiments(s, wf_id, version.id)
     over = checked.overridden or {}
@@ -336,7 +380,8 @@ async def evidence(
                            created_by=version.created_by, created_at=version.created_at),
         live=VersionRef(id=live.id, semver=live.semver, message=live.message, created_at=live.created_at)
         if live else None,
-        diff=DiffEvidence(**changes.model_dump(), breaking=list(contract_item.items) if contract_item else []),
+        diff=DiffEvidence(**changes.model_dump(), breaking=list(contract_item.items) if contract_item else [],
+                          code=code),
         checklist=checked.checks, gate=checked.gate, red_team=red_team,
         override_reason=over.get("gate_override"), gate_failures=list(over.get("gate_failures") or []),
     )  # fmt: skip

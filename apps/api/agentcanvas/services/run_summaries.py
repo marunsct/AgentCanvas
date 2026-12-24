@@ -231,11 +231,12 @@ async def _state_output(s: AsyncSession, runner: Any, wf: Workflow, run: Run) ->
     if latest != run.id:
         return None
     try:
-        res = runner.resources(run.thread_id, wf)
-        with own.using(await own.of_workflow(s, wf)):
-            state = await require(runner.adapter_for(wf), "time_travel", ThreadStateAbility).get_state(
-                wf, run.thread_id, res
-            )
+        async with runner.with_code(wf, run.workflow_version_id):
+            res = runner.resources(run.thread_id, wf)
+            with own.using(await own.of_workflow(s, wf)):
+                state = await require(runner.adapter_for(wf), "time_travel", ThreadStateAbility).get_state(
+                    wf, run.thread_id, res
+                )
     except DomainError:
         return None
     values = state.values or {}
@@ -290,10 +291,11 @@ async def summary(
     steps: list[SummaryStep] = []
     if link.show_steps:
         try:
-            res = runner.resources(thread.id, wf)
-            history = await require(runner.adapter_for(wf), "time_travel", ThreadStateAbility).history(
-                wf, thread.id, res, MAX_STEPS, include_values=True
-            )
+            async with runner.with_code(wf, run.workflow_version_id):
+                res = runner.resources(thread.id, wf)
+                history = await require(runner.adapter_for(wf), "time_travel", ThreadStateAbility).history(
+                    wf, thread.id, res, MAX_STEPS, include_values=True
+                )
             steps = [SummaryStep(step=x["step"], text=x["text"]) for x in explain(wf, history)]
         except DomainError:  # its framework keeps no history: no steps to tell
             steps = []

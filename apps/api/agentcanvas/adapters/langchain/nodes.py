@@ -1153,7 +1153,9 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
         return MCPAdapter(sandbox.mcp_transport(name, command, args, env)).client
 
     # a sandbox serves one project's connector as configured (its secrets included), never another's
-    connector = hashlib.sha256(f"{sandbox.workspace}:{name}:{resources._key(config)}".encode()).hexdigest()[:24]
+    # (nor one whose mounted files are gone: a version's folder that was cleaned up and built again is another folder)
+    mounted = f"{sandbox.workspace}:{_inode(sandbox.workspace)}"
+    connector = hashlib.sha256(f"{mounted}:{name}:{resources._key(config)}".encode()).hexdigest()[:24]
     scope = "thread" if config.get("session") == "thread" else "run"
     async with SESSIONS.once(open_client) as client:
         listed = await client.list_tools()
@@ -1171,6 +1173,13 @@ async def sandboxed_mcp_tools(name: str, config: dict[str, Any], resources: Reso
         return template.model_copy(update={"coroutine": call})
 
     return [routed(tpl, t) for tpl, t in zip(templates, listed, strict=True)]
+
+
+def _inode(folder: Any) -> int:
+    try:
+        return os.stat(folder).st_ino
+    except (OSError, TypeError):
+        return 0
 
 
 def _connector_scope(scope: str, connector: str) -> tuple[str, str, str] | None:

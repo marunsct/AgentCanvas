@@ -151,13 +151,9 @@ def test_only_the_release_service_points_a_deployment_at_a_version():
     }
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="known gap: a deployment runs the project's workspace code as it is now"
-)
 async def test_editing_workspace_code_does_not_change_a_deployment(app, api_client):
-    """A version records the workspace commit it was made with, but runs load the code from the workspace as it is.
-    So saving a file, accepting a Copilot file or pinning another library version changes prod at once, past its rules
-    and gates. This test passes once a deployment's runs load the code of its version's commit."""
+    """A deployment's runs load the workspace files its version was made with. So saving a file, accepting a Copilot
+    file or pinning another library version changes no environment, until a release takes it there."""
 
     def code(answer: str) -> dict:
         return {"content": f"def run(state):\n    return {{'out': '{answer}'}}\n"}

@@ -85,7 +85,9 @@ class VersionService:
         for attempt in range(2):
             row = await self.workflows.require(wf_id)
             latest = await self.latest(wf_id)
-            if latest is not None and latest.ir_hash == row.ir_hash and latest.workspace_commit == workspace_commit:
+            same = latest is not None and latest.ir_hash == row.ir_hash and latest.workspace_commit == workspace_commit
+            # a version from before code was pinned is not the same: saved again, the new one keeps its code
+            if latest is not None and same and (latest.code_pinned or workspace_commit is None):
                 if reuse_unchanged:
                     return latest, False
                 raise Conflict(f"nothing changed since v{latest.semver}", version_id=latest.id, semver=latest.semver)
@@ -99,6 +101,7 @@ class VersionService:
                 layout=row.layout or {},
                 ir_hash=row.ir_hash,
                 workspace_commit=workspace_commit,
+                code_pinned=workspace_commit is not None,
                 message=message,
                 copilot_changes=await self._copilot_changes(wf_id, since, now),
                 created_by=created_by,

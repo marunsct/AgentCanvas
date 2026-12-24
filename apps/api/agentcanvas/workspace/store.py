@@ -308,6 +308,21 @@ class Workspace:
         proc = self._git("rev-parse", "HEAD")
         return proc.stdout.strip() or None if proc.returncode == 0 else None
 
+    def snapshot(self) -> str | None:
+        """The commit that holds the workspace as it is now, for a version to keep: files changed outside the app
+        (on the volume, by a script) are committed first, so the version runs what is here and not what was here
+        before. Files `.gitignore` names are not part of it. None: no repository could be read (no git)."""
+        changed = self._git("status", "--porcelain", "-z")
+        if changed.returncode == 0 and changed.stdout:
+            self._commit("keep files changed outside the editor")
+            left = self._git("status", "--porcelain", "-z")
+            if left.returncode != 0 or left.stdout:
+                raise WorkspaceError(
+                    "the workspace has changed files that could not be saved with this version: check the disk space "
+                    "and the files' permissions, then try again"
+                )
+        return self.head()
+
     def _git(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {"GIT_AUTHOR_NAME": "AgentCanvas", "GIT_AUTHOR_EMAIL": "workspace@agentcanvas.local"}
         env |= {"GIT_COMMITTER_NAME": "AgentCanvas", "GIT_COMMITTER_EMAIL": "workspace@agentcanvas.local"}

@@ -68,7 +68,7 @@ async def start_rollout(
     checked = await releases.check(
         session, checker(request, session, svc, dep.workflow_id, project_id, user), wf_id=dep.workflow_id,
         project_id=project_id, org_id=user.org_id, wf=Workflow.model_validate(candidate.ir),
-        environment=dep.environment, commit=candidate.workspace_commit, user_id=user.id,
+        environment=dep.environment, commit=candidate.workspace_commit, version_id=candidate.id, user_id=user.id,
         override_reason=body.override_reason, may_override=user.role == "admin",
     )  # fmt: skip
     if checked.overridden:
@@ -162,6 +162,7 @@ async def advance_rollout(
         session, checker(request, session, svc, dep.workflow_id, view.row.project_id, user),
         wf_id=dep.workflow_id, project_id=view.row.project_id, org_id=user.org_id,
         wf=Workflow.model_validate(candidate.ir), environment=dep.environment, quick=True,
+        version_id=candidate.id,
     )  # fmt: skip
     checked.refuse_if_failed("complete the rollout")
     ro = await session.get(DeploymentRollout, ro.id, with_for_update=True, populate_existing=True)

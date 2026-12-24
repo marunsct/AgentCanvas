@@ -129,6 +129,8 @@ class TestCaseService:
         priority: Priority | None = None,
         unattended: bool = False,
         outcome: bool = False,
+        version_id: str | None = None,
+        code_commit: str | None = None,
     ) -> list[CaseResult]:
         """Run the cases against `wf` (the draft or a version); stores each result on its case when `record`.
 
@@ -136,7 +138,8 @@ class TestCaseService:
         `priority`: in the run queue (default low: test runs wait behind people's). `unattended`: a check started them
         (a publish), so nobody answers the ones that stopped at a person's step: their questions leave the Inbox.
         `outcome`: also follow each case past its approvals and say what it would send (services/sample_outcome.py);
-        never stored on the case."""
+        never stored on the case. `version_id`: the version `wf` is of (its runs load the workspace files it was made
+        with); `code_commit`: the commit whose files they load, for what is about to become a version."""
         gate = asyncio.Semaphore(CONCURRENCY)
 
         async def one(case: TestCase) -> CaseResult:
@@ -145,7 +148,7 @@ class TestCaseService:
             except Exception as exc:  # noqa: BLE001 - e.g. a required context field the case lacks
                 return CaseResult(id=case.id, name=case.name, passed=False, failures=[f"context: {exc}"])
             async with gate:
-                return await run_case(runner, wf, case, context, user_id, priority, outcome)
+                return await run_case(runner, wf, case, context, user_id, priority, outcome, version_id, code_commit)
 
         await self.s.commit()  # a case can run for minutes: hold no connection meanwhile (the next query reopens one)
         results = list(await asyncio.gather(*(one(c) for c in cases)))
@@ -176,6 +179,8 @@ async def run_case(
     user_id: str | None,
     priority: Priority | None = None,
     outcome: bool = False,
+    version_id: str | None = None,
+    code_commit: str | None = None,
 ) -> CaseResult:
     res = CaseResult(id=case.id, name=case.name, passed=False)
     started = time.perf_counter()
@@ -192,6 +197,8 @@ async def run_case(
             user_id=user_id,
             origin="test",
             priority=priority,
+            version_id=version_id,
+            code_commit=code_commit,
         )
     except Exception as exc:  # noqa: BLE001 - reported on the case
         res.failures = [f"could not start: {exc}"]
@@ -214,5 +221,7 @@ async def run_case(
     res.failures = check(Expect.model_validate(case.expect), status, error, output, res.route)
     res.passed = not res.failures
     if outcome and status != "error":
-        res.outcome = await follow(runner, wf, case, handle.events, handle.thread_id, user_id, CASE_TIMEOUT_S)
+        res.outcome = await follow(
+            runner, wf, case, handle.events, handle.thread_id, user_id, CASE_TIMEOUT_S, version_id, code_commit
+        )
     return res

@@ -968,6 +968,33 @@ One field of the shared graph state.
 | `clients` | array of [`ClientOut`](#clientout) | yes |  |
 | `redirect_uri` | string | yes | register this as the redirect (callback) address at the provider |
 
+## CodeChanges { #codechanges }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `added` | integer |  | Default `0`. |
+| `changed` | integer |  | Default `0`. |
+| `files` | array of [`CodeFileChange`](#codefilechange) |  | the first 200, by path |
+| `missing` | array of string |  | of the two versions, those whose files are not in the workspace's history any more: nothing could be compared |
+| `removed` | integer |  | Default `0`. |
+| `unpinned` | array of string |  | of the two versions, those saved before a version kept its workspace files: their runs load the workspace as it is now, and that is what was compared |
+
+## CodeFileChange { #codefilechange }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `change` | one of `"added"`, `"changed"`, `"removed"` | yes |  |
+| `path` | string | yes |  |
+
+## CodeFileDiff { #codefilediff }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `after` | string or null | yes | none: not a file of the second version |
+| `before` | string or null | yes | none: not a file of the first version |
+| `note` | string or null |  | why the text is left out (too large, not text) |
+| `path` | string | yes |  |
+
 ## CodeHelpIn { #codehelpin }
 
 | Field | Type | Required | Description |
@@ -1531,6 +1558,7 @@ Debug-run aids; never part of the workflow or its exported code.
 | `id` | string | yes |  |
 | `key_prefix` | string or null | yes |  |
 | `oauth` | boolean |  | people may also sign in to its endpoints and API with OAuth Default `false`. |
+| `runs_live_code` | boolean |  | its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them Default `false`. |
 | `semver` | string | yes |  |
 | `tool_drift` | object or null |  | app connector -&gt; the tools its runs leave out because the server changed them since publishing (added, changed, outcome); cleared when the workflow is published again |
 | `version_id` | string | yes |  |
@@ -1553,6 +1581,7 @@ Debug-run aids; never part of the workflow or its exported code.
 | `released_by` | string or null | yes |  |
 | `released_by_email` | string or null | yes |  |
 | `request_id` | string or null | yes |  |
+| `runs_live_code` | boolean |  | the version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now Default `false`. |
 | `semver` | string | yes |  |
 | `version_id` | string or null | yes | none: the version was deleted since |
 
@@ -1596,6 +1625,7 @@ Instructions from the application developer.
 | `added` | array of string |  | steps and resources added, by name |
 | `breaking` | array of string |  | breaking changes of its contract (input/output) |
 | `changed` | array of string |  |  |
+| `code` | [`CodeChanges`](#codechanges) or null |  | the workspace files that differ between the live version and this one; none: nothing is live, or neither uses workspace code |
 | `copilot` | array of string |  | Copilot proposals accepted for this version |
 | `previous` | string or null | yes | the live version's semver; none: the environment's first release |
 | `removed` | array of string |  |  |
@@ -1608,6 +1638,7 @@ Instructions from the application developer.
 | `a` | string | yes |  |
 | `b` | string | yes |  |
 | `channels` | [`ElementDiff`](#elementdiff) |  |  |
+| `code` | [`CodeChanges`](#codechanges) or null |  | the workspace files that differ between what the two run; none: neither uses workspace code |
 | `edges` | [`ElementDiff`](#elementdiff) |  |  |
 | `nodes` | [`ElementDiff`](#elementdiff) |  |  |
 | `resources` | [`ElementDiff`](#elementdiff) |  |  |
@@ -3360,6 +3391,7 @@ What creating the workflow added beside it.
 | `id` | string | yes |  |
 | `mcp_url` | string | yes | the deployment as an MCP server (Streamable HTTP) |
 | `policy_drift` | array of [`PolicyDriftOut`](#policydriftout) |  | organisation policies, approved models or connectors the published version breaks now (they changed after it was published): `block` ones refuse its runs, `warn` ones are noted on each run |
+| `runs_live_code` | boolean |  | its version was saved before a version kept its workspace files, and it uses some: its runs load the workspace as it is now; publish the workflow again to pin them Default `false`. |
 | `semver` | string | yes |  |
 | `share_path` | string or null |  | the public chat page (/s/&lt;token&gt;) when sharing is on; only builders and admins see it |
 
@@ -7564,6 +7596,7 @@ A message from the person using the application.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `code_pinned` | boolean |  | its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again Default `false`. |
 | `copilot_changes` | array of [`CopilotChange`](#copilotchange) |  | the Copilot proposals accepted since the version before, and by whom |
 | `created_at` | string (date-time) | yes |  |
 | `created_by` | string or null | yes |  |
@@ -7597,6 +7630,7 @@ A message from the person using the application.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `code_pinned` | boolean |  | its runs load the workspace code it was made with (`workspace_commit`); false for versions saved before that existed: they run the project's code as it is now, until the workflow is published again Default `false`. |
 | `copilot_changes` | array of [`CopilotChange`](#copilotchange) |  | the Copilot proposals accepted since the version before, and by whom |
 | `created_at` | string (date-time) | yes |  |
 | `created_by` | string or null | yes |  |

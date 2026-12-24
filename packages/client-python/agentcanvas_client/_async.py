@@ -1222,10 +1222,18 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/diff", path={"project_id": project_id, "prompt_name": prompt_name}, query={"a": a, "b": b}, timeout=timeout)
 
+    async def diff_version_file(self, wf_id: str, a: str, b: str, path: str, *, timeout: float | None = None) -> m.CodeFileDiff:
+        r"""Diff Version File (`GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path}`).
+
+        One workspace file as `a` runs it and as `b` does (see the diff's `code`).
+        """
+        return await self._request("GET", "/v1/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path}", path={"wf_id": wf_id, "a": a, "b": b, "path": path}, timeout=timeout)
+
     async def diff_versions(self, wf_id: str, a: str, b: str, *, timeout: float | None = None) -> m.DiffOut:
         r"""Diff Versions (`GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}`).
 
-        What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field.
+        What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field, and
+        the workspace files that differ between them.
         """
         return await self._request("GET", "/v1/workflows/{wf_id}/versions/{a}/diff/{b}", path={"wf_id": wf_id, "a": a, "b": b}, timeout=timeout)
 
@@ -3102,7 +3110,8 @@ class AsyncOperations(AsyncBase):
         r"""Project Live (`GET /v1/projects/{project_id}/live`).
 
         Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
-        triggers (next and last run of a schedule, a webhook's address) and last run. Reads no workflow definitions.
+        triggers (next and last run of a schedule, a webhook's address) and last run.
+        Reads a definition only of a published version saved before versions kept their workspace files.
         """
         return await self._request("GET", "/v1/projects/{project_id}/live", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor}, timeout=timeout)
 

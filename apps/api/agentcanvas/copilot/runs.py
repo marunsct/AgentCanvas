@@ -147,9 +147,10 @@ class RunAccess:
         steps: list[dict[str, Any]] = []
         try:
             wf = await self._ran(run)
-            res = self.runner.resources(run.thread_id, wf)
             travel = require(self.runner.adapter_for(wf), "time_travel", ThreadStateAbility)
-            history = await travel.history(wf, run.thread_id, res, 60, include_values=True)
+            async with self.runner.with_code(wf, run.workflow_version_id):
+                res = self.runner.resources(run.thread_id, wf)
+                history = await travel.history(wf, run.thread_id, res, 60, include_values=True)
             steps = [{"step": s["step"], "text": s["text"]} for s in explain(wf, history)]
         except Exception as exc:  # noqa: BLE001 - e.g. checkpoints removed by retention; the rest still helps
             steps = [{"step": 0, "text": f"step history unavailable: {type(exc).__name__}"}]

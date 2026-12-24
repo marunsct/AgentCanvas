@@ -70,4 +70,15 @@ describe("LivePage", () => {
     expect(note.textContent).toContain("its runs are refused");
     expect(note.textContent).toContain("“Approved models”");
   });
+
+  it("says when a published version still follows the workspace's code", async () => {
+    const dep = {
+      environment: "prod", semver: "1.0.0", active: true, created_at: "2026-12-01T00:00:00Z", draft_changed: false,
+      api_url: "https://x/a", mcp_url: "https://x/m", a2a_url: "https://x/2", share_path: null,
+    };
+    live = [{ ...base, id: "wf_u", name: "Older", deployments: [{ ...dep, id: "dep_3", runs_live_code: true }, { ...dep, id: "dep_4", runs_live_code: false }] }];
+    renderLive();
+    expect((await screen.findByTestId("live-unpinned-dep_3")).textContent).toContain("Publish the workflow again to pin it");
+    expect(screen.queryByTestId("live-unpinned-dep_4")).toBeNull();
+  });
 });

@@ -19,18 +19,19 @@ from agentcanvas.api.v1.workflows import WorkflowOut, _out, service
 from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.db.models import TestCase, Thread, WorkflowVersion
 from agentcanvas.db.repositories import RECORDED_RUN, WorkflowRepo
-from agentcanvas.errors import Conflict, InvalidInput, NotFound, WorkflowHasErrors
+from agentcanvas.errors import Conflict, InvalidInput, NotFound, Unavailable, WorkflowHasErrors
 from agentcanvas.ir.contract import Contract, ContractChange, breaking_changes, contract
 from agentcanvas.ir.diff import WorkflowDiff
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.types import REPLAYABLE
-from agentcanvas.services import knowledge, run_archive
+from agentcanvas.services import knowledge, run_archive, version_code
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.services.testcases import CaseResult, Expect, TestCaseService
 from agentcanvas.services.versions import Bump, VersionService
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.validation.policies import CODES as POLICY_CODES
-from agentcanvas.workspace import remote
+from agentcanvas.workspace import remote, versions
+from agentcanvas.workspace.changes import CodeChanges, CodeFileDiff
 
 router = APIRouter(tags=["versions"])
 
@@ -55,6 +56,11 @@ class VersionOut(BaseModel):
     message: str
     ir_hash: str
     workspace_commit: str | None
+    code_pinned: bool = Field(
+        False,
+        description="its runs load the workspace code it was made with (`workspace_commit`); false for versions saved "
+        "before that existed: they run the project's code as it is now, until the workflow is published again",
+    )
     created_by: str | None
     created_at: datetime
     copilot_changes: list[CopilotChange] = Field(
@@ -71,6 +77,10 @@ class DiffOut(WorkflowDiff):
     a: str
     b: str
     summary: str
+    code: CodeChanges | None = Field(
+        default=None,
+        description="the workspace files that differ between what the two run; none: neither uses workspace code",
+    )
 
 
 def _version(v: WorkflowVersion) -> VersionOut:
@@ -78,9 +88,17 @@ def _version(v: WorkflowVersion) -> VersionOut:
 
 
 async def workspace_commit(request: Request, session: AsyncSession, wf_id: str) -> str | None:
+    """The commit that holds the project's code as it is now, for a version to keep: its runs load that code. None
+    only for a workflow that uses none, on a server where the workspace has no history (no git)."""
     row = await WorkflowRepo(session).require(wf_id)
     ws = request.app.state.projects.workspace(row.project_id)
-    return await _off_loop(ws, ws.head)  # in turn with saves: never a commit half made
+    commit = await _off_loop(ws, ws.snapshot, first=True)  # in turn with saves: never a commit half made
+    if commit is None and versions.uses_code(row.draft_ir):
+        raise Unavailable(
+            "the workspace's code could not be saved with this version, so its runs could not load it: check that git "
+            "is installed on the server and the workspaces folder can be written"
+        )
+    return commit
 
 
 @router.post("/workflows/{wf_id}/versions", response_model=VersionOut, status_code=201)
@@ -136,10 +154,34 @@ async def get_version(wf_id: str, ref: str, session: AsyncSession = Depends(get_
 
 
 @router.get("/workflows/{wf_id}/versions/{a}/diff/{b}", response_model=DiffOut)
-async def diff_versions(wf_id: str, a: str, b: str, session: AsyncSession = Depends(get_session)) -> DiffOut:
-    """What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field."""
+async def diff_versions(
+    wf_id: str, a: str, b: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> DiffOut:
+    """What changed from `a` to `b` (version id, semver or `draft`): elements added/removed/changed, per field, and
+    the workspace files that differ between them."""
     diff = await VersionService(session).diff(wf_id, a, b)
-    return DiffOut(**diff.model_dump(), a=a, b=b, summary=diff.describe())
+    row, before, after = await _pair(session, wf_id, a, b)
+    code = await request.app.state.version_code.changes(row.project_id, before, after, row.draft_ir)
+    return DiffOut(**diff.model_dump(), a=a, b=b, summary=diff.describe(), code=code)
+
+
+async def _pair(session: AsyncSession, wf_id: str, a: str, b: str) -> tuple[Any, Any, Any]:
+    row = await WorkflowRepo(session).require(wf_id)
+    svc = VersionService(session)
+    before, after = [None if ref == "draft" else await svc.get(wf_id, ref) for ref in (a, b)]
+    return row, before, after
+
+
+@router.get("/workflows/{wf_id}/versions/{a}/diff/{b}/files/{path:path}", response_model=CodeFileDiff)
+async def diff_version_file(
+    wf_id: str, a: str, b: str, path: str, request: Request, session: AsyncSession = Depends(get_session)
+) -> CodeFileDiff:
+    """One workspace file as `a` runs it and as `b` does (see the diff's `code`)."""
+    row, before, after = await _pair(session, wf_id, a, b)
+    found = await request.app.state.version_code.file(row.project_id, before, after, path)
+    if found is None:
+        raise NotFound(f"neither version has a file '{path}'")
+    return found
 
 
 @router.post("/workflows/{wf_id}/versions/{ref}/restore", response_model=WorkflowOut)
@@ -251,14 +293,18 @@ async def _export(
         for c in await TestCaseService(session).list(wf_id)
     ]
     await remote.fresh(view.row.project_id)
-    name, data = framework_adapter(wf.framework).package(
-        wf,
-        svc.registry(view.row.project_id),
-        workspace=request.app.state.projects.workspace(view.row.project_id).root,
-        test_cases=cases,
-        version=semver,
-        target=target,
-    )
+    projects = request.app.state.projects
+    of = (await VersionService(session).get(wf_id, version)).id if version else None
+    async with request.app.state.version_code.using(wf, view.row.project_id, of):  # a version's own files
+        code = version_code.current(view.row.project_id)
+        name, data = framework_adapter(wf.framework).package(
+            wf,
+            svc.registry(view.row.project_id),
+            workspace=code.root if code is not None else projects.workspace(view.row.project_id).root,
+            test_cases=cases,
+            version=semver,
+            target=target,
+        )
     if used := knowledge.used_knowledge_bases(wf.model_dump(mode="json")):  # S24: ship the knowledge bases it searches
         ks = knowledge.KnowledgeService(session)
         files = {}
@@ -421,9 +467,11 @@ async def run_test_cases(
 ) -> TestRunOut:
     """Run the saved cases against the draft (or a version) and report pass/fail per case."""
     view = await svc.get(wf_id)  # also registers the workflow's project for workspace code
-    wf = view.workflow if body.version is None else await VersionService(session).workflow_at(wf_id, body.version)
+    of = None if body.version is None else await VersionService(session).get(wf_id, body.version)
+    wf = view.workflow if of is None else Workflow.model_validate(of.ir)
     PROJECT_OF[wf.id] = view.row.project_id
-    diagnostics = await svc._validate(wf, view.row.project_id)
+    async with request.app.state.version_code.using(wf, view.row.project_id, of.id if of else None):
+        diagnostics = await svc._validate(wf, view.row.project_id)
     # organisation policies are enforced at publish, not when trying the workflow out
     errors = [d.model_dump() for d in diagnostics if d.severity == "error" and d.code not in POLICY_CODES]
     if errors:
@@ -440,6 +488,7 @@ async def run_test_cases(
         user_id=user.id,
         record=body.version is None,
         outcome=body.outcome,
+        version_id=of.id if of else None,
     )
     passed = sum(r.passed for r in results)
     return TestRunOut(passed=passed, failed=len(results) - passed, results=results)

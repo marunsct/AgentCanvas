@@ -111,6 +111,7 @@ from agentcanvas.services.spend_caps import SpendCaps
 from agentcanvas.services.timers import TimerJob
 from agentcanvas.services.trace_export import Exporter, TraceExportHook
 from agentcanvas.services.triggers import CronScheduler
+from agentcanvas.services.version_code import VersionCode
 from agentcanvas.settings import Settings, get_settings, setting_warnings
 from agentcanvas.storage import blob
 from agentcanvas.workspace import remote
@@ -358,6 +359,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 models=app.state.models,
             )
             app.state.runner = runner
+            # a version's runs load the workspace files it was made with (services/version_code.py)
+            runner.code = app.state.version_code = VersionCode(db, app.state.projects, app.state.projects.versions)
             runner.environment_resources = lambda thread_id, wf, env: _resources(app, thread_id, wf, env)
             # runs report app connector tools changed since publishing (E-4) like any security-relevant entry
             runner.router = lambda session, wf, project_id, scored: routing.route_run(
@@ -403,9 +406,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.prepare_hooks.append(
                 RunGate(
                     settings,
-                    lambda wf: app.state.projects.registry(app.state.projects.project_of(wf.id)),
+                    lambda wf: app.state.projects.run_registry(app.state.projects.project_of(wf.id)),
                     lambda wf: app.state.org_settings.for_project(settings, app.state.projects.project_of(wf.id)),
-                    lambda wf: app.state.projects.workspace(app.state.projects.project_of(wf.id)).revision(),
+                    lambda wf: app.state.projects.run_revision(app.state.projects.project_of(wf.id)),
                 )
             )
             # SEC-10: new runs an admin held (the kill switch's second half), then the organisation's policies and
@@ -422,8 +425,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.start_checks.append(held)
             app.state.policy_gate = PolicyGate(
                 db,
-                lambda project_id: app.state.projects.registry(project_id),  # noqa: PLW0108 - read when called
-                lambda project_id: app.state.projects.workspace(project_id).revision(),
+                lambda project_id: app.state.projects.run_registry(project_id),  # noqa: PLW0108 - read when called
+                lambda project_id: app.state.projects.run_revision(project_id),  # noqa: PLW0108 - read when called
                 ttl=0 if settings.env == "test" else 5.0,
             )
             runner.start_checks.append(app.state.policy_gate)
