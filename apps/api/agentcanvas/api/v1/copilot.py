@@ -15,7 +15,7 @@ import hashlib
 import json
 import re
 from collections import OrderedDict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -579,7 +579,10 @@ async def decide_proposal(
         kept_tests, kept_files = _kept(match, body)
         await _check_files(request, session, wf_id, kept_files)
         await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
-        await _write_files(request, session, wf_id, match, kept_files, user)
+        undo = await _write_files(request, session, wf_id, match, kept_files, user)
+        async with _undone_on_failure(undo):
+            await session.commit()
+        return Response(status_code=204)
     await session.commit()
     return Response(status_code=204)
 
@@ -646,14 +649,26 @@ async def accept_proposal(
     _decide(match, decision, user)
     conv.proposals = proposals
     await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
-    await _write_files(request, session, wf_id, match, kept_files, user)  # the last step that can fail before saving
-    if new is not None:
-        view = await svc._save(wf_id, new, version)  # commits everything above with it
-        response.headers["ETag"] = f'"{view.row.version}"'
-        result = CommandResult(**_workflow_out(view).model_dump(), inverse=inverse)
-    else:
-        await session.commit()
+    undo = await _write_files(request, session, wf_id, match, kept_files, user)
+    async with _undone_on_failure(undo):  # saving the draft fails: the files written go back as they were
+        if new is not None:
+            view = await svc._save(wf_id, new, version)  # commits everything above with it
+            response.headers["ETag"] = f'"{view.row.version}"'
+            result = CommandResult(**_workflow_out(view).model_dump(), inverse=inverse)
+        else:
+            await session.commit()
     return AcceptOut(workflow=result)
+
+
+@contextlib.asynccontextmanager
+async def _undone_on_failure(undo: Callable[[], Awaitable[None]]) -> AsyncIterator[None]:
+    """What follows the file writes (the draft's save, the commit) fails: the files are put back, so an accept is
+    all or nothing, its workspace files included."""
+    try:
+        yield
+    except BaseException:
+        await asyncio.shield(undo())
+        raise
 
 
 async def _open_proposal(
@@ -739,28 +754,35 @@ async def _write_files(
     match: dict[str, Any],
     files: list[dict[str, Any]],
     user: CurrentUser,
-) -> None:
+) -> Callable[[], Awaitable[None]]:
     """One commit per file, credited to the person who accepted. A write that fails puts back the files already
-    written (as the proposal found them), so nothing is half done."""
-    if not files:
-        return
-    row = await WorkflowRepo(session).require(wf_id)
-    ws = request.app.state.projects.workspace(row.project_id)
-    who = user.email or user.id
+    written (as the proposal found them), so nothing is half done. Returns what puts them all back, for a failure
+    after the writes (saving the draft)."""
     written: list[dict[str, Any]] = []
-    try:
-        for f in files:
-            message = f"Copilot: {match.get('summary') or 'change'} ({f['path']}, accepted by {who})"[:300]
-            await _off_loop(ws, lambda f=f, message=message: ws.write(f["path"], f["content"], message))
-            written.append(f)
-    except Exception:
+
+    async def undo() -> None:
         for f in reversed(written):
             with contextlib.suppress(Exception):
                 if f.get("before") is None:
                     await _off_loop(ws, lambda f=f: ws.delete(f["path"]))
                 else:
                     await _off_loop(ws, lambda f=f: ws.write(f["path"], f["before"], f"Copilot: undo {f['path']}"))
+        written.clear()
+
+    if not files:
+        return undo
+    row = await WorkflowRepo(session).require(wf_id)
+    ws = request.app.state.projects.workspace(row.project_id)
+    who = user.email or user.id
+    try:
+        for f in files:
+            message = f"Copilot: {match.get('summary') or 'change'} ({f['path']}, accepted by {who})"[:300]
+            await _off_loop(ws, lambda f=f, message=message: ws.write(f["path"], f["content"], message))
+            written.append(f)
+    except Exception:
+        await undo()
         raise
+    return undo
 
 
 async def _save_extras(
