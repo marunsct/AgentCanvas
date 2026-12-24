@@ -8,7 +8,7 @@ A release is a git tag `v<major>.<minor>.<patch>` on `main`. Pushing the tag run
 | API image (also the sandbox and the egress proxy) | `ghcr.io/marunsct/agentcanvas-api:<version>`, linux/amd64 and linux/arm64 |
 | Web image | `ghcr.io/marunsct/agentcanvas-web:<version>`, linux/amd64 and linux/arm64 |
 | Helm chart | `oci://ghcr.io/marunsct/charts/agentcanvas`, chart version = the release |
-| Air-gap bundle | `agentcanvas-<version>-airgap.tar` on the GitHub release: every image the chart and compose prod run, the chart, `load.sh`, `SHA256SUMS` |
+| Air-gap bundle | `agentcanvas-<version>-airgap.tar` (linux/amd64) and `agentcanvas-<version>-airgap-arm64.tar` (linux/arm64) on the GitHub release: every image the chart and compose prod run, the chart, `load.sh`, `SHA256SUMS` |
 | Bills of materials | CycloneDX JSON per image, on the GitHub release and attached to each image as a signed attestation |
 | Release notes | the GitHub release: the version's CHANGELOG section and its [upgrade notes](upgrade-notes/index.md) |
 
@@ -45,8 +45,8 @@ for compose.
 
 ## Install without internet access (air-gapped)
 
-On a machine with internet access, download `agentcanvas-<version>-airgap.tar` and `SHA256SUMS` from the GitHub
-release, verify the images as above, then carry the tar file across.
+On a machine with internet access, download `agentcanvas-<version>-airgap.tar` (for arm64 servers
+`agentcanvas-<version>-airgap-arm64.tar`, used in the same way) and `SHA256SUMS` from the GitHub release, verify the images as above, then carry the tar file across.
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
@@ -60,7 +60,10 @@ helm install agentcanvas ./agentcanvas-1.2.3.tgz -f my-values.yaml \
 ```
 
 `load.sh` without a registry only loads the images into the local Docker, for compose prod on that host
-(`API_IMAGE`, `WEB_IMAGE` and `POSTGRES_IMAGE` as it prints them). The bundle holds the API and web images (the API
+(`API_IMAGE`, `WEB_IMAGE` and `POSTGRES_IMAGE` as it prints them), and refuses when the bundle is for the other
+architecture. A cluster with nodes of both takes both bundles: load the arm64 one with `TAG_SUFFIX=-arm64
+./load.sh <registry>`, so its tags do not replace the others, and join each pair under one tag with `docker buildx
+imagetools create -t <image>:<version> <image>:<version> <image>:<version>-arm64`. The bundle holds the API and web images (the API
 image is also the sandbox's and the egress proxy's), the Postgres image compose prod runs and the one the backup
 CronJob runs. Model providers are not in it: an air-gapped server uses a model server inside your network (Ollama,
 vLLM, an OpenAI-compatible gateway; see [Models](models.md)).

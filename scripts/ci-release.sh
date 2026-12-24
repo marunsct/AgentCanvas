@@ -9,6 +9,7 @@ python3 scripts/release.py check
 version=$(python3 scripts/release.py version)
 python3 scripts/release.py notes "$version" > /dev/null
 scripts/airgap-bundle.sh "$version" --dry-run
+scripts/airgap-bundle.sh "$version" --arch arm64 --dry-run
 if command -v actionlint >/dev/null 2>&1; then actionlint
 elif command -v docker >/dev/null 2>&1; then docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
 else echo "ci-release: neither actionlint nor docker is here: the workflows are not linted" >&2; exit 1; fi
