@@ -1176,6 +1176,20 @@
       },
       "additionalProperties": false
     },
+    "versionCode": {
+      "type": "object",
+      "properties": {
+        "maxMb": {
+          "type": "integer",
+          "minimum": 16
+        },
+        "volumeMb": {
+          "type": "integer",
+          "minimum": 32
+        }
+      },
+      "additionalProperties": false
+    },
     "service": {
       "type": "object",
       "properties": {

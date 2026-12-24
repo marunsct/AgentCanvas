@@ -346,6 +346,18 @@ def test_the_production_api_runs_locked_down_and_the_web_port_stays_on_this_host
         assert "pgvector/pgvector:pg16@sha256:" in image, name  # a digest, not a tag that moves
 
 
+@pytest.mark.parametrize("name", ["compose.prod.yml", "compose.local.yml"])
+def test_the_copies_of_published_versions_files_are_on_the_disk_not_in_memory(name):
+    """They were in /tmp: a tmpfs in compose prod, inside the container's memory limit, shared with exports."""
+    doc = compose(name)
+    api = doc["services"]["api"]
+    folder = api["environment"]["AGENTCANVAS_VERSION_CODE_DIR"]
+    (source, mount), *_ = [v.split(":")[:2] for v in api["volumes"] if folder.startswith(v.split(":")[1] + "/")]
+    assert source in doc["volumes"] and not [t for t in api.get("tmpfs", []) if mount.startswith(t.split(":")[0])]
+    # a new named volume takes the owner of the image's folder: the API's user must be able to write there
+    assert f"chown app:app /data/workspaces {mount}" in (ROOT / "infra" / "Dockerfile.api").read_text()
+
+
 def test_the_development_services_listen_on_this_computer_only():
     services = compose("docker-compose.yml")["services"]
     assert "redis" not in services  # nothing in the API uses it

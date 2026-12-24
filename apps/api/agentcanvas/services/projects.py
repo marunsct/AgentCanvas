@@ -65,8 +65,7 @@ class ProjectRegistry:
         self.db: Any = None  # the server's Database, set at startup (workspace changes lock through it)
         self._packages: dict[str, tuple[float, list[str]]] = {}  # project id -> (read at, approved Python packages)
         # the workspace files of saved versions, which their runs load (services/version_code.py)
-        root = settings.version_code_dir or versions.default_dir(settings.workspaces_dir)
-        self.versions = versions.CodeCache(Path(root), settings.version_code_max_mb)
+        self.versions = versions.cache_of(settings)
         self.versions.on_evict.append(self._version_gone)
         self._versions_used: OrderedDict[tuple[str, str], versions.Code] = OrderedDict()  # newest last
         self._closing: set[asyncio.Task[Any]] = set()

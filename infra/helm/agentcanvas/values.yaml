@@ -339,6 +339,15 @@ workspaces:
     size: 10Gi
     existingClaim: ""
 
+# Each API and worker pod keeps copies of the workspace files that published versions were made with, for their runs, in
+# an emptyDir of its own on the node's disk. maxMb: the copies kept (AGENTCANVAS_VERSION_CODE_MAX_MB), those used longest
+# ago go first; versions whose runs are going are kept past it. volumeMb: the volume's limit, more than maxMb by a tenth
+# at least: a run that would pass it is refused, for Kubernetes evicts a pod whose volume is over its limit. Raise both
+# when pods run many published versions with large workspaces (docs/user-guide/sizing.md)
+versionCode:
+  maxMb: 512
+  volumeMb: 1024
+
 service:
   api: { port: 8000 }
   web: { port: 80 }

@@ -92,6 +92,27 @@ emptyDir: {{ if eq (include "agentcanvas.workspaceStorage" .) "object" }}{ sizeL
 {{- end -}}
 {{- end -}}
 
+{{/* Copies of published versions' workspace files (versionCode), which each API and worker pod makes for its runs: a
+volume of its own on the node's disk. /tmp is shared with exports and uploads, and a pod whose emptyDir passes its
+sizeLimit is evicted with every run in it. The folder inside the mount is the server's own (the mount is root's).
+Values in config.extraEnv win. */}}
+{{- define "agentcanvas.versionCodeEnv" -}}
+{{- $v := .Values.versionCode -}}
+{{- if gt (mul (int $v.maxMb) 10) (mul (int $v.volumeMb) 9) -}}
+{{- fail (printf "versionCode.maxMb (%d) must be at most nine tenths of versionCode.volumeMb (%d): a pod whose volume is full is evicted" (int $v.maxMb) (int $v.volumeMb)) -}}
+{{- end -}}
+{{- range $name, $value := dict "AGENTCANVAS_VERSION_CODE_DIR" "/data/versions/code" "AGENTCANVAS_VERSION_CODE_MAX_MB" (int $v.maxMb) "AGENTCANVAS_VERSION_CODE_VOLUME_MB" (int $v.volumeMb) }}
+{{- if not (hasKey $.Values.config.extraEnv $name) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "agentcanvas.versionCodeVolume" -}}
+emptyDir: { sizeLimit: {{ int .Values.versionCode.volumeMb }}Mi }
+{{- end -}}
+
 {{/* Environment shared by the API pods and the migration job. */}}
 {{- define "agentcanvas.apiEnv" -}}
 - name: AGENTCANVAS_ENV

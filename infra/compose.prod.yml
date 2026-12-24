@@ -48,12 +48,16 @@ x-api: &api
     AGENTCANVAS_EGRESS_SECRET: ${AGENTCANVAS_EGRESS_SECRET:?set AGENTCANVAS_EGRESS_SECRET (32+ random characters)}
     # the network the API shares with the sandbox service: workspace code runs there, so its requests are refused
     AGENTCANVAS_REFUSE_CLIENTS: '["${SANDBOX_CONTROL_SUBNET:-10.250.250.0/24}"]'
+    # published versions' workspace files, copied from the workspaces' history for their runs: on the disk, never in
+    # /tmp, which is memory here. At most AGENTCANVAS_VERSION_CODE_MAX_MB (512) of them
+    AGENTCANVAS_VERSION_CODE_DIR: /data/versions/code
     FORWARDED_ALLOW_IPS: ${FRONT_SUBNET:-10.250.251.0/24}  # only nginx (web, on `front`) is trusted for X-Forwarded-*
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   volumes:
     - workspaces:/data/workspaces              # project workspaces (git), shared by the replicas on this host
-  # nothing but the workspaces volume, /tmp (exports, uploads, framework workers) and the app user's home (caches some
+    - versions:/data/versions                  # copies only (AGENTCANVAS_VERSION_CODE_DIR): not in a backup
+  # nothing but these volumes, /tmp (exports, uploads, framework workers) and the app user's home (caches some
   # frameworks keep) is writable; API_READ_ONLY=false turns the read-only root off if a framework needs more
   read_only: ${API_READ_ONLY:-true}
   tmpfs:
@@ -214,3 +218,4 @@ networks:
 volumes:
   pgdata:
   workspaces:
+  versions:   # copies of published versions' workspace files; may be deleted while the API is stopped

@@ -80,6 +80,7 @@ services:
       AGENTCANVAS_SANDBOX_TOKEN: ${AGENTCANVAS_SANDBOX_TOKEN:-local-sandbox-token-0123456789abcdef}
       AGENTCANVAS_EGRESS_PROXY: egress:3128     # hosts a project's sandbox.json allows, and only those
       AGENTCANVAS_EGRESS_SECRET: ${AGENTCANVAS_EGRESS_SECRET:-local-egress-secret-0123456789abcdef}
+      AGENTCANVAS_VERSION_CODE_DIR: /data/versions/code   # copies of published versions' workspace files, on the disk
       AGENTCANVAS_CORS_ORIGINS: '["http://localhost:${WEB_PORT:-7777}"]'
       # models on your computer (Ollama, LM Studio, vLLM, llama.cpp) are reached from inside the container here
       AGENTCANVAS_LOCAL_MODELS_HOST: ${AGENTCANVAS_LOCAL_MODELS_HOST:-host.docker.internal}
@@ -97,7 +98,7 @@ services:
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
     extra_hosts: ["host.docker.internal:host-gateway"]   # Linux; Docker Desktop provides it already
-    volumes: ["workspaces:/data/workspaces"]
+    volumes: ["workspaces:/data/workspaces", "versions:/data/versions"]
     networks: [default, front, sandbox-control]
     depends_on:
       postgres: { condition: service_healthy }
@@ -184,4 +185,5 @@ networks:
 volumes:
   pgdata:
   workspaces:
+  versions:  # copies of published versions' workspace files (AGENTCANVAS_VERSION_CODE_DIR): not in a backup
   backups:   # the pre-migration dumps (predump)

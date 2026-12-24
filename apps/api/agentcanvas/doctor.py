@@ -145,6 +145,17 @@ def check_workspaces(settings: Settings) -> Check:
     return Check("workspaces", "ok", f"{root} is writable")
 
 
+def check_version_code(settings: Settings) -> Check:
+    """The place of the copies of published versions' workspace files is writable, on a disk, and holds its limit."""
+    from agentcanvas.workspace.versions import cache_of
+
+    cache = cache_of(settings)
+    if problems := cache.problems():
+        status: Status = "error" if any(level == "error" for level, _ in problems) else "warn"
+        return Check("code cache", status, "; ".join(text for _, text in problems))
+    return Check("code cache", "ok", f"{cache.root} holds up to {settings.version_code_max_mb} MB of copies")
+
+
 async def check_blobs(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> Check:
     """The blob store takes a probe, gives it back and deletes it (AGENTCANVAS_BLOB_STORE fs or s3)."""
     from agentcanvas.storage import blob
@@ -591,6 +602,7 @@ async def run_checks(
 ) -> list[Check]:
     checks = [*check_settings(settings, environ), database := await check_database(settings)]
     checks.append(check_workspaces(settings))
+    checks.append(check_version_code(settings))
     checks.append(await check_blobs(settings, transport))
     async with httpx.AsyncClient(timeout=TIMEOUT_S, follow_redirects=False, transport=transport) as client:
         services = [check_sandbox(settings, client), check_egress(settings), check_sign_in(settings, client),

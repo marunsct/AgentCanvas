@@ -10,7 +10,9 @@ them a folder that holds exactly the files of that commit, taken from the worksp
 - Each file is checked against its git object the first time a process uses the folder, and the folder's times and
   sizes at every later use: one that was changed is thrown away and built again.
 - A run holds its folder with a shared file lock (seen by the other processes that use this cache) until it ends.
-  Past `max_mb`, the folders used longest ago go, never one that is held.
+  Past `max_mb`, the folders used longest ago go, never one that is held. A version there is no room for (the disk is
+  full, or the volume has a limit of its own, `volume_mb`) is refused: that run fails with the reason, and nothing else
+  does.
 - A commit the repository does not have (its history was rewritten, or restored from an older backup) is refused:
   `CodeMissing`. The live files are never used instead.
 
@@ -21,11 +23,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -35,7 +39,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from agentcanvas.errors import DomainError, Unavailable
 from agentcanvas.log import get_logger
@@ -46,6 +50,9 @@ from agentcanvas.workspace.store import _REVISIONS, GIT_TIMEOUT_S, HIDDEN
 log = get_logger(__name__)
 
 MAX_FILES = 20_000
+BLOCK = 4096  # what a file takes on most disks, at least
+KEEP_FREE = 64 * 1024 * 1024  # left on the disk by these copies: other things write there too
+FULL = (errno.ENOSPC, errno.EDQUOT)
 NONE = "none"  # the empty folder of a version that uses no workspace code and whose commit is gone
 _PROJECT = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 _COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
@@ -259,10 +266,13 @@ def default_dir(workspaces_dir: str | Path) -> Path:
 
 
 class CodeCache:
-    def __init__(self, root: Path, max_mb: int = 512):
+    def __init__(self, root: Path, max_mb: int = 512, volume_mb: int = 0):
         # its own name is not followed (`_folder` refuses a link there), what leads to it is: modules are kept by path
         self.root = root.absolute().parent.resolve() / root.name
         self.max_bytes = max_mb * 1024 * 1024
+        self.volume_bytes = volume_mb * 1024 * 1024  # the most its volume takes, when the disk does not say it (0)
+        self._space = threading.Lock()  # one at a time looks for room
+        self._coming = 0  # bytes of the folders being written now
         self._held: dict[tuple[str, str], _Held] = {}
         self._checked: dict[tuple[str, str], str] = {}  # what a folder looked like when this process checked it
         self._mutex = threading.Lock()  # the dicts above
@@ -288,10 +298,13 @@ class CodeCache:
                 if held is not None:
                     held.uses += 1
             if held is None:
-                self._folder(project_id)
-                fd = _lock_shared(self._lockfile(project_id, commit))
+                try:
+                    self._folder(project_id)
+                    fd = _lock_shared(self._lockfile(project_id, commit))
+                except OSError as exc:
+                    raise self._unwritable(exc, project_id, commit) from exc
             try:
-                built = self._ready(repo, key, path)
+                self._ready(repo, key, path)
             except BaseException:
                 if held is not None:
                     self._release(Code(project_id, commit, path))
@@ -303,8 +316,6 @@ class CodeCache:
                     self._held[key] = _Held(fd, 1)
         with contextlib.suppress(OSError):
             os.utime(self._lockfile(project_id, commit))  # when it was last used, for the clean-up
-        if built:
-            self.clean()
         return Lease(Code(project_id, commit, path), self)
 
     def _release(self, code: Code) -> None:
@@ -319,19 +330,19 @@ class CodeCache:
             if held.fd >= 0:
                 os.close(held.fd)
 
-    def _ready(self, repo: Path, key: tuple[str, str], path: Path) -> bool:
-        """`path` holds the commit's files; True when it was built now."""
+    def _ready(self, repo: Path, key: tuple[str, str], path: Path) -> None:
+        """`path` holds the commit's files: it did already, or it is built now."""
         project_id, commit = key
         if path.is_dir() and not path.is_symlink():
             known = self._checked.get(key)
             if known is not None and known == fingerprint(path):
-                return False
+                return
             files = [] if commit == NONE else entries(repo, commit)
             if files is None:
                 raise _missing(commit)
             if _intact(path, files):
                 self._checked[key] = fingerprint(path)
-                return False
+                return
             log.warning("workspace.version_changed", project_id=project_id, commit=commit[:12])
         elif commit != NONE and not has_commit(repo, commit):
             raise _missing(commit)
@@ -344,9 +355,28 @@ class CodeCache:
                 f"the version's workspace has {len(files)} files and {size // 1024 // 1024} MB: more than this server "
                 "keeps for a version (AGENTCANVAS_VERSION_CODE_MAX_MB)"
             )
-        part = path.parent / f".part-{uuid.uuid4().hex}"
-        part.mkdir(mode=0o700)
+        need = sum(-(-e.size // BLOCK) * BLOCK for e in files)
+        self._reserve(need, project_id, commit)
         try:
+            try:
+                self._build(repo, commit, files, path)
+            except OSError as exc:
+                # full after all (something else writes there): what no run uses goes, and it is tried once more
+                if exc.errno not in FULL or not self.clean(room=self.max_bytes):
+                    raise
+                self._build(repo, commit, files, path)
+        except OSError as exc:
+            raise self._unwritable(exc, project_id, commit) from exc
+        finally:
+            with self._space:
+                self._coming -= need
+        _REVISIONS.pop(path, None)
+        self._checked[key] = fingerprint(path)
+
+    def _build(self, repo: Path, commit: str, files: list[_Entry], path: Path) -> None:
+        part = path.parent / f".part-{uuid.uuid4().hex}"
+        try:
+            part.mkdir(mode=0o700)
             if files:
                 _write(repo, commit, files, part)
             seal(part)
@@ -359,16 +389,77 @@ class CodeCache:
             except OSError:  # another process put it there first
                 if not path.is_dir() or not _intact(path, files):
                     raise
-        except OSError as exc:
-            raise Unavailable(f"the version's workspace files could not be written: {exc.strerror}") from exc
         finally:
             remove(part)
-        _REVISIONS.pop(path, None)
-        self._checked[key] = fingerprint(path)
-        return True
+
+    # -------------------------------------------------------------------------------------------- room ----
+    def _reserve(self, need: int, project_id: str, commit: str) -> None:
+        """Room for `need` more bytes, which are counted as taken until the caller gives them back; Unavailable when
+        there is none although every version no run uses went."""
+        with self._space:
+            self.clean(room=need)
+            free = shutil.disk_usage(self.root).free - self._coming - KEEP_FREE
+            if self.volume_bytes:  # past its limit the whole server would be stopped (a Kubernetes emptyDir)
+                free = min(free, self.volume_bytes * 95 // 100 - self._used() - self._coming)
+            if need > free:
+                raise self._no_room(project_id, commit, need=need, free=max(free, 0))
+            self._coming += need
+
+    def _no_room(self, project_id: str, commit: str, **detail: Any) -> Unavailable:
+        hint = "give AGENTCANVAS_VERSION_CODE_DIR a larger disk (Helm: versionCode.volumeMb)"
+        log.error("workspace.version_no_room", project_id=project_id, commit=commit[:12], folder=str(self.root),
+                  hint=hint, **detail)  # fmt: skip
+        return Unavailable(
+            "this server has no room for the version's workspace files now: try again once other runs have ended, or "
+            "ask who runs the server for a larger disk for them (AGENTCANVAS_VERSION_CODE_DIR)"
+        )
+
+    def _unwritable(self, exc: OSError, project_id: str, commit: str) -> Unavailable:
+        if exc.errno in FULL:
+            return self._no_room(project_id, commit)
+        log.error("workspace.version_unwritable", project_id=project_id, folder=str(self.root), error=str(exc))
+        return Unavailable(f"the version's workspace files could not be written: {exc.strerror}")
+
+    def _used(self) -> int:
+        return sum(_size(path) for project in _dirs(self.root) for path in _dirs(project)
+                   if not path.name.startswith("."))  # fmt: skip
+
+    def problems(self) -> list[tuple[Literal["error", "warn"], str]]:
+        """What is wrong with the place of these copies, for the server's start and the doctor (empty: nothing).
+        "error": runs of published versions are refused."""
+        try:
+            self._folder()
+            with tempfile.NamedTemporaryFile(dir=self.root, prefix=".doctor-"):
+                pass
+            disk = shutil.disk_usage(self.root)
+            used = self._used()
+        except Unavailable as exc:
+            return [("error", exc.detail)]
+        except OSError as exc:
+            return [("error", f"{self.root} cannot be written ({exc.strerror}): runs of published versions are refused "
+                     "(AGENTCANVAS_VERSION_CODE_DIR)")]  # fmt: skip
+        out: list[str] = []
+        mb, cap = 1024 * 1024, self.max_bytes
+        most = min(disk.total, self.volume_bytes or disk.total)
+        if cap > most * 9 // 10:
+            out.append(
+                f"AGENTCANVAS_VERSION_CODE_MAX_MB ({cap // mb}) does not fit the disk of {self.root} ({most // mb} MB "
+                "in all): give it a larger one, or lower the setting to less than nine tenths of it"
+            )
+        elif cap > used + disk.free:
+            out.append(
+                f"{self.root} has {disk.free // mb} MB free and may come to need {(cap - used) // mb} MB more "
+                f"(AGENTCANVAS_VERSION_CODE_MAX_MB {cap // mb}): free some room, or lower the setting"
+            )
+        if _in_memory(self.root):
+            out.append(
+                f"{self.root} is kept in memory (tmpfs): up to {cap // mb} MB of the server's memory go to copies of "
+                "workspace files. Point AGENTCANVAS_VERSION_CODE_DIR at a folder on a disk"
+            )
+        return [("warn", text) for text in out]
 
     # ----------------------------------------------------------------------------------------- folders ----
-    def _folder(self, project_id: str) -> None:
+    def _folder(self, project_id: str | None = None) -> None:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         st = self.root.lstat()
         # the default lies in a folder others can write to: one somebody else made there is not used
@@ -377,7 +468,8 @@ class CodeCache:
                 f"'{self.root}' cannot hold the versions' workspace files: it belongs to another user, or others may "
                 "write to it (AGENTCANVAS_VERSION_CODE_DIR names another folder)"
             )
-        (self.root / project_id).mkdir(mode=0o700, exist_ok=True)
+        if project_id is not None:
+            (self.root / project_id).mkdir(mode=0o700, exist_ok=True)
 
     def _lockfile(self, project_id: str, commit: str) -> Path:
         return self.root / project_id / f".{commit}.lock"
@@ -422,8 +514,9 @@ class CodeCache:
             told(project_id, commit, path)
         return True
 
-    def clean(self) -> int:
-        """Past the size limit: remove the versions used longest ago, never one a run holds. Returns how many went."""
+    def clean(self, room: int = 0) -> int:
+        """Past the size limit (with `room` bytes more): remove the versions used longest ago, never one a run holds.
+        Returns how many went."""
         found: list[tuple[float, int, Path]] = []
         now = time.time()
         for project in _dirs(self.root):
@@ -440,7 +533,7 @@ class CodeCache:
                 found.append((used, _size(path), path))
         total, gone = sum(size for _, size, _ in found), 0
         for _, size, path in sorted(found, key=lambda f: f[0]):
-            if total <= self.max_bytes:
+            if total + room <= self.max_bytes:
                 break
             if self._drop(path):
                 total -= size
@@ -475,6 +568,12 @@ class CodeCache:
             return (code.project_id, code.commit) in self._held
 
 
+def cache_of(settings: Any) -> CodeCache:
+    """The cache the server's settings name."""
+    root = Path(settings.version_code_dir or default_dir(settings.workspaces_dir))
+    return CodeCache(root, settings.version_code_max_mb, settings.version_code_volume_mb)
+
+
 def _missing(commit: str) -> CodeMissing:
     return CodeMissing(
         f"the workspace files this version was made with (commit {commit[:12]}) are not in the project's history any "
@@ -496,8 +595,25 @@ def _size(root: Path) -> int:
     for dirpath, _, names in os.walk(root):
         for name in names:
             with contextlib.suppress(OSError):
-                total += os.lstat(os.path.join(dirpath, name)).st_size
+                st = os.lstat(os.path.join(dirpath, name))
+                total += max(st.st_size, st.st_blocks * 512)  # what it takes on the disk: small files take a block
     return total
+
+
+def _in_memory(path: Path) -> bool:
+    """Whether `path` lies on a file system kept in memory (Linux; False where that cannot be read)."""
+    try:
+        lines = Path("/proc/self/mountinfo").read_text().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    best, kind = "", ""
+    for line in lines:
+        left, _, right = line.partition(" - ")
+        at = left.split()[4] if len(left.split()) > 4 else ""
+        inside = at == "/" or str(path) == at or str(path).startswith(at + "/")
+        if at and inside and len(at) >= len(best):  # the last mount on a folder is the one that is seen
+            best, kind = at, right.split()[0] if right else ""
+    return kind in ("tmpfs", "ramfs")
 
 
 def _lock_shared(path: Path) -> int:

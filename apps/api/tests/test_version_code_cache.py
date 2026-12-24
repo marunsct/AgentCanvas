@@ -3,9 +3,12 @@ only inside the folder, read-only, checked, held while in use, cleaned up past t
 
 from __future__ import annotations
 
+import errno
 import os
 import subprocess
 import threading
+from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -14,6 +17,12 @@ from agentcanvas.workspace import Workspace, versions
 from agentcanvas.workspace.versions import NONE, CodeCache, CodeMissing, uses_code
 
 P = "prj_a"
+
+
+class _Usage(NamedTuple):
+    total: int
+    used: int
+    free: int
 
 
 @pytest.fixture
@@ -177,6 +186,103 @@ def test_a_version_too_large_for_the_limit_is_refused(ws, cache):
     cache.max_bytes = 1000
     with pytest.raises(Unavailable, match="AGENTCANVAS_VERSION_CODE_MAX_MB"):
         cache.lease(ws.root, P, commit)
+
+
+def no_space(*_a, **_k):
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def test_a_full_disk_refuses_one_run_and_nothing_else(ws, cache, monkeypatch):
+    first = commit_of(ws, "scripts/say.py", "A = 1\n")
+    going = cache.lease(ws.root, P, first)
+    second = commit_of(ws, "scripts/say.py", "A = 2\n")
+    monkeypatch.setattr(versions, "_write", no_space)
+    with pytest.raises(Unavailable, match="no room for the version's workspace files"):
+        cache.lease(ws.root, P, second)
+    assert not list((cache.root / P).glob(".part-*")) and cache._coming == 0
+    assert (cache.lease(ws.root, P, first).code.root / "scripts/say.py").read_text() == "A = 1\n"  # kept: still runs
+    monkeypatch.undo()
+    going.release()
+    assert (cache.lease(ws.root, P, second).code.root / "scripts/say.py").read_text() == "A = 2\n"
+
+
+@pytest.mark.parametrize("where", ["_folder", "_lock_shared"])
+def test_a_disk_too_full_for_a_lock_file_refuses_the_run_too(ws, cache, monkeypatch, where):
+    commit = commit_of(ws, "scripts/say.py", "A = 1\n")
+    monkeypatch.setattr(cache if where == "_folder" else versions, where, no_space)
+    with pytest.raises(Unavailable, match="no room"):
+        cache.lease(ws.root, P, commit)
+    assert cache._held == {}
+
+
+def test_a_disk_that_fills_up_loses_the_versions_nobody_runs_and_the_run_goes_on(ws, cache, monkeypatch):
+    old = cache.lease(ws.root, P, commit_of(ws, "scripts/say.py", "A = 1\n"))
+    old.release()
+    new, write = commit_of(ws, "scripts/say.py", "A = 2\n"), versions._write
+
+    def full_while_the_old_one_is_there(*a):
+        if old.code.root.exists():
+            no_space()
+        write(*a)
+
+    monkeypatch.setattr(versions, "_write", full_while_the_old_one_is_there)
+    assert (cache.lease(ws.root, P, new).code.root / "scripts/say.py").read_text() == "A = 2\n"
+    assert not old.code.root.exists()
+
+
+def test_a_version_that_would_pass_the_volumes_limit_is_refused_while_the_others_are_in_use(ws, tmp_path):
+    """Kubernetes stops a pod whose emptyDir passes its sizeLimit, with every run in it: that one run is refused."""
+    cache = CodeCache(tmp_path / "versions", max_mb=1, volume_mb=2)
+    commits = [commit_of(ws, "scripts/data.json", f"{i}" * 900_000) for i in range(3)]
+    leases = [cache.lease(ws.root, P, c) for c in commits[:2]]  # past max_mb, both in use: still within the volume
+    with pytest.raises(Unavailable, match="no room"):
+        cache.lease(ws.root, P, commits[2])
+    leases[0].release()
+    assert cache.lease(ws.root, P, commits[2]).code.root.is_dir()  # room again: the one that ended went
+    assert not leases[0].code.root.exists() and leases[1].code.root.is_dir()
+
+
+def test_the_limit_is_kept_before_a_version_is_written_not_after(ws, cache):
+    cache.max_bytes = 900_000
+    first = cache.lease(ws.root, P, commit_of(ws, "scripts/data.json", "1" * 500_000))
+    first.release()
+    second, write = commit_of(ws, "scripts/data.json", "2" * 500_000), versions._write
+    there: list[bool] = []
+
+    def see(*a):
+        there.append(first.code.root.exists())
+        write(*a)
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(versions, "_write", see)
+        cache.lease(ws.root, P, second)
+    assert there == [False]
+
+
+def test_the_place_of_the_copies_is_checked(ws, tmp_path, monkeypatch):
+    MB = 1024 * 1024
+    monkeypatch.setattr(versions, "_in_memory", lambda _p: False)
+    free = [10_000 * MB]
+    monkeypatch.setattr(versions.shutil, "disk_usage", lambda _p: _Usage(10_000 * MB, 0, free[0]))
+    root = tmp_path / "versions"
+    assert CodeCache(root, 512).problems() == [] == CodeCache(root, 512, 1024).problems()
+    [(level, text)] = CodeCache(root, 1000, 1024).problems()  # nine tenths of the volume
+    assert level == "warn" and "AGENTCANVAS_VERSION_CODE_MAX_MB (1000) does not fit" in text and "1024 MB" in text
+    assert "does not fit" in CodeCache(root, 20_000).problems()[0][1]
+    free[0] = 100 * MB
+    assert "has 100 MB free" in CodeCache(root, 512).problems()[0][1]
+    monkeypatch.setattr(versions, "_in_memory", lambda _p: True)
+    assert "in memory (tmpfs)" in CodeCache(root, 64).problems()[0][1]
+    root.chmod(0o777)
+    assert CodeCache(root, 64).problems()[0][0] == "error"
+    monkeypatch.setattr(CodeCache, "_folder", no_space)
+    assert CodeCache(root, 64).problems()[0][0] == "error"
+
+
+def test_a_folder_in_memory_is_told_from_one_on_a_disk():
+    if not os.path.ismount("/dev/shm"):
+        pytest.skip("no /dev/shm here")
+    assert versions._in_memory(Path("/dev/shm/x")) and not versions._in_memory(Path("/proc/x"))
 
 
 def test_a_folder_of_somebody_else_is_not_used(ws, cache, tmp_path):

@@ -229,6 +229,10 @@ class Settings(BaseSettings):
     version_code_dir: str = ""
     # the most these copies take on this server's disk: past it, those used longest ago go, never one a run uses
     version_code_max_mb: int = Field(default=512, ge=16, le=1_048_576)
+    # the size limit of that folder's volume, where the disk does not show it (a Kubernetes emptyDir with a sizeLimit,
+    # whose pod is stopped when it is passed; the Helm chart sets it). A version that would pass it is refused.
+    # 0: what the disk has
+    version_code_volume_mb: int = Field(default=0, ge=0, le=1_048_576)
     # how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith
     # Sandbox (credentials from LANGSMITH_API_KEY)
     script_execution: Literal["inprocess", "subprocess", "docker", "langsmith", "remote"] = "inprocess"

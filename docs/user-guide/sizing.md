@@ -70,6 +70,15 @@ measured one; divide by your workflows' share of model time if they are longer.
 | Storage | a local volume | object storage for files and workspaces (`AGENTCANVAS_BLOB_STORE=s3`, `workspaces.storage: object`) | as M, and old runs archived (`AGENTCANVAS_RUN_ARCHIVE_DAYS`) |
 | Run events | in memory | shared (`AGENTCANVAS_RUN_EVENTS=shared`, set by the chart) | shared |
 
+**Copies of published versions' workspace files.** Each API and worker pod keeps the workspace files of the versions it
+runs, in a volume of its own on the node's disk: up to 512 MB of them (`versionCode.maxMb`) in 1 GiB
+(`versionCode.volumeMb`). In Compose the containers share the `versions` volume (`AGENTCANVAS_VERSION_CODE_MAX_MB`). Most
+workspaces are a few MB, so this is enough for a hundred versions and more. Count: versions that run at the same time ×
+the size of a project's workspace. A version in use is never removed; one there is no room for is refused (503) and
+its run can be started again. Raise both values together, `volumeMb` by a tenth more at least, and plan the nodes'
+disks for `volumeMb` × pods. The server says at its start (`workspace.versions_place`) and in
+`python -m agentcanvas.doctor` (`code cache`) when the limit does not fit the disk, or the folder is in memory.
+
 How to read a size against your own load:
 
 Each row follows from the per-process figures: M's 6 workers at 50 runs each hold 300 and at 10 runs a second finish
