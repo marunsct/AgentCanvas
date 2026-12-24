@@ -2,7 +2,7 @@
  * comparison of two experiments. Everyone can read; builders change things. */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { apiDownload, apiFetch } from "../api/client";
 import type {
   DatasetDetail, DatasetOut, GateOut, DatasetVersionOut, EvaluatorOut, ExperimentOut, ExperimentResultOut, Score, VersionOut,
@@ -23,6 +23,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { NEW_RED_TEAM, RedTeamFields, redTeamBody, type RedTeamDraft } from "./RedTeam";
 
 type Tab = "datasets" | "evaluators" | "experiments" | "gates" | "production" | "queues" | "finetune";
+const TABS: Tab[] = ["datasets", "evaluators", "experiments", "gates", "production", "queues", "finetune"];
 
 function parseJson(text: string, what: string): Record<string, unknown> {
   if (!text.trim()) return {};
@@ -40,7 +41,10 @@ const short = (v: unknown) => {
 
 export function EvaluationPage() {
   const { id = "" } = useParams();
-  const [tab, setTab] = useState<Tab>("datasets");
+  const [params] = useSearchParams(); // ?tab=experiments&red_team=1: a link from the Evaluation page or the palette
+  const asked = params.get("tab") as Tab | null;
+  const [tab, setTab] = useState<Tab>(asked && TABS.includes(asked) ? asked : "datasets");
+  const redTeam = params.get("red_team") === "1";
   const wf = useQuery({
     queryKey: ["workflow", id],
     queryFn: () => apiFetch<{ name: string; ir: {
@@ -53,14 +57,14 @@ export function EvaluationPage() {
       <PageHeader title="Evaluation" crumbs={[{ to: "/", label: "Workflows" }, { to: `/workflows/${id}`, label: wf.data?.name ?? "Workflow", testId: "back-to-workflow" }]}
         description="Datasets, evaluators and experiments for this workflow; release gates that keep a regression from being published." />
       <nav className="tabs" role="tablist">
-        {(["datasets", "evaluators", "experiments", "gates", "production", "queues", "finetune"] as Tab[]).map((t) => (
+        {TABS.map((t) => (
           <button type="button" role="tab" key={t} aria-selected={tab === t} className={tab === t ? "active" : ""}
             onClick={() => setTab(t)}>{{ datasets: "Datasets", evaluators: "Evaluators", experiments: "Experiments", gates: "Release gates", production: "Production", queues: "Annotation queues", finetune: "Fine-tuning" }[t]}</button>
         ))}
       </nav>
       {tab === "datasets" && <Datasets wfId={id} channels={wf.data?.ir.state?.channels ?? []} />}
       {tab === "evaluators" && <Evaluators wfId={id} />}
-      {tab === "experiments" && <Experiments wfId={id} wfFramework={wf.data?.ir.framework ?? "langchain"}
+      {tab === "experiments" && <Experiments wfId={id} wfFramework={wf.data?.ir.framework ?? "langchain"} redTeam={redTeam}
         elements={[...(wf.data?.ir.nodes ?? []), ...(wf.data?.ir.resources ?? [])]} />}
       {tab === "gates" && <Gates wfId={id} />}
       {tab === "production" && <Production wfId={id} />}
@@ -270,7 +274,9 @@ const NEW_TARGET: TargetDraft = { version: "", changes: [], label: "", framework
 
 type Element = { id: string; name: string; label?: string | null; type: string; config?: Record<string, unknown> };
 
-function Experiments({ wfId, wfFramework, elements }: { wfId: string; wfFramework: string; elements: Element[] }) {
+function Experiments({ wfId, wfFramework, elements, redTeam = false }: {
+  wfId: string; wfFramework: string; elements: Element[]; redTeam?: boolean; // red team: its box ticked at first
+}) {
   const qc = useQueryClient();
   const key = ["experiments", wfId];
   const list = useQuery({
@@ -288,7 +294,7 @@ function Experiments({ wfId, wfFramework, elements }: { wfId: string; wfFramewor
   const [open, setOpen] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<string>("");
   const [sim, setSim] = useState({ on: false, model: "", persona: "", goal: "", max_turns: "5" });
-  const [rt, setRt] = useState<RedTeamDraft>(NEW_RED_TEAM);
+  const [rt, setRt] = useState<RedTeamDraft>(() => ({ ...NEW_RED_TEAM, on: redTeam }));
   const start = useMutation({
     mutationFn: () => {
       const given = targets.map((t) => ({
