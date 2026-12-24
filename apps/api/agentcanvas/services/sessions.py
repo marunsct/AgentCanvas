@@ -8,6 +8,7 @@ server. A session ends when:
 - the person signs out (`POST /v1/auth/logout`), signs out everywhere, or ends it from Settings > You > Sessions;
 - an admin signs them out (`POST /v1/org/members/{user_id}/sign-out`);
 - the identity provider says they signed out there (back-channel logout, by its session id `sid` or the person);
+- the identity provider said when it ends (SAML's `SessionNotOnOrAfter`), and that time came;
 - nobody used it for `session_idle_minutes`, or `session_max_hours` passed since sign-in. An organisation may set
   shorter ones for requests acting in it (Settings > Organisation > Limits), never longer.
 
@@ -109,20 +110,22 @@ def _utc(when: datetime) -> datetime:
 
 async def issue(
     s: AsyncSession, settings: Settings, *, user_id: str, method: str, claims: dict[str, Any],
-    idp_sid: str | None = None, ip: str | None = None, user_agent: str | None = None,
+    idp_sid: str | None = None, ip: str | None = None, user_agent: str | None = None, ends: datetime | None = None,
 ) -> Issued:  # fmt: skip
     """Start a session for a person who just signed in (`method` oidc or saml, `claims` what the sign-in said about
-    them: acr, amr, groups). Committed. The caller sets the cookies (`set_cookies`)."""
+    them: acr, amr, groups; `ends` when the identity provider ends it, if it says so: never later than this server
+    would). Committed. The caller sets the cookies (`set_cookies`)."""
     if method not in METHODS:
         raise ValueError(f"unknown sign-in method {method!r}")
     raw = "acs_" + secrets.token_urlsafe(32)
     now = datetime.now(UTC)
     hours = settings.session_max_hours
+    limits = [t for t in (now + timedelta(hours=hours) if hours > 0 else None, ends) if t is not None]
     row = AuthSession(
         id="ses_" + secrets.token_hex(8), token_hash=hash_token(raw), user_id=user_id, method=method,
         idp_sid=str(idp_sid)[:512] if idp_sid else None, claims=claims, ip=(ip or None),
         user_agent=(user_agent or "")[:512] or None, created_at=now, last_seen_at=now,
-        expires_at=now + timedelta(hours=hours) if hours > 0 else None,
+        expires_at=min(limits, default=None),
     )  # fmt: skip
     s.add(row)
     await s.commit()

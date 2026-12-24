@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     # (the copy fetched last stays in use while it cannot be reached), or a file. One of the two
     saml_idp_metadata_url: str | None = None
     saml_idp_metadata_file: str | None = None
+    # optional: the certificate (PEM, or file:<path>; several during a rollover) the metadata document must be signed
+    # with. Set, an unsigned document, one signed otherwise or one past its validUntil is refused
+    saml_idp_metadata_cert: str | None = None
     # this service's entity id at the identity provider; default <public URL>/api/v1/auth/saml/metadata
     saml_sp_entity_id: str | None = None
     # the attribute that holds the person's email; default: email, mail or the Entra ID / ADFS claim, then a NameID

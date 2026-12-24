@@ -48,6 +48,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_SESSION_MAX_HOURS` | `24` | session_mode cookie: every session ends this many hours after sign-in (0: never); an organisation may set less |
 | `AGENTCANVAS_SAML_IDP_METADATA_URL` |  | SAML 2.0 (auth_mode = saml). The identity provider's metadata: an https address, fetched again after an hour (the copy fetched last stays in use while it cannot be reached), or a file. One of the two |
 | `AGENTCANVAS_SAML_IDP_METADATA_FILE` |  | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_SAML_IDP_METADATA_CERT` |  | optional: the certificate (PEM, or `file:<path>`; several during a rollover) the metadata document must be signed with. Set, an unsigned document, one signed otherwise or one past its `validUntil` is refused |
 | `AGENTCANVAS_SAML_SP_ENTITY_ID` |  | this service's entity id at the identity provider; default <public URL>/api/v1/auth/saml/metadata |
 | `AGENTCANVAS_SAML_EMAIL_ATTR` |  | the attribute that holds the person's email; default: email, mail or the Entra ID / ADFS claim, then a NameID in the emailAddress format. The provider is the directory you chose, so the email counts as verified |
 | `AGENTCANVAS_SAML_GROUPS_ATTR` | `"groups"` | the attribute whose values are the person's groups: organisations map them to roles under the claim "groups" |

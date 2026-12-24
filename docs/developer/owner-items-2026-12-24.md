@@ -192,16 +192,14 @@ scopes per action; these are all of them.
 Left open by the work packages and not fixed by a later one. Each is a candidate for [hardening.md](hardening.md).
 
 ### Security and identity
-- Row-level security: no CI job runs the suite with `TEST_DATABASE_ROLE` yet; three tests assume the owner role
-  first (`test_matura_deletion` audit anchor, `test_deployment_keys` downgrade through the app URL,
-  `test_matura_rls` run-store tables). In-process cross-organisation deployment calls inherit `REQUEST_ORG`.
+- Row-level security: the CI job `api-app-role` runs the database tests as the API's own role
+  (`scripts/test-app-role.sh`), not the whole suite. In-process cross-organisation deployment calls inherit `REQUEST_ORG`.
 - Cookie sessions need one origin (no CORS credentials); an open event stream is not cut when its session ends.
-- SAML: no encrypted assertions; `SessionNotOnOrAfter` does not cap the session; one identity provider per server,
-  not per organisation; metadata signatures are not checked; switching a server from OIDC to SAML gives people new
-  accounts; no route-scan test in SAML mode.
+- SAML: no encrypted assertions (the libraries in use have no XML Encryption); one identity provider per server, not
+  per organisation; switching a server from OIDC to SAML gives people new accounts; no route-scan test in SAML mode.
 - Custom roles are not in the organisation export, and SSO group mapping and SCIM give built-in roles only.
-- Service accounts: `GET /v1/me` with a confined token shows the organisation's permissions; the token exchange's
-  rate limit is keyed on a caller-supplied id; exchanged tokens have no `jti` replay tracking.
+- Service accounts: `GET /v1/me` with a confined token shows the organisation's permissions; GitLab and Bitbucket
+  give a job one identity token, traded once: jobs with several commands need this version of the command line.
 - Audit: an API token's first use is not a sign-in event; refused cookie sign-ins are not per organisation;
   sign-in events are recorded once per replica. No syslog mTLS or RELP; no API or page for the last checkpoint; batch
   payload sizes are not enforced; entries removed within the hour before the next checkpoint go unnoticed.

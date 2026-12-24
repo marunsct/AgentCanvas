@@ -43,7 +43,7 @@ themselves (`agentcanvas/ops/archive.py`; `tests/test_ops_backup.py`).
 | Audit hash chain | SHA-256 over each entry and the one before | yes | `agentcanvas/services/audit_chain.py`; `tests/test_audit_chain.py` |
 | Audit checkpoints | HMAC-SHA256, and optionally Ed25519 | yes (Ed25519 since FIPS 186-5) | `agentcanvas/services/audit_checkpoint.py`; `tests/test_audit_checkpoint.py` |
 | Identity-provider tokens (OIDC, workload identity) | signatures checked: RS256, RS384, RS512, PS256, ES256, ES384 only; `none` and HMAC are refused | yes | `agentcanvas/security/auth.py`; `tests/test_auth.py` |
-| SAML assertions | XML signatures checked with `signxml` (RSA with SHA-256, SHA-384 or SHA-512); only the signed element is read | yes | `agentcanvas/security/saml.py`; `tests/test_saml.py` |
+| SAML assertions | XML signatures checked with `signxml` (RSA with SHA-256, SHA-384 or SHA-512); only the signed element is read; the provider's metadata too, when `AGENTCANVAS_SAML_IDP_METADATA_CERT` is set | yes | `agentcanvas/security/saml.py`; `tests/test_saml.py` |
 | Random values (keys, tokens, nonces) | the operating system's generator (`secrets`, `os.urandom`) | as the platform's | `agentcanvas/security/token_hash.py` |
 
 ## In transit

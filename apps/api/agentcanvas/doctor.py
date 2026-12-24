@@ -253,7 +253,7 @@ async def check_saml(settings: Settings, client: httpx.AsyncClient) -> Check:
             r = await client.get(settings.saml_idp_metadata_url or "")
             r.raise_for_status()
             data = r.content
-        idp = saml.read_metadata(data)
+        idp = saml.read_metadata(data, saml.metadata_certs(settings))
     except Exception as exc:  # noqa: BLE001
         return Check("sign-in", "error", f"the SAML identity provider's metadata: {_short(exc)}")
     now = datetime.now(UTC)
@@ -262,6 +262,7 @@ async def check_saml(settings: Settings, client: httpx.AsyncClient) -> Check:
         return Check("sign-in", "error", f"{idp.entity_id}: no signing certificate is within its validity dates")
     ends = max(c.not_valid_after_utc for c in valid)
     detail = f"{idp.entity_id}: {len(idp.certs)} signing certificate(s), valid until {ends:%Y-%m-%d}"
+    detail += "; the metadata's own signature verifies" if settings.saml_idp_metadata_cert else ""
     if ends - now < timedelta(days=30):
         return Check("sign-in", "warn", detail + ": renew it at the provider soon")
     return Check("sign-in", "ok", detail)
