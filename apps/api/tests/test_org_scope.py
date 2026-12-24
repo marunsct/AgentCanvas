@@ -202,6 +202,7 @@ CHILD_PARAMS = {
     "page": "a page of the user guide shipped with the server, the same for every organisation",
     "recipe_key": "an outcome wizard shipped with the server, the same for every organisation (HELP-8)",
     "gallery_item_id": "a pack of the organisation's gallery, looked up with the caller's organisation (COMP-10)",
+    "library_tag": "a version of the organisation's block library, looked up with the caller's organisation (DEV-9b)",
     "check_id": "a Go-live check of {wf_id}, which is checked first (HELP-8)",
     "session_id": "an editor tab of {wf_id} (G-4): only the caller's own rows of that workflow are removed",
     "checkpoint_id": "a checkpoint read from {thread_id}'s own saved state",

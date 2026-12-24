@@ -2605,6 +2605,26 @@ class GalleryItem(Base):
     created_at: Mapped[datetime] = _now()
 
 
+class LibraryVersion(Base):
+    """A version of the organisation's block library (DEV-9b, `workspace/library.py`): its text files under a tag,
+    never changed after. A project that pins it holds a copy in its workspace (`org/`), so removing a version here
+    leaves the projects that pinned it as they are. `meta` lists the blocks, tools and scripts it offers and where it
+    came from."""
+
+    __tablename__ = "library_version"
+    __table_args__ = (UniqueConstraint("org_id", "tag", name="library_version_tag"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # lib_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    tag: Mapped[str] = mapped_column(Text)
+    message: Mapped[str] = mapped_column(Text, server_default="", default="")
+    files: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict, deferred=True)
+    meta: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    digest: Mapped[str] = mapped_column(Text)
+    size: Mapped[int] = mapped_column(BigInteger)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+
+
 class OrgExport(Base):
     """An export of an organisation's data (E-7, GDPR Art. 20 and 28(3)(g)): built by a background job on any
     replica (`lease_until`), kept as parts of a zip in `org_export_part` until `expires_at`, downloaded once through a

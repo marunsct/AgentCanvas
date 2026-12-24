@@ -8,8 +8,9 @@ from __future__ import annotations
 import os
 import re
 
-# shared code at the workspace root, and each workflow's own code under flows/<workflow>/ (S17)
-WORKSPACE_IMPORT_PREFIXES = ("scripts.", "tools.", "nodes.", "events.", "flows.")
+# shared code at the workspace root, each workflow's own code under flows/<workflow>/ (S17), and the organisation
+# library's version the project pins, copied under org/ (DEV-9b)
+WORKSPACE_IMPORT_PREFIXES = ("scripts.", "tools.", "nodes.", "events.", "flows.", "org.")
 DEV_ONLY_IMPORT_PREFIXES = ("examples.",)  # demo code: importable only in dev/test (review v0.6 V-10)
 
 
@@ -23,10 +24,10 @@ def is_allowed_import_path(import_path: str, env: str | None = None) -> bool:
     return bool(sep and attr and module.startswith(allowed_import_prefixes(env)))
 
 
-SCRIPT_PATH = re.compile(r"^(scripts|flows\.[a-z][a-z0-9_]*\.scripts)\.")
+SCRIPT_PATH = re.compile(r"^(scripts|flows\.[a-z][a-z0-9_]*\.scripts|org\.scripts)\.")
 
 
 def is_script_path(import_path: str) -> bool:
-    """A Script step's code (shared `scripts.` or a workflow's own `flows.<wf>.scripts.`): sandboxed when the project
-    has a sandbox."""
+    """A Script step's code (shared `scripts.`, a workflow's own `flows.<wf>.scripts.` or the organisation library's
+    `org.scripts.`): sandboxed when the project has a sandbox."""
     return bool(SCRIPT_PATH.match(import_path))

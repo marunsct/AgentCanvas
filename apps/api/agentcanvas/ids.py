@@ -87,6 +87,7 @@ PREFIXES = {
     "gal",  # a pack in an organisation's own gallery (COMP-10)
     "pmt",  # a project's saved prompt (AIQ-10)
     "pmv",  # one version of a saved prompt (AIQ-10)
+    "lib",  # a version of an organisation's block library (DEV-9b)
 }
 
 

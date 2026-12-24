@@ -115,6 +115,51 @@ def score_lead(state: dict, cfg: dict) -> dict:
 `config` can be a Pydantic model or a JSON Schema; its fields become the widget's settings form. Declare
 `side_effects` so the [blast radius](canvas.md#blast-radius) and policies know what it does.
 
+## Organisation library
+
+Tools, scripts and custom blocks your organisation shares between projects live in its **library**. The library has
+**versions** (`v1`, `v2`, `2.1.0` …): each one is a set of files that never changes once published. A project
+**pins** one version, and nothing in the project moves until someone pins another one there.
+
+**Pin a version.** In the Workspace, under **Organisation library** on the left, choose a version and **Pin**. Its
+files are copied into the project's `org/` folder as one change in the workspace's history, and its blocks appear in
+the palette under **Organisation library**. The panel says when a newer version is out (**Pin v3**), when the pinned
+one was removed from the library (the project keeps its copy), and which Python packages the library's code needs
+that the project's `requirements.txt` does not list yet. **Unpin** removes the `org/` folder.
+
+The files in `org/` are read-only: they change only when another version is pinned. A workflow uses them like the
+project's own code, with `org.` in front:
+
+| Library file | In a workflow |
+|---|---|
+| `tools/crm.py` with `@tool def lookup(...)` | `org.tools.crm:lookup` (a Python tool) |
+| `scripts/tidy.py` with `def run(state)` | `org.scripts.tidy:run` (a **Run code** step) |
+| `nodes/enrich.py` with `@canvas_node(name="acme.enrich", ...)` | the block `org.acme.enrich` |
+
+Runs import the pinned copy (in the sandbox when the project has one), an export carries the files the workflow uses
+with `org/block.yaml` (which version they are), and a workflow version keeps the code it was made with, as for any
+workspace code. A workflow that uses library code the project does not pin, or that the pinned version does not have,
+gets the error **E150**. A [pack](templates.md#packs-and-the-gallery) leaves the library's code out: the project it goes into pins its own
+organisation's library.
+
+**Publish a version.** Open a file in `tools/`, `nodes/` or `scripts/` (a workflow's own folder too) and choose
+**Publish to library…**: give the new version a tag and say what changed. The new version is the newest version's
+files with this file added or replaced, at the same path inside the library (`flows/<workflow>/tools/crm.py` becomes
+`tools/crm.py`). Publishing needs the **Publish to the library** permission (builders and admins have it); removing a
+version from the library is for admins, and projects that pinned it keep their copy.
+
+Library code imports the library itself (`from org.tools.crm import lookup`) or its neighbours relatively
+(`from .helpers import clean`), never a project's own code (`from scripts.x import y`): the library does not know
+which project it will be in, so publishing such a file is refused. Publishing also refuses code that does not parse
+and custom blocks without a valid name. A version holds at most 200 files and 2 MB. List the Python packages the
+code needs in the library's `requirements.txt` (and in each project's own, for the sandbox).
+
+Over the API: `GET /v1/org/library` lists the versions (newest first), `GET /v1/org/library/{tag}` returns one with its
+files, `POST /v1/projects/{id}/library/versions` publishes (`tag`, `message`, `paths` of the project's files,
+`files` by their path in the library, `remove`, and `base`: `latest`, another tag, or `null` for none), `GET` and
+`PUT /v1/projects/{id}/library` read and change the pin (`{"tag": "v2"}`, or `{"tag": null}`), and
+`DELETE /v1/org/library/{tag}` removes a version.
+
 ## Secrets
 
 Store API keys and passwords in **Settings › Secrets** (**Save secret**; the Workspace page links there). Names are

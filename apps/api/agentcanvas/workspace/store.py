@@ -3,6 +3,9 @@
 S17: each workflow also has its own code folder, `flows/<workflow>/` with `scripts/`, `tools/` and `nodes/`
 (imported as `flows.<workflow>.scripts.<module>:<name>`); the folders at the root are the project's shared
 library, used by any workflow. Event handlers stay at the root: they start workflows, so they belong to the project.
+
+DEV-9b: `org/` holds the version of the organisation's library the project pins (`workspace/library.py`), copied in
+by the pin and imported as `org.tools.<module>:<name>`. Nobody edits it here: the next pin replaces it.
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ MAX_FILE_BYTES = 1_000_000
 CODE_DIRS = ("scripts", "tools", "nodes", "events")
 WORKFLOWS_DIR = "flows"
 WORKFLOW_CODE_DIRS = ("scripts", "tools", "nodes")
+LIBRARY_DIR = "org"  # the organisation library's pinned copy (DEV-9b)
+LIBRARY_FILE = "block.yaml"  # in LIBRARY_DIR: which version it is
 _KEY = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 HIDDEN = {".git", "__pycache__", ".venv", ".agentcanvas", ".ruff_cache"}
 TEXT_SUFFIXES = {".py", ".mjs", ".json", ".md", ".txt", ".toml", ".yaml", ".yml", ".jinja", ".j2", ".gitignore"}
@@ -143,6 +148,7 @@ class Workspace:
     def check(self, rel: str, text: str) -> Path:
         """The file's path, when `text` may be saved there: an editable text file of an allowed size."""
         p = self.resolve(rel)
+        self._not_library(p, always=True)
         if p.suffix not in TEXT_SUFFIXES and p.name not in TEXT_SUFFIXES:
             raise WorkspaceError(f"'{p.suffix or p.name}' files cannot be edited here")
         if len(text.encode()) > MAX_FILE_BYTES:
@@ -162,6 +168,7 @@ class Workspace:
         p = self.resolve(rel)
         if not p.is_file():
             raise FileNotFoundError(rel)
+        self._not_library(p)
         p.unlink()
         self._commit(f"delete {p.relative_to(self.root).as_posix()}", p)
 
@@ -170,6 +177,8 @@ class Workspace:
         src, dst = self.resolve(rel), self.resolve(to)
         if not src.is_file():
             raise FileNotFoundError(rel)
+        self._not_library(src)
+        self._not_library(dst, always=True)
         if dst.exists():
             raise WorkspaceError(f"'{to}' already exists")
         if dst.suffix not in TEXT_SUFFIXES and dst.name not in TEXT_SUFFIXES:
@@ -179,6 +188,44 @@ class Workspace:
         self._commit(f"move {src.relative_to(self.root).as_posix()} to {dst.relative_to(self.root).as_posix()}")
         st = dst.stat()
         return FileInfo(dst.relative_to(self.root).as_posix(), st.st_size, st.st_mtime)
+
+    def _not_library(self, p: Path, *, always: bool = False) -> None:
+        """Refuse a change under `org/`: the organisation library's copy changes only by pinning a version. A file
+        there is only written by the pin (`always`); one of an `org/` folder the project had before the library (no
+        `org/block.yaml`) may still be deleted or moved out."""
+        parts = p.relative_to(self.root).parts
+        if not parts or parts[0] != LIBRARY_DIR or (len(parts) == 1 and p.is_dir()):
+            return
+        if always or (self.root / LIBRARY_DIR / LIBRARY_FILE).is_file():
+            raise WorkspaceError(
+                f"'{LIBRARY_DIR}/' holds the organisation library this project pins: it changes when you pin another "
+                "version (Workspace > Organisation library), not by editing it here"
+            )
+
+    def replace_library(self, files: dict[str, str] | None, message: str) -> None:
+        """Make `org/` hold exactly `files` (paths inside it; None: no `org/` at all) as one commit: the only way its
+        files change. An `org/` folder the project had before the library is refused, not overwritten."""
+        import shutil
+
+        base = self.root / LIBRARY_DIR
+        if base.is_symlink() or (base.exists() and not base.is_dir()):
+            raise WorkspaceError(f"'{LIBRARY_DIR}' is not a folder: rename it before pinning the organisation library")
+        if base.is_dir() and not (base / LIBRARY_FILE).is_file() and any(base.rglob("*")):
+            raise WorkspaceError(
+                f"the workspace has its own '{LIBRARY_DIR}/' folder: move its files elsewhere, then pin the "
+                "organisation library"
+            )
+        targets = {}
+        for rel, text in (files or {}).items():
+            p = (base / rel).resolve()
+            if not p.is_relative_to(base.resolve()) or any(part in HIDDEN for part in p.relative_to(self.root).parts):
+                raise WorkspaceError(f"'{rel}' is outside the library folder")
+            targets[p] = text
+        shutil.rmtree(base, ignore_errors=True)
+        for p, text in sorted(targets.items()):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text)
+        self._commit(message)
 
     def revision(self) -> str:
         """Changes whenever workspace code changes (graphs built from old code are rebuilt). Walking the folders
@@ -194,11 +241,11 @@ class Workspace:
 
     def _walk(self) -> str:
         h = hashlib.sha256()
-        for d in (*CODE_DIRS, WORKFLOWS_DIR):
+        for d in (*CODE_DIRS, WORKFLOWS_DIR, LIBRARY_DIR):
             base = self.root / d
             if base.is_dir():
                 for p in sorted(base.rglob("*")):
-                    if p.suffix in (".py", ".mjs", ".json") and "__pycache__" not in p.parts:
+                    if p.suffix in (".py", ".mjs", ".json", ".yaml") and "__pycache__" not in p.parts:
                         st = p.stat()
                         h.update(f"{p}:{st.st_mtime_ns}:{st.st_size}".encode())
         return h.hexdigest()[:16]

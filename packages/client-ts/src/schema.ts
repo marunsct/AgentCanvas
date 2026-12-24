@@ -2997,6 +2997,95 @@ export interface LegalHoldPage {
   next_cursor: string | null;
 }
 
+export interface LibraryBlock {
+  description?: string;
+  /** org.tools.<module>:<function>, org.scripts.<module>:run, … */
+  import_path?: string;
+  kind: "tool" | "block" | "script";
+  /** javascript for a .mjs script */
+  language?: string | null;
+  name: string;
+  /** a custom block's type (org.<name>) */
+  type?: string | null;
+}
+
+export interface LibraryPage {
+  items: LibraryVersionOut[];
+  next_cursor: string | null;
+}
+
+export interface LibraryPinIn {
+  /** the version to pin; null: pin none (the org/ copy is removed) */
+  tag: string | null;
+}
+
+export interface LibraryPinOut {
+  /** the pinned version is still in the library (else: removed since) */
+  available?: boolean;
+  /** what the pinned version offers */
+  blocks?: LibraryBlock[];
+  digest?: string | null;
+  /** the library's newest version */
+  latest?: string | null;
+  /** of those, the ones the project's requirements.txt does not list */
+  missing_requirements?: string[];
+  /** the files under org/ are not the pinned version's any more */
+  modified?: boolean;
+  /** Python packages the library's code needs (org/requirements.txt) */
+  requirements?: string[];
+  /** the version this project pins (null: none) */
+  tag: string | null;
+  /** a newer version than the pinned one is in the library */
+  update_available?: boolean;
+}
+
+export interface LibraryPublishIn {
+  /** start from this version's files ('latest': the newest version; null: from no files) */
+  base?: string | null;
+  /** library files to add or replace, by their path in the library (text) */
+  files?: { [key: string]: string };
+  /** what changed, shown with the version */
+  message?: string;
+  /** files of this project's workspace to add or replace, by their path there (tools/, nodes/ or scripts/, or a workflow's own flows/<workflow>/tools/ …): they keep their path inside the library */
+  paths?: string[];
+  /** library files the new version leaves out */
+  remove?: string[];
+  /** the new version's tag, e.g. v3 or 2.1.0 (used once) */
+  tag: string;
+}
+
+export interface LibraryVersionFiles {
+  blocks: LibraryBlock[];
+  /** each file's text, by its path in the library */
+  contents: { [key: string]: string };
+  created_at: string;
+  created_by: string | null;
+  /** sha256 over its files: the same files, the same digest */
+  digest: string;
+  files: string[];
+  message: string;
+  /** bytes of all its files */
+  size: number;
+  /** the project and files it was published from */
+  source?: { [key: string]: unknown };
+  tag: string;
+}
+
+export interface LibraryVersionOut {
+  blocks: LibraryBlock[];
+  created_at: string;
+  created_by: string | null;
+  /** sha256 over its files: the same files, the same digest */
+  digest: string;
+  files: string[];
+  message: string;
+  /** bytes of all its files */
+  size: number;
+  /** the project and files it was published from */
+  source?: { [key: string]: unknown };
+  tag: string;
+}
+
 export interface LinkDecision {
   /** a denied tool call: the reason the agent reads */
   reason?: string | null;

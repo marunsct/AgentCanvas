@@ -14,7 +14,7 @@ export function ScriptPanel({ node }: { node: IRNode }) {
   const cfg = (node.config ?? {}) as { import_path?: string; writes?: string[]; language?: string };
   const suffix = cfg.language === "javascript" ? ".mjs" : ".py";
   const module = cfg.import_path?.split(":")[0];
-  const file = module && /^(scripts|flows)\./.test(module) ? `${module.replaceAll(".", "/")}${suffix}` : null;
+  const file = module && /^(scripts|flows|org)\./.test(module) ? `${module.replaceAll(".", "/")}${suffix}` : null;
 
   const create = async () => {
     setError(null);

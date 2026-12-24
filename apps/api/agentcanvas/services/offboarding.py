@@ -47,6 +47,7 @@ from agentcanvas.db.models import (
     GalleryItem,
     InterruptTask,
     LegalHold,
+    LibraryVersion,
     Membership,
     OAuthClient,
     OAuthConnection,
@@ -441,7 +442,7 @@ class OffboardingJob:
         async with self.db.sessionmaker() as s:
             for table in (PersonalToken, OAuthConnection, OAuthFlow, OAuthClient, OrgConnector, OrgPolicy, ScimGroup,
                           OrgDataKey, OrgExport, SpendCapAlert, OrgNotifier, ApprovalNotice, DigestNotice,
-                          RunHold, LegalHold, AuditCheckpoint, GalleryItem, Membership):  # fmt: skip
+                          RunHold, LegalHold, AuditCheckpoint, GalleryItem, LibraryVersion, Membership):  # fmt: skip
                 await s.execute(delete(table).where(table.org_id == org_id))
             now = datetime.now(UTC)
             await s.execute(

@@ -1245,6 +1245,25 @@ CREATE TABLE public.legal_hold (
 ALTER TABLE ONLY public.legal_hold FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: library_version; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.library_version (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    tag text NOT NULL,
+    message text DEFAULT ''::text NOT NULL,
+    files jsonb DEFAULT '{}'::jsonb NOT NULL,
+    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    digest text NOT NULL,
+    size bigint NOT NULL,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.library_version FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: matura_app_role; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3015,6 +3034,20 @@ ALTER TABLE ONLY public.knowledge_source
 
 ALTER TABLE ONLY public.legal_hold
     ADD CONSTRAINT legal_hold_pkey PRIMARY KEY (id);
+
+--
+-- Name: library_version library_version_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_version
+    ADD CONSTRAINT library_version_pkey PRIMARY KEY (id);
+
+--
+-- Name: library_version library_version_tag; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_version
+    ADD CONSTRAINT library_version_tag UNIQUE (org_id, tag);
 
 --
 -- Name: matura_app_role matura_app_role_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5133,6 +5166,13 @@ ALTER TABLE ONLY public.legal_hold
     ADD CONSTRAINT legal_hold_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
 
 --
+-- Name: library_version library_version_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_version
+    ADD CONSTRAINT library_version_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
 -- Name: matura_membership matura_membership_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5886,7 +5926,6 @@ CREATE POLICY agentcanvas_tenant ON public.answer_cache USING (((current_setting
 --
 -- Name: approval_notice agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
-
 CREATE POLICY agentcanvas_tenant ON public.approval_notice USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
@@ -6212,6 +6251,12 @@ CREATE POLICY agentcanvas_tenant ON public.knowledge_source USING (((current_set
 --
 
 CREATE POLICY agentcanvas_tenant ON public.legal_hold USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
+-- Name: library_version agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.library_version USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
 -- Name: model_spend agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
@@ -6866,6 +6911,12 @@ ALTER TABLE public.knowledge_source ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.legal_hold ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: library_version; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.library_version ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: model_spend; Type: ROW SECURITY; Schema: public; Owner: -

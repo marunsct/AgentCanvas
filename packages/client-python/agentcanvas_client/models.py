@@ -3011,6 +3011,95 @@ class LegalHoldPage(TypedDict):
     next_cursor: str | None
 
 
+class LibraryBlock(TypedDict):
+    description: NotRequired[str]
+    #: org.tools.<module>:<function>, org.scripts.<module>:run, …
+    import_path: NotRequired[str]
+    kind: Literal["tool", "block", "script"]
+    #: javascript for a .mjs script
+    language: NotRequired[str | None]
+    name: str
+    #: a custom block's type (org.<name>)
+    type: NotRequired[str | None]
+
+
+class LibraryPage(TypedDict):
+    items: 'list[LibraryVersionOut]'
+    next_cursor: str | None
+
+
+class LibraryPinIn(TypedDict):
+    #: the version to pin; null: pin none (the org/ copy is removed)
+    tag: str | None
+
+
+class LibraryPinOut(TypedDict):
+    #: the pinned version is still in the library (else: removed since)
+    available: NotRequired[bool]
+    #: what the pinned version offers
+    blocks: NotRequired['list[LibraryBlock]']
+    digest: NotRequired[str | None]
+    #: the library's newest version
+    latest: NotRequired[str | None]
+    #: of those, the ones the project's requirements.txt does not list
+    missing_requirements: NotRequired[list[str]]
+    #: the files under org/ are not the pinned version's any more
+    modified: NotRequired[bool]
+    #: Python packages the library's code needs (org/requirements.txt)
+    requirements: NotRequired[list[str]]
+    #: the version this project pins (null: none)
+    tag: str | None
+    #: a newer version than the pinned one is in the library
+    update_available: NotRequired[bool]
+
+
+class LibraryPublishIn(TypedDict):
+    #: start from this version's files ('latest': the newest version; null: from no files)
+    base: NotRequired[str | None]
+    #: library files to add or replace, by their path in the library (text)
+    files: NotRequired[dict[str, str]]
+    #: what changed, shown with the version
+    message: NotRequired[str]
+    #: files of this project's workspace to add or replace, by their path there (tools/, nodes/ or scripts/, or a workflow's own flows/<workflow>/tools/ …): they keep their path inside the library
+    paths: NotRequired[list[str]]
+    #: library files the new version leaves out
+    remove: NotRequired[list[str]]
+    #: the new version's tag, e.g. v3 or 2.1.0 (used once)
+    tag: str
+
+
+class LibraryVersionFiles(TypedDict):
+    blocks: 'list[LibraryBlock]'
+    #: each file's text, by its path in the library
+    contents: dict[str, str]
+    created_at: str
+    created_by: str | None
+    #: sha256 over its files: the same files, the same digest
+    digest: str
+    files: list[str]
+    message: str
+    #: bytes of all its files
+    size: int
+    #: the project and files it was published from
+    source: NotRequired[dict[str, Any]]
+    tag: str
+
+
+class LibraryVersionOut(TypedDict):
+    blocks: 'list[LibraryBlock]'
+    created_at: str
+    created_by: str | None
+    #: sha256 over its files: the same files, the same digest
+    digest: str
+    files: list[str]
+    message: str
+    #: bytes of all its files
+    size: int
+    #: the project and files it was published from
+    source: NotRequired[dict[str, Any]]
+    tag: str
+
+
 class LinkDecision(TypedDict):
     #: a denied tool call: the reason the agent reads
     reason: NotRequired[str | None]
@@ -7786,6 +7875,13 @@ __all__ = [
     "LegalHoldIn",
     "LegalHoldOut",
     "LegalHoldPage",
+    "LibraryBlock",
+    "LibraryPage",
+    "LibraryPinIn",
+    "LibraryPinOut",
+    "LibraryPublishIn",
+    "LibraryVersionFiles",
+    "LibraryVersionOut",
     "LinkDecision",
     "LinkIn",
     "LinkOut",

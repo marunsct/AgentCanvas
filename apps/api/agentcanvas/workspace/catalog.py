@@ -10,14 +10,17 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas.registry import NodeManifest, PortSpec
+from agentcanvas.workspace.store import LIBRARY_DIR
 
 TYPE_NAME = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+LIBRARY_CATEGORY = "Organisation library"  # the palette section of the library's custom blocks (DEV-9b)
 KEY = re.compile(r"^[a-z][a-z0-9_]{0,62}$")  # a workflow folder (store.workflow_key)
 
 
 @dataclass
 class Catalog:
-    tools: list[dict[str, Any]] = field(default_factory=list)  # {name, import_path, description, workflow}
+    # {name, import_path, description, workflow}, and `library: True` for the organisation library's (DEV-9b)
+    tools: list[dict[str, Any]] = field(default_factory=list)
     nodes: list[NodeManifest] = field(default_factory=list)
     # {name, import_path, workflow, description, language}: language "javascript" for a scripts/*.mjs file
     scripts: list[dict[str, Any]] = field(default_factory=list)
@@ -143,7 +146,8 @@ def _targets(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
 
 
 def _folders(root: Path) -> list[tuple[str | None, str, Path]]:
-    """(workflow key or None for shared code, folder kind, directory): the shared folders, then each workflow's."""
+    """(workflow key or None for shared code, folder kind, directory): the shared folders, each workflow's, then the
+    organisation library's pinned copy under `org/` (DEV-9b, shared too)."""
     out: list[tuple[str | None, str, Path]] = [
         (None, sub, root / sub) for sub in ("tools", "nodes", "scripts", "events")
     ]
@@ -151,7 +155,13 @@ def _folders(root: Path) -> list[tuple[str | None, str, Path]]:
     if workflows.is_dir():
         for d in sorted(p for p in workflows.iterdir() if p.is_dir() and KEY.match(p.name)):
             out += [(d.name, sub, d / sub) for sub in ("tools", "nodes", "scripts")]
+    out += [(None, sub, root / LIBRARY_DIR / sub) for sub in ("tools", "nodes", "scripts")]
     return out
+
+
+def _library(root: Path, base: Path) -> bool:
+    """A folder of the organisation library's copy (`org/...`)."""
+    return base.relative_to(root).parts[:1] == (LIBRARY_DIR,)
 
 
 # a JavaScript code step's function (`sandbox/child.mjs`): `export [default] [async] function run`, `export const run`
@@ -179,6 +189,7 @@ def _js_scripts(root: Path, owner: str | None, base: Path) -> list[dict[str, Any
         out.append({
             "name": path.stem, "import_path": f"{rel.removesuffix('.mjs').replace('/', '.')}:run",
             "description": first, "workflow": owner, "language": "javascript",
+            **({"library": True} if _library(root, base) else {}),
         })  # fmt: skip
     return out
 
@@ -191,6 +202,7 @@ def scan(root: Path, *, import_code: bool = False) -> Catalog:
     for owner, sub, base in _folders(root):
         if not base.is_dir():
             continue
+        lib = {"library": True} if _library(root, base) else {}
         if sub == "scripts":
             cat.scripts += _js_scripts(root, owner, base)
         for path in sorted(base.glob("*.py")):
@@ -213,18 +225,19 @@ def scan(root: Path, *, import_code: bool = False) -> Catalog:
                     )
                     cat.tools.append({
                         "name": named or fn.name, "import_path": f"{module}:{fn.name}", "description": doc,
-                        "workflow": owner,
+                        "workflow": owner, **lib,
                     })  # fmt: skip
                 elif sub == "nodes" and "canvas_node" in decos and decos["canvas_node"] is not None:
                     meta = _kwargs(decos["canvas_node"])
                     try:
-                        cat.nodes.append(_manifest(root, module, fn, meta, doc, import_code))
+                        cat.nodes.append(_manifest(root, module, fn, meta, doc, import_code, library=bool(lib)))
                     except Exception as exc:  # noqa: BLE001 - one bad node must not hide the others
                         cat.problems.append({"path": rel, "message": f"{fn.name}: {exc}"})
                 elif sub == "scripts" and fn.name == "run":
-                    cat.scripts.append(
-                        {"name": path.stem, "import_path": f"{module}:run", "description": doc, "workflow": owner}
-                    )
+                    cat.scripts.append({
+                        "name": path.stem, "import_path": f"{module}:run", "description": doc, "workflow": owner,
+                        **lib,
+                    })  # fmt: skip
                 elif sub == "events" and "on" in decos and decos["on"] is not None:
                     call = decos["on"]
                     etype = call.args[0].value if call.args and isinstance(call.args[0], ast.Constant) else None
@@ -265,15 +278,21 @@ def _check_filters(root: Path, cat: Catalog) -> None:
                     })  # fmt: skip
 
 
-def _manifest(root: Path, module: str, fn: Any, meta: dict[str, Any], doc: str, import_code: bool) -> NodeManifest:
+def _manifest(
+    root: Path, module: str, fn: Any, meta: dict[str, Any], doc: str, import_code: bool, *, library: bool = False
+) -> NodeManifest:
+    """A custom node's manifest. The organisation library's are typed `org.<name>` (a project's own `acme.x` and the
+    library's never collide) and listed under Organisation library."""
     name = str(meta.get("name", ""))
     if not TYPE_NAME.match(name):
         raise ValueError(f"custom node name '{name}' must look like 'acme.my_node'")
+    if library and not name.startswith(f"{LIBRARY_DIR}."):
+        name = f"{LIBRARY_DIR}.{name}"
     return NodeManifest(
         type=name,
         kind="runtime",
         label=meta.get("label") or fn.name.replace("_", " ").capitalize(),
-        category=meta.get("category") or "Workspace",
+        category=LIBRARY_CATEGORY if library else meta.get("category") or "Workspace",
         icon=meta.get("icon") or "box",
         color=meta.get("color"),
         description=meta.get("description") or doc,

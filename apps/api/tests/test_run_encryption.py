@@ -274,6 +274,8 @@ EXEMPT: dict[str, str] = {
     "evaluator.calibration": "agreement figures, confusion counts and run ids of a judge calibration (AIQ-08b)",
     "gallery_item.meta": "a shared pack's name, version, author and file list (COMP-10)",
     "gallery_item.data": "a shared pack: a workflow, its code and one dataset, like exports and datasets (COMP-10)",
+    "library_version.files": "the organisation library's code, like a workspace's files (DEV-9b)",
+    "library_version.meta": "the blocks, tools and scripts a library version offers, and where it came from (DEV-9b)",
     "run.models": "the model ids that answered a run, so its scores count for them (AIQ-06b)",
     "deployment_rollout.steps": "a rollout's percentages (AIQ-03)",
     "deployment_rollout.rules": "a rollout's rollback thresholds (AIQ-03)",

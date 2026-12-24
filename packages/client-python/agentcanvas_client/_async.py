@@ -949,6 +949,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("DELETE", "/v1/knowledge/{kb_id}/sources/{source_id}", path={"kb_id": kb_id, "source_id": source_id})
 
+    async def delete_library_version(self, library_tag: str) -> None:
+        r"""Delete Library Version (`DELETE /v1/org/library/{library_tag}`).
+
+        Remove a version from the library (one published by mistake). Projects that pinned it keep their copy and run
+        as before; they can no longer pin it again.
+        """
+        return await self._request("DELETE", "/v1/org/library/{library_tag}", path={"library_tag": library_tag})
+
     async def delete_online(self, oev_id: str) -> None:
         r"""Delete Online (`DELETE /v1/online-evaluators/{oev_id}`)."""
         return await self._request("DELETE", "/v1/online-evaluators/{oev_id}", path={"oev_id": oev_id})
@@ -1575,6 +1583,20 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("GET", "/v1/projects/{project_id}/knowledge-defaults", path={"project_id": project_id})
 
+    async def get_library_pin(self, project_id: str) -> m.LibraryPinOut:
+        r"""Get Library Pin (`GET /v1/projects/{project_id}/library`).
+
+        Which version of the organisation library this project pins, what it offers, and whether a newer one is out.
+        """
+        return await self._request("GET", "/v1/projects/{project_id}/library", path={"project_id": project_id})
+
+    async def get_library_version(self, library_tag: str) -> m.LibraryVersionFiles:
+        r"""Get Library Version (`GET /v1/org/library/{library_tag}`).
+
+        One version with its files' text: read the code before pinning it.
+        """
+        return await self._request("GET", "/v1/org/library/{library_tag}", path={"library_tag": library_tag})
+
     async def get_link(self, wf_id: str) -> m.GitLinkOut | None:
         r"""Get Link (`GET /v1/workflows/{wf_id}/git`).
 
@@ -2169,6 +2191,17 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_legal_holds`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/org/legal-holds", query={"released": released, "limit": limit}, envelope=True)
 
+    async def list_library_versions(self, *, limit: int | None = None, cursor: str | None = None) -> m.LibraryPage:
+        r"""List Library Versions (`GET /v1/org/library`).
+
+        The organisation library's versions, newest first, with the blocks, tools and scripts each one offers.
+        """
+        return await self._request("GET", "/v1/org/library", query={"limit": limit, "cursor": cursor})
+
+    def iter_list_library_versions(self, *, limit: int | None = None) -> AsyncIterator[m.LibraryVersionOut]:
+        r"""Every item of `list_library_versions`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/library", query={"limit": limit}, envelope=True)
+
     async def list_members(self, *, limit: int | None = None, cursor: str | None = None) -> list[m.MemberOut]:
         r"""List Members (`GET /v1/org/members`).
 
@@ -2754,6 +2787,15 @@ class AsyncOperations(AsyncBase):
         r"""Patch User (`PATCH /scim/v2/Users/{user_id}`)."""
         return await self._request("PATCH", "/scim/v2/Users/{user_id}", path={"user_id": user_id})
 
+    async def pin_library(self, project_id: str, body: m.LibraryPinIn) -> m.LibraryPinOut:
+        r"""Pin Library (`PUT /v1/projects/{project_id}/library`).
+
+        Pin a version of the organisation library in this project: its files replace the workspace's `org/` folder as
+        one commit (null: the folder goes). Workflows then use its blocks, tools and scripts; they keep this version's code
+        until another one is pinned.
+        """
+        return await self._request("PUT", "/v1/projects/{project_id}/library", path={"project_id": project_id}, json=body)
+
     async def plan_manifest(self, project_id: str, body: m.ManifestPlanIn) -> m.ManifestPlanOut:
         r"""Plan Manifest (`POST /v1/projects/{project_id}/manifest/plan`).
 
@@ -2842,6 +2884,16 @@ class AsyncOperations(AsyncBase):
         key. When the environment's rule asks for approvals, the version is pinned and waits for them (202).
         """
         return await self._request("POST", "/v1/workflows/{wf_id}/publish", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key)
+
+    async def publish_library_version(self, project_id: str, body: m.LibraryPublishIn) -> m.LibraryVersionOut:
+        r"""Publish Library Version (`POST /v1/projects/{project_id}/library/versions`).
+
+        Publish a new version of the organisation library: the base version's files, with this project's `paths` and
+        the `files` given added or replaced and `remove` left out. Library code imports the library (`org.…`) or its
+        neighbours relatively, never a project's own code; a version is never changed after. Projects keep the version
+        they pin until someone pins this one there.
+        """
+        return await self._request("POST", "/v1/projects/{project_id}/library/versions", path={"project_id": project_id}, json=body)
 
     async def pull(self, wf_id: str, body: m.PullIn) -> m.PullOut:
         r"""Pull (`POST /v1/workflows/{wf_id}/git/pull`).

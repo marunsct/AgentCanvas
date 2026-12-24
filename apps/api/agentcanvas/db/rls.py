@@ -68,6 +68,7 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "oauth_client": ("org_id", None),
     "org_connector": ("org_id", None),
     "gallery_item": ("org_id", None),
+    "library_version": ("org_id", None),
     "org_role": ("org_id", None),
     "run_hold": ("org_id", None),
     "legal_hold": ("org_id", None),
