@@ -364,3 +364,76 @@ async def test_a_connector_triggers_sample_and_settings(cclient, gh):  # noqa: F
     assert out["title"] == "New issue in a repository" and out["sample"]["title"] == "Something is broken"
     assert out["input_schema"]["required"] == ["owner", "repo"]
     assert (await cclient.get("/v1/connectors/github/triggers/nope/sample")).status_code == 404
+
+
+async def test_projects_as_code_carries_app_triggers(app, cclient, gh):  # noqa: F811
+    """A project's manifest (DEV-5) holds its app triggers: exported, planned to nothing when unchanged, their
+    settings and mapping changed in place (the same trigger, starting afresh), a new one made from the files, and one
+    the files leave out deleted only with prune."""
+    import yaml
+
+    fake, wf = gh
+    trig = await make(cclient, wf)
+    m = "/v1/projects/prj_default/manifest"
+
+    async def files() -> dict[str, str]:
+        r = await cclient.get(f"{m}?format=json")
+        assert r.status_code == 200, r.text
+        return r.json()["files"]
+
+    async def plan(given: dict[str, str], prune: bool = False) -> dict:
+        r = await cclient.post(f"{m}/plan", json={"files": given, "prune": prune})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def apply(given: dict[str, str], prune: bool = False) -> dict:
+        p = await plan(given, prune)
+        r = await cclient.post(f"{m}/apply", json={"files": given, "prune": prune, "plan_hash": p["plan_hash"]})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def changed(p: dict) -> list[tuple[str, str, str]]:
+        return [(i["kind"], i["name"], i["action"]) for i in p["items"] if i["action"] != "none"]
+
+    exported = await files()
+    [spec] = yaml.safe_load(exported["workflows/greeter/triggers.yaml"])
+    assert spec == {"name": "app", "kind": "app", "enabled": True, "config": {
+        "connector": "github", "trigger": "new_issue", "params": PARAMS, "identity": "service",
+        "input_mapping": {"who": "{{ body.title }}"}}}  # fmt: skip
+    assert changed(await plan(exported)) == []
+
+    async with app.state.db.sessionmaker() as s:  # it has polled: a change of settings starts it afresh
+        t = await s.get(Trigger, trig["id"])
+        assert t is not None
+        t.state, t.polled_at = {"cursor": "2027-01-01T00:00:00Z", "primed": True}, T0
+        await s.commit()
+    spec["config"]["params"] = {"owner": "acme", "repo": "other"}
+    spec["config"]["input_mapping"] = {"who": "{{ body.number }}"}
+    new = {
+        "name": "web-issues",
+        "kind": "app",
+        "enabled": False,
+        "config": {"connector": "github", "trigger": "new_issue", "params": {"owner": "acme", "repo": "web"}},
+    }
+    exported["workflows/greeter/triggers.yaml"] = yaml.safe_dump([spec, new])
+    done = await apply(exported)
+    assert [(i["name"], i["action"]) for i in done["applied"]] == [
+        ("greeter/app", "update"),
+        ("greeter/web-issues", "create"),
+    ]
+    listed = {t["id"]: t for t in (await cclient.get(f"/v1/workflows/{wf}/triggers")).json()}
+    assert len(listed) == 2 and listed[trig["id"]]["config"]["params"] == {"owner": "acme", "repo": "other"}
+    assert listed[trig["id"]]["config"]["input_mapping"] == {"who": "{{ body.number }}"}
+    assert (await row(app, trig["id"])).state is None  # changed in place, and it reads the other repository afresh
+    [made] = [t for i, t in listed.items() if i != trig["id"]]
+    assert made["kind"] == "app" and made["enabled"] is False and made["config"]["params"]["repo"] == "web"
+    assert changed(await plan(await files())) == []
+
+    left = await files()
+    left["workflows/greeter/triggers.yaml"] = yaml.safe_dump([spec])
+    [kept] = [i for i in (await plan(left))["items"] if i["action"] != "none"]
+    assert kept["name"] == "greeter/web-issues" and kept["skipped"] == "kept: apply with prune to delete it"
+    assert (await apply(left))["applied"] == []
+    await apply(left, prune=True)
+    assert [t["id"] for t in (await cclient.get(f"/v1/workflows/{wf}/triggers")).json()] == [trig["id"]]
+    assert fake.script == []  # nothing polled the app meanwhile

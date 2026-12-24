@@ -18,7 +18,7 @@ Download a project's manifest with `GET /v1/projects/{id}/manifest` (a zip), or 
 | `workflows/<folder>/workflow.ir.json` | the workflow's draft, as the [Git round trip](export.md#git-round-trip-a-pull-request-for-every-change) writes it |
 | `workflows/<folder>/layout.json` | where its steps sit on the canvas |
 | `workflows/<folder>/tests.json` | its saved test cases |
-| `workflows/<folder>/triggers.yaml` | its schedules, webhooks, e-mail and form triggers |
+| `workflows/<folder>/triggers.yaml` | its schedules, webhooks, e-mail, form and app triggers |
 | `workflows/<folder>/gate.yaml` | its release gates, by environment |
 | `workflows/<folder>/datasets.yaml` and `datasets/<file>.jsonl` | its datasets: name and description, and the examples, one per line |
 | `workflows/<folder>/evaluators/<file>.yaml` | its evaluators |
@@ -56,6 +56,24 @@ A trigger in `triggers.yaml`:
     schedule: 0 9 * * 1-5
     timezone: Europe/Berlin
 ```
+
+An app trigger (a new item in a connected app) names its connector, its event and the event's settings. The
+organisation's service connection reads the app, so no credential is in the file:
+
+```yaml
+- name: new-issues
+  kind: app
+  enabled: true
+  config:
+    connector: github
+    trigger: new_issue
+    params: {owner: acme, repo: support}
+    input_mapping:
+      question: '{{ body.title }}'
+```
+
+Changing its settings or mapping changes the trigger in place; it then starts afresh, so the app's items from before
+the change start nothing. Another connector or event makes a new trigger.
 
 Files the server does not read (a `README.md`, say) are left alone; the plan lists any other file it does not know.
 A workspace's code (scripts, custom blocks) is not in the manifest: it lives in the project's own Git workspace
