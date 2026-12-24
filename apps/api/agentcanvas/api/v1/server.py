@@ -4,11 +4,14 @@ Also the release it runs (Settings > About) and its OpenAPI document, for every 
 
 from __future__ import annotations
 
+from typing import Literal
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from agentcanvas import version
+from agentcanvas import licensing, version
 from agentcanvas.adapters import installed_adapters
 
 router = APIRouter(tags=["server"])
@@ -21,15 +24,39 @@ class ServerSetting(BaseModel):
     env: str = Field(description="the environment variable an operator sets it with")
 
 
+EDITIONS_PAGE = "https://marunsct.github.io/AgentCanvas/user-guide/editions/"
+
+
 class ReleaseOut(BaseModel):
     version: str = Field(description="the release, e.g. 0.33.0")
     commit: str | None = Field(description="the git commit the server's image was built from, when it was given")
+    edition: Literal["dev", "hosted"] | None = Field(
+        default=None, description="self-hosted (dev) or the hosted, multi-tenant service (AGENTCANVAS_EDITION)"
+    )
+    licence: str = Field(default=licensing.SPDX, description="the licence AgentCanvas itself is under (SPDX id)")
+    licence_url: str | None = Field(
+        default=None, description="where to get a commercial licence, support or evaluation help"
+    )
 
 
 @router.get("/version", response_model=ReleaseOut)
-async def server_version() -> ReleaseOut:
-    """The release and commit this server runs (Settings > About), for any signed-in user: what support asks for."""
-    return ReleaseOut(version=version.VERSION, commit=version.COMMIT)
+async def server_version(request: Request) -> ReleaseOut:
+    """The release and commit this server runs (Settings > About), for any signed-in user: what support asks for,
+    with the edition and where to get a licence."""
+    s = request.app.state.settings
+    return ReleaseOut(
+        version=version.VERSION, commit=version.COMMIT, edition=s.edition,
+        licence_url=_web_address(s.licence_contact_url) or EDITIONS_PAGE,
+    )  # fmt: skip
+
+
+def _web_address(url: str) -> str | None:
+    """An operator's link if it is a web address (https, or mailto:); anything else is not shown."""
+    url = url.strip()
+    if url.startswith("mailto:") and "@" in url and len(url) <= 320:
+        return url
+    parts = urlsplit(url)
+    return url if parts.scheme == "https" and parts.hostname and not parts.username else None
 
 
 @router.get("/openapi.json", include_in_schema=False)

@@ -135,6 +135,9 @@ class ShareSettingsIn(BaseModel):
         None, max_length=MAX_AI_NOTICE,
         description="tells visitors they are chatting with an AI (always shown; may be reworded, not removed)",
     )  # fmt: skip
+    voice: bool | None = Field(
+        None, description="the chat page offers a microphone button and reading answers aloud, where the browser can"
+    )
 
     @field_validator("ai_notice")
     @classmethod
@@ -353,6 +356,8 @@ class ShareService:
             share.frame_origins = body.frame_origins
         if body.ai_notice is not None:
             share.ai_notice = "" if body.ai_notice == default_notice else body.ai_notice
+        if body.voice is not None:
+            share.voice = body.voice
         share.updated_by = user_id
         await self.s.commit()
         await self.s.refresh(share)

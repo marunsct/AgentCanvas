@@ -61,6 +61,9 @@ nav:
           - Organisations, roles and policies: user-guide/accounts.md
           - Security, privacy and compliance: user-guide/security.md
           - Licensing: user-guide/licensing.md
+          - Editions and support: user-guide/editions.md
+          - Evaluate AgentCanvas: user-guide/evaluate.md
+          - How AgentCanvas compares: user-guide/compare.md
       - Operate a server:
           - Deploy and operate: user-guide/deploy.md
           - Operations reference: user-guide/operations.md

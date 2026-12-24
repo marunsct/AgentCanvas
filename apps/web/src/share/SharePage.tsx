@@ -9,6 +9,7 @@ import { originAllowed, parseCommand, postToParent } from "./embedApi";
 import type { FileRef } from "../ir/files";
 import { FilePicker } from "../ui/FilePicker";
 import { useFollowBottom } from "../ui/useFollowBottom";
+import { useListening, useReadAloud } from "./voice";
 
 interface Message {
   id: number;
@@ -48,6 +49,17 @@ export function SharePage() {
   const abort = useRef<AbortController | null>(null);
   const started = useRef(false); // this page sent something: a saved conversation no longer replaces what is shown
   const input = useRef<HTMLTextAreaElement>(null);
+
+  // voice (COMP-12), when the link offers it: speak into the message box, hear the answers
+  const lang = document.documentElement.lang || navigator.language || "en-US";
+  const typed = useRef(""); // what was in the box when listening started: speech is added after it
+  const listen = useListening((text, final) => {
+    setDraft(typed.current ? `${typed.current} ${text}` : text);
+    if (final) input.current?.focus();
+  }, lang);
+  const aloud = useReadAloud(lang);
+  const readAloud = useRef(aloud.read);
+  readAloud.current = aloud.read;
 
   // the visitor's saved conversation (kept on the server under their browser's secret): shown again after a reload.
   // While an answer is still being written it is fetched again every 2 s: a message keeps its id (the log is
@@ -137,6 +149,7 @@ export function SharePage() {
             text: q ? q.question : ev.answer || m.text || "(no answer)",
             question: q,
           }));
+          readAloud.current(q ? q.question : ev.answer);
         } else if (ev.type === "RUN_ERROR") update(reply.id, () => ({ pending: false, error: true, text: ev.message }));
       }, ctrl.signal);
       update(reply.id, (m) => (m.pending ? { pending: false, text: m.text || "(no answer)" } : {}));
@@ -172,6 +185,8 @@ export function SharePage() {
 
   const restart = () => {
     abort.current?.abort();
+    listen.stop();
+    aloud.cancel();
     abort.current = null;
     started.current = true;
     setAway(false);
@@ -215,6 +230,10 @@ export function SharePage() {
     <main className={`share-page${embed ? " embed" : ""}`} data-testid="share-page">
       <header className="share-header">
         <h1 dir="auto">{info.title}</h1>
+        {info.voice && aloud.supported && (
+          <button type="button" className="share-new" aria-pressed={aloud.on} onClick={aloud.toggle} data-testid="share-read-aloud">
+            {aloud.on ? "Stop reading aloud" : "Read answers aloud"}</button>
+        )}
         <button type="button" className="share-new" onClick={restart} disabled={messages.length === 0}>New conversation</button>
       </header>
       <div className="share-log" role="log" aria-live="polite" aria-label="Conversation" onScroll={onScroll}>
@@ -254,6 +273,8 @@ export function SharePage() {
         </p>
       )}
       {notice && <p className="share-notice" role="status">{notice}</p>}
+      {listen.listening && <p className="share-notice" role="status">Listening… your browser turns what you say into text.</p>}
+      {listen.error && <p className="share-notice" role="status" data-testid="share-voice-error">{listen.error}</p>}
       {approval && !busy && (
         <div className="share-decide" role="group" aria-label="Your answer">
           <button type="button" className="primary" onClick={() => decide(true)}>Yes</button>
@@ -270,6 +291,13 @@ export function SharePage() {
         <textarea id="share-input" ref={input} rows={1} value={draft} maxLength={20000} dir="auto"
                   placeholder={waiting ? (approval ? "Or reply with a comment…" : "Type your answer…") : "Type a message…"}
                   onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} />
+        {info.voice && listen.supported && (
+          <button type="button" className="share-mic" aria-pressed={listen.listening} disabled={busy || away}
+            aria-label={listen.listening ? "Stop listening" : "Speak your message"} data-testid="share-mic"
+            title="Your browser's speech service turns what you say into text"
+            onClick={() => { if (listen.listening) listen.stop(); else { typed.current = draft.trim(); listen.start(); } }}>
+            {listen.listening ? "■" : "🎤"}</button>
+        )}
         <button type="submit" className="primary" disabled={busy || (!draft.trim() && files.length === 0)}>{busy ? "…" : "Send"}</button>
       </form>
       {/* always, in the widget too: visitors must know they are chatting with an AI (EU AI Act Art. 50(1)) */}

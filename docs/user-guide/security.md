@@ -200,6 +200,8 @@ below is the services **you** choose, each of which processes data under your ow
 | **Tools, app connectors, MCP servers, other agents (A2A), web pages** | what the workflow sends them | only those a builder adds to a workflow or a knowledge base |
 | **Mail servers, chat tools and web services that steps act on** (Send email, Post message to Slack or Teams, Add row to a webhook, HTTP request) | the e-mail, message, row or request the step builds from the run's data | only live runs of workflows with such a step; test runs, experiments and dry runs only preview ([Steps that act](actions.md)) |
 | **GitHub** | a workflow's files | only when a builder connects a workflow to a repository |
+| **The MCP registry** (`registry.modelcontextprotocol.io`, or the one the operator sets) | the words a builder searches for; nothing about your workflows or people | only when someone opens **Browse the MCP registry**; `AGENTCANVAS_MCP_REGISTRY_URL` empty, or the organisation's *MCP registry* limit off, stops it ([Browse the MCP registry](agents-and-connectors.md#browse-the-mcp-registry)) |
+| **Visitors' browsers' speech services** (Google's in Chrome, Apple's in Safari) | what a visitor says into a share link's chat page | only on links whose builder switched voice on, and only when the visitor presses the microphone; the browser sends it, not AgentCanvas ([Voice](publish.md#share-as-an-app-or-a-chat-widget)) |
 | **LangSmith Sandbox** | the project's workspace files | only when the operator sets `AGENTCANVAS_SCRIPT_EXECUTION=langsmith` |
 | **Your identity provider, Matura** | sign-in; Matura also receives forwarded audit entries when that is set up | as configured |
 

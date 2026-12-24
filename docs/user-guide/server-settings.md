@@ -10,6 +10,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 |---|---|---|
 | `AGENTCANVAS_ENV` | `"dev"` | staging and prod refuse development defaults |
 | `AGENTCANVAS_EDITION` | `"dev"` | hosted = a multi-tenant service: blocks that reach the server or private networks are refused |
+| `AGENTCANVAS_LICENCE_CONTACT_URL` | `""` | where Settings > About's "Get a licence" link goes: the page of whoever sells this server's licences (editions, prices, support, evaluation help); empty: the user guide's Editions page |
 | `DATABASE_URL` | `"sqlite+aiosqlite:///./agentcanvas.db"` | SQLAlchemy URL of the control DB. postgresql://… (production) or sqlite+aiosqlite:///… (local edition). |
 | `AGENTCANVAS_PERSISTENCE_URL` |  | LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only) |
 | `AGENTCANVAS_AUTO_MIGRATE` | `True` | run Alembic `upgrade head` at startup; off: refuse a database not at head |
@@ -55,6 +56,8 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_BOOTSTRAP_ADMIN_EMAILS` | `[]` | emails that become admins of the default organisation on first sign-in (bootstraps an empty install) |
 | `AGENTCANVAS_OPERATOR_EMAILS` | `[]` | the operators of this service (OPS-7a): people whose verified email is listed here may use /v1/operator (every organisation's usage, quotas, suspension, support access) when signed in, never with an API token. Empty: nobody |
 | `AGENTCANVAS_ALLOW_LOCAL_MCP` | `False` | app connectors that start a local process (stdio MCP servers); local edition |
+| `AGENTCANVAS_MCP_REGISTRY_URL` | `"https://registry.modelcontextprotocol.io"` | the public MCP registry builders browse for remote app connectors (Palette > Browse registry), or a private copy of it with the same API; empty switches the browser off. The server fetches it, never the browser |
+| `AGENTCANVAS_MCP_REGISTRY` | `"open"` | who may use the registry browser: open = every remote server it lists (each says whether the organisation's approved connectors allow it), approved = only those the approved connectors allow, off = nobody. An organisation may narrow it for itself, never widen it |
 | `AGENTCANVAS_WORKSPACES_DIR` | `"./workspaces"` | one git repository per project |
 | `AGENTCANVAS_SCRIPT_EXECUTION` | `"inprocess"` | how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith Sandbox (credentials from LANGSMITH_API_KEY) |
 | `AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS` | `False` | staging and prod refuse to run workspace code as the API's own user (inprocess, subprocess) unless this says so: for a server only trusted people edit |

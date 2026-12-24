@@ -15,6 +15,7 @@ export interface ShareInfo {
   attachments?: ShareAttachments | null;
   frame_origins?: string[]; // the sites allowed to frame the page (G-15): the postMessage API answers only these
   ai_notice?: string; // tells visitors they are chatting with an AI (AI Act Art. 50): always shown
+  voice?: boolean; // the builder offers speaking and reading aloud (voice.ts), where the browser can
 }
 
 /** What the page says when the server sent no wording of its own (an older server). */

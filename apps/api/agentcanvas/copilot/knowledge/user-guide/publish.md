@@ -457,6 +457,21 @@ preview). The visitor can send a file with or without a message. Files are limit
 (at most 30 per link), and are kept as long as conversations. One network keeps at most 50 MB of files on a link, and
 a link's visitors together at most a quarter of the project's file space. Nobody can download them through the link.
 
+**Voice.** Tick **Visitors may speak their messages and hear the answers read aloud** to add two buttons to the
+page and the widget: a microphone beside the message box, and **Read answers aloud** at the top. Both are off until
+you tick the box, and nothing changes for links you leave alone.
+
+- Speaking puts what the visitor said in the message box, after anything they typed; they still press **Send**, so
+  they can correct it first. The browser asks for the microphone the first time.
+- Reading aloud reads each new answer (and each question the workflow asks), without Markdown marks or link
+  addresses, while the visitor has it on. **Read answers aloud** again stops it.
+- Both use the visitor's own browser, so support varies. Speaking works in Chrome, Edge and Safari but not in
+  Firefox; there the microphone button is not shown. Those browsers may send the recording to their maker's speech
+  service (Google's, Apple's) to turn it into text, so tell visitors if that matters to them. Reading aloud works in
+  every current browser and stays on the device. AgentCanvas only ever receives the text.
+- In the chat widget the frame may ask for the microphone; add `data-voice="off"` to the script tag to stop that on
+  your site. A page whose own `Permissions-Policy` header forbids the microphone stops it too.
+
 **Put a chat button on your website.** Paste the snippet shown under **Chat widget** before `</body>` on any page:
 
 ```html
@@ -465,7 +480,8 @@ a link's visitors together at most a quarter of the project's file space. Nobody
 
 A round chat button appears in the bottom-right corner; it opens the same chat in a small panel, with the link's AI
 notice under the message box. Optional attributes: `data-label` (the button's name, shown on hover and read by screen
-readers; default *AI assistant*), `data-position="left"` and `data-color` (any CSS colour).
+readers; default *AI assistant*), `data-position="left"`, `data-color` (any CSS colour) and `data-voice="off"`
+(never let the chat use the microphone, see **Voice** above).
 
 **Talk to the widget from your page.** The widget takes commands and reports what happens with `window.postMessage`,
 so your page can open the chat from its own button, start it with a question, or react to an answer. Every message

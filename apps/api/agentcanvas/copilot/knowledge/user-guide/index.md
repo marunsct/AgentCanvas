@@ -1,5 +1,7 @@
 # AgentCanvas user guide
 
+**Design visually, gate with evaluations, ship as code on your framework.**
+
 AgentCanvas is a visual builder for AI agents and agentic workflows. You draw a workflow on a canvas (models,
 agents, tools, routers, human approvals, memory) and AgentCanvas turns it into a real program for the framework you
 pick: [LangGraph](https://langchain-ai.github.io/langgraph/) / LangChain / Deep Agents, the OpenAI Agents SDK, CrewAI,
@@ -27,6 +29,9 @@ Google ADK, Pydantic AI, Agno, the Microsoft Agent Framework, Strands, LlamaInde
    Coming from OpenAI Agent Builder (closing 30 November 2026), Flowise (archived), Langflow or n8n? [Import your flows](switching.md).
 2. [Getting started](getting-started.md): build and run your first workflow.
 3. [Core concepts](concepts.md): the handful of ideas everything else builds on.
+
+Choosing a platform for a team? [Evaluate AgentCanvas](evaluate.md) in 30 minutes, see
+[how it compares](compare.md) and its [editions and support](editions.md).
 
 Then dive into the area you need:
 

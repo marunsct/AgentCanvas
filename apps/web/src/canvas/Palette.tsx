@@ -11,6 +11,7 @@ import { paletteTypes } from "../editor/simple";
 import { useUi } from "../editor/ui";
 import { onActivate } from "./keys";
 import { useBusinessConnectors } from "../settings/businessConnectors";
+import { RegistryBrowser } from "./RegistryBrowser";
 
 /** The gallery marks connectors whose program the sandbox's browser image comes with (the hosted edition allows
  *  only those). Not in the generated types yet. */
@@ -30,6 +31,7 @@ export function Palette() {
   const catalog = useWorkspaceCatalog(useEditor((s) => s.workflowId));
   const connectors = useMcpConnectors();
   const [q, setQ] = useState("");
+  const [browsing, setBrowsing] = useState(false);
   const simple = useUi((st) => st.simple);
   for (const m of data ?? []) manifestCache.set(m.type, m);
   const dm = useSetup().data?.default_model;
@@ -161,6 +163,12 @@ export function Palette() {
           ))}
         </details>
       )}
+      {!simple && (
+        <button type="button" className="link small palette-registry" data-testid="palette-browse-registry"
+          title="Remote MCP servers from the public MCP registry: check who published one before adding it"
+          onClick={() => setBrowsing(true)}>Browse the MCP registry…</button>
+      )}
+      {browsing && <RegistryBrowser onClose={() => setBrowsing(false)} />}
       {groups.map(([cat, items]) => (
         <section key={cat}>
           <h4>{cat}</h4>

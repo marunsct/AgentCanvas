@@ -210,11 +210,40 @@ into an agent, and use **Browse tools** to pick tools.
   admin must allow them first (*local MCP servers*). On a local install the program runs on the AgentCanvas server,
   which needs Node.js or uv. On a production or hosted server it runs in the sandbox instead, once the operator
   turns that on: see [Local connectors in the sandbox](#local-connectors-in-the-sandbox).
-- **Sign-in only.** A few apps (Linear, Atlassian…) accept only an interactive sign-in (OAuth). Select the block and click
-  **Connect** to sign in with your own account; see [Sign-in per person](#sign-in-per-person).
+- **Sign-in only.** Many vendors' own servers (Linear, Atlassian, HubSpot, Asana, Intercom, Box, PayPal, monday.com,
+  Canva, Webflow, Wix, Vercel) accept only an interactive sign-in (OAuth). Select the block and click **Connect** to
+  sign in with your own account; see [Sign-in per person](#sign-in-per-person). HubSpot, Asana and Box do not let apps
+  register themselves: an admin enters an OAuth app's client for them first (their tooltip says so).
 
-Each entry was checked against npm, PyPI or the official MCP registry when the gallery was built; its tooltip says
-what it needs.
+Each entry was checked against npm, PyPI, the official MCP registry or the server itself when the gallery was built;
+its tooltip says what it needs.
+
+### Browse the MCP registry
+
+The gallery is a short, checked list. For anything else, click **Browse the MCP registry** under the block list's
+**App connectors**. It searches the public [MCP registry](https://registry.modelcontextprotocol.io), where anyone can
+list a server, and shows the remote servers an App connector block can use (streamable HTTP, latest version).
+
+- **Look before you add.** Each server shows who published it (the registry checks that the publisher owns that name,
+  such as `com.paypal.mcp`), the address it points to, and *on the publisher's own domain* when the address belongs to
+  them. A server that is also in the gallery says so: use the gallery's entry, which was checked.
+- **Add** first asks the server how it signs in, sending no credentials. A server that needs a sign-in becomes a block
+  with **Sign in with OAuth**, ready for **Connect** (or, when the server cannot register AgentCanvas itself, it says
+  that an admin enters an OAuth app's client in **Settings › Connections** first). A server that wants a key gets a
+  header that reads a secret, such as `PAYPAL_AUTHORIZATION`: add it in **Settings › Secrets**.
+- **Nothing runs by itself.** Listing or adding a server starts nothing; the block is an ordinary App connector.
+  **Browse tools** shows its tools, and publishing pins them ([Published tools are pinned](#published-tools-are-pinned)).
+- **Approved connectors still apply.** When the organisation keeps a list of approved connectors (**Settings ›
+  Policies**), each server says whether the list allows it, by its host. Where the list blocks, **Add** is off for the
+  others; where it only warns, they can be added and show W099.
+- **Who sees it.** An organisation admin chooses under **Settings › Organisation › General**, under *Limits and policies* (*MCP registry*): *open*
+  lists every server, *approved* lists only those the approved connectors allow, *off* hides the browser. The
+  operator's `AGENTCANVAS_MCP_REGISTRY` is the widest an organisation may choose, and `AGENTCANVAS_MCP_REGISTRY_URL`
+  is the registry the server reads (a private copy with the same API works too; empty switches the browser off). The
+  server fetches the registry, never your browser, and keeps each page for ten minutes. The hosted edition lists only
+  servers on public addresses.
+
+For business apps with actions and triggers (Slack, Gmail, HubSpot…), see [Business connectors](#business-connectors).
 
 ### Local connectors in the sandbox
 

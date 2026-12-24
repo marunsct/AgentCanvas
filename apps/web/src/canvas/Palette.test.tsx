@@ -17,6 +17,7 @@ vi.mock("../api/queries", () => ({
   useSetup: () => ({ data: undefined }),
 }));
 vi.mock("./Canvas", () => ({ addElement: vi.fn(), DND_MIME: "x", manifestCache: new Map(), projectModel: { current: null } }));
+vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch: () => new Promise(() => undefined) }));
 const apps = [
   { id: "github", title: "GitHub", category: "Engineering", description: "Issues. More.", org: { enabled: true }, connection: { you: "active" } },
   { id: "slack", title: "Slack", category: "Chat", description: "Messages.", org: { enabled: true }, connection: { you: null } },
@@ -47,5 +48,18 @@ describe("business apps (COMP-3)", () => {
     expect(screen.queryByTestId("palette-app-airtable")).toBeNull(); // not switched on
     fireEvent.doubleClick(screen.getByTestId("palette-app-slack"));
     expect(addElement).toHaveBeenCalledWith("connector.app", undefined, { name: "slack", config: { connector: "slack" } });
+  });
+});
+
+describe("the MCP registry", () => {
+  it("opens beside the gallery from Browse the MCP registry", async () => {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: () => new Promise(() => undefined) } } });
+    render(<QueryClientProvider client={client}><Palette /></QueryClientProvider>);
+    expect(screen.queryByTestId("registry-browser")).toBeNull();
+    fireEvent.click(screen.getByTestId("palette-browse-registry"));
+    expect(screen.getByRole("dialog", { name: "Browse the MCP registry" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByTestId("registry-browser")).toBeNull();
   });
 });

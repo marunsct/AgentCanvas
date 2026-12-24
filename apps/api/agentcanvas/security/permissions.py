@@ -310,6 +310,7 @@ _WRITES: tuple[tuple[str, str], ...] = (
     (r"^/connections/clients$", "connections.manage"),
     (r"^/connectors/\{connector_id\}/actions/", "connections.manage"),
     (r"^/mcp/inspect$", "connections.manage"),
+    (r"^/mcp-registry/probe$", "connections.manage"),
     (r"^/knowledge/", "knowledge.manage"),
     (r"^/projects/\{project_id\}/knowledge", "knowledge.manage"),
     (r"^/(datasets|evaluators|experiments|online-evaluators|annotation-queues|annotation-items)/", "eval.manage"),

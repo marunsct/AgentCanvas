@@ -85,6 +85,18 @@ export function ShareSection({ deployment }: { deployment: DeploymentOut }) {
                    onChange={(e) => save.mutate({ enabled: e.target.checked })} />
             Anyone with the link can chat with this deployment
           </label>
+          <label className="row gap share-toggle">
+            <input type="checkbox" checked={Boolean(data.voice)} disabled={save.isPending} data-testid="share-voice"
+                   onChange={(e) => save.mutate({ voice: e.target.checked })} />
+            Visitors may speak their messages and hear the answers read aloud
+          </label>
+          {data.voice && (
+            <p className="muted small" data-testid="share-voice-note">
+              Uses the visitor's browser: speaking works in Chrome, Edge and Safari (not Firefox), and those browsers may
+              send the recording to their maker's speech service to turn it into text. Reading aloud works in every
+              current browser, on the device.
+            </p>
+          )}
           <label htmlFor={`${id}-title`}>Title</label>
           <input id={`${id}-title`} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
           <label htmlFor={`${id}-greeting`}>Greeting</label>

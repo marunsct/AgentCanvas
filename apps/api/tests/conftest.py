@@ -104,6 +104,23 @@ def no_server_cloud_identity(monkeypatch):
     monkeypatch.setattr("agentcanvas.cloudmodels.server_identity", lambda *a, **k: False)
 
 
+@pytest.fixture(autouse=True)
+def no_real_mcp_registry(monkeypatch):
+    """The registry browser's default address is the public MCP registry: no test may reach it (or any server it
+    would probe). Tests that browse give a fake one (tests/test_mcp_registry.py)."""
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"tests do not reach {request.url.host}", request=request)
+
+    monkeypatch.setattr(
+        "agentcanvas.services.mcp_registry.client_factory",
+        lambda public_only=False: httpx.AsyncClient(transport=httpx.MockTransport(refuse)),
+    )
+    from agentcanvas.services import mcp_registry
+
+    mcp_registry.forget()
+
+
 @pytest.fixture
 def triage() -> Workflow:
     return Workflow.model_validate(json.loads((ROOT / "examples/support_triage.ir.json").read_text()))

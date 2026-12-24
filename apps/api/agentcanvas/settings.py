@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "staging", "prod"] = "dev"  # staging and prod refuse development defaults
     # hosted = a multi-tenant service: blocks that reach the server or private networks are refused
     edition: Literal["dev", "hosted"] = "dev"
+    # where Settings > About's "Get a licence" link goes: the page of whoever sells this server's licences (editions,
+    # prices, support, evaluation help); empty: the user guide's Editions page
+    licence_contact_url: str = ""
     # SQLAlchemy URL of the control DB. postgresql://… (production) or sqlite+aiosqlite:///… (local edition).
     database_url: str = Field(default="sqlite+aiosqlite:///./agentcanvas.db", validation_alias="DATABASE_URL")
     # LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only)
@@ -102,6 +105,13 @@ class Settings(BaseSettings):
     # organisation's usage, quotas, suspension, support access) when signed in, never with an API token. Empty: nobody
     operator_emails: list[str] = []
     allow_local_mcp: bool = False  # app connectors that start a local process (stdio MCP servers); local edition
+    # the public MCP registry builders browse for remote app connectors (Palette > Browse registry), or a private
+    # copy of it with the same API; empty switches the browser off. The server fetches it, never the browser
+    mcp_registry_url: str = "https://registry.modelcontextprotocol.io"
+    # who may use the registry browser: open = every remote server it lists (each says whether the organisation's
+    # approved connectors allow it), approved = only those the approved connectors allow, off = nobody. An
+    # organisation may narrow it for itself, never widen it
+    mcp_registry: Literal["off", "approved", "open"] = "open"
     workspaces_dir: str = "./workspaces"  # one git repository per project
     # how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith
     # Sandbox (credentials from LANGSMITH_API_KEY)
