@@ -558,7 +558,7 @@ async def test_a_batch_destination_gets_the_rows_at_once_and_its_failure_counts_
         fake.down = True
         assert await fwd.drain() == 0
         rows = sorted((r for r in await outbox(app) if r.destination == "s3"), key=lambda r: r.id)
-        assert [r.attempts for r in rows] == [1, 0, 0] and rows[0].last_error.startswith("BlobError: s3 PUT")
+        assert [r.attempts for r in rows] == [1, 0, 0] and (rows[0].last_error or "").startswith("BlobError: s3 PUT")
         fake.down = False
         await fwd.drain(datetime.now(UTC) + timedelta(minutes=1))
         assert [r for r in await outbox(app) if r.destination == "s3"] == []
