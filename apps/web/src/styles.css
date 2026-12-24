@@ -820,7 +820,7 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .go-live-ok .go-live-mark { color: var(--ok); }
 .go-live-warn .go-live-mark { color: var(--warn); }
 .go-live-skip { opacity: .65; }
-.wizard-questions { list-style: none; padding: 0; margin: 0; }
+ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
 .wizard-questions fieldset { border: 0; padding: 0; margin: 0; }
 .wizard-questions textarea, .wizard-questions input[type="text"] { width: 100%; max-width: 560px; }
 .help-drawer h3 { margin: 0; }
