@@ -35,7 +35,8 @@ Headers:
 | `X-AgentCanvas-Timestamp` | Unix seconds when it was sent |
 | `X-AgentCanvas-Signature` | `sha256=<hex HMAC-SHA256 of "<timestamp>." + body>` with the webhook's signing secret |
 
-Check the signature and refuse timestamps more than five minutes old. The signing secret is shown once, when the
+Check the signature and refuse timestamps more than five minutes old: the [cookbook](cookbook.md#react-to-what-happens-event-webhooks)
+has a receiver in Python and in Node.js that does both. The signing secret is shown once, when the
 webhook is added or its secret replaced (**New secret**, or `PATCH` with `"new_secret": true`).
 
 ## Event types
@@ -95,7 +96,9 @@ are not followed.
 | `PATCH /v1/org/webhooks/{id}` | change it; `"new_secret": true` replaces the secret |
 | `DELETE /v1/org/webhooks/{id}` | delete it and its log |
 | `POST /v1/org/webhooks/{id}/test` | send `webhook.test` now and answer how it went |
-| `GET /v1/org/webhooks/{id}/deliveries` | its deliveries, newest first (`status`, `before`, `limit`) |
+| `GET /v1/org/webhooks/{id}/deliveries` | its deliveries, newest first (`status`; a page at a time with `limit` and `cursor`) |
 | `POST /v1/org/webhooks/{id}/deliveries/{delivery_id}/redeliver` | send one again |
 
-All of them are for admins. Each change is in the audit log (the address's host, never the secret).
+All of them are for admins; `GET /v1/org/webhook-event-types`, the list of event types with what each means, is open to
+every role from viewer up. Each change is in the audit log (the address's host, never the secret). Each call's fields are in the
+[API reference](api-reference/organisation.md#create_webhook).
