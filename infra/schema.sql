@@ -891,7 +891,8 @@ CREATE TABLE public.knowledge_base (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     recrawl jsonb,
-    crawled_at timestamp with time zone
+    crawled_at timestamp with time zone,
+    rerank jsonb
 );
 
 ALTER TABLE ONLY public.knowledge_base FORCE ROW LEVEL SECURITY;
@@ -936,10 +937,25 @@ CREATE TABLE public.knowledge_document (
     source_id character varying,
     external_id text,
     external_rev text,
-    acl jsonb
+    acl jsonb,
+    meta jsonb
 );
 
 ALTER TABLE ONLY public.knowledge_document FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: knowledge_miss; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.knowledge_miss (
+    id character varying NOT NULL,
+    kb_id character varying NOT NULL,
+    run_id character varying NOT NULL,
+    query text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.knowledge_miss FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: knowledge_source; Type: TABLE; Schema: public; Owner: -
@@ -1540,6 +1556,29 @@ CREATE TABLE public.rate_window (
 );
 
 --
+-- Name: red_team_schedule; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.red_team_schedule (
+    id character varying NOT NULL,
+    workflow_id character varying NOT NULL,
+    deployment_id character varying NOT NULL,
+    schedule text NOT NULL,
+    timezone text DEFAULT 'UTC'::text NOT NULL,
+    config jsonb DEFAULT '{}'::jsonb NOT NULL,
+    min_held double precision DEFAULT 1.0 NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    last_fired text,
+    experiment_id text,
+    last jsonb,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.red_team_schedule FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: release_gate; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1553,7 +1592,9 @@ CREATE TABLE public.release_gate (
     updated_by character varying,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     dataset_version integer,
-    evaluators jsonb
+    evaluators jsonb,
+    red_team_min double precision,
+    red_team_days integer
 );
 
 ALTER TABLE ONLY public.release_gate FORCE ROW LEVEL SECURITY;
@@ -2464,6 +2505,13 @@ ALTER TABLE ONLY public.knowledge_document
     ADD CONSTRAINT knowledge_document_pkey PRIMARY KEY (id);
 
 --
+-- Name: knowledge_miss knowledge_miss_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.knowledge_miss
+    ADD CONSTRAINT knowledge_miss_pkey PRIMARY KEY (id);
+
+--
 -- Name: knowledge_source knowledge_source_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2784,6 +2832,13 @@ ALTER TABLE ONLY public.project_variable
 
 ALTER TABLE ONLY public.rate_window
     ADD CONSTRAINT rate_window_pkey PRIMARY KEY (key, slot);
+
+--
+-- Name: red_team_schedule red_team_schedule_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.red_team_schedule
+    ADD CONSTRAINT red_team_schedule_pkey PRIMARY KEY (id);
 
 --
 -- Name: release_gate release_gate_environment; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3340,6 +3395,12 @@ CREATE INDEX ix_knowledge_chunk_doc_id ON public.knowledge_chunk USING btree (do
 CREATE INDEX ix_knowledge_document_kb_id ON public.knowledge_document USING btree (kb_id);
 
 --
+-- Name: ix_knowledge_miss_run_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_knowledge_miss_run_id ON public.knowledge_miss USING btree (run_id);
+
+--
 -- Name: ix_oauth_connection_org_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3484,6 +3545,12 @@ CREATE INDEX knowledge_chunk_tsv ON public.knowledge_chunk USING gin (tsv);
 CREATE UNIQUE INDEX knowledge_document_source ON public.knowledge_document USING btree (source_id, external_id);
 
 --
+-- Name: knowledge_miss_kb; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX knowledge_miss_kb ON public.knowledge_miss USING btree (kb_id, created_at);
+
+--
 -- Name: knowledge_source_kb; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3572,6 +3639,18 @@ CREATE INDEX project_variable_project_idx ON public.project_variable USING btree
 --
 
 CREATE INDEX project_workspace_idx ON public.project USING btree (org_id, workspace_id);
+
+--
+-- Name: red_team_schedule_deployment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX red_team_schedule_deployment ON public.red_team_schedule USING btree (deployment_id);
+
+--
+-- Name: red_team_schedule_workflow; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX red_team_schedule_workflow ON public.red_team_schedule USING btree (workflow_id);
 
 --
 -- Name: release_request_pending_once; Type: INDEX; Schema: public; Owner: -
@@ -4246,6 +4325,20 @@ ALTER TABLE ONLY public.knowledge_document
     ADD CONSTRAINT knowledge_document_source_fk FOREIGN KEY (source_id) REFERENCES public.knowledge_source(id) ON DELETE CASCADE;
 
 --
+-- Name: knowledge_miss knowledge_miss_kb_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.knowledge_miss
+    ADD CONSTRAINT knowledge_miss_kb_id_fkey FOREIGN KEY (kb_id) REFERENCES public.knowledge_base(id) ON DELETE CASCADE;
+
+--
+-- Name: knowledge_miss knowledge_miss_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.knowledge_miss
+    ADD CONSTRAINT knowledge_miss_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.run(id) ON DELETE CASCADE;
+
+--
 -- Name: knowledge_source knowledge_source_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4531,6 +4624,27 @@ ALTER TABLE ONLY public.project_variable
 
 ALTER TABLE ONLY public.project_variable
     ADD CONSTRAINT project_variable_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
+
+--
+-- Name: red_team_schedule red_team_schedule_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.red_team_schedule
+    ADD CONSTRAINT red_team_schedule_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: red_team_schedule red_team_schedule_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.red_team_schedule
+    ADD CONSTRAINT red_team_schedule_deployment_id_fkey FOREIGN KEY (deployment_id) REFERENCES public.deployment(id) ON DELETE CASCADE;
+
+--
+-- Name: red_team_schedule red_team_schedule_workflow_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.red_team_schedule
+    ADD CONSTRAINT red_team_schedule_workflow_id_fkey FOREIGN KEY (workflow_id) REFERENCES public.workflow(id) ON DELETE CASCADE;
 
 --
 -- Name: release_gate release_gate_dataset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5166,6 +5280,14 @@ CREATE POLICY agentcanvas_tenant ON public.knowledge_document USING (((current_s
   WHERE ((p.id)::text = (knowledge_document.kb_id)::text)))));
 
 --
+-- Name: knowledge_miss agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.knowledge_miss USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.knowledge_base p
+  WHERE ((p.id)::text = (knowledge_miss.kb_id)::text)))));
+
+--
 -- Name: knowledge_source agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5298,6 +5420,14 @@ CREATE POLICY agentcanvas_tenant ON public.project_member USING (((current_setti
 CREATE POLICY agentcanvas_tenant ON public.project_variable USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.project p
   WHERE ((p.id)::text = (project_variable.project_id)::text)))));
+
+--
+-- Name: red_team_schedule agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.red_team_schedule USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.workflow p
+  WHERE ((p.id)::text = (red_team_schedule.workflow_id)::text)))));
 
 --
 -- Name: release_gate agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
@@ -5696,6 +5826,12 @@ ALTER TABLE public.knowledge_chunk ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.knowledge_document ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: knowledge_miss; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.knowledge_miss ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: knowledge_source; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5814,6 +5950,12 @@ ALTER TABLE public.project_member ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.project_variable ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: red_team_schedule; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.red_team_schedule ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: release_gate; Type: ROW SECURITY; Schema: public; Owner: -

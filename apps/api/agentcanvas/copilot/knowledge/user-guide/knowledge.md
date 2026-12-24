@@ -128,6 +128,8 @@ noise), and an export ships it without vectors.
 | Match by | Hybrid, meaning or keywords |
 | At most | How many passages to keep (5) |
 | Minimum score | Drop weaker passages, from 0 to 1 (0 keeps the best ones); the scale below |
+| Only documents where | Optional: metadata the documents must have, e.g. `team` = `{{ state.team }}` (see [Filter by metadata](#filter-by-metadata)) |
+| Rerank | Use the knowledge base's reranker, when it has one (on by default; see [Rerank](#rerank)) |
 | Save the passages in | A list of `{cite, title, text, page, source, score}` |
 | Save the sources in | Optional: the citation list to show under an answer |
 
@@ -149,6 +151,48 @@ An AI step can then quote them, for example:
 **Exports** ship each knowledge base the workflow searches as `src/knowledge/<name>.jsonl`, and the exported
 project searches it the same way the server does.
 
+### Filter by metadata
+
+Give a document metadata (`PATCH /v1/knowledge/{id}/documents/{document}` with `{"meta": {"team": "sales", "year":
+2026, "tags": ["policy", "travel"]}}`): names with text, numbers, true/false or lists of them, up to 8 KB. A search's
+filter then keeps only the documents that have every field it names set to one of its values (a list in the
+document matches when any of its items does), and scores the passages among those. A document without metadata
+never passes a filter. In the block, each text value is a template, so `{{ state.region }}` searches the region the
+run is about; a value that comes out empty does not filter. The search page takes the same `filter`.
+
+A filter narrows what is searched for a better answer. It is not access control: anyone who can edit the workflow
+can change it.
+
+### Rerank
+
+A knowledge base can name a **reranker** (`PATCH /v1/knowledge/{id}` with `rerank`). A reranked search finds more
+candidates (four times *At most*, between 20 and 50), and the reranker picks the best ones and puts them in its
+order; the citation numbers follow that order. Two kinds:
+
+| Kind | How it ranks | Settings |
+|---|---|---|
+| `model` | a project model reads the question and the numbered passages and lists the useful ones, best first | `model`: `<provider>:<model>`, one your organisation approves |
+| `http` | a reranking service's `/rerank` endpoint | `url`; `format`: `cohere` (also Jina, Voyage, Mixedbread) or `tei` (Text Embeddings Inference); `model` if the service wants one; `api_key`: `{"$secret": "NAME"}`, a project secret |
+
+```json
+{"rerank": {"kind": "http", "url": "https://api.cohere.com/v2/rerank", "model": "rerank-v3.5",
+            "api_key": {"$secret": "COHERE_KEY"}}}
+```
+
+A service's relevance score is added to each passage as `rerank_score`; `score` stays the search's own. A reranker
+that fails (down, a wrong key, an answer it cannot read) leaves the search's own order, so a run never fails
+because of it. `"rerank": null` removes it. Exports search their knowledge files without a reranker, and the filter
+and reranker apply on LangGraph workflows (the other frameworks search without them).
+
+### Unanswered questions
+
+When a Search knowledge step in a run finds nothing (no passage above its minimum score), the question is noted.
+`GET /v1/knowledge/{id}/unanswered` lists the questions of the last 30 days (`days`, up to 365), the most asked
+first, with how many runs asked and the latest one: what to add to the knowledge base. Questions from test runs
+(experiments, test cases) are left out. The notes are deleted with their run; `DELETE` on the same address clears
+them, for example after adding the missing documents. Set a minimum score on the block for this to mean something:
+with 0, a search finds nothing only when no passage shares a word or any meaning with the question.
+
 ## Measure retrieval
 
 Add a **retrieval** evaluator on the workflow's Evaluate page. It scores the passages a run found against the
@@ -166,6 +210,8 @@ To compare search settings, run an **experiment** with two targets, one overridi
 sample handbook's 50 questions (`registry/knowledge/handbook.eval.jsonl`, with typos and paraphrases), hybrid
 search finds the right page in the top 3 for 95% of questions against 93% for keywords alone (MRR 0.94 against
 0.92).
+
+To measure a reranker, run the same dataset twice, once with *Rerank* off on the block, and compare recall and MRR.
 
 ## Limits
 
