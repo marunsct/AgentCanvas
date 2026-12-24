@@ -29,6 +29,7 @@ from agentcanvas.services.testcases import CaseResult, Expect, TestCaseService
 from agentcanvas.services.versions import Bump, VersionService
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.validation.policies import CODES as POLICY_CODES
+from agentcanvas.workspace import remote
 
 router = APIRouter(tags=["versions"])
 
@@ -240,6 +241,7 @@ async def _export(
         {"name": c.name, "input": c.input, "context": c.context, "mocks": c.mocks, "pins": c.pins, "expect": c.expect}
         for c in await TestCaseService(session).list(wf_id)
     ]
+    await remote.fresh(view.row.project_id)
     name, data = framework_adapter(wf.framework).package(
         wf,
         svc.registry(view.row.project_id),

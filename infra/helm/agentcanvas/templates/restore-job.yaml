@@ -1,0 +1,144 @@
+{{- /* restore.enabled (OPS-6): put a backup back. The API and worker Deployments render with 0 replicas (and no
+autoscaler), then after the upgrade this Job: (1) fetches restore.from (a backup's name, or latest) from backup.target
+and checks each file's sha256, the database revision and that this release's keys can read it (python -m
+agentcanvas.ops.restore fetch; a refusal changes nothing); (2) waits until no other session uses the database, then
+pg_restore --clean as the owner, in one transaction; (3) migrations, the API's role, and the workspaces. Then upgrade
+again with restore.enabled=false to start the API. docs/user-guide/disaster-recovery.md. */}}
+{{- if .Values.restore.enabled }}
+{{- $target := include "agentcanvas.backupTarget" . }}
+{{- $claim := include "agentcanvas.workspacesClaim" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "agentcanvas.fullname" . }}-restore-{{ .Release.Revision }}
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: restore
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation   # kept after it ends: its logs say what was restored
+spec:
+  backoffLimit: 0   # a restore is never run twice by itself
+  activeDeadlineSeconds: {{ .Values.restore.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentcanvas.labels" . | nindent 8 }}
+        app.kubernetes.io/component: restore
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false   # no <SERVICE>_PORT variables (see api.yaml)
+      {{- with include "agentcanvas.apiServiceAccount" . }}
+      serviceAccountName: {{ . }}   # the API's cloud identity: the bucket (IRSA) and the KMS key
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "agentcanvas.podSecurity" . | nindent 8 }}
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: fetch
+          image: {{ include "agentcanvas.image" (dict "root" . "component" "api") }}
+          imagePullPolicy: {{ .Values.image.api.pullPolicy }}
+          command: ["python", "-m", "agentcanvas.ops.restore", "fetch", "--from", {{ .Values.restore.from | quote }},
+                    "--into", "/work/backup"{{ if .Values.restore.ignoreKeys }}, "--ignore-keys"{{ end }}]
+          env:
+            {{- include "agentcanvas.apiEnv" . | nindent 12 }}
+            {{- include "agentcanvas.backupEnv" . | nindent 12 }}
+          envFrom:
+            {{- include "agentcanvas.ownerEnvFrom" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.backup.resources | nindent 12 }}
+          securityContext:
+            {{- include "agentcanvas.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: work, mountPath: /work }
+            - { name: tmp, mountPath: /tmp }
+            {{- if eq $target "pvc" }}
+            - { name: backups, mountPath: /backups, readOnly: true }
+            {{- end }}
+        - name: database
+          image: {{ .Values.backup.image | quote }}
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: WAIT_S, value: {{ .Values.restore.waitIdleSeconds | quote }} }
+          envFrom:
+            {{- include "agentcanvas.ownerEnvFrom" . | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              {{- include "agentcanvas.pgUrl" . | nindent 14 }}
+              # the API and workers are scaled to 0: wait for their connections to end
+              others=1; waited=0
+              while [ "$waited" -le "$WAIT_S" ]; do
+                others=$(psql "$url" -tAc "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'")
+                [ "$others" = 0 ] && break
+                sleep 2; waited=$((waited + 2))
+              done
+              if [ "$others" != 0 ]; then
+                echo "$others other connection(s) still use the database after ${WAIT_S}s: nothing was restored" >&2; exit 1
+              fi
+              dump=$(ls /work/backup/*.dump)
+              # extensions (vector) stay as they are: the owner of a managed database may not drop them
+              pg_restore --list "$dump" | grep -v ' EXTENSION ' > /tmp/toc.list
+              pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --exit-on-error \
+                --use-list=/tmp/toc.list --dbname="$url" "$dump"
+              echo "restored the database from $dump"
+          resources:
+            {{- toYaml .Values.backup.resources | nindent 12 }}
+          securityContext:
+            {{- include "agentcanvas.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: work, mountPath: /work, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: finish
+          image: {{ include "agentcanvas.image" (dict "root" . "component" "api") }}
+          imagePullPolicy: {{ .Values.image.api.pullPolicy }}
+          # an older backup is brought up to this release, the API's role gets its grants back, then the workspaces
+          command:
+            - sh
+            - -c
+            - export DATABASE_URL="${MIGRATE_DATABASE_URL:-$DATABASE_URL}" && python -m agentcanvas.db.migrate && python -m agentcanvas.db.app_role && python -m agentcanvas.ops.restore workspaces --dir /work/backup --yes
+          env:
+            {{- include "agentcanvas.apiEnv" . | nindent 12 }}
+            {{- include "agentcanvas.backupEnv" . | nindent 12 }}
+          envFrom:
+            {{- include "agentcanvas.ownerEnvFrom" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.backup.resources | nindent 12 }}
+          securityContext:
+            {{- include "agentcanvas.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: work, mountPath: /work }
+            - { name: tmp, mountPath: /tmp }
+            {{- if $claim }}
+            - { name: workspaces, mountPath: /data/workspaces }
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+        - name: work
+          emptyDir: { sizeLimit: {{ .Values.backup.workSizeLimit }} }
+        {{- if eq $target "pvc" }}
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ include "agentcanvas.backupClaim" . }}
+        {{- end }}
+        {{- if $claim }}
+        - name: workspaces
+          persistentVolumeClaim:
+            claimName: {{ .Values.workspaces.persistence.existingClaim | default (printf "%s-workspaces" (include "agentcanvas.fullname" .)) }}
+        {{- end }}
+{{- end }}

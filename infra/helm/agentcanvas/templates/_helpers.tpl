@@ -66,6 +66,31 @@ but lacks a required key fails the release instead of pods that crash-loop or ne
 {{ $mode }}
 {{- end -}}
 
+{{/* The workspaces volume is a claim (ReadWriteMany by default, shared by every API and worker pod): "true", or ""
+when workspaces.storage is object (each pod's copy in an emptyDir, the blob store keeps them) or persistence is off. */}}
+{{- define "agentcanvas.workspacesClaim" -}}
+{{- if and (eq (include "agentcanvas.workspaceStorage" .) "volume") .Values.workspaces.persistence.enabled -}}true{{- end -}}
+{{- end -}}
+
+{{/* workspaces.storage, checked: object keeps every workspace in the blob store, so it needs one (blobStore.kind s3). */}}
+{{- define "agentcanvas.workspaceStorage" -}}
+{{- $storage := .Values.workspaces.storage | default "volume" -}}
+{{- if and (eq $storage "object") (ne .Values.blobStore.kind "s3") -}}
+{{- fail "workspaces.storage=object keeps workspaces in the blob store: set blobStore.kind=s3 with blobStore.s3.endpoint and .bucket" -}}
+{{- end -}}
+{{- $storage -}}
+{{- end -}}
+
+{{/* The workspaces volume of a pod: the shared claim, else an emptyDir (object storage: this pod's own copies). */}}
+{{- define "agentcanvas.workspacesVolume" -}}
+{{- if include "agentcanvas.workspacesClaim" . -}}
+persistentVolumeClaim:
+  claimName: {{ .Values.workspaces.persistence.existingClaim | default (printf "%s-workspaces" (include "agentcanvas.fullname" .)) }}
+{{- else -}}
+emptyDir: {{ if eq (include "agentcanvas.workspaceStorage" .) "object" }}{ sizeLimit: {{ .Values.workspaces.copySizeLimit }} }{{ else }}{}{{ end }}
+{{- end -}}
+{{- end -}}
+
 {{/* Environment shared by the API pods and the migration job. */}}
 {{- define "agentcanvas.apiEnv" -}}
 - name: AGENTCANVAS_ENV
@@ -123,6 +148,26 @@ but lacks a required key fails the release instead of pods that crash-loop or ne
 # the API hands the sandbox the proxy's ClusterIP, not its name: the sandbox pods get no DNS (no names to leak through)
 - name: AGENTCANVAS_EGRESS_PROXY_RESOLVE
   value: "true"
+{{- end }}
+{{- end }}
+{{- if eq (include "agentcanvas.workspaceStorage" .) "object" }}
+- name: AGENTCANVAS_WORKSPACE_STORAGE
+  value: object
+{{- end }}
+{{- with .Values.blobStore }}
+{{- if eq .kind "s3" }}
+- name: AGENTCANVAS_BLOB_STORE
+  value: s3
+- name: AGENTCANVAS_BLOB_S3_ENDPOINT
+  value: {{ required "blobStore.s3.endpoint is required with blobStore.kind s3" .s3.endpoint | quote }}
+- name: AGENTCANVAS_BLOB_S3_BUCKET
+  value: {{ required "blobStore.s3.bucket is required with blobStore.kind s3" .s3.bucket | quote }}
+- name: AGENTCANVAS_BLOB_S3_REGION
+  value: {{ .s3.region | quote }}
+- name: AGENTCANVAS_BLOB_S3_PREFIX
+  value: {{ .s3.prefix | quote }}
+- name: AGENTCANVAS_BLOB_S3_VIRTUAL_HOSTED
+  value: {{ .s3.virtualHosted | quote }}
 {{- end }}
 {{- end }}
 - name: FORWARDED_ALLOW_IPS

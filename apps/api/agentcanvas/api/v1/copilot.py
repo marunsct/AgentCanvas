@@ -57,6 +57,7 @@ from agentcanvas.services.workflows import WorkflowService, WorkflowView, list_t
 from agentcanvas.settings import Settings
 from agentcanvas.validation.allow_lists import AllowLists
 from agentcanvas.validation.policies import Policy
+from agentcanvas.workspace import remote
 
 router = APIRouter(tags=["copilot"])
 log = get_logger(__name__)
@@ -387,6 +388,7 @@ async def _start_turn(
             for kb, documents, chunks in rows
         ]  # fmt: skip
 
+    await remote.fresh(project_id)  # the Copilot reads the workspace's code
     ctx = ToolContext(
         workflow=view.workflow, registry=registry, templates=templates, validate=validate, brief=conv.brief,
         runs=runs, run_finder=RunFinder(request.app.state.run_search, project_id),

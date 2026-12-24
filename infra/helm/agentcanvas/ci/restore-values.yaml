@@ -1,0 +1,7 @@
+# On top of test-values.yaml: a restore of a named backup from the backup volume, with the worker tier (both scaled
+# to 0 while the restore Job runs).
+secrets: { migrateExistingSecret: agentcanvas-migrate }
+backup: { enabled: true }
+worker: { enabled: true, autoscaling: { enabled: true } }
+api: { autoscaling: { enabled: true } }
+restore: { enabled: true, from: agentcanvas-20261224T031700Z-pre-upgrade, waitIdleSeconds: 120 }

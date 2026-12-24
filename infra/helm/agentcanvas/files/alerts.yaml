@@ -132,3 +132,22 @@ groups:
         annotations:
           summary: "Audit entries for {{ $labels.destination }} were given up on, or pile up undelivered"
           runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasBackupStale
+        # the Helm chart's nightly backup (backup.enabled) has not succeeded for more than a day and a bit: from
+        # kube-state-metrics, which most clusters run (the backup is a Job, not a pod Prometheus scrapes). Compose:
+        # watch the exit code of the cron entry that runs python -m agentcanvas.ops.backup instead
+        expr: time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~".*agentcanvas-backup"}) > 26 * 3600
+        for: 30m
+        labels: { severity: ticket }
+        annotations:
+          summary: "No backup of {{ $labels.namespace }} has succeeded for more than 26 hours"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasBackupFailed
+        # a backup Job (nightly or pre-upgrade) failed: its pod's log says which step (pg_dump, the workspaces, the
+        # target) and why
+        expr: max by (namespace, job_name) (kube_job_status_failed{job_name=~".*agentcanvas-(backup|predump)-.*"}) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The backup Job {{ $labels.job_name }} failed"
+          runbook: docs/user-guide/operations.md#runbooks

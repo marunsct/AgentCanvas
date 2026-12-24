@@ -64,6 +64,7 @@ from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import Conflict, Forbidden
 from agentcanvas.log import get_logger
 from agentcanvas.services import matura
+from agentcanvas.workspace import remote
 
 log = get_logger(__name__)
 
@@ -396,6 +397,7 @@ class OffboardingJob:
             if self.projects is not None:
                 await self.projects.forget(project_id)
             await asyncio.to_thread(shutil.rmtree, self.workspaces_dir / project_id, ignore_errors=True)
+            await remote.forget(project_id)
             await self._renew(org_id)
         return len(ids)
 

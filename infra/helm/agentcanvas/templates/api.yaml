@@ -7,7 +7,9 @@ metadata:
     {{- include "agentcanvas.labels" . | nindent 4 }}
     app.kubernetes.io/component: api
 spec:
-  {{- if not .Values.api.autoscaling.enabled }}
+  {{- if .Values.restore.enabled }}
+  replicas: 0   # restore.enabled: nothing writes while the restore Job replaces the data (restore-job.yaml)
+  {{- else if not .Values.api.autoscaling.enabled }}
   replicas: {{ .Values.api.replicas }}   # with autoscaling the HorizontalPodAutoscaler sets it (hpa.yaml)
   {{- end }}
   selector:
@@ -93,12 +95,7 @@ spec:
         - name: home
           emptyDir: { sizeLimit: 256Mi }
         - name: workspaces
-          {{- if .Values.workspaces.persistence.enabled }}
-          persistentVolumeClaim:
-            claimName: {{ .Values.workspaces.persistence.existingClaim | default (printf "%s-workspaces" $name) }}
-          {{- else }}
-          emptyDir: {}
-          {{- end }}
+          {{- include "agentcanvas.workspacesVolume" . | nindent 10 }}
       {{- with .Values.api.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
       {{- end }}
@@ -121,7 +118,7 @@ spec:
     {{- include "agentcanvas.selector" (dict "root" . "component" "api") | nindent 4 }}
   ports:
     - { name: http, port: {{ .Values.service.api.port }}, targetPort: http }
-{{- if and .Values.workspaces.persistence.enabled (not .Values.workspaces.persistence.existingClaim) }}
+{{- if and (include "agentcanvas.workspacesClaim" .) (not .Values.workspaces.persistence.existingClaim) }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

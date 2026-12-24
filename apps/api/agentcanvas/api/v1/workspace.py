@@ -28,7 +28,7 @@ from agentcanvas.sandbox.policy import (
     load_policy,
     parse_policy,
 )
-from agentcanvas.workspace import Workspace, WorkspaceError, locks
+from agentcanvas.workspace import Workspace, WorkspaceError, locks, remote
 from agentcanvas.workspace.store import workflow_key
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["workspace"])
@@ -83,16 +83,20 @@ class FilesOut(BaseModel):
 
 async def workspace(project_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> Workspace:
     await ProjectRepo(session).require(project_id)
+    await remote.fresh(project_id)  # AGENTCANVAS_WORKSPACE_STORAGE=object: this server's copy is the newest
     return request.app.state.projects.workspace(project_id)
 
 
 async def _off_loop(ws: Workspace, fn: Any) -> Any:
     """A workspace change (git add and commit) in a worker thread, one at a time per workspace, across replicas
     too (`workspace.locks`): it used to run on the event loop and stall every stream and request of this server
-    while git and ruff ran."""
+    while git and ruff ran. With AGENTCANVAS_WORKSPACE_STORAGE=object the change is made on the newest commit and
+    published to the blob store before the lock is let go (`workspace.remote`)."""
     from agentcanvas.services import projects
 
     async with locks.held(ws.root, getattr(projects.CURRENT, "db", None)):
+        if (sync := remote.current()) is not None:
+            return await sync.change(ws.root.name, lambda: _guard(fn))
         return await asyncio.to_thread(_guard, fn)
 
 

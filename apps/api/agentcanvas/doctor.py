@@ -114,6 +114,13 @@ def check_workspaces(settings: Settings) -> Check:
             pass
     except OSError as exc:
         return Check("workspaces", "error", f"{root} is not writable: {_short(exc)}")
+    if settings.workspace_storage == "object":
+        if settings.blob_store == "db":
+            return Check(
+                "workspaces", "error",
+                "AGENTCANVAS_WORKSPACE_STORAGE=object keeps workspaces in the blob store: set AGENTCANVAS_BLOB_STORE",
+            )  # fmt: skip
+        return Check("workspaces", "ok", f"{root} is writable; each change is kept in the blob store (object)")
     return Check("workspaces", "ok", f"{root} is writable")
 
 

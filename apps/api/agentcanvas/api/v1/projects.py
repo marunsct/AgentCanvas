@@ -44,6 +44,7 @@ from agentcanvas.security.permissions import RoleDef
 from agentcanvas.services import matura, model_defaults, org_settings, roles, spend_caps
 from agentcanvas.services.spend_caps import ProjectCaps
 from agentcanvas.settings import Settings
+from agentcanvas.workspace import remote
 
 router = APIRouter(tags=["projects"])
 Role = Literal["admin", "builder", "reviewer", "viewer", "user"]
@@ -211,6 +212,7 @@ async def delete_project(
         await projects.forget(project_id)
     # a workspace can hold thousands of files: deleted in a worker thread, not on the event loop
     await asyncio.to_thread(shutil.rmtree, Path(settings.workspaces_dir) / project_id, ignore_errors=True)
+    await remote.forget(project_id)  # and its bundles in the blob store (AGENTCANVAS_WORKSPACE_STORAGE=object)
     return Response(status_code=204)
 
 

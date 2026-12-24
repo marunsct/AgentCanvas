@@ -92,6 +92,7 @@ from agentcanvas.services.trace_export import Exporter, TraceExportHook
 from agentcanvas.services.triggers import CronScheduler
 from agentcanvas.settings import Settings, get_settings, setting_warnings
 from agentcanvas.storage import blob
+from agentcanvas.workspace import remote
 
 log = get_logger(__name__)
 
@@ -202,6 +203,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # where attached files and export archives keep their bytes (OPS-5a); None: in the database
         app.state.blobs = blob.from_settings(settings)
         blob.install(app.state.blobs)
+        # OPS-5b: with AGENTCANVAS_WORKSPACE_STORAGE=object each server's workspaces folder is a copy of the bundles
+        # the blob store keeps, so no volume needs to be shared
+        if settings.workspace_storage == "object":
+            if app.state.blobs is None:
+                raise RuntimeError(
+                    "AGENTCANVAS_WORKSPACE_STORAGE=object keeps workspaces in the blob store: set "
+                    "AGENTCANVAS_BLOB_STORE to s3 (or fs, a folder every server shares)"
+                )
+            ttl = 0.0 if settings.env == "test" else remote.HEAD_TTL_S
+            remote.install(remote.WorkspaceSync(db, app.state.blobs, settings.workspaces_dir, ttl))
         paused_runs.install(DatabasePaused(db))  # paused runs of every replica, kept across restarts
         interop.install_replies(DatabaseReplies(db))  # and what remote A2A agents answered paused steps (G-9)
         if hint := sandbox_hint(settings):
@@ -295,6 +306,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runner.max_file_bytes = int(settings.max_upload_mb * 1024 * 1024)
             runner.max_project_file_bytes = int(settings.max_project_files_mb * 1024 * 1024)
             runner.prepare_hooks.append(lambda wf: app.state.secrets.refresh(app.state.projects.project_of(wf.id)))
+            # the workspace code a run imports is the newest on this server too (OPS-5b; nothing to do on a volume)
+            runner.prepare_hooks.append(lambda wf: remote.fresh(app.state.projects.project_of(wf.id)))
             # every run, whatever started it (triggers, events, hand-over), passes the security rules first
             app.state.org_settings = OrgSettingsCache(db)
             # flow steps that act (HELP-1a): each project's connections, once-only sends, cap and audit log
@@ -549,6 +562,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await app.state.blobs.aclose()
                 if blob.current() is app.state.blobs:
                     blob.install(None)
+                if (sync := remote.current()) is not None and sync.store is app.state.blobs:
+                    remote.install(None)
                 await db.dispose()
                 paused_runs.install(MemoryPaused())  # this database is gone
                 interop.install_replies(interop.MemoryReplies())

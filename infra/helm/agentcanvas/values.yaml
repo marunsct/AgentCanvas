@@ -209,18 +209,28 @@ migrations:
   enabled: true                   # migrations (`python -m agentcanvas.db.migrate`) as a pre-install / pre-upgrade hook Job
   activeDeadlineSeconds: 600      # the Job fails after this long; raise it for a big database, with helm's --timeout above it
   backoffLimit: 2                 # retries of a failed migration pod
+  # a backup labelled pre-upgrade (as the nightly one below, to backup.target) before every upgrade's migrations; a
+  # failed backup stops the upgrade before anything changed. With target pvc the claim must exist already
+  preDump: false
 
-# A nightly backup into a volume of its own: pg_dump of the database (as the owner, MIGRATE_DATABASE_URL from
-# secrets.migrateExistingSecret when set, else DATABASE_URL) and an archive of the workspaces volume (mounted read-only:
-# it must be ReadWriteMany, as by default), each with a manifest of sizes and sha256 like infra/scripts/backup.sh.
-# With managed Postgres rely on its point-in-time recovery first: this is a portable second copy. Copy the files off
-# the cluster too (a volume snapshot, or kubectl cp from a pod that mounts it)
+# A nightly backup (python -m agentcanvas.ops.backup, docs/user-guide/disaster-recovery.md): pg_dump of the database
+# (as the owner, MIGRATE_DATABASE_URL from secrets.migrateExistingSecret when set, else DATABASE_URL), the workspaces
+# (the volume, mounted read-only, or with workspaces.storage object each project's bundle) and a manifest with each
+# file's size and sha256 and the ids of the keys a restore needs (never the keys: keep AGENTCANVAS_SECRET_KEY, the
+# KMS master key and LANGGRAPH_AES_KEY in your secret manager). With managed Postgres rely on its point-in-time
+# recovery first: this is a portable second copy. target pvc: a volume of its own (copy it off the cluster too);
+# s3: a bucket at blobStore.s3.endpoint (its region and credentials), best one of its own replicated to another region
 backup:
   enabled: false
+  target: pvc                     # pvc | s3
+  s3:
+    bucket: ""                    # "" = blobStore.s3.bucket
+    prefix: backups
   schedule: "17 3 * * *"          # daily at 03:17 (the cluster's time zone, usually UTC)
   keep: 7                         # the newest backups kept; older ones are deleted
-  image: postgres:17-alpine       # pg_dump at least as new as the server
+  image: postgres:17-alpine       # pg_dump and pg_restore at least as new as the server
   activeDeadlineSeconds: 3600
+  workSizeLimit: 20Gi             # the pod's scratch space: the dump and the workspaces archive on their way
   persistence:
     storageClass: ""
     size: 20Gi
@@ -229,8 +239,36 @@ backup:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
 
+# Where attached files and organisation export archives keep their bytes (AGENTCANVAS_BLOB_STORE), and the
+# workspaces with workspaces.storage object: db = in the database (as before), s3 = an S3-compatible bucket (AWS S3,
+# MinIO, Ceph, Google Cloud Storage with HMAC keys, Cloudflare R2). Credentials: AGENTCANVAS_BLOB_S3_ACCESS_KEY_ID and
+# AGENTCANVAS_BLOB_S3_SECRET_ACCESS_KEY in the Secret, or none there and a role for the API's service account
+# (api.serviceAccount, EKS IRSA). Move bytes already in the database with python -m agentcanvas.storage.migrate
+blobStore:
+  kind: db                        # db | s3
+  s3:
+    endpoint: ""                  # e.g. https://s3.eu-west-1.amazonaws.com, http://minio.minio:9000
+    bucket: ""
+    region: us-east-1
+    prefix: ""                    # a folder inside the bucket ("" = its root)
+    virtualHosted: false          # <bucket>.<endpoint host> instead of <endpoint>/<bucket>
+
+# Put a backup back (restore-job.yaml): helm upgrade with restore.enabled=true and restore.from; the API and workers
+# run 0 replicas while the Job restores, then upgrade again with restore.enabled=false. Backups come from backup.target
+restore:
+  enabled: false
+  from: latest                    # a backup's name (python -m agentcanvas.ops.restore list), or latest
+  ignoreKeys: false               # restore although this release lacks a key the backup's data was encrypted with
+  waitIdleSeconds: 180            # how long the old pods' connections may take to end
+  activeDeadlineSeconds: 7200
+
 workspaces:
-  # project workspaces (git repositories) are shared by every API replica: a ReadWriteMany volume
+  # volume: project workspaces (git repositories) are shared by every API and worker pod: a ReadWriteMany volume.
+  # object: no shared volume; every change is kept in the blob store (blobStore.kind s3) and each pod keeps its own
+  # copy in an emptyDir of at most copySizeLimit (docs/user-guide/operations.md, "Workspaces without a shared
+  # volume"). Moving an install: python -m agentcanvas.storage.migrate --workspaces once, with the volume still mounted
+  storage: volume                 # volume | object
+  copySizeLimit: 10Gi
   persistence:
     enabled: true
     storageClass: ""

@@ -25,6 +25,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.types import ResumeSpec
+from agentcanvas.workspace import remote
 
 log = get_logger(__name__)
 MAX_DEPTH = 5  # emit -> handler -> emit (or a run it starts, which emits) … stops here
@@ -76,6 +77,7 @@ class EventService:
         quiet: bool = False,
     ) -> EventResult:
         """Deliver an event. `quiet` (lifecycle events) keeps events no handler subscribes to out of the log."""
+        await remote.fresh(project_id)  # the handlers and schemas are the workspace's newest
         schema = self.schema(project_id, event_type)
         if schema is not None:
             problems = sorted(Draft202012Validator(schema).iter_errors(data), key=str)
@@ -275,6 +277,7 @@ class EventService:
         project_id = PROJECT_OF.get(h.workflow_id)
         if project_id is None:
             return
+        await remote.fresh(project_id)
         if not self.projects.has_handlers(project_id):  # cheap: no workspace (or no events/ code): no handlers,
             depth = getattr(h, "event_depth", 0)  # but a Wait step may wait for an event the run emitted
             for e in h.emitted:

@@ -1,0 +1,163 @@
+# Backups, restores and disaster recovery
+
+This page is for the people who run an AgentCanvas server. It says what a backup holds, how to make one and put it
+back, how long a recovery takes on each kind of installation, and how to rehearse it.
+
+## What a backup holds
+
+`python -m agentcanvas.ops.backup` writes three files under one name, `agentcanvas-<UTC time>[-<label>]`:
+
+| File | What it is |
+|---|---|
+| `<name>.dump` | the database: every organisation's workflows, versions, deployments, runs, conversations, secrets (encrypted), audit log. `pg_dump --format=custom`; with SQLite, a copy of the database file |
+| `<name>.workspaces.tar.gz` | the projects' workspaces. With a shared volume, the folder itself (each git repository with its history); with `AGENTCANVAS_WORKSPACE_STORAGE=object`, each project's published git bundle. Either kind restores into either kind of server |
+| `<name>.manifest.json` | written last, so a backup without one is incomplete: when, which release and database revision, each file's size and sha256, and what a restore needs to decrypt (below) |
+
+Files people attached to runs and organisation export archives are **not** in the backup when
+`AGENTCANVAS_BLOB_STORE` is `fs` or `s3`: they stay in that folder or bucket. Turn on versioning for the bucket (a
+deleted or overwritten file can then be brought back) and replicate it to another region. With `db` (the default)
+they are in the database, and so in the dump.
+
+### Keys: what a restore needs to decrypt
+
+No key is ever written into a backup. The manifest names them instead:
+
+- `master_key`, `previous_master_keys`: the ids of the master keys of the server that made the backup (`local:<hash>`
+  for a key file or one derived from `AGENTCANVAS_SECRET_KEY`, `aws:<key ARN>`, `gcp:...`, `azure:...`, `vault:...`);
+- `data_keys_wrapped_by`: the master keys that wrap the organisations' data keys in this dump;
+- `organisation_keys`: organisations' own keys (BYOK), by reference. The restored server reaches them with its own
+  cloud credentials, as before;
+- `secret_key_check`, `checkpoint_key_check`: check values of `AGENTCANVAS_SECRET_KEY` and `LANGGRAPH_AES_KEY` (an
+  HMAC of a fixed text: equal for equal keys, and the key cannot be found from it).
+
+A restore compares them with its own settings and **refuses, before it changes anything**, when it lacks one: the
+organisations' secrets or the conversations would come back unreadable. Keep these with your secret manager,
+apart from the backups:
+
+| Key | Without it |
+|---|---|
+| `AGENTCANVAS_SECRET_KEY`, or the master key in `AGENTCANVAS_KMS_KEY` (and any in `AGENTCANVAS_KMS_PREVIOUS_KEYS`) | project secrets, webhook signing secrets and app-connector sign-ins are lost |
+| `LANGGRAPH_AES_KEY` | encrypted conversation checkpoints cannot be resumed |
+| access to an organisation's own KMS key | that organisation's secrets stay unreadable (503) until access is given to the new server |
+
+`--ignore-keys` restores anyway, for when losing what a missing key encrypted is the lesser evil.
+
+## Making backups
+
+Settings (also in [Server settings](server-settings.md)):
+
+- `AGENTCANVAS_BACKUP_TARGET`: `fs` (files in `AGENTCANVAS_BACKUP_DIR`, a volume of its own) or `s3` (a bucket at
+  the `AGENTCANVAS_BLOB_S3_*` address with its credentials: `AGENTCANVAS_BACKUP_S3_BUCKET`, default the blob store's
+  bucket, under `AGENTCANVAS_BACKUP_S3_PREFIX`, default `backups`). A bucket of its own, in another account or region,
+  survives more than one beside the data.
+- `AGENTCANVAS_BACKUP_KEEP` (7): the newest backups kept; older ones, and incomplete ones older than the newest kept,
+  are deleted after each backup.
+
+Run it as the database's owner (`MIGRATE_DATABASE_URL` is used when set): it reads every organisation's rows. It
+needs `pg_dump` on the PATH, at least as new as the server, unless `--dump` names a dump already made. The dump and
+the workspaces are taken one after the other, not at one instant: a workspace saved in between may be newer than
+the dump. It exits 1 when anything failed.
+
+**Helm.** `backup.enabled: true` runs it nightly (`backup.schedule`): `pg_dump` in the Postgres image
+(`backup.image`), then the API image adds the workspaces and the manifest. `backup.target: pvc` keeps them in a
+volume of their own (`backup.persistence`; copy it off the cluster too, with a volume snapshot), `backup.target: s3`
+sends them to `backup.s3.bucket` (default `blobStore.s3.bucket`) under `backup.s3.prefix`, reached with
+`blobStore.s3`'s address and the API's credentials (the Secret's `AGENTCANVAS_BLOB_S3_*` keys, or a role for
+`api.serviceAccount`). `migrations.preDump: true` also makes one labelled `pre-upgrade` before every upgrade's
+migrations; a failed one stops the upgrade before anything changed.
+
+**Compose.** `infra/scripts/backup.sh` (in [Deploy and operate](deploy.md#backups)) makes the same files in a folder;
+either restore reads either's backups.
+
+### When a backup fails
+
+`AgentCanvasBackupFailed` (a backup Job failed) and `AgentCanvasBackupStale` (none succeeded for 26 hours) come
+from kube-state-metrics. Read the failed pod's log (`kubectl logs job/<release>-agentcanvas-backup-<n> --all-containers`):
+`pg_dump` errors are the `dump` container's (a server newer than `backup.image`'s client, a wrong owner password);
+the `backup` container says `backup failed:` and why (a bucket that refuses the credentials, a full volume, a dump
+over the 5 GiB a single bucket upload takes: back up to a volume then).
+
+## Restoring
+
+Look first: `python -m agentcanvas.ops.restore list` shows the backups, and `restore check --from <name>` fetches
+one and checks every file's sha256, that this release knows its database revision (one from a later release is
+refused) and the keys, changing nothing. `--from latest` is the default.
+
+**Helm.** Upgrade with the release you run (or a newer one) and
+
+```sh
+helm upgrade <release> <chart> --reuse-values --set restore.enabled=true --set restore.from=<name>
+```
+
+The API and worker Deployments go to 0 replicas (their autoscalers and the nightly backup pause), then a Job fetches
+and checks the backup, waits until no other session uses the database (`restore.waitIdleSeconds`, 180), restores it
+with `pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction` (a failure leaves the database
+as it was), runs the migrations and gives the API's role its grants again, then puts the workspaces back. Its log
+stays after it ends. Then start the API again:
+
+```sh
+helm upgrade <release> <chart> --reuse-values --set restore.enabled=false
+```
+
+**Anywhere else** (Compose, a VM): stop the API and workers, then `python -m agentcanvas.ops.restore run --from <name>
+--yes` with the server's settings and the owner's `DATABASE_URL`. Compose's `infra/scripts/restore.sh` does the same
+for a backup in a folder.
+
+After a restore, check `GET /readyz`, sign in and open a recent conversation. Runs that were going when the backup
+was taken show as running: cancel or resume them from the Run panel. With object workspaces each server's copy goes
+back to the backup's commit before its next read.
+
+## Recovery point and time
+
+The recovery point (RPO) is how much you may lose; the recovery time (RTO) is how long until people work again.
+These are what each arrangement can reach, measured on small installations; time your own drill.
+
+| Arrangement | RPO | RTO | What it takes |
+|---|---|---|---|
+| One server, Compose, nightly `backup.sh` | 24 h | 15–60 min | a copy of the backups and the keys off the host |
+| Kubernetes, managed Postgres with point-in-time recovery, nightly backup to a bucket | minutes (the provider's log shipping) | 30–60 min: the provider's restore, then roll the pods | PITR 7 days or more; versioned blob bucket |
+| Warm standby: a streaming replica in another region, buckets replicated | seconds to a minute | 10–20 min: promote, point the release at it | below |
+
+The Helm pre-upgrade dump (`migrations.preDump`) gives an upgrade an RPO of zero: restore it if the migration went
+wrong.
+
+### A warm standby in another region
+
+1. **Database:** a streaming replica in the second region (your provider's cross-region read replica, or Postgres
+   physical replication). It holds the encrypted secrets, the conversations and the published workspace commits.
+2. **Buckets:** replicate the blob bucket (attached files, and with object workspaces the git bundles) and the
+   backup bucket to the second region (S3 Cross-Region Replication, GCS dual-region or Storage Transfer, MinIO site
+   replication). With `AGENTCANVAS_WORKSPACE_STORAGE=object` there is no workspaces volume to copy; with a shared
+   volume, replicate it too, or switch to object storage first (`python -m agentcanvas.storage.migrate --workspaces`).
+3. **Keys:** the standby's Secret has the same `AGENTCANVAS_SECRET_KEY`, `LANGGRAPH_AES_KEY` and master key (a KMS
+   key replicated to the region, or a multi-region key), and its service account may use the organisations' own keys.
+4. **The release:** installed in the second region with `api.replicas: 0` and `worker.replicas: 0` (or not
+   installed), pointing at the replica and the replicated buckets.
+5. **Fail over:** promote the replica, scale the API and workers up (the migration Job runs first), move the DNS
+   name or the ingress. Runs that were going are handed over or show as running.
+
+## Rehearse it
+
+Every quarter, restore the newest backup into a scratch installation (another namespace, `restore.enabled` there):
+check `/readyz`, sign in, open a recent conversation, run a workflow that uses workspace code and a project secret.
+Write down how long it took and compare it with the RTO above. CI restores a compose backup on every change; that
+proves the scripts, not your copies or your keys.
+
+## Upgrading Compose with the shortest gap
+
+Compose prod runs two API containers (`API_REPLICAS`) behind its web server, and a running conversation survives a
+restart (its run is handed over). An upgrade's only gap is the moment the API containers are replaced:
+
+1. Pull or build the new images: `docker compose -f infra/compose.prod.yml --env-file infra/.env.prod pull`.
+2. Take a backup: `infra/scripts/backup.sh`.
+3. Migrate with the new image while the old API keeps serving: `docker compose ... run --rm migrate`. Migrations
+   only add, so the old release works on the migrated database.
+4. Replace the API, then the web server: `docker compose ... up -d --no-deps api`, then `... up -d --no-deps web`.
+   Each old container drains its streams and hands its runs over before it stops (the stop grace period); open
+   streams reconnect, and requests in the seconds the new containers take to answer `/readyz` get 502 from the web
+   server.
+5. If anything goes wrong, start the previous images again: the database stays readable by them (Rolling back in
+   [Deploy and operate](deploy.md)), or restore the backup from step 2.
+
+No request is refused only with two hosts behind a load balancer, upgraded one after the other, or with Kubernetes,
+whose rolling update keeps the old pods until the new ones are ready.

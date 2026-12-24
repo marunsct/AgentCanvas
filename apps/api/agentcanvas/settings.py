@@ -135,6 +135,11 @@ class Settings(BaseSettings):
     # organisation may narrow it for itself, never widen it
     mcp_registry: Literal["off", "approved", "open"] = "open"
     workspaces_dir: str = "./workspaces"  # one git repository per project
+    # where workspaces live between servers (agentcanvas/workspace/remote.py): volume = the folder above, which every
+    # replica must share (a ReadWriteMany volume, as before); object = every change is also kept as a git bundle in
+    # the blob store (AGENTCANVAS_BLOB_STORE fs or s3) and each server's own folder is only a copy, brought up to date
+    # before it is read, so no shared volume is needed
+    workspace_storage: Literal["volume", "object"] = "volume"
     # how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith
     # Sandbox (credentials from LANGSMITH_API_KEY)
     script_execution: Literal["inprocess", "subprocess", "docker", "langsmith", "remote"] = "inprocess"
@@ -351,6 +356,15 @@ class Settings(BaseSettings):
     # s3: address the bucket as <bucket>.<endpoint host> instead of <endpoint>/<bucket> (AWS buckets with dots in
     # their names need path style; MinIO and Ceph usually want path style too)
     blob_s3_virtual_hosted: bool = False
+    # where python -m agentcanvas.ops.backup puts backups and python -m agentcanvas.ops.restore reads them
+    # (docs/user-guide/disaster-recovery.md): fs = files in AGENTCANVAS_BACKUP_DIR (a volume of its own), s3 = a bucket
+    # reached with the AGENTCANVAS_BLOB_S3_* address and credentials: AGENTCANVAS_BACKUP_S3_BUCKET ("" = the blob
+    # store's bucket) under AGENTCANVAS_BACKUP_S3_PREFIX. A bucket of its own, replicated to another region, is safer
+    backup_target: Literal["fs", "s3"] = "fs"
+    backup_dir: str = "./backups"
+    backup_s3_bucket: str = ""
+    backup_s3_prefix: str = "backups"
+    backup_keep: int = Field(default=7, ge=1)  # the newest backups kept; older ones are deleted after each backup
     # safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep
     # 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs
     # to continue

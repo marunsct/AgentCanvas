@@ -158,6 +158,9 @@ class Project(Base):
     settings: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
     # grows with every secret change: each instance reloads its decrypted copy when it is behind (S22)
     secrets_version: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    # AGENTCANVAS_WORKSPACE_STORAGE=object (OPS-5b): the workspace commit whose git bundle the blob store keeps
+    # (`workspaces/<project>/<commit>.bundle`); every server brings its own copy up to it. NULL: none published yet
+    workspace_head: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = _now()
 
 

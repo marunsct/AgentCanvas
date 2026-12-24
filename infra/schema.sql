@@ -1571,7 +1571,8 @@ CREATE TABLE public.project (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     settings jsonb DEFAULT '{}'::jsonb NOT NULL,
     secrets_version integer DEFAULT 0 NOT NULL,
-    workspace_id character varying
+    workspace_id character varying,
+    workspace_head character varying(64)
 );
 
 ALTER TABLE ONLY public.project FORCE ROW LEVEL SECURITY;

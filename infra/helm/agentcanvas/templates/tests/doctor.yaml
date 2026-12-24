@@ -55,12 +55,7 @@ spec:
     - name: home
       emptyDir: { sizeLimit: 64Mi }
     - name: workspaces
-      {{- if .Values.workspaces.persistence.enabled }}
-      persistentVolumeClaim:   # ReadWriteMany by default, so it mounts beside the API pods
-        claimName: {{ .Values.workspaces.persistence.existingClaim | default (printf "%s-workspaces" $name) }}
-      {{- else }}
-      emptyDir: {}
-      {{- end }}
+      {{- include "agentcanvas.workspacesVolume" . | nindent 6 }}
   {{- with .Values.api.nodeSelector }}
   nodeSelector: {{ toYaml . | nindent 4 }}
   {{- end }}

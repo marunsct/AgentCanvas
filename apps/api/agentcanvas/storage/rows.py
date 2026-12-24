@@ -41,6 +41,10 @@ async def sweep_orphans(db: Any, store: blob.BlobStore, grace: timedelta = SWEEP
         out[prefix.rstrip("/")] = await blob.sweep(
             store, prefix, lambda keys, c=column: _named(db, c, keys), grace=grace
         )
+    from agentcanvas.workspace import remote
+
+    # workspace bundles (OPS-5b) of projects deleted with their organisation (a project's own delete removes them)
+    out["workspaces"] = await blob.sweep(store, remote.PREFIX, lambda keys: remote.named(db, keys), grace=grace)
     return out
 
 
