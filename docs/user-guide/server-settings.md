@@ -143,6 +143,9 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_DRAIN_GRACE_S` | `20.0` | safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs to continue |
 | `AGENTCANVAS_HANDOVER_INTERVAL_S` | `10.0` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_ORPHAN_AFTER_S` | `60.0` | a running run whose instance has not refreshed it for this long lost its instance and is handed over |
+| `AGENTCANVAS_ROLE` | `"all"` | what this server does with runs (docs/user-guide/operations.md, "A separate worker tier"): all = answers requests and runs runs (as before); api = answers requests, and the runs it starts are run by a worker (their start is checked here: policies, holds, guards, caps); worker = runs the runs API servers hand it, and the schedules, timers, experiments and hand-overs. With SQLite there is one server, so it is always all |
+| `AGENTCANVAS_MAX_RUNS_PER_SERVER` | `0` | the most runs this server runs at once, across every organisation; past it a run waits for one of its runs to end, a worker takes no more runs, and a run that waits here longer than a few rounds of AGENTCANVAS_DISPATCH_POLL_S moves to a server with room. 0 = no limit |
+| `AGENTCANVAS_DISPATCH_POLL_S` | `2.0` | how often a worker looks for runs to take when no notice reached it (Postgres LISTEN/NOTIFY wakes it at once; a connection pooler in transaction mode drops those notices), in seconds |
 
 ## Read directly from the environment
 
