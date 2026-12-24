@@ -33,6 +33,9 @@ export interface ProposalDiff { added: string[]; changed: string[]; removed: str
 
 export interface ProposedTest { name: string; input: Record<string, unknown>; expect?: Record<string, unknown> }
 
+/** What starts the workflow: made when accepted, switched off until the person turns it on. */
+export interface ProposedTrigger { kind: string; title: string; config?: Record<string, unknown> }
+
 /** A workspace file the Copilot wrote: written (one commit, credited to whoever accepts) only when accepted. */
 export interface ProposedFile { path: string; content: string; before: string | null }
 
@@ -43,6 +46,7 @@ export interface Proposal {
   tests?: ProposedTest[];
   notes?: string[];
   files?: ProposedFile[];
+  triggers?: ProposedTrigger[];
   base_version: number;
   status: "pending" | "accepted" | "rejected" | "superseded";
   errors: number;
@@ -93,8 +97,8 @@ type Event =
 /** What the canvas draws while a proposal is open: the workflow as it would be, with the changes marked. */
 export interface Ghost { workflow: WF; diff: ReviewDiff }
 
-/** What the person keeps of the open proposal: which changes, which tests, and whether the notes. */
-export interface Selection { changes: Set<number>; tests: Set<number>; notes: boolean; files: Set<number> }
+/** What the person keeps of the open proposal: which changes, tests, files and triggers, and whether the notes. */
+export interface Selection { changes: Set<number>; tests: Set<number>; notes: boolean; files: Set<number>; triggers: Set<number> }
 
 interface CopilotState {
   workflowId: string | null;
@@ -112,6 +116,7 @@ interface CopilotState {
   toggleChange: (i: number) => void;
   toggleTest: (i: number) => void;
   toggleFile: (i: number) => void;
+  toggleTrigger: (i: number) => void;
   toggleNotes: () => void;
   request: { text: string; mode: Mode } | null; // "Ask the Copilot" from elsewhere in the editor (S15)
   askFor: (text: string, mode: Mode) => void;
@@ -143,6 +148,9 @@ const TOOL_LABELS: Record<string, string> = {
   run_test: "Ran a test",
   reproduce_run: "Reran a past run",
   propose_tests: "Proposed tests",
+  propose_triggers: "Proposed what starts it",
+  list_connections: "Looked at the connections",
+  list_apps: "Looked at the business apps",
   save_note: "Proposed a note",
   write_todos: "Updated its plan",
   task: "Asked a helper",
@@ -167,7 +175,7 @@ function ghostOf(p: Proposal | null, sel?: Selection | null): Ghost | null {
 
 function allOf(p: Proposal | null): Selection | null {
   if (!p || p.status !== "pending" || p.stale) return null;
-  return { changes: new Set((p.commands ?? []).keys()), tests: new Set((p.tests ?? []).keys()), notes: true, files: new Set((p.files ?? []).keys()) };
+  return { changes: new Set((p.commands ?? []).keys()), tests: new Set((p.tests ?? []).keys()), notes: true, files: new Set((p.files ?? []).keys()), triggers: new Set((p.triggers ?? []).keys()) };
 }
 
 export const ALLOWED_REAL_RUNS = "You may run tests that call real models in this conversation. Carry on.";
@@ -220,6 +228,13 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     const files = new Set(selection.files);
     if (files.has(i)) files.delete(i); else files.add(i);
     set({ selection: { ...selection, files } });
+  },
+  toggleTrigger: (i) => {
+    const selection = get().selection;
+    if (!selection) return;
+    const triggers = new Set(selection.triggers);
+    if (triggers.has(i)) triggers.delete(i); else triggers.add(i);
+    set({ selection: { ...selection, triggers } });
   },
   toggleNotes: () => {
     const selection = get().selection;
@@ -322,7 +337,7 @@ export const useCopilot = create<CopilotState>((set, get) => ({
     try {
       const out = await apiFetch<{ workflow: CommandResult | null }>(`/workflows/${workflowId}/copilot/proposals/${p.id}/accept`, {
         method: "POST", version: useEditor.getState().version,
-        json: { commands: sorted(keep.changes), tests: sorted(keep.tests), notes: keep.notes, files: sorted(keep.files) },
+        json: { commands: sorted(keep.changes), tests: sorted(keep.tests), notes: keep.notes, files: sorted(keep.files), triggers: sorted(keep.triggers) },
       });
       if (out.workflow) useEditor.getState().adopt(workflowId, out.workflow);
       set({ ghost: null, selection: null });

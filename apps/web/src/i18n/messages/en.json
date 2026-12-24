@@ -117,6 +117,7 @@
  "connector.identity.askAdmin": "An admin of your organisation connects it.",
  "connector.identity.auto": "On a schedule, a trigger or once published, this acts as the organisation. When you try the draft, it acts as you.",
  "connector.identity.service": "the organisation's account at {app}",
+ "copilot.triggers": "Adds what starts it, switched off until you turn it on:",
  "form.closed": "This form is not taking answers right now. Please try again later.",
  "form.fixFields": "Fix the fields marked in red first",
  "form.gone": "This form does not exist or is closed. Ask the person who shared it for a new link.",

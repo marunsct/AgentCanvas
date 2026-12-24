@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import audit
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.model_choices import ModelOption, ready_chat_models
 from agentcanvas.api.v1.runs import _context as run_context
@@ -35,6 +36,7 @@ from agentcanvas.api.v1.workflows import _out as _workflow_out
 from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.copilot import service as copilot_service
 from agentcanvas.copilot import settings as copilot_settings
+from agentcanvas.copilot.apps import AppsAccess
 from agentcanvas.copilot.ask_runs import ask_runs
 from agentcanvas.copilot.pack import Pack, build_pack
 from agentcanvas.copilot.runs import RunAccess, RunFinder
@@ -56,6 +58,7 @@ from agentcanvas.runtime.runner import tokens_of, usage_cost
 from agentcanvas.services.knowledge import KnowledgeService
 from agentcanvas.services.run_search import FoundRun
 from agentcanvas.services.testcases import Expect
+from agentcanvas.services.triggers import TriggerIn, TriggerService
 from agentcanvas.services.workflows import WorkflowService, WorkflowView, list_templates
 from agentcanvas.settings import Settings
 from agentcanvas.validation.allow_lists import AllowLists
@@ -96,6 +99,7 @@ class ProposalDecision(BaseModel):
     )
     tests: list[int] | None = Field(None, description="accepted: the indices of the tests to save; null = all")
     files: list[int] | None = Field(None, description="accepted: the indices of the files to write; null = all")
+    triggers: list[int] | None = Field(None, description="accepted: the indices of the triggers to make; null = all")
     notes: bool = Field(True, description="accepted: add the proposal's notes to the project's Copilot notes")
 
 
@@ -283,10 +287,10 @@ def merge_proposals(stored: list[dict[str, Any]], turn: list[dict[str, Any]]) ->
 
 def _without_carried(p: dict[str, Any], carried: dict[str, Any], written: list[dict[str, Any]]) -> dict[str, Any]:
     """A proposal without the accepted one it started from: its commands are applied and its files (`written`)
-    written already. Commands, tests and notes only grow after the carried ones; files do not keep their places (a
-    file proposed again moves to the end), so a carried file is recognised by its path and content. A file of this
-    turn that rewrites a written one now starts from what was written."""
-    rest = {k: list(p.get(k) or [])[int(carried.get(k) or 0) :] for k in ("commands", "tests", "notes")}
+    written already. Commands, tests, notes and triggers only grow after the carried ones; files do not keep
+    their places (a file proposed again moves to the end), so a carried file is recognised by its path and
+    content. A file of this turn that rewrites a written one now starts from what was written."""
+    rest = {k: list(p.get(k) or [])[int(carried.get(k) or 0) :] for k in ("commands", "tests", "notes", "triggers")}
     on_disk = {f.get("path"): f.get("content") for f in written}
     rest["files"] = [
         {**f, "before": on_disk[f.get("path")]} if f.get("path") in on_disk else f
@@ -410,6 +414,7 @@ async def _start_turn(
         secret_names=sorted(request.app.state.projects.secrets.get(project_id, {})),
         allow_real_runs=body.allow_real_runs, workspace=request.app.state.projects.workspace(project_id),
         knowledge=knowledge_bases, go_live=go_live_list, exported=exported,
+        apps=AppsAccess(db, project.org_id, user.id, project_id, wf_id, settings.connectors_enabled),
     )  # fmt: skip
     carry_pending(ctx, list(conv.proposals or []))
     factory = getattr(request.app.state, "resources_factory", None)
@@ -587,6 +592,7 @@ async def decide_proposal(
         kept_tests, kept_files = _kept(match, body)
         await _check_files(request, session, wf_id, kept_files)
         await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
+        await _save_triggers(request, session, wf_id, match, body.triggers)
         undo = await _write_files(request, session, wf_id, match, kept_files, user)
         async with _undone_on_failure(undo):
             await session.commit()
@@ -599,6 +605,9 @@ class AcceptIn(BaseModel):
     commands: list[int] | None = Field(None, description="the indices of the changes to apply; null = all")
     tests: list[int] | None = Field(None, description="the indices of the tests to save; null = all")
     files: list[int] | None = Field(None, description="the indices of the files to write; null = all")
+    triggers: list[int] | None = Field(
+        None, description="the indices of the triggers to make, switched off; null = all"
+    )
     notes: bool = Field(True, description="add the proposal's notes to the project's Copilot notes")
 
 
@@ -623,10 +632,10 @@ async def accept_proposal(
     user: CurrentUser = Depends(current_user),
 ) -> AcceptOut:
     """Accept a proposal, or the ticked part of it, all or nothing: the kept changes are applied to the draft the
-    editor has (`If-Match`), its tests and notes saved, its workspace files written and the proposal marked
-    accepted, or none of it happens. Refused (409) when the draft or a file changed since in a way the proposal no
-    longer fits; refused (422) when leaving changes out would break the workflow (a step without the field it
-    writes, a wire without its step)."""
+    editor has (`If-Match`), its tests and notes saved, its triggers made (switched off), its workspace files
+    written and the proposal marked accepted, or none of it happens. Refused (409) when the draft or a file changed
+    since in a way the proposal no longer fits; refused (422) when leaving changes out would break the
+    workflow (a step without the field it writes, a wire without its step)."""
     conv, proposals, match = await _open_proposal(session, wf_id, proposal_id, user)
     decision = ProposalDecision(status="accepted", **body.model_dump())
     kept_tests, kept_files = _kept(match, decision)
@@ -657,6 +666,7 @@ async def accept_proposal(
     _decide(match, decision, user)
     conv.proposals = proposals
     await _save_extras(session, wf_id, match, kept_tests, body.notes, user)
+    await _save_triggers(request, session, wf_id, match, body.triggers)
     undo = await _write_files(request, session, wf_id, match, kept_files, user)
     async with _undone_on_failure(undo):  # saving the draft fails: the files written go back as they were
         if new is not None:
@@ -694,7 +704,7 @@ async def _open_proposal(
 
 def _check_indices(match: dict[str, Any], body: ProposalDecision) -> None:
     for what, kept, noun in (("commands", body.commands, "changes"), ("tests", body.tests, "tests"),
-                             ("files", body.files, "files")):  # fmt: skip
+                             ("files", body.files, "files"), ("triggers", body.triggers, "triggers")):  # fmt: skip
         total = len(match.get(what) or [])
         if body.status == "accepted" and kept is not None and any(not 0 <= i < total for i in kept):
             raise InvalidInput(f"the proposal has {total} {noun}; keep indices from 0 to {total - 1}")
@@ -817,6 +827,22 @@ async def _save_extras(
             **(project.settings or {}),
             "copilot": {**cs.model_dump(exclude_none=True), "notes": merged},
         }
+
+
+async def _save_triggers(
+    request: Request, session: AsyncSession, wf_id: str, match: dict[str, Any], keep: list[int] | None
+) -> None:
+    """The accepted proposal's triggers, made as the Triggers page makes them (checked again: an app may have gone
+    since) but switched off, not committed. The person turns them on; that is audited on its own."""
+    triggers = TriggerService(session, request.app.state.keyring)
+    made = []
+    for i, t in enumerate(match.get("triggers") or []):
+        if keep is None or i in keep:
+            body = TriggerIn(kind=t["kind"], config=t["config"])
+            trig, _ = await triggers.create(wf_id, body, enabled=False, commit=False)
+            made.append(trig.id)
+    if made:
+        audit.note(request, triggers=made)
 
 
 @router.delete("/workflows/{wf_id}/copilot", status_code=204)

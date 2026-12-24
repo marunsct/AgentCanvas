@@ -38,4 +38,16 @@ describe("CopilotPanel (AIQ-12)", () => {
     expect(box.value).toBe("then add a test");
     expect(screen.getByTestId("copilot-stop")).toBeTruthy();
   });
+
+  it("shows what a proposal starts the workflow with, and leaves out what is unticked", () => {
+    const pending = { id: "p_1", summary: "Greet tickets", commands: [], base_version: 1, status: "pending", errors: 0,
+      triggers: [{ kind: "app", title: "Zendesk: New ticket" }, { kind: "cron", title: "On a schedule: 0 8 * * 1 (UTC)" }] };
+    const selection = { changes: new Set(), tests: new Set(), notes: true, files: new Set(), triggers: new Set([0, 1]) };
+    useCopilot.setState({ conversation: { ...conversation, pending } as never, selection: selection as never, busy: false } as never);
+    show();
+    expect(screen.getByTestId("copilot-proposal-triggers").textContent).toContain("switched off until you turn it on");
+    fireEvent.click(screen.getByLabelText("On a schedule: 0 8 * * 1 (UTC)"));
+    expect([...useCopilot.getState().selection!.triggers]).toEqual([0]);
+    expect(screen.getByRole("button", { name: "Accept the ticked changes" })).toBeTruthy();
+  });
 });

@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { apiFetch } from "../api/client";
 import type { ModelOption, CopilotThreadOut, GuidePageRef } from "../api/generated";
+import { useT } from "../i18n";
 import { confirmDialog } from "../ui/dialog";
 import { Markdown, slug } from "../ui/Markdown";
 import { Menu } from "../ui/Menu";
@@ -108,10 +109,12 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
   const cmds = pending.commands ?? [];
   const named = wf && cmds.length ? preview(wf, cmds, new Set(cmds.keys())).workflow : null;
   const files = pending.files ?? [];
-  const sel: Selection = selection ?? { changes: new Set(cmds.keys()), tests: new Set((pending.tests ?? []).keys()), notes: true, files: new Set(files.keys()) };
-  const kept = sel.changes.size + sel.tests.size + sel.files.size + (sel.notes && pending.notes?.length ? 1 : 0);
-  const partial = sel.changes.size < cmds.length || sel.tests.size < (pending.tests?.length ?? 0) || sel.files.size < files.length;
-  const { toggleChange, toggleTest, toggleNotes, toggleFile } = useCopilot.getState();
+  const triggers = pending.triggers ?? [];
+  const t = useT();
+  const sel: Selection = selection ?? { changes: new Set(cmds.keys()), tests: new Set((pending.tests ?? []).keys()), notes: true, files: new Set(files.keys()), triggers: new Set(triggers.keys()) };
+  const kept = sel.changes.size + sel.tests.size + sel.files.size + sel.triggers.size + (sel.notes && pending.notes?.length ? 1 : 0);
+  const partial = sel.changes.size < cmds.length || sel.tests.size < (pending.tests?.length ?? 0) || sel.files.size < files.length || sel.triggers.size < triggers.length;
+  const { toggleChange, toggleTest, toggleNotes, toggleFile, toggleTrigger } = useCopilot.getState();
   const { data: frameworks = [] } = useFrameworks();
   const labels = Object.fromEntries(frameworks.map((f) => [f.id, f.label]));
   const problems = pending.problems ?? [];
@@ -160,6 +163,16 @@ function ProposalCard({ pending, busy, canBuild }: { pending: Proposal; busy: bo
           <ul className="plain">
             {pending.tests!.map((t, i) => (
               <li key={i}><label className="row"><input type="checkbox" checked={sel.tests.has(i)} disabled={busy} onChange={() => toggleTest(i)} /> {t.name}</label></li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {triggers.length > 0 && (
+        <div className="small" data-testid="copilot-proposal-triggers">
+          {t("copilot.triggers")}
+          <ul className="plain">
+            {triggers.map((g, i) => (
+              <li key={i}><label className="row"><input type="checkbox" checked={sel.triggers.has(i)} disabled={busy} onChange={() => toggleTrigger(i)} /> {g.title}</label></li>
             ))}
           </ul>
         </div>

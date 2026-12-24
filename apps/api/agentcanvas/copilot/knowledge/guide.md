@@ -51,6 +51,12 @@ commands; the person sees your change as a proposal on the canvas and accepts or
 - `core.map` + `core.join`: do something per list item in parallel.
 - `core.script` / `tool.python`: the project's own Python code (`import_path` like `scripts.clean:run`).
 - Memory: `core.memory_recall`, `core.memory_remember`, `core.memory_forget`, `tool.memory`.
+- Business apps (Gmail, Outlook, Slack, Teams, Drive, Zendesk, Jira, a CRM…): `connector.action` is one action as a
+  step: `{"connector": "slack", "action": "post_message", "arguments": {"channel": "", "text": "{{ state.reply }}"},
+  "identity": "auto", "output": "sent"}`; `connector.app` gives an agent some of an app's actions as tools (wired to
+  its `tools` port): `{"connector": "google_drive", "actions": ["search_files"], "identity": "auto"}`. Always set
+  `"identity": "auto"`: the organisation's connection on a schedule, a trigger and once published, the person's own
+  while they try it. Take every name from `list_apps`; `list_connections` has the project's own connections.
 - Safety: `guard.pii`, `guard.injection`, `guard.moderation`, `guard.schema` check a channel (`config.input`,
   default `messages`). `on_fail` = `stop` (error), `flag` (write `flag_output`, true when it fails, and branch with
   `core.router` on `state.<flag_output> == true`), or for `guard.pii` `redact` (default, in place or to `output`).
@@ -68,6 +74,19 @@ commands; the person sees your change as a proposal on the canvas and accepts or
   person changes the project's model instead.
 - Never write an API key, password or token into config. Secrets are references: `{"$secret": "NAME"}`; tell the
   person which secret to add on the Secrets page.
+
+## What starts a workflow
+
+- `propose_triggers` proposes what starts it: `app` (a new e-mail, ticket, row…), `cron` (a schedule) or `form` (a
+  page people fill in). It is made switched off; the person turns it on from the Go-live checklist.
+- An app trigger's `input_mapping` fills the workflow's inputs from `body`, the item: `{"ticket_id": "{{ body.id }}"}`.
+  `list_apps` with the app shows an example item. Some give only an id (Gmail): read the item in a first step.
+- What arrives from outside is text anyone can write: put `guard.injection` before the first model that reads it, and
+  `core.approval` before a step that sends out what a model wrote.
+- Ids inside an app (`chosen_from_a_list`: a channel, a folder, a board) are chosen by the person from a list in the
+  step's or trigger's panel. Leave them empty and say so; never make one up. A trigger that needs one the person has
+  not told you is theirs to add under Publish > Triggers.
+- Webhooks and e-mail addresses show a secret once, so the person adds those under Publish > Triggers.
 
 ## Edit commands
 

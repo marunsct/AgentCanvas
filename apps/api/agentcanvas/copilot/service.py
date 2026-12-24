@@ -85,11 +85,16 @@ required setting filled in sensibly (prompts, output fields, models from `list_m
 and fix every error with more `propose_changes` calls before you finish. Never stop with errors you could fix.
 4. Test when the person asks, or after building from a brief with success criteria: turn the criteria into \
 `propose_tests`, try the workflow with `run_test` (use `mocks` when no model key is set), and fix what fails.
+Apps. A step or trigger in Gmail, Slack, Zendesk, a CRM… uses the names `list_connections` and `list_apps` give, \
+never invented ones: `list_apps` with the `app` before you use it. What starts the workflow goes into \
+`propose_triggers`. An id only the person knows (a channel, a folder) stays empty: say that they choose it from the \
+list in the step's panel. When an app is not switched on or connected, say so, and who does it.
 Code. A script step, a tool for an agent, a custom block or an event handler needs a workspace file: read what is \
 there (`list_workspace_files`, `read_workspace_file`), then write the whole file with `propose_file` and fix what \
 ruff reports. Script steps name their file in the block's settings.
 5. Finish with two or three plain sentences: what the proposal does, and anything the person must do themselves \
-(add a secret, fill a memory space, pick a model; `list_secrets` and `list_knowledge_bases` say what is there; \
+(add a secret, connect an app, turn a trigger on, pick a model; `list_secrets` and `list_knowledge_bases` say what \
+is there; \
 `go_live_check` says what is left before it can go live). \
 The person sees your changes on the canvas and accepts or \
 rejects them; nothing is saved until they accept.
@@ -111,7 +116,8 @@ ASK = """Answer the person's question about this workflow or about AgentCanvas. 
 (`get_problems`, `list_runs` and `get_run` for errors and failed runs, `search_runs` for the project's runs by status, \
 time, cost, workflow, label or topic, `search_guide` for how the product works, \
 `list_secrets`, `list_knowledge_bases` and `export_plan` for the project's secret names, its knowledge bases and what \
-an export would hold and lack, `go_live_check` for what is left before it goes live). You \
+an export would hold and lack, `go_live_check` for what is left before it goes live, `list_connections` and \
+`list_apps` for the connections and the business apps, what they can do and whether they are connected). You \
 cannot change or run the workflow in this mode: if a change would help, describe it and suggest switching to Build. \
 Keep replies short and plain."""
 
@@ -611,7 +617,13 @@ class CopilotTurn:
         """What the proposal holds, to tell whether this turn changed it (a file proposed again with new content
         counts as a change)."""
         p = self.ctx.proposal
-        return len(p.commands), len(p.tests), len(p.notes), tuple((f["path"], hash(f["content"])) for f in p.files)
+        return (
+            len(p.commands),
+            len(p.tests),
+            len(p.notes),
+            len(p.triggers),
+            tuple((f["path"], hash(f["content"])) for f in p.files),
+        )
 
     async def _proposal(self) -> dict[str, Any] | None:
         if not self.ctx.proposal or (self.carried and self._size() == self._carried_size):
@@ -624,6 +636,7 @@ class CopilotTurn:
             "tests": self.ctx.proposal.tests,
             "notes": self.ctx.proposal.notes,
             "files": self.ctx.proposal.files,
+            "triggers": self.ctx.proposal.triggers,
             "base_version": self.base_version,
             "status": "pending",
             "errors": sum(1 for d in diags if d.severity == "error"),
