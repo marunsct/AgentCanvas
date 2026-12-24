@@ -5,7 +5,9 @@
 In production AgentCanvas signs people in through your identity provider: any OpenID Connect provider that issues
 signed JWT access tokens for the AgentCanvas API (Keycloak, Okta, Entra ID, Auth0, Dex…). Google's own sign-in issues
 opaque access tokens and cannot be used directly: put a broker in front (Keycloak, Auth0 or Dex with Google as its
-upstream). The administrator configures it once (see [Deploy and operate](deploy.md#sign-in));
+upstream). A SAML 2.0 provider (ADFS, Okta, Entra ID, Shibboleth…) works too: see
+[Sign-in with SAML 2.0](deploy.md#sign-in-with-saml-20). The administrator configures it once (see
+[Deploy and operate](deploy.md#sign-in));
 people then click through to their usual login page. Sessions renew silently. The top bar shows who you are and
 your role, with **Sign out** (sign in again to use a different account). Signing out, switching account or switching
 organisation also clears what the app kept in that browser tab, such as the Playground conversation, so the next
@@ -266,9 +268,11 @@ Deployment keys are different: they belong to a published workflow and can only 
 
 ## Roles from groups
 
-Where people sign in with OpenID Connect, an admin can let the identity provider decide roles. Under **Settings ›
-Organisation › General › Single sign-on groups** name the claim that carries the groups (`groups` by default; a dotted
-name such as `realm_access.roles` reaches a nested claim), and list which role each group gives. At every sign-in:
+Where people sign in with OpenID Connect or SAML, an admin can let the identity provider decide roles. Under
+**Settings › Organisation › General › Single sign-on groups** name the claim that carries the groups (`groups` by
+default; a dotted name such as `realm_access.roles` reaches a nested claim; with SAML, `groups` holds the attribute the
+operator named in `AGENTCANVAS_SAML_GROUPS_ATTR`, and any attribute can be named by its own name), and list which role
+each group gives. At every sign-in:
 
 - the strongest role among the person's mapped groups is their role, replacing one set by hand under Members;
 - someone in a mapped group who was invited joins at once, with no invitation to accept;
@@ -285,8 +289,8 @@ again. In Matura mode roles come from Matura and this setting is not offered.
 
 ## Provisioning from your directory (SCIM)
 
-Where people sign in with OpenID Connect, an admin can let the identity provider keep the member list in step with the
-directory over **SCIM 2.0** (Okta, Entra ID, OneLogin and others). Under **Settings › Organisation › General ›
+Where people sign in with OpenID Connect or SAML, an admin can let the identity provider keep the member list in step
+with the directory over **SCIM 2.0** (Okta, Entra ID, OneLogin and others). Under **Settings › Organisation › General ›
 Provisioning**, **Create token**, copy it (it is shown once) and give it to the provider as a bearer token, with the base
 URL shown there (`https://<your AgentCanvas>/api/scim/v2`). **Replace token** stops the old one at once; **Switch off**
 turns SCIM off.

@@ -510,7 +510,7 @@ export type Unchained = number;
 export type Audience = string | null;
 export type ClientId = string | null;
 export type Issuer = string | null;
-export type Mode = "dev" | "oidc" | "matura";
+export type Mode = "dev" | "oidc" | "matura" | "saml";
 export type PortalUrl = string | null;
 export type Scopes = string | null;
 export type Session = "token" | "cookie";
@@ -572,6 +572,11 @@ export type Ungated = string[];
  */
 export type File1 = string;
 export type LogoutToken = string;
+export type Relaystate = string | null;
+export type Samlresponse = string;
+export type Relaystate1 = string | null;
+export type Samlrequest = string | null;
+export type Samlresponse1 = string | null;
 /**
  * an image, PDF, .docx or text file
  */
@@ -6035,7 +6040,7 @@ export type Size3 = number;
  */
 export type Version21 = string;
 /**
- * true when people sign in with OpenID Connect (not dev or Matura mode)
+ * true when people sign in with OpenID Connect or SAML (not dev or Matura mode)
  */
 export type Available2 = boolean;
 /**
@@ -6053,7 +6058,7 @@ export type Prefix2 = string | null;
  */
 export type Token2 = string;
 /**
- * true when people sign in with OpenID Connect (not dev or Matura mode)
+ * true when people sign in with OpenID Connect or SAML (not dev or Matura mode)
  */
 export type Available3 = boolean;
 /**
@@ -7768,6 +7773,8 @@ export interface ApiSchemas {
   BlastRadius?: BlastRadius;
   Body_api_upload_v1_deployments__dep_id__files_post?: BodyApiUploadV1Deployments_DepId_FilesPost;
   Body_backchannel_logout_v1_auth_backchannel_logout_post?: BodyBackchannelLogoutV1AuthBackchannelLogoutPost;
+  Body_saml_acs_v1_auth_saml_acs_post?: BodySamlAcsV1AuthSamlAcsPost;
+  Body_saml_slo_post_v1_auth_saml_slo_post?: BodySamlSloPostV1AuthSamlSloPost;
   Body_share_upload_v1_share__token__files_post?: BodyShareUploadV1Share_Token_FilesPost;
   Body_upload_documents_v1_knowledge__kb_id__documents_post?: BodyUploadDocumentsV1Knowledge_KbId_DocumentsPost;
   Body_upload_file_v1_projects__project_id__uploads_post?: BodyUploadFileV1Projects_ProjectId_UploadsPost;
@@ -9340,6 +9347,23 @@ export interface BodyApiUploadV1Deployments_DepId_FilesPost {
  */
 export interface BodyBackchannelLogoutV1AuthBackchannelLogoutPost {
   logout_token: LogoutToken;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Body_saml_acs_v1_auth_saml_acs_post".
+ */
+export interface BodySamlAcsV1AuthSamlAcsPost {
+  RelayState?: Relaystate;
+  SAMLResponse: Samlresponse;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Body_saml_slo_post_v1_auth_saml_slo_post".
+ */
+export interface BodySamlSloPostV1AuthSamlSloPost {
+  RelayState?: Relaystate1;
+  SAMLRequest?: Samlrequest;
+  SAMLResponse?: Samlresponse1;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
