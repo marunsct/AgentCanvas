@@ -77,6 +77,7 @@ SECURITY_ACTIONS = frozenset({
     "put_notify_rules",  # where a workflow's results and failures are sent
     "put_org_connector", "put_credentials", "authorize_connector",  # business connectors: switched on, keys, accounts
     "create_role", "update_role", "delete_role",  # custom roles: what members may do (SEC-4)
+    "put_encryption_key", "delete_encryption_key", "rewrap_encryption_key",  # the organisation's own key (SEC-7a)
     "put_trace_export", "delete_trace_export",  # where traces (and the data in them) are sent
     "set_project_workspace",  # a project moved between Matura workspaces
     "create_token", "revoke_my_token", "revoke_org_token",  # personal API tokens
