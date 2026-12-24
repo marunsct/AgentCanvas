@@ -156,3 +156,28 @@ async def test_a_mailbox_connection_is_for_email_triggers_and_its_test_signs_in(
     await api_client.patch(f"{URL}/{out['id']}", json={"secret": {"password": "pw"}})
     assert (await api_client.post(f"{URL}/{out['id']}/test")).json() == {"ok": True, "error": None}
     assert seen[0] == ("imap.example.com", "93.184.216.34", 993, "tls") and ("me",) in seen
+
+
+async def test_a_password_does_not_follow_a_connection_to_another_server(app, api_client):
+    """Whoever may edit a connection could point a mailbox at their own server and be sent its password."""
+    imap = {"name": "Inbox", "kind": "imap", "config": {"host": "imap.example.com", "username": "u",
+            "address": "help@example.com"}, "secret": {"password": "pw_s3cret"}}  # fmt: skip
+    for conn in (MAILBOX, imap):
+        made = await api_client.post(URL, json=conn)
+        assert made.status_code == 201, made.text
+        cid, config = made.json()["id"], made.json()["config"]
+        moved = {"config": config | {"host": "mail.evil.example"}}
+        for secret in ({}, {"secret": {}}):
+            r = await api_client.patch(f"{URL}/{cid}", json=moved | secret)
+            assert r.status_code == 422 and "enter the password again" in r.text, r.text
+        same = await api_client.patch(f"{URL}/{cid}", json={"config": config | {"port": 2525}})
+        assert same.status_code == 200 and same.json()["secrets_set"] == ["password"]
+        gone = await api_client.patch(f"{URL}/{cid}", json=moved | {"secret": {"password": ""}})
+        assert gone.status_code == 200 and gone.json()["secrets_set"] == []  # removed: nothing follows
+        again = await api_client.patch(f"{URL}/{cid}", json={"config": config, "secret": {"password": "new"}})
+        assert again.status_code == 200 and again.json()["secrets_set"] == ["password"]
+    # an API key: naming another, empty secret is not entering the key again
+    made = await api_client.post(URL, json=API_KEY)
+    wider = API_KEY["config"] | {"hosts": ["api.example.com", "evil.example.org"]}
+    r = await api_client.patch(f"{URL}/{made.json()['id']}", json={"config": wider, "secret": {"password": ""}})
+    assert r.status_code == 422 and "enter the key or password again" in r.text
