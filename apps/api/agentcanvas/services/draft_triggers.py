@@ -13,8 +13,12 @@ policies and guards of an environment left out. So:
   workflow's triggers, on the Go-live list and on the Policies page (`listed`), each with one click to bind it.
 
 A trigger switched off may be made without an environment (a wizard's, a template's): the Go-live list binds it to the
-published version when it switches it on. An event handler's `start_workflow` follows `never` too, and takes an
-`environment` (services/events.py).
+published version when it switches it on.
+
+An event handler's `start_workflow` (services/events.py) takes an `environment` too, and without one follows the same
+rules. A handler is code, not a row that is made once: one that started a draft before a rule asked for an
+environment is kept by the hash of its file (`Project.draft_handlers`), so it goes on until someone changes it; a new
+or changed one is refused, and the event's log says why.
 """
 
 from __future__ import annotations
@@ -140,6 +144,36 @@ async def refuse_new(s: AsyncSession, project_id: str, wf_id: str) -> None:
     found = await rule(s, project_id, wf_id)
     if found.needs_environment:
         raise found.refusal()
+
+
+async def note_handlers(s: AsyncSession, project_id: str, handlers: dict[str, str]) -> None:
+    """Note a project's handlers ({handler: hash of its file}) as they are, once: those of a project from before
+    `draft_handlers` was kept go on starting drafts."""
+    p = await s.get(Project, project_id, with_for_update=True)
+    if p is not None and p.draft_handlers is None:
+        p.draft_handlers = handlers
+        await s.commit()
+
+
+async def refuse_handler(
+    s: AsyncSession, project_id: str, wf_id: str, name: str, handler: str | None, digest: str | None
+) -> None:
+    """Refuse an event handler's run of the draft of `wf_id` where a trigger would have to name an environment (422),
+    unless the handler, as its file reads now, started drafts before that was asked."""
+    what = f"start_workflow('{name}')"
+    await refuse_run(s, project_id, what)
+    p = await s.get(Project, project_id)
+    kept = p is not None and handler and digest and (p.draft_handlers or {}).get(handler) == digest
+    found = await rule(s, project_id, wf_id)
+    if found.needs_environment and not kept:
+        served = [e.environment for e in found.environments]
+        then = f'add environment="{served[0]}"' if served else "publish the workflow first, then name where it runs"
+        raise InvalidInput(f"{what} names the environment it runs here ({found.why}): {then}", environments=served)
+    if not found.needs_environment and not kept and handler and digest:
+        p = await s.get(Project, project_id, with_for_update=True, populate_existing=True)
+        if p is not None:
+            p.draft_handlers = {**(p.draft_handlers or {}), handler: digest}
+            await s.commit()
 
 
 async def refuse_run(s: AsyncSession, project_id: str, what: str = "this trigger") -> None:

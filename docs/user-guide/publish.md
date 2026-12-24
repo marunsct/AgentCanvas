@@ -866,6 +866,10 @@ draft** (`draft_triggers`; the server's `AGENTCANVAS_DRAFT_TRIGGERS` is the leas
 | `no_new` | refused | run |
 | `never` | refused | start nothing, and say why; event handlers too |
 
+An event handler's `start_workflow` follows the same table. A handler that started drafts before the rule was there goes
+on until its file is changed; a new or changed one names an environment, or the event ends with an error that says why.
+Handlers are not in the list above: look for `start_workflow` in `events/`.
+
 An organisation policy for the environment `draft` covers the runs of drafts ([Policies](accounts.md#policies)). For
 starting workflows from your own domain events, see [Events](workspace.md#events).
 

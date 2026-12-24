@@ -163,6 +163,10 @@ class Project(Base):
     # AGENTCANVAS_WORKSPACE_STORAGE=object (OPS-5b): the workspace commit whose git bundle the blob store keeps
     # (`workspaces/<project>/<commit>.bundle`); every server brings its own copy up to it. NULL: none published yet
     workspace_head: Mapped[str | None] = mapped_column(String(64))
+    # the event handlers that started a workflow's draft before a release rule asked for an environment, and the hash
+    # of their file then: {"events.leads:on_lead": sha256} (services/draft_triggers.py). NULL: a project from before
+    # this was kept; its handlers are noted at its next event
+    draft_handlers: Mapped[dict[str, str] | None] = mapped_column(Json, default=dict)
     created_at: Mapped[datetime] = _now()
 
 

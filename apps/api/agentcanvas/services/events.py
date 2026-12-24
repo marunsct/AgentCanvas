@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
+import hashlib
 import inspect
 import json
 from dataclasses import dataclass, field
@@ -58,6 +59,7 @@ class EventService:
         self.runner = runner
         self.projects = projects
         self.timers: Any = None  # services/timers.py, when the server runs it: events end Wait steps
+        self._noted: set[str] = set()  # projects whose handlers are noted (`_note_handlers`)
 
     # ------------------------------------------------------------------ schemas ----
     def schema(self, project_id: str, event_type: str) -> dict[str, Any] | None:
@@ -87,6 +89,7 @@ class EventService:
         event_id = new_id("evt")
         event = {"id": event_id, "type": event_type, "data": data, "source": source}
         catalog = self.projects.catalog(project_id)
+        await self._note_handlers(project_id, catalog.handlers)
         results: list[HandlerResult] = []
         for h in catalog.handlers:
             if not fnmatch.fnmatchcase(event_type, h["type"]):
@@ -97,7 +100,7 @@ class EventService:
                 continue
             for action in r.actions:
                 try:
-                    r.runs += await self._perform(project_id, action, user_id, depth)
+                    r.runs += await self._perform(project_id, action, user_id, depth, r.handler)
                 except Exception as exc:  # noqa: BLE001 - one failing action must not lose the others
                     r.error = f"{action.get('action')}: {exc}"
         woke = [] if dry_run or source == "lifecycle" else await self._wake(project_id, event, user_id, depth)
@@ -195,13 +198,35 @@ class EventService:
             await s.commit()
 
     # ------------------------------------------------------------------ actions ----
-    async def _perform(self, project_id: str, action: dict[str, Any], user_id: str | None, depth: int) -> list[str]:
+    def _digest(self, project_id: str, handler: str) -> str | None:
+        """The hash of the file a handler (`events.leads:on_lead`) is in; None when it cannot be read."""
+        path = self.projects.workspace(project_id).root.joinpath(*handler.partition(":")[0].split("."))
+        try:
+            return hashlib.sha256(path.with_suffix(".py").read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    async def _note_handlers(self, project_id: str, handlers: list[dict[str, Any]]) -> None:
+        """Once per project from before `Project.draft_handlers`: its handlers go on as they are."""
+        if project_id in self._noted:
+            return
+        from agentcanvas.services import draft_triggers
+
+        paths = [str(h["import_path"]) for h in handlers]
+        found = {path: digest for path in paths if (digest := self._digest(project_id, path))}
+        async with self.db.sessionmaker() as s:
+            await draft_triggers.note_handlers(s, project_id, found)
+        self._noted.add(project_id)
+
+    async def _perform(
+        self, project_id: str, action: dict[str, Any], user_id: str | None, depth: int, handler: str | None = None
+    ) -> list[str]:
         kind = action.get("action")
         if kind in ("start_workflow", "resume") and depth >= MAX_DEPTH:  # its run's events would be one level deeper
             raise InvalidInput(f"events led to runs more than {MAX_DEPTH} levels deep")
         if kind == "start_workflow":
             environment = str(action["environment"]) if action.get("environment") else None
-            wf, where = await self._workflow(project_id, str(action["workflow"]), environment)
+            wf, where = await self._workflow(project_id, str(action["workflow"]), environment, handler)
             context = {f.name: user_id for f in wf.context.fields if f.source == "user" and user_id}
             h = await self.runner.start(
                 wf,
@@ -260,10 +285,10 @@ class EventService:
         raise InvalidInput(f"unknown action '{kind}'")
 
     async def _workflow(
-        self, project_id: str, ref: str, environment: str | None = None
+        self, project_id: str, ref: str, environment: str | None = None, handler: str | None = None
     ) -> tuple[Workflow, dict[str, Any]]:
-        """The workflow a handler starts, by id or name: what `environment` serves, or its draft where the organisation
-        lets a draft run without a person (services/draft_triggers.py); and `Runner.start`'s kwargs for it."""
+        """The workflow a handler starts, by id or name: what `environment` serves, or its draft where `handler` may
+        start one (services/draft_triggers.py); and `Runner.start`'s kwargs for it."""
         from agentcanvas.db.models import WorkflowVersion
         from agentcanvas.services import draft_triggers, rollout
 
@@ -282,7 +307,8 @@ class EventService:
                 wf, version_id = await rollout.serve(s, dep, Workflow.model_validate(ver.ir))
                 found = wf, {"deployment_id": dep.id, "version_id": version_id}
             else:
-                await draft_triggers.refuse_run(s, project_id, f"start_workflow('{ref}')")
+                digest = self._digest(project_id, handler) if handler else None
+                await draft_triggers.refuse_handler(s, project_id, rows[0].id, ref, handler, digest)
         from agentcanvas.services.projects import PROJECT_OF
 
         PROJECT_OF[rows[0].id] = project_id
