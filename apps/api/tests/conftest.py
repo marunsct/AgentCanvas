@@ -173,7 +173,12 @@ async def settings(tmp_path) -> Settings:
     # server's queue (a drain) and plays the next server with the same app would wait for it; test_run_queue.py
     # covers limits
     return Settings(
-        env="test", database_url=url, workspaces_dir=str(tmp_path / "workspaces"), max_concurrent_runs=0, **extra
+        env="test",
+        database_url=url,
+        workspaces_dir=str(tmp_path / "workspaces"),
+        version_code_dir=str(tmp_path / "versions"),
+        max_concurrent_runs=0,
+        **extra,
     )
 
 

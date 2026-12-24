@@ -216,6 +216,12 @@ class Settings(BaseSettings):
     # the blob store (AGENTCANVAS_BLOB_STORE fs or s3) and each server's own folder is only a copy, brought up to date
     # before it is read, so no shared volume is needed
     workspace_storage: Literal["volume", "object"] = "volume"
+    # a version's runs load the workspace files it was made with, from read-only copies this server takes from the
+    # workspace's git history (agentcanvas/workspace/versions.py). Empty: a folder of its own in the temporary folder.
+    # Copies only: each replica may have its own, and none belongs in a backup
+    version_code_dir: str = ""
+    # the most these copies take on this server's disk: past it, those used longest ago go, never one a run uses
+    version_code_max_mb: int = Field(default=512, ge=16, le=1_048_576)
     # how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith
     # Sandbox (credentials from LANGSMITH_API_KEY)
     script_execution: Literal["inprocess", "subprocess", "docker", "langsmith", "remote"] = "inprocess"
