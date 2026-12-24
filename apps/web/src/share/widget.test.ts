@@ -5,10 +5,11 @@ import CODE from "../../public/widget.js?raw";
 const APP = "https://ac.example";
 
 /** Run widget.js as a page's script tag would, and collect what it tells the page. */
-function install() {
+function install(attrs: Record<string, string> = {}) {
   const script = document.createElement("script");
   script.setAttribute("src", `${APP}/widget.js`);
   script.setAttribute("data-share", "sh_token123");
+  for (const [k, v] of Object.entries(attrs)) script.setAttribute(k, v);
   Object.defineProperty(document, "currentScript", { configurable: true, get: () => script });
   new Function(CODE)(); // as the browser runs the script tag
   const heard: { type: string; [k: string]: unknown }[] = [];
@@ -91,6 +92,20 @@ describe("widget.js label (EU AI Act Art. 50)", () => {
     expect(button.title).toBe("AI assistant");
     toWidget({ agentcanvas: 1, type: "open" });
     expect(frame()!.title).toBe("AI assistant");
+    await tick();
+  });
+});
+
+// last too: it installs a second widget
+describe("widget.js voice (COMP-12)", () => {
+  it("lets the chat ask for the microphone unless the site says data-voice=off", async () => {
+    toWidget({ agentcanvas: 1, type: "open" });
+    expect(frame()!.getAttribute("allow")).toBe("clipboard-write; microphone");
+    page.stop();
+    document.body.innerHTML = "";
+    page = install({ "data-voice": "off" });
+    toWidget({ agentcanvas: 1, type: "open" });
+    expect(frame()!.getAttribute("allow")).toBe("clipboard-write");
     await tick();
   });
 });

@@ -1,7 +1,8 @@
 /* AgentCanvas chat widget (S23). Add it to any page:
  *   <script src="https://YOUR-AGENTCANVAS/widget.js" data-share="sh_..." async></script>
  * Optional attributes: data-label (the button's name, default "AI assistant"), data-position ("left" or "right"),
- * data-color (the button's colour, a CSS colour).
+ * data-color (the button's colour, a CSS colour), data-voice="off" (never let the chat use the microphone, even
+ * when its link offers voice).
  * It shows a round chat button; clicking it opens the share link's chat page in a small panel (an iframe).
  *
  * postMessage API (the page's own script talks to the widget with window.postMessage; same window, same origin):
@@ -97,7 +98,9 @@
       frame = document.createElement("iframe");
       frame.src = origin + "/s/" + encodeURIComponent(token) + "?embed=1";
       frame.title = label;
-      frame.setAttribute("allow", "clipboard-write");
+      // the microphone, for a chat page whose builder offers voice (the visitor's browser still asks them first);
+      // data-voice="off" keeps it from the frame
+      frame.setAttribute("allow", script.getAttribute("data-voice") === "off" ? "clipboard-write" : "clipboard-write; microphone");
       css(frame, { width: "100%", height: "100%", border: "0", display: "block" });
       panel.appendChild(frame);
     }

@@ -991,6 +991,7 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .share-composer { display: flex; gap: 8px; align-items: flex-end; padding: 10px 0; border-top: 1px solid var(--border); }
 .share-composer textarea { resize: none; min-height: 42px; max-height: 160px; field-sizing: content; }
 .share-composer button { flex: none; min-height: 42px; }
+.share-mic[aria-pressed="true"] { color: var(--err); border-color: var(--err); }
 .share-notice { margin: 0; font-size: 13px; color: var(--muted); }
 .share-foot { margin: 0 0 10px; font-size: 12px; color: var(--muted); text-align: center; }
 .share-loading, .share-gone { margin: auto; text-align: center; color: var(--muted); padding: 40px 0; }

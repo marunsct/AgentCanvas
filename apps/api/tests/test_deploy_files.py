@@ -71,7 +71,11 @@ def test_every_page_location_sends_hsts_over_https_and_a_permissions_policy():
     assert len(pages) >= 4
     for block in pages:
         assert "add_header Strict-Transport-Security $hsts always;" in block, block[:80]
-        assert re.search(r'add_header Permissions-Policy "camera=\(\), microphone=\(\), geolocation=\(\)', block)
+        # a share link's chat page may use the microphone itself (voice, COMP-12); no other page may
+        share = block.startswith("~ ^/s/")
+        mic = r"microphone=\(self\)" if share else r"microphone=\(\)"
+        assert re.search(r'add_header Permissions-Policy "camera=\(\), ' + mic + r', geolocation=\(\)', block), block[:40]
+    assert sum(b.startswith("~ ^/s/") for b in pages) == 1
 
 
 def test_the_web_images_access_lines_hide_a_webhooks_secret_address():
