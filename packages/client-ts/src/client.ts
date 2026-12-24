@@ -3523,6 +3523,17 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("GET", "/v1/model-providers", { ...options });
   }
 
+  /**
+   * Model Reach (`GET /v1/projects/{project_id}/setup/reach`).
+   *
+   * What a change of the project's model reaches: how many drafts follow it, and the live deployments with blocks
+   * that did, with the model each version kept (`current` false: publish the workflow again to use the project's
+   * model as it is now).
+   */
+  modelReach(projectId: string, options: CallOptions = {}): Promise<S.ModelReach> {
+    return this.request("GET", "/v1/projects/{project_id}/setup/reach", { ...options, path: { project_id: projectId } });
+  }
+
   /** Models (`GET /v1/models`). */
   models(options: CallOptions = {}): Promise<S.ModelInfo[]> {
     return this.request("GET", "/v1/models", { ...options });
@@ -3882,7 +3893,7 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
    * triggers (next and last run of a schedule, a webhook's address) and last run.
-   * Reads a definition only of a published version saved before versions kept their workspace files.
+   * Reads a definition only of a published version saved before versions kept their workspace files and model.
    */
   projectLive(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.WorkflowLiveOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/live", { ...options, path: { project_id: projectId } });
@@ -4237,7 +4248,8 @@ export class AgentCanvasClient extends BaseClient {
    * Put Setup (`PUT /v1/projects/{project_id}/setup`).
    *
    * Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-   * does not allow (Settings > Models) is refused.
+   * does not allow (Settings > Models) is refused. Drafts whose blocks follow the project's model use it from their
+   * next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).
    */
   putSetup(projectId: string, body: S.SetupIn, options: CallOptions = {}): Promise<S.SetupOut> {
     return this.request("PUT", "/v1/projects/{project_id}/setup", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
@@ -4506,7 +4518,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Restore Version (`POST /v1/workflows/{wf_id}/versions/{ref}/restore`).
    *
-   * Replace the draft by a version (an ordinary edit: the version itself never changes).
+   * Replace the draft by a version (an ordinary edit: the version itself never changes). Blocks that followed the
+   * project's model in the draft it was saved from follow it again.
    */
   restoreVersion(wfId: string, ref: string, options: CallOptions & { ifMatch?: string | null } = {}): Promise<S.WorkflowOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/versions/{ref}/restore", { ...options, path: { wf_id: wfId, ref: ref }, headers: { ...options.headers, "If-Match": options.ifMatch } });

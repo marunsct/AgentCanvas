@@ -2,12 +2,13 @@
 
 # API reference: setup
 
-The 5 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 6 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
 | [`GET /v1/projects/{project_id}/setup`](#get_setup) | `get_setup` |
 | [`PUT /v1/projects/{project_id}/setup`](#put_setup) | `put_setup` |
+| [`GET /v1/projects/{project_id}/setup/reach`](#model_reach) | `model_reach` |
 | [`POST /v1/projects/{project_id}/setup/server-models`](#server_models) | `server_models` |
 | [`POST /v1/projects/{project_id}/setup/skip`](#skip_setup) | `skip_setup` |
 | [`POST /v1/projects/{project_id}/setup/test`](#test_model) | `test_model` |
@@ -31,7 +32,8 @@ Get Setup
 ## `PUT /v1/projects/{project_id}/setup` { #put_setup }
 
 Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
-does not allow (Settings &gt; Models) is refused.
+does not allow (Settings &gt; Models) is refused. Drafts whose blocks follow the project's model use it from their
+next run; published versions keep the model they were saved with (`GET .../setup/reach` lists them).
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `put_setup`, TypeScript `putSetup`
@@ -51,6 +53,24 @@ does not allow (Settings &gt; Models) is refused.
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | [`SetupOut`](schemas.md#setupout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/projects/{project_id}/setup/reach` { #model_reach }
+
+What a change of the project's model reaches: how many drafts follow it, and the live deployments with blocks
+that did, with the model each version kept (`current` false: publish the workflow again to use the project's
+model as it is now).
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `model_reach`, TypeScript `modelReach`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `project_id` | path | string | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`ModelReach`](schemas.md#modelreach) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/projects/{project_id}/setup/server-models` { #server_models }

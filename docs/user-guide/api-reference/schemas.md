@@ -420,9 +420,12 @@ one parent.
 | `guard_block_interval` | array of number or null |  | the interval of `guard_block_rate` |
 | `guard_block_rate` | number or null | yes |  |
 | `guard_blocked` | integer | yes | runs a guard or safety block stopped |
+| `mean_cost_usd` | number or null |  | mean cost of a successful run, in USD |
 | `mean_score` | number or null | yes |  |
+| `mean_seconds` | number or null |  | mean time of a successful run from its start to its end, in seconds |
 | `runs` | integer | yes | finished runs (success or error) |
 | `scored` | integer | yes | online scores |
+| `succeeded` | integer |  | finished runs without an error: what cost and time are taken from Default `0`. |
 
 ## AssistantMessage { #assistantmessage }
 
@@ -1555,6 +1558,7 @@ Debug-run aids; never part of the workflow or its exported code.
 | `created_at` | string (date-time) | yes |  |
 | `endpoint` | string | yes |  |
 | `environment` | string | yes |  |
+| `follows_project_model` | boolean |  | its version was saved before a version kept the project's model, and it has blocks that follow it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model Default `false`. |
 | `id` | string | yes |  |
 | `key_prefix` | string or null | yes |  |
 | `oauth` | boolean |  | people may also sign in to its endpoints and API with OAuth Default `false`. |
@@ -1574,6 +1578,7 @@ Debug-run aids; never part of the workflow or its exported code.
 | `current` | boolean | yes | the release the environment serves now |
 | `deployment_id` | string | yes |  |
 | `environment` | string | yes |  |
+| `follows_project_model` | boolean |  | the version was saved before a version kept the project's model, and it has blocks that follow it: its runs use the project's model as it is now Default `false`. |
 | `from_environment` | string or null | yes |  |
 | `id` | string | yes |  |
 | `message` | string | yes |  |
@@ -3388,6 +3393,7 @@ What creating the workflow added beside it.
 | `created_at` | string (date-time) | yes |  |
 | `draft_changed` | boolean | yes | the draft differs from the published version |
 | `environment` | string | yes |  |
+| `follows_project_model` | boolean |  | its version was saved before a version kept the project's model, and it has blocks that follow it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model Default `false`. |
 | `id` | string | yes |  |
 | `mcp_url` | string | yes | the deployment as an MCP server (Streamable HTTP) |
 | `policy_drift` | array of [`PolicyDriftOut`](#policydriftout) |  | organisation policies, approved models or connectors the published version breaks now (they changed after it was published): `block` ones refuse its runs, `warn` ones are noted on each run |
@@ -3723,6 +3729,14 @@ Leave a purpose out to keep its default; null clears it (the project's model, or
 | `local` | boolean |  | Default `false`. |
 | `provider` | string | yes | the provider's name, e.g. LM Studio (local) |
 
+## ModelReach { #modelreach }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `deployments` | array of [`ServicesVersionModelModelUse`](#servicesversionmodelmodeluse) | yes | live deployments with blocks made to follow the project's model |
+| `drafts` | integer | yes | workflows whose draft follows the project's model: a change reaches their next run |
+| `model` | string or null | yes | the project's model now |
+
 ## ModelTestIn { #modeltestin }
 
 | Field | Type | Required | Description |
@@ -3730,18 +3744,6 @@ Leave a purpose out to keep its default; null clears it (the project's model, or
 | `api_key` | object of string or null |  | {"$secret": NAME}: the key the block names |
 | `base_url` | string or null |  |  |
 | `model` | string | yes |  |
-
-## ModelUse { #modeluse }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `address` | string or null |  | the model server's address when the block sets one |
-| `block` | string | yes | the AI model block |
-| `model` | string | yes | provider:model |
-| `provider` | string | yes |  |
-| `provider_label` | string | yes |  |
-| `role` | one of `"model"`, `"backup"`, `"cheapest of"`, `"project default"` |  | Default `"model"`. |
-| `used_by` | array of string |  | the steps it is wired to |
 
 ## NamespaceOut { #namespaceout }
 
@@ -4173,7 +4175,7 @@ The operator's ceilings for one organisation, below the server's; a field left o
 | `projects` | array of string |  | the projects it applies to; []: all |
 | `provider` | one of `"pii"`, `"injection"`, `"moderation"`, `"presidio"`, `"bedrock"`, `"azure"`, `"webhook"` | yes | pii, injection or moderation (built in), or an outside service |
 | `settings` | [`GuardSettings`](#guardsettings) |  | what a built-in provider looks for |
-| `stage` | one of `"input"`, `"output"`, `"tool_result"`, `"retrieval"` | yes | input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find |
+| `stage` | one of `"input"`, `"output"`, `"tool_result"`, `"retrieval"` | yes | input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find |
 
 ## OrgGuardOut { #orgguardout }
 
@@ -4193,7 +4195,7 @@ The operator's ceilings for one organisation, below the server's; a field left o
 | `provider` | one of `"pii"`, `"injection"`, `"moderation"`, `"presidio"`, `"bedrock"`, `"azure"`, `"webhook"` | yes | pii, injection or moderation (built in), or an outside service |
 | `provider_label` | string | yes |  |
 | `settings` | [`GuardSettings`](#guardsettings) |  | what a built-in provider looks for |
-| `stage` | one of `"input"`, `"output"`, `"tool_result"`, `"retrieval"` | yes | input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find |
+| `stage` | one of `"input"`, `"output"`, `"tool_result"`, `"retrieval"` | yes | input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find |
 | `updated_at` | string (date-time) | yes |  |
 
 ## OrgIn { #orgin }
@@ -4305,6 +4307,7 @@ A model of the organisation's own, or what it says of a catalogue model. The who
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `approval` | [`ModelApprovalOut`](#modelapprovalout) | yes |  |
+| `ignore_allowed` | boolean |  | false: this server lets no call of a model without a price go uncounted (enterprise profile) Default `true`. |
 | `models` | array of [`OrgModelOut`](#orgmodelout) | yes |  |
 | `settings` | [`RegistrySettings`](#registrysettings) | yes |  |
 
@@ -5627,8 +5630,10 @@ When the controller rolls a rollout back on its own, and when a healthy canary m
 |---|---|---|---|
 | `abort_on_eval_alert` | boolean |  | canary: roll back when the candidate's own scores break an online evaluator's alert rules (below its floor while live is not, or further below live than it allows), with `min_scores` of them Default `true`. |
 | `advance_after_minutes` | integer or null |  | canary: move on to the next step after this long when healthy (not past the last; null: by hand) |
+| `max_cost_increase` | number or null |  | roll back when a successful run's mean cost is this share above live's (0.5: half as much again), with `min_runs` of them on each side (null: off) |
 | `max_error_rate_increase` | number or null |  | roll back when the candidate's error rate is this much above live's (null: off) Default `0.05`. |
 | `max_guard_block_rate_increase` | number or null |  | roll back when the share of runs a guard stopped is this much above live's (null: off) Default `0.05`. |
+| `max_latency_increase` | number or null |  | roll back when a successful run takes this share longer than live's on average (1: twice as long), with `min_runs` of them on each side (null: off) |
 | `max_score_drop` | number or null |  | roll back when the online evaluators' mean is this much below live's (null: off) Default `0.1`. |
 | `min_runs` | integer |  | finished candidate runs before any rule is judged Default `20`. |
 | `min_scores` | integer |  | online scores each side needs before scores count Default `10`. |
@@ -6297,6 +6302,33 @@ Fields left out keep their value; `null` for a limit removes it.
 | `name` | string or null |  |  |
 | `project_ids` | array of string or null |  | only these projects may use it |
 
+## ServicesSystemRecordModelUse { #servicessystemrecordmodeluse }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `address` | string or null |  | the model server's address when the block sets one |
+| `block` | string | yes | the AI model block |
+| `model` | string | yes | provider:model |
+| `provider` | string | yes |  |
+| `provider_label` | string | yes |  |
+| `role` | one of `"model"`, `"backup"`, `"cheapest of"`, `"project default"` |  | Default `"model"`. |
+| `used_by` | array of string |  | the steps it is wired to |
+
+## ServicesVersionModelModelUse { #servicesversionmodelmodeluse }
+
+One live deployment whose version has blocks that were made to follow the project's model.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `current` | boolean | yes | it runs the project's model as it is now |
+| `deployment_id` | string | yes |  |
+| `environment` | string | yes |  |
+| `follows` | boolean | yes | its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again |
+| `model` | string or null | yes | the model its version kept; none: it follows the project's model |
+| `semver` | string | yes |  |
+| `workflow_id` | string | yes |  |
+| `workflow_name` | string | yes |  |
+
 ## SessionOut { #sessionout }
 
 | Field | Type | Required | Description |
@@ -6896,7 +6928,7 @@ Instructions from the system.
 | `guardrails` | array of [`Guardrail`](#guardrail) | yes |  |
 | `history` | array of [`HistoryEntry`](#historyentry) | yes |  |
 | `incidents` | array of [`IncidentBrief`](#incidentbrief) |  | its AI incidents, newest first |
-| `models` | array of [`ModelUse`](#modeluse) | yes |  |
+| `models` | array of [`ServicesSystemRecordModelUse`](#servicessystemrecordmodeluse) | yes |  |
 | `notes` | array of string | yes | reminders, not errors: what an auditor would ask about |
 | `organisation` | string | yes |  |
 | `policies` | array of [`PolicyInForce`](#policyinforce) | yes |  |
@@ -7605,6 +7637,8 @@ A message from the person using the application.
 | `ir_hash` | string | yes |  |
 | `layout` | object | yes |  |
 | `message` | string | yes |  |
+| `model_pinned` | boolean |  | its blocks that follow the project's model keep the one it had when the version was saved; false for versions saved before that existed: such blocks use the project's model as it is now, until the workflow is published again Default `false`. |
+| `project_model` | string or null |  | the model those blocks kept; none: no block of it followed the project's model |
 | `semver` | string | yes |  |
 | `workspace_commit` | string or null | yes |  |
 
@@ -7637,6 +7671,8 @@ A message from the person using the application.
 | `id` | string | yes |  |
 | `ir_hash` | string | yes |  |
 | `message` | string | yes |  |
+| `model_pinned` | boolean |  | its blocks that follow the project's model keep the one it had when the version was saved; false for versions saved before that existed: such blocks use the project's model as it is now, until the workflow is published again Default `false`. |
+| `project_model` | string or null |  | the model those blocks kept; none: no block of it followed the project's model |
 | `semver` | string | yes |  |
 | `workspace_commit` | string or null | yes |  |
 

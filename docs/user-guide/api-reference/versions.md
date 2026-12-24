@@ -339,7 +339,8 @@ Get Version
 
 ## `POST /v1/workflows/{wf_id}/versions/{ref}/restore` { #restore_version }
 
-Replace the draft by a version (an ordinary edit: the version itself never changes).
+Replace the draft by a version (an ordinary edit: the version itself never changes). Blocks that followed the
+project's model in the draft it was saved from follow it again.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `restore_version`, TypeScript `restoreVersion`

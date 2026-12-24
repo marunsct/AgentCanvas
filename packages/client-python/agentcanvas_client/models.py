@@ -410,11 +410,17 @@ class ArmStats(TypedDict):
     guard_block_rate: float | None
     #: runs a guard or safety block stopped
     guard_blocked: int
+    #: mean cost of a successful run, in USD
+    mean_cost_usd: NotRequired[float | None]
     mean_score: float | None
+    #: mean time of a successful run from its start to its end, in seconds
+    mean_seconds: NotRequired[float | None]
     #: finished runs (success or error)
     runs: int
     #: online scores
     scored: int
+    #: finished runs without an error: what cost and time are taken from
+    succeeded: NotRequired[int]
 
 
 class AssistantMessage(TypedDict):
@@ -1534,6 +1540,8 @@ class DeploymentOut(TypedDict):
     created_at: str
     endpoint: str
     environment: str
+    #: its version was saved before a version kept the project's model, and it has blocks that follow it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model
+    follows_project_model: NotRequired[bool]
     id: str
     key_prefix: str | None
     #: people may also sign in to its endpoints and API with OAuth
@@ -1555,6 +1563,8 @@ class DeploymentReleaseOut(TypedDict):
     current: bool
     deployment_id: str
     environment: str
+    #: the version was saved before a version kept the project's model, and it has blocks that follow it: its runs use the project's model as it is now
+    follows_project_model: NotRequired[bool]
     from_environment: str | None
     id: str
     message: str
@@ -3384,6 +3394,8 @@ class LiveDeploymentOut(TypedDict):
     #: the draft differs from the published version
     draft_changed: bool
     environment: str
+    #: its version was saved before a version kept the project's model, and it has blocks that follow it: a change of the project's model reaches its runs at once; publish the workflow again to keep the model
+    follows_project_model: NotRequired[bool]
     id: str
     #: the deployment as an MCP server (Streamable HTTP)
     mcp_url: str
@@ -3736,25 +3748,20 @@ class ModelOption(TypedDict):
     provider: str
 
 
+class ModelReach(TypedDict):
+    #: live deployments with blocks made to follow the project's model
+    deployments: 'list[ServicesVersionModelModelUse]'
+    #: workflows whose draft follows the project's model: a change reaches their next run
+    drafts: int
+    #: the project's model now
+    model: str | None
+
+
 class ModelTestIn(TypedDict):
     #: {"$secret": NAME}: the key the block names
     api_key: NotRequired[dict[str, str] | None]
     base_url: NotRequired[str | None]
     model: str
-
-
-class ModelUse(TypedDict):
-    #: the model server's address when the block sets one
-    address: NotRequired[str | None]
-    #: the AI model block
-    block: str
-    #: provider:model
-    model: str
-    provider: str
-    provider_label: str
-    role: NotRequired[Literal["model", "backup", "cheapest of", "project default"]]
-    #: the steps it is wired to
-    used_by: NotRequired[list[str]]
 
 
 class NamespaceOut(TypedDict):
@@ -4216,7 +4223,7 @@ class OrgGuardIn(TypedDict):
     provider: Literal["pii", "injection", "moderation", "presidio", "bedrock", "azure", "webhook"]
     #: what a built-in provider looks for
     settings: NotRequired['GuardSettings']
-    #: input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find
+    #: input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find
     stage: Literal["input", "output", "tool_result", "retrieval"]
 
 
@@ -4243,7 +4250,7 @@ class OrgGuardOut(TypedDict):
     provider_label: str
     #: what a built-in provider looks for
     settings: NotRequired['GuardSettings']
-    #: input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find
+    #: input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent and what steps bring in; retrieval: what knowledge searches find
     stage: Literal["input", "output", "tool_result", "retrieval"]
     updated_at: str
 
@@ -4392,6 +4399,8 @@ class OrgModelOut(TypedDict):
 
 class OrgModelsOut(TypedDict):
     approval: 'ModelApprovalOut'
+    #: false: this server lets no call of a model without a price go uncounted (enterprise profile)
+    ignore_allowed: NotRequired[bool]
     models: 'list[OrgModelOut]'
     settings: 'RegistrySettings'
 
@@ -5759,10 +5768,14 @@ class RolloutRules(TypedDict):
     abort_on_eval_alert: NotRequired[bool]
     #: canary: move on to the next step after this long when healthy (not past the last; null: by hand)
     advance_after_minutes: NotRequired[int | None]
+    #: roll back when a successful run's mean cost is this share above live's (0.5: half as much again), with `min_runs` of them on each side (null: off)
+    max_cost_increase: NotRequired[float | None]
     #: roll back when the candidate's error rate is this much above live's (null: off)
     max_error_rate_increase: NotRequired[float | None]
     #: roll back when the share of runs a guard stopped is this much above live's (null: off)
     max_guard_block_rate_increase: NotRequired[float | None]
+    #: roll back when a successful run takes this share longer than live's on average (1: twice as long), with `min_runs` of them on each side (null: off)
+    max_latency_increase: NotRequired[float | None]
     #: roll back when the online evaluators' mean is this much below live's (null: off)
     max_score_drop: NotRequired[float | None]
     #: finished candidate runs before any rule is judged
@@ -6454,6 +6467,36 @@ class ServiceConnectionPatch(TypedDict):
     project_ids: NotRequired[list[str] | None]
 
 
+class ServicesSystemRecordModelUse(TypedDict):
+    #: the model server's address when the block sets one
+    address: NotRequired[str | None]
+    #: the AI model block
+    block: str
+    #: provider:model
+    model: str
+    provider: str
+    provider_label: str
+    role: NotRequired[Literal["model", "backup", "cheapest of", "project default"]]
+    #: the steps it is wired to
+    used_by: NotRequired[list[str]]
+
+
+class ServicesVersionModelModelUse(TypedDict):
+    r"""One live deployment whose version has blocks that were made to follow the project's model."""
+
+    #: it runs the project's model as it is now
+    current: bool
+    deployment_id: str
+    environment: str
+    #: its version was saved before versions kept the project's model: a change reaches it at once, until the workflow is published again
+    follows: bool
+    #: the model its version kept; none: it follows the project's model
+    model: str | None
+    semver: str
+    workflow_id: str
+    workflow_name: str
+
+
 class SessionOut(TypedDict):
     created_at: str
     #: the session this request was made with
@@ -7068,7 +7111,7 @@ class SystemRecordOut(TypedDict):
     history: 'list[HistoryEntry]'
     #: its AI incidents, newest first
     incidents: NotRequired['list[IncidentBrief]']
-    models: 'list[ModelUse]'
+    models: 'list[ServicesSystemRecordModelUse]'
     #: reminders, not errors: what an auditor would ask about
     notes: list[str]
     organisation: str
@@ -7810,6 +7853,10 @@ class VersionDetail(TypedDict):
     ir_hash: str
     layout: dict[str, Any]
     message: str
+    #: its blocks that follow the project's model keep the one it had when the version was saved; false for versions saved before that existed: such blocks use the project's model as it is now, until the workflow is published again
+    model_pinned: NotRequired[bool]
+    #: the model those blocks kept; none: no block of it followed the project's model
+    project_model: NotRequired[str | None]
     semver: str
     workspace_commit: str | None
 
@@ -7839,6 +7886,10 @@ class VersionOut(TypedDict):
     id: str
     ir_hash: str
     message: str
+    #: its blocks that follow the project's model keep the one it had when the version was saved; false for versions saved before that existed: such blocks use the project's model as it is now, until the workflow is published again
+    model_pinned: NotRequired[bool]
+    #: the model those blocks kept; none: no block of it followed the project's model
+    project_model: NotRequired[str | None]
     semver: str
     workspace_commit: str | None
 
@@ -8382,8 +8433,8 @@ __all__ = [
     "ModelMeasureOut",
     "ModelMeasuresOut",
     "ModelOption",
+    "ModelReach",
     "ModelTestIn",
-    "ModelUse",
     "NamespaceOut",
     "NewScript",
     "Node",
@@ -8605,6 +8656,8 @@ __all__ = [
     "ServiceAccountTokenOut",
     "ServiceConnectionOut",
     "ServiceConnectionPatch",
+    "ServicesSystemRecordModelUse",
+    "ServicesVersionModelModelUse",
     "SessionOut",
     "SetChannels",
     "SetContext",

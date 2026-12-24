@@ -447,7 +447,7 @@ them out. Each guard checks one thing at one stage:
 |---|---|---|
 | **What people send in** (`input`) | Everything a request brings, before the run is saved: what a run starts with, the answer that continues a paused run, the context a run is given, and the tools and tool answers an application sends over AG-UI | The run does not start: `422` `policy-refused`, naming the guard in `policies` (code `E140` in `errors`), like a policy. Refused runs send the `run.refused` [event](events.md). |
 | **What the AI sends out** (`output`) | The run's answer before it leaves, what a paused run shows the person it asks, and what a step is about to send: an e-mail, a message, a row, a web request | The run ends with an error (`guard_blocked`) that names the guard; a share link's visitor sees a polite message. A step is not sent and its run stops, naming the guard. |
-| **What tools give an agent** (`tool_result`) | Each tool's or app connector's answer, and its error, before the agent reads it, in every framework | The agent is told the answer was withheld, and carries on. |
+| **What tools, app connectors and outside steps bring in** (`tool_result`) | Each tool's or app connector's answer, and its error, before the agent reads it, in every framework. Also what a step of the flow brings in: a business app's or MCP server's answer, a remote agent's (A2A), an agent's in your own code, and a web request's | The agent is told the answer was withheld, and carries on. A step's field holds that note instead of the answer, and the flow goes on. |
 | **What knowledge searches find** (`retrieval`) | Each passage a knowledge search finds, with its title and details | The passage is left out. |
 
 **Checks with** the built-in checks (personal data, prompt injection, harmful content: the same as the safety
@@ -462,7 +462,8 @@ keeping it.
 
 While a guard on answers covers a run, the deployment's API stream, share links and AG-UI show the run's steps and
 then the checked answer, never text written before the check (as with a safety block in the workflow). Runs on
-MCP and A2A answer with the checked result.
+MCP and A2A answer with the checked result. What a pause asks its caller is checked too, wherever it is read; the
+people who decide it in the Inbox see it as the step wrote it.
 
 **What a guard reads.** Every text in the value, however deep: field names as well as their values, every message of a
 conversation with its tool calls and other fields, the text of attached files (plain text, PDF, Word), and files sent
@@ -479,10 +480,10 @@ like ids. Some limits:
   turn said is hidden or withheld in its place, so one bad turn does not stop the conversation. What the person has just
   sent comes back to them as they sent it.
 
-**What tool checks do not cover.** They check what an agent reads. A step that calls a tool itself (an MCP or connector
-step) puts the answer in a field, and an agent that runs elsewhere (over A2A) keeps its tools to itself: their results
-are checked when they leave, as part of the run's answer. Agents written in the workspace's own code call their own
-tools. An exported app has none of these guards.
+**What tool checks do not cover.** They check answers where they come into the run. A remote agent (A2A), or an agent in
+your own code, keeps its own tools to itself: only what it answers is checked. What a Script step or a custom block
+returns is not checked here, since it is your project's own code; it is checked when it leaves, as part of the run's
+answer. An exported app has none of these guards.
 
 **What the guards decided** lists each decision of the last week (guard, stage, outcome, what kind of problem it found,
 how long it took), never the text it checked, and counts them; the server also counts them as
