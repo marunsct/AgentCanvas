@@ -270,6 +270,12 @@ ACCESS = "organisation, people and access settings, not run content"
 
 # JSON and binary columns that stay as they are, and why: every JSON and binary column is SEALED or here, one by one
 EXEMPT: dict[str, str] = {
+    # configuration and counts, no run content
+    "deployment_rollout.steps": "a rollout's percentages (AIQ-03)",
+    "deployment_rollout.rules": "a rollout's rollback thresholds (AIQ-03)",
+    "deployment_rollout.stats": "error and guard-block rates and mean scores of a rollout's runs, no content (AIQ-03)",
+    "trigger.state": "an app trigger's poll cursor and primed flag; its sample item is kept apart, encrypted (COMP-5)",
+    "run.trigger_id": "the id of the trigger that started the run (COMP-5)",
     # encrypted elsewhere
     "org_data_key.wrapped_key": "the data key itself, wrapped by the master key",
     "deployment_share.token_enc": ENCRYPTED,
