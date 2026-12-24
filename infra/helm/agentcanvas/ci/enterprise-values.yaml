@@ -6,4 +6,6 @@ config:
   profile: enterprise
   extraEnv:
     AGENTCANVAS_PUBLIC_URL: https://agentcanvas.example.com
+    AGENTCANVAS_OIDC_REQUIRED_AMR: '["mfa"]'   # or AGENTCANVAS_IDENTITY_PROVIDER_MFA: "true" (your own statement)
+    AGENTCANVAS_AUDIT_SYSLOG_ADDRESS: tls://siem.example.com:6514   # or another audit destination
 worker: { enabled: true }

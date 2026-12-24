@@ -421,8 +421,8 @@ def test_the_commands_of_one_job_share_what_its_identity_token_was_traded_for(tm
                 detail = "this identity token was traded already"
                 return httpx.Response(401, json={"title": "Unauthorized", "detail": detail, "status": 401})
             trades.append(given)
-            return httpx.Response(200, json={"access_token": f"acs_{given}", "expires_in": 3600, "expires_at": "x",
-                                             "token_id": "tok_1", "org_id": "org_1", "token_type": "Bearer"})  # fmt: skip
+            traded = {"access_token": f"acs_{given}", "expires_in": 3600, "expires_at": "x", "token_id": "tok_1"}
+            return httpx.Response(200, json={**traded, "org_id": "org_1", "token_type": "Bearer"})
         assert request.headers["authorization"] == f"Bearer acs_{trades[-1]}"
         return httpx.Response(200, json={"id": "usr_sa", "email": "sa@x", "org_id": "org_1", "role": "builder",
                                          "memberships": {}})  # fmt: skip

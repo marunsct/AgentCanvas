@@ -17,7 +17,8 @@ class Settings(BaseSettings):
 
     env: Literal["dev", "test", "staging", "prod"] = "dev"  # staging and prod refuse development defaults
     # enterprise = the server refuses to start unless its security settings are strict, and lists every one that is not
-    # (production, sign-in with cookie sessions, sensitive reads audited, run content encrypted under a master key,
+    # (production, sign-in with a second factor and cookie sessions that end, sensitive reads audited, an audit
+    # destination outside the database, run content encrypted under a master key,
     # conversations kept 180 days at most, Postgres with a role held by row-level security, workspace code in a sandbox,
     # public addresses only, https). Settings left unset take the strict value where one needs nothing from outside
     # (docs/user-guide/security.md, "The enterprise profile"). Empty: no profile
@@ -90,6 +91,10 @@ class Settings(BaseSettings):
     # (default): no requirement. A sign-in without it is asked to sign in again at the provider, with these acr_values
     oidc_required_acr: list[str] = []
     oidc_required_amr: list[str] = []
+    # your own statement that the identity provider (OpenID Connect or SAML) asks for a second factor at every sign-in
+    # to this server, for one that enforces it without saying so in `acr` or `amr`. AgentCanvas cannot check it: the
+    # doctor and Settings > Server show it as your statement. Prefer the two lists above where the provider says it
+    identity_provider_mfa: bool = False
     # what counts as multi-factor for an organisation that requires it (Settings > Organisation > Security): an `acr`
     # on the first list or an `amr` on the second. Entra ID, Okta and Auth0 put "mfa" in `amr`; Keycloak needs an
     # acr level configured (and listed here)

@@ -189,6 +189,15 @@ def test_the_defaults_are_named_with_the_setting_that_closes_each_gap():
     assert named["sandbox network"][0] == "skip"
 
 
+def test_a_provider_that_enforces_a_second_factor_silently_is_the_operator_s_word():
+    stated = Settings(**HARDENED | {"oidc_required_amr": [], "identity_provider_mfa": True})
+    status, detail = by_name(doctor.security_checks(stated, {}))["multi-factor"]
+    assert status == "ok" and "the operator states" in detail and "AGENTCANVAS_IDENTITY_PROVIDER_MFA" in detail
+    weak = Settings(**HARDENED | {"oidc_required_amr": ["pwd"], "identity_provider_mfa": True})
+    status, detail = by_name(doctor.security_checks(weak, {}))["multi-factor"]
+    assert status == "warn" and "a password alone" in detail
+
+
 def test_each_security_check_sees_its_own_gap():
     hardened = Settings(**HARDENED)
     for update, name in [

@@ -7,6 +7,9 @@ defines) and `amr` (the methods used, RFC 8176: `mfa`, `otp`, `hwk`, ...):
 - an organisation's `require_mfa` (Settings > Organisation > Security), for its members while they act in it, met by
   what the server counts as multi-factor: `AGENTCANVAS_OIDC_MFA_ACR` / `AGENTCANVAS_OIDC_MFA_AMR` (`mfa` by default).
 
+For a provider that enforces it without saying so, the operator can state it (`AGENTCANVAS_IDENTITY_PROVIDER_MFA`):
+nothing is checked then, but the server treats every sign-in as a stronger one where a sign-in could be skipped.
+
 A token meets a requirement when its `acr` is one of the listed values or its `amr` has one of the listed methods.
 One that does not gets a 401 asking for a stronger sign-in (RFC 9470: `WWW-Authenticate: Bearer
 error="insufficient_user_authentication"`, with the `acr_values` to ask for), which the web app answers by signing in
@@ -22,6 +25,8 @@ from agentcanvas.errors import Unauthorized
 from agentcanvas.settings import Settings
 
 KEY = "require_mfa"  # in `organization.settings`
+# a password alone, as `amr` (RFC 8176) and as the last part of a SAML AuthnContextClassRef
+ONE_FACTOR = frozenset({"pwd", "password", "passwordprotectedtransport", "unspecified"})
 
 
 class MfaRequired(Unauthorized):
@@ -53,8 +58,22 @@ def check_server(settings: Settings, claims: dict[str, Any]) -> None:
 
 
 def server_requires(settings: Settings) -> bool:
-    """Whether every sign-in to this server is a stronger one, so that nothing is decided without a sign-in."""
-    return bool(settings.oidc_required_acr or settings.oidc_required_amr)
+    """Whether every sign-in to this server is a stronger one, so that nothing is decided without a sign-in: it must
+    show so, or the operator states that the identity provider sees to it (`identity_provider_mfa`)."""
+    return bool(settings.oidc_required_acr or settings.oidc_required_amr or settings.identity_provider_mfa)
+
+
+def one_factor(settings: Settings) -> list[str]:
+    """The values of the server's requirement that a password alone meets: with one of them, nothing is required."""
+    listed = [*settings.oidc_required_acr, *settings.oidc_required_amr]
+    return [v for v in listed if v.rsplit(":", 1)[-1].lower() in ONE_FACTOR]
+
+
+def enforced(settings: Settings) -> bool:
+    """Whether a second factor is asked of every person: required of the sign-in, or stated by the operator."""
+    if settings.oidc_required_acr or settings.oidc_required_amr:
+        return not one_factor(settings)
+    return settings.identity_provider_mfa
 
 
 def org_requires(org_settings: dict[str, Any] | None) -> bool:

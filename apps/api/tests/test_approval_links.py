@@ -223,6 +223,14 @@ async def test_a_server_that_asks_for_a_sign_in_holds_links_already_sent_to_it(a
         r = await api.post("/v1/approval-links/decision", json={"token": tokens["Approve"]})
         assert r.status_code == 403 and "open the item in the Inbox" in r.json()["detail"]
         assert (await api.get("/v1/org/notifications")).json()["approval_links"] == level
+    # the operator's statement that the identity provider asks for a second factor counts as requiring one
+    monkeypatch.setattr(app.state.settings, "approval_links", "decide")
+    assert not (await api.post("/v1/approval-links/inspect", json={"token": tokens["Approve"]})).json()["sign_in"]
+    monkeypatch.setattr(app.state.settings, "identity_provider_mfa", True)
+    info = (await api.post("/v1/approval-links/inspect", json={"token": tokens["Approve"]})).json()
+    assert info["sign_in"] is True and "multi-factor" in info["why_sign_in"]
+    r = await api.post("/v1/approval-links/decision", json={"token": tokens["Approve"]})
+    assert r.status_code == 403
     assert await _status(app, item["id"]) == ("pending", None)
 
 

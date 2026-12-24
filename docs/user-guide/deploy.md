@@ -325,6 +325,7 @@ provider) and `amr` (the methods used, such as `pwd`, `mfa`, `otp`, `hwk`).
 | Setting | Effect |
 |---|---|
 | `AGENTCANVAS_OIDC_REQUIRED_ACR`, `AGENTCANVAS_OIDC_REQUIRED_AMR` | Every sign-in on the server must show an `acr` from the first list or an `amr` from the second, e.g. `AGENTCANVAS_OIDC_REQUIRED_AMR='["mfa"]'`. Empty (default): no requirement |
+| `AGENTCANVAS_IDENTITY_PROVIDER_MFA` | Your own statement that the provider asks for a second factor at every sign-in, for one that enforces it without saying so in the token (or in the SAML answer). AgentCanvas cannot check it: it only counts for the [enterprise profile](security.md#the-enterprise-profile) and the doctor, which shows it as your statement, and approval links and buttons then ask for a sign-in as they do with a required `acr` or `amr`. An organisation's own requirement still reads the token |
 | `AGENTCANVAS_OIDC_MFA_ACR`, `AGENTCANVAS_OIDC_MFA_AMR` | What counts as multi-factor for an organisation that requires it ([Multi-factor sign-in](accounts.md#multi-factor-sign-in)). Default: `amr` contains `mfa` |
 
 A token that does not show it gets `401` with problem type `…/errors/mfa-required` and

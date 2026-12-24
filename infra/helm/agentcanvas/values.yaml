@@ -42,8 +42,8 @@ config:
   env: prod                       # AGENTCANVAS_ENV; staging and prod refuse AUTH_MODE=dev
   # AGENTCANVAS_PROFILE: enterprise = the API and worker pods refuse to start unless their security settings are strict,
   # and log every one that is not (docs/user-guide/security.md, "The enterprise profile"). Besides the settings here it
-  # needs AGENTCANVAS_KMS_KEY and AGENTCANVAS_OIDC_CLIENT_SECRET in the Secret, AGENTCANVAS_PUBLIC_URL (https) in
-  # extraEnv, and DATABASE_URL naming the role the migrate Job makes (ci/enterprise-values.yaml). "" = no profile
+  # needs AGENTCANVAS_KMS_KEY and AGENTCANVAS_OIDC_CLIENT_SECRET in the Secret, AGENTCANVAS_PUBLIC_URL (https), the
+  # second factor (AGENTCANVAS_OIDC_REQUIRED_AMR) and an audit destination in extraEnv, and DATABASE_URL naming the role the migrate Job makes (ci/enterprise-values.yaml). "" = no profile
   profile: ""
   # AGENTCANVAS_EDITION: dev = one company's own server, whose builders may reach its private network (a step with
   # "allow private network"); hosted = shared by organisations that do not trust each other: every outbound

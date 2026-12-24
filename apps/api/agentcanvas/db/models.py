@@ -2514,7 +2514,8 @@ class SamlReplay(Base):
 
     __tablename__ = "saml_replay"
     __table_args__ = (Index("saml_replay_expires_idx", "expires_at"),)
-    id: Mapped[str] = mapped_column(Text, primary_key=True)  # SHA-256 of the issuer and the assertion's ID (a token's jti)
+    # SHA-256 of the issuer and the assertion's ID (a token's jti)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
 
 

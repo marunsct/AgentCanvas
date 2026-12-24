@@ -364,14 +364,28 @@ def sec_identity(settings: Settings, environ: Mapping[str, str]) -> Check:
 
 
 def sec_multi_factor(settings: Settings, environ: Mapping[str, str]) -> Check:
+    from agentcanvas.services import mfa
+
     if settings.auth_mode == "dev":
         return Check("multi-factor", "skip", "no identity provider (AGENTCANVAS_AUTH_MODE=dev)")
+    if weak := mfa.one_factor(settings):
+        return Check(
+            "multi-factor", "warn",
+            f"AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR lists {', '.join(weak)}: a password alone meets the requirement",
+        )  # fmt: skip
     if settings.oidc_required_acr or settings.oidc_required_amr:
         return Check("multi-factor", "ok", "every sign-in must show AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR")
+    if settings.identity_provider_mfa:
+        return Check(
+            "multi-factor", "ok",
+            "the operator states that the identity provider asks for a second factor at every sign-in "
+            "(AGENTCANVAS_IDENTITY_PROVIDER_MFA=true): not checked here, keep the provider's policy as evidence",
+        )  # fmt: skip
     return Check(
         "multi-factor", "warn",
-        "no server-wide requirement (AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR); an organisation may still require a "
-        "second factor of its members",
+        "no server-wide requirement (AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR, or AGENTCANVAS_IDENTITY_PROVIDER_MFA "
+        "for a provider that enforces it without saying so); an organisation may still require a second factor of its "
+        "members",
     )  # fmt: skip
 
 
@@ -450,12 +464,9 @@ def sec_row_level_security(settings: Settings, environ: Mapping[str, str]) -> Ch
 
 
 def sec_audit_forwarding(settings: Settings, environ: Mapping[str, str]) -> Check:
-    sinks = {
-        "CloudEvents webhook": settings.audit_sink_url, "Splunk": settings.audit_splunk_hec_url,
-        "syslog": settings.audit_syslog_address, "Sentinel": settings.audit_sentinel_endpoint,
-        "Datadog": settings.audit_datadog_api_key, "S3": settings.audit_s3_bucket, "Matura": settings.matura_audit_url,
-    }  # fmt: skip
-    named = [name for name, value in sinks.items() if value]
+    from agentcanvas.services import audit_sink
+
+    named = audit_sink.configured(settings)
     if not named:
         return Check(
             "audit forwarding", "warn",

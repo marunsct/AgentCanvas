@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from agentcanvas import licensing, version
 from agentcanvas.adapters import installed_adapters
 from agentcanvas.security import profile
+from agentcanvas.settings import Settings
 
 router = APIRouter(tags=["server"])
 
@@ -76,6 +77,15 @@ def _mb(n: float) -> str:
     return "no limit" if n == 0 else f"{n:g} MB"
 
 
+def _second_factor(s: Settings) -> str:
+    if s.oidc_required_acr or s.oidc_required_amr:
+        listed = ", ".join([*s.oidc_required_acr, *s.oidc_required_amr])
+        return f"every sign-in must show one of: {listed}"
+    if s.identity_provider_mfa:
+        return "enforced by the identity provider, as the operator states (AGENTCANVAS_IDENTITY_PROVIDER_MFA)"
+    return "not required by the server (an organisation may require it)"
+
+
 @router.get("/server/settings", response_model=list[ServerSetting])
 async def server_settings(request: Request) -> list[ServerSetting]:
     """The effective server settings an admin may want to know (never a secret's value)."""
@@ -118,6 +128,7 @@ async def server_settings(request: Request) -> list[ServerSetting]:
             else "tokens kept by the browser",
             "AGENTCANVAS_SESSION_MODE",
         ),
+        ("Sign-in", "Second factor", _second_factor(s), "AGENTCANVAS_OIDC_REQUIRED_AMR"),
         ("Workspace code", "Where it runs", s.script_execution, "AGENTCANVAS_SCRIPT_EXECUTION"),
         ("Workspace code", "Network allow-lists", egress, "AGENTCANVAS_EGRESS_PROXY"),
         (

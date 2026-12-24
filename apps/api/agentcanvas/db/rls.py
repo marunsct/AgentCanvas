@@ -158,7 +158,7 @@ EXEMPT: dict[str, str] = {
     "auth_session": "a person's web sign-ins (cookie sessions), read before the request's organisation is known",
     "membership": "who belongs where; sign-in reads all of a user's memberships",
     "rate_window": "request counters keyed by deployment or webhook, holding no organisation data",
-    "saml_replay": "hashes of SAML assertions and workload identity tokens already used, read before the organisation is",
+    "saml_replay": "hashes of SAML assertions and identity tokens already used, read before the organisation is",
     "content_seal_progress": "how far the operator's run content backfill got, per table: primary keys, no content",
 }
 # work that is no request's and keeps seeing every organisation (its connections stay in all-tenants mode): each

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 ENTERPRISE = "enterprise"
 MAX_RETENTION_DAYS = 180  # the longest a server in the profile keeps conversations (their runs, events, checkpoints)
+MAX_SESSION_HOURS = 168  # the longest a sign-in lasts in the profile: a week
 PRODUCTION = ("staging", "prod")  # what security/auth.py treats as production: both refuse the same defaults
 SANDBOXES = ("remote", "docker", "langsmith")
 SIGN_IN = {"auth_mode", "session_mode", "oidc_issuer", "oidc_client_secret", "saml", "matura_client_secret"}
@@ -72,6 +73,8 @@ def _https(url: str | None) -> bool:
 
 def requirements(s: Settings) -> list[Problem]:
     """What the profile asks of the settings beyond what every production server is refused for."""
+    from agentcanvas.services import audit_sink, mfa  # they import the settings, which import this module
+
     out: list[Problem] = []
 
     def need(ok: bool, setting: str, now: object, must: str) -> None:
@@ -83,11 +86,20 @@ def requirements(s: Settings) -> list[Problem]:
     need(s.auth_mode in ("oidc", "saml"), "auth_mode", s.auth_mode,
          "oidc or saml (the sign-ins that can keep the browser's session in an HttpOnly cookie)")  # fmt: skip
     need(s.session_mode == "cookie", "session_mode", s.session_mode, "cookie (no token in the browser)")
+    asked = mfa.one_factor(s)
+    need(mfa.enforced(s), "oidc_required_amr", f"{', '.join(asked)} (a password alone)" if asked else "not set",
+         "what your provider says of a second factor, such as [\"mfa\"] (or AGENTCANVAS_OIDC_REQUIRED_ACR); for a "
+         "provider that enforces one without saying so, state it with AGENTCANVAS_IDENTITY_PROVIDER_MFA")  # fmt: skip
+    need(1 <= s.session_max_hours <= MAX_SESSION_HOURS, "session_max_hours", s.session_max_hours,
+         f"1 to {MAX_SESSION_HOURS} hours (a sign-in has to end)")  # fmt: skip
     need(s.workload_tokens_once, "workload_tokens_once", s.workload_tokens_once,
          "true (a workload's identity token is traded once)")  # fmt: skip
     need(s.approval_links != "decide", "approval_links", s.approval_links,
          "open or off (a link in an e-mail decides for whoever holds the message, without a sign-in)")  # fmt: skip
     need(s.audit_reads != "off", "audit_reads", s.audit_reads, "sensitive or all")
+    need(bool(audit_sink.configured(s)), "audit_syslog_address", "not set, nor another audit destination",
+         "set, or one of AGENTCANVAS_AUDIT_SENTINEL_ENDPOINT, _DATADOG_API_KEY, _S3_BUCKET, _SPLUNK_HEC_URL and "
+         "_SINK_URL (an audit log only in the database goes with the database)")  # fmt: skip
     need(s.encrypt_run_content, "encrypt_run_content", s.encrypt_run_content, "true")
     need(bool(s.kms_key), "kms_key", _set(s.kms_key),
          "a master key of its own (aws:, gcp:, azure:, vault: or file:), not derived from the secret key")  # fmt: skip
