@@ -201,17 +201,22 @@ def _walk(wf: Workflow) -> tuple[list[Any], list[Any]]:
     return nodes, resources
 
 
-def _secret_names(value: Any) -> set[str]:
+def _secret_names(value: Any, key: str = "$secret") -> set[str]:
     if isinstance(value, dict):
-        if isinstance(value.get("$secret"), str):
-            name = value["$secret"]
+        if isinstance(value.get(key), str):
+            name = value[key]
             if not SECRET_NAME.fullmatch(name):  # it becomes a shell and Makefile variable in the export
-                raise InvalidInput(f"secret name {name!r} is not a variable name (letters, digits and _)")
+                raise InvalidInput(f"{key[1:]} name {name!r} is not a variable name (letters, digits and _)")
             return {name}
-        return set().union(*(_secret_names(v) for v in value.values())) if value else set()
+        return set().union(*(_secret_names(v, key) for v in value.values())) if value else set()
     if isinstance(value, list):
-        return set().union(*(_secret_names(v) for v in value)) if value else set()
+        return set().union(*(_secret_names(v, key) for v in value)) if value else set()
     return set()
+
+
+def _var_names(value: Any) -> set[str]:
+    """The project variables (`{"$var": NAME}`, DEV-2) the workflow uses: environment variables of the export."""
+    return _secret_names(value, "$var")
 
 
 def _host(url: str) -> tuple[str, int] | None:
@@ -328,6 +333,10 @@ def facts(wf: Workflow, pkg: str, version: str, cases: list[dict[str, Any]] | No
         env.setdefault(name, {"name": name, "kind": "secret", "required": True,
                               "where": f"the value of the project secret {name} in AgentCanvas (Workspace → "
                               "Secrets); AgentCanvas never exports secret values"})  # fmt: skip
+    for name in sorted(_var_names(wf.model_dump(mode="json"))):
+        env.setdefault(name, {"name": name, "kind": "variable", "required": True,
+                              "where": f"the value of the project variable {name} for the environment this runs as, "
+                              "in AgentCanvas (Settings → Variables)"})  # fmt: skip
     for n in nodes:
         if n.type in INTERRUPTING or (n.type in AGENTS and n.config.get("approve_tools")):
             f.pauses = True
@@ -398,6 +407,11 @@ def env_example(f: Facts, target: Target) -> str:
     if secrets:
         lines += ["", "# Secrets the workflow uses (copy the values from AgentCanvas → Workspace → Secrets)"]
         lines += [f"{v['name']}=" for v in secrets]
+    variables = [v for v in f.env if v["kind"] == "variable"]
+    if variables:
+        lines += ["", "# Variables the workflow uses: the values of the environment this runs as (AgentCanvas →",
+                  "# Settings → Variables)"]  # fmt: skip
+        lines += [f"{v['name']}=" for v in variables]
     lines += ["", "# Database: Postgres keeps conversations and memories (see docs/1-PREREQUISITES.md#data)"]
     if target.id in ("local", "server"):
         lines += ["# Docker Compose sets DATABASE_URL to its own Postgres; set it here only to use another one."]
