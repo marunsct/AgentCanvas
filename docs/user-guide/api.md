@@ -38,6 +38,8 @@ iterators and server-sent events.
 They are not on PyPI or npm yet: install from a checkout of the release you run
 (`pip install ./packages/client-python`), or copy the package into your project.
 
+For pipelines and terminals there is also a [command line](cli.md), `agentcanvas`, on the Python client.
+
 ```python
 from agentcanvas_client import ApiError, Client
 

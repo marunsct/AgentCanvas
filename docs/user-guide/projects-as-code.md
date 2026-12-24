@@ -7,6 +7,9 @@ applying the files would change. Applying does exactly that plan, nothing else.
 
 Secret values never go into the files. Neither do a webhook's secret, a form's link or any token.
 
+The [command line](cli.md) does it in two commands: `agentcanvas pull` writes a project's files into a folder,
+`agentcanvas push` shows the plan for a folder and, with `--apply`, applies it.
+
 ## The files
 
 Download a project's manifest with `GET /v1/projects/{id}/manifest` (a zip), or `?format=json` for the files as
