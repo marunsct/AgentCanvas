@@ -129,7 +129,7 @@ async def run(
             work = Path(tmp)
             dump_file = work / f"{name}{DUMP}"
             if dump is not None:
-                await asyncio.to_thread(shutil.copyfile, dump, dump_file)
+                await asyncio.to_thread(_link_or_copy, dump, dump_file)
                 kind = "sqlite" if url.startswith("sqlite") else "postgresql"
             else:
                 kind = await asyncio.to_thread(dump_database, url, dump_file)
@@ -159,6 +159,7 @@ async def run(
                       "organisation_keys": known["own_keys"]},
                 blob_store=settings.blob_store,
             )  # fmt: skip
+            await _tidy(target)
             for f in files:
                 await target.put_file(f.name, f)
             await target.store.put(f"{name}{MANIFEST}", manifest.render().encode())  # last: the backup is whole
@@ -173,6 +174,22 @@ async def run(
             await store.aclose()
         await target.aclose()
         await db.dispose()
+
+
+def _link_or_copy(src: Path, dest: Path) -> None:
+    """The dump under its backup's name, without a second copy of it where the disk allows (a large database)."""
+    try:
+        os.link(src, dest)
+    except OSError:  # another disk
+        shutil.copyfile(src, dest)
+
+
+async def _tidy(target: Target) -> None:
+    try:
+        if gone := await target.abort_stale():
+            print(f"removed the parts of {gone} upload(s) that never ended", file=sys.stderr)
+    except blob.BlobError as exc:  # never a reason to have no backup
+        print(f"could not look for the parts of uploads that never ended: {exc}", file=sys.stderr)
 
 
 PRE_UPGRADE = "pre-upgrade"  # the label of the backup the Helm chart makes before an upgrade's migrations

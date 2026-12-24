@@ -98,3 +98,58 @@ def test_the_report_reads_what_the_drivers_write(tmp_path):
         [sys.executable, str(LOAD / "report.py"), str(k6), "--k6"], capture_output=True, text=True, check=True
     )
     assert "| 20 | 1.0000 | 12.5 | 800 / 900 / 950 |" in done.stdout and "Result: **pass**" in done.stdout
+
+
+async def test_the_rate_scenario_starts_runs_on_every_server_and_names_what_failed(monkeypatch, tmp_path):
+    """tiers.sh's driver: an open loop over several servers. One of the two here refuses its runs."""
+    import argparse
+
+    import httpx
+
+    measure = load_module("measure")
+    asked: dict[str, int] = {}
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        host, path = request.url.host, request.url.path
+        if path.endswith("/runs/stream"):
+            asked[host] = asked.get(host, 0) + 1
+            if host == "b" and asked[host] > 4:  # after the warm-up
+                return httpx.Response(503)
+            return httpx.Response(200, text='data: {"type": "RUN_STARTED"}\n\ndata: {"type": "STEP_STARTED"}\n\n'
+                                            'data: {"type": "RUN_FINISHED", "status": "success"}\n\n')  # fmt: skip
+        if path == "/metrics":
+            return httpx.Response(200, text="agentcanvas_run_queue_wait_seconds_count 1\n")
+        return httpx.Response(200, json={"id": "wf_1"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        measure.httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": httpx.MockTransport(server)})
+    )
+    args = argparse.Namespace(base="http://a,http://b", rate=100, seconds=0.2, metrics="http://a,http://b", procs=None,
+                              containers=None, pg=None, pg_url=None, sample_s=60)  # fmt: skip
+    doc = await measure.rate(args)
+    assert doc["started"] == 20 and doc["runs_ok"] == 10 and doc["failures"] == {"http 503": 10}
+    assert asked == {"a": 14, "b": 14} and doc["reads"] == 5
+
+    doc["servers"] = {"api-1": {"cpu_pct_mean": 40, "cpu_pct_max": 55, "rss_mb_max": 350}}
+    (tmp_path / "rate-100.json").write_text(json.dumps(doc))
+    done = subprocess.run([sys.executable, str(LOAD / "report.py"), str(tmp_path), "--tiers", "--mode", "local"],
+                          capture_output=True, text=True, check=True)  # fmt: skip
+    assert "| 100 | 0.2 | 10 of 20 | 10 |" in done.stdout and "- 100/s: http 503, 10 times" in done.stdout
+    assert (
+        "40 / 55 %, 350" in done.stdout and "A smoke, not a measurement" in done.stdout and "- Commit: " in done.stdout
+    )
+
+
+def test_the_worker_overlay_splits_the_tiers_and_calls_no_real_model():
+    import yaml
+
+    overlay = yaml.safe_load((LOAD / "compose.workers.yml").read_text())["services"]
+    assert overlay["api"]["environment"]["AGENTCANVAS_ROLE"] == "api"
+    worker = overlay["worker"]
+    assert worker["environment"]["AGENTCANVAS_ROLE"] == "worker" and "demo_server:app" in worker["command"]
+    assert worker["extends"] == {"file": "compose.prod.yml", "service": "api"}  # its settings, limits and volumes
+    subprocess.run(["bash", "-n", str(LOAD / "tiers.sh")], check=True)
+    # real provider keys never reach it: compose.prod.yml would read them from infra/.env.prod
+    script = (LOAD / "tiers.sh").read_text()
+    assert script.index("[ ! -e infra/.env.prod ]") < script.index("compose up -d")

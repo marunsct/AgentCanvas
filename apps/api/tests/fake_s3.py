@@ -2,13 +2,19 @@
 pages, and every request's Signature Version 4 checked against the secret it knows (computed here on its own, not
 with agentcanvas/storage/sigv4.py), so a wrongly signed request is refused as S3 would refuse it. With
 `object_lock`, the bucket has S3 Object Lock on: a write may lock its object (it needs Content-MD5, as S3 wants), and
-a locked object can be neither replaced nor deleted until its date (S3 keeps a new version instead; here, refused)."""
+a locked object can be neither replaced nor deleted until its date (S3 keeps a new version instead; here, refused).
+
+Multipart uploads as S3 has them: parts of at least `min_part` bytes but for the last, each checked against its MD5, put
+together in the order and with the ETags the caller names; `uploads` holds those begun and neither finished nor aborted.
+`trouble(request)` may answer in the store's place (a part that fails); `max_put` is the most one PUT takes."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
+import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qsl, quote, unquote
 from xml.sax.saxutils import escape
@@ -41,6 +47,9 @@ class FakeS3:
         self.down = False
         self.object_lock = False
         self.locks: dict[str, tuple[str, datetime]] = {}  # key -> (mode, retain until)
+        self.min_part, self.max_put = 5 * 2**20, 5 * 2**30
+        self.uploads: dict[str, tuple[str, datetime, dict[int, bytes]]] = {}  # id -> (key, begun, parts)
+        self.trouble: Callable[[httpx.Request], httpx.Response | None] = lambda _r: None
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self)
@@ -114,6 +123,8 @@ class FakeS3:
         if bucket != self.bucket:
             return _error(404, "NoSuchBucket")
         if not key:
+            if request.method == "GET" and "uploads" in request.url.params:
+                return self._uploads(request.url.params.get("prefix", ""))
             if request.method != "GET":
                 return _error(405, "MethodNotAllowed")
             if "object-lock" in request.url.params:
@@ -122,6 +133,10 @@ class FakeS3:
                 return httpx.Response(200, content=b"<ObjectLockConfiguration><ObjectLockEnabled>Enabled"
                                                    b"</ObjectLockEnabled></ObjectLockConfiguration>")  # fmt: skip
             return self._list(dict(request.url.params))
+        if answer := self.trouble(request):
+            return answer
+        if "uploads" in request.url.params or "uploadId" in request.url.params:
+            return self._multipart(request, key)
         if (held := self.locks.get(key)) and held[1] > datetime.now(UTC) and request.method in ("PUT", "DELETE"):
             return _error(403, "AccessDenied")  # S3 would keep the locked version and add another
         if request.method == "PUT":
@@ -133,16 +148,67 @@ class FakeS3:
                     return _error(400, "InvalidDigest" if "content-md5" in request.headers else "InvalidRequest")
                 until = request.headers["x-amz-object-lock-retain-until-date"]
                 self.locks[key] = (mode, datetime.fromisoformat(until.replace("Z", "+00:00")))
+            if len(request.content) > self.max_put:
+                return _error(400, "EntityTooLarge")
             self.objects[key] = (request.content, datetime.now(UTC))
             return httpx.Response(200, headers={"ETag": '"x"'})
+        if request.method == "HEAD":
+            there = self.objects.get(key)
+            return httpx.Response(200, headers={"Content-Length": str(len(there[0]))}) if there else httpx.Response(404)
         if request.method == "GET":
             if key not in self.objects:
                 return _error(404, "NoSuchKey")
+            if wanted := request.headers.get("range"):
+                first, last = (int(n) for n in wanted.removeprefix("bytes=").split("-"))
+                return httpx.Response(206, content=self.objects[key][0][first : last + 1])
             return httpx.Response(200, content=self.objects[key][0])
         if request.method == "DELETE":
             self.objects.pop(key, None)
             return httpx.Response(204)
         return _error(405, "MethodNotAllowed")
+
+    def _multipart(self, request: httpx.Request, key: str) -> httpx.Response:
+        q = request.url.params
+        if request.method == "POST" and "uploads" in q:
+            upload_id = f"up/{len(self.requests)}+x"  # characters a query must encode
+            self.uploads[upload_id] = (key, datetime.now(UTC), {})
+            body = f"<InitiateMultipartUploadResult><UploadId>{upload_id}</UploadId></InitiateMultipartUploadResult>"
+            return httpx.Response(200, content=body.encode())
+        found = self.uploads.get(q["uploadId"])
+        if found is None or found[0] != key:
+            return _error(404, "NoSuchUpload")
+        parts = found[2]
+        if request.method == "DELETE":
+            del self.uploads[q["uploadId"]]
+            return httpx.Response(204)
+        if request.method == "PUT":
+            md5 = hashlib.md5(request.content)
+            if request.headers.get("content-md5", "") != base64.b64encode(md5.digest()).decode():
+                return _error(400, "BadDigest")
+            if len(request.content) > self.max_put:
+                return _error(400, "EntityTooLarge")
+            parts[int(q["partNumber"])] = request.content
+            return httpx.Response(200, headers={"ETag": f'"{md5.hexdigest()}"'})
+        named = [(int(p[0].text or 0), p[1].text or "") for p in ET.fromstring(request.content)]
+        right = [(n, f'"{hashlib.md5(parts[n]).hexdigest()}"') for n in sorted(parts)]
+        if named != right:
+            return _error(400, "InvalidPart")
+        if any(len(parts[n]) < self.min_part for n, _ in right[:-1]):
+            return _error(400, "EntityTooSmall")
+        self.objects[key] = (b"".join(parts[n] for n, _ in right), datetime.now(UTC))
+        del self.uploads[q["uploadId"]]
+        return httpx.Response(
+            200, content=b"<CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>"
+        )
+
+    def _uploads(self, prefix: str) -> httpx.Response:
+        items = "".join(
+            f"<Upload><Key>{escape(key)}</Key><UploadId>{i}</UploadId>"
+            f"<Initiated>{at.strftime('%Y-%m-%dT%H:%M:%S.000Z')}</Initiated></Upload>"
+            for i, (key, at, _) in self.uploads.items() if key.startswith(prefix)
+        )  # fmt: skip
+        body = f"<ListMultipartUploadsResult><IsTruncated>false</IsTruncated>{items}</ListMultipartUploadsResult>"
+        return httpx.Response(200, content=body.encode())
 
     def _list(self, params: dict[str, str]) -> httpx.Response:
         if params.get("list-type") != "2":

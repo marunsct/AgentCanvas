@@ -12,6 +12,7 @@ or more; with one replica a PDB would block every drain, so none is made. */}}
 {{- $_ := set $components "sandbox" (ternary .Values.sandbox.autoscaling.minReplicas .Values.sandbox.replicas $sbxScaled) }}
 {{- if .Values.sandbox.egress.enabled }}{{ $_ := set $components "egress" .Values.sandbox.egress.replicas }}{{ end }}
 {{- end }}
+{{- if .Values.pooler.enabled }}{{ $_ := set $components "pooler" .Values.pooler.replicas }}{{ end }}
 {{- range $component, $replicas := $components }}
 {{- if ge (int $replicas) 2 }}
 ---

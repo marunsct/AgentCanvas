@@ -17,6 +17,12 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### LAST-O: one container at a time, a pooler the run store bypasses
+A Compose upgrade replaces one API container at a time instead of doubling them, because `max_connections=200` fits three
+API replicas. The optional PgBouncer serves the API's queries only: the run store keeps a direct connection, as it holds
+a session lock, and the chart refuses to hide a separate `AGENTCANVAS_PERSISTENCE_URL` behind it. The version code cache
+refuses one run (503) when its disk is full. Reverse: `infra/scripts/upgrade.sh`, `pooler.enabled`, `versionCode.*`.
+
 ### CI findings on PR 160: what the restore, the demo and two tests now assume
 A restore leaves out `SET transaction_timeout` (in the script's first lines only) for servers before Postgres 17, instead
 of asking for a client of the server's version. In demo mode CrewAI guardrails pass, as no model judges them. The sandbox

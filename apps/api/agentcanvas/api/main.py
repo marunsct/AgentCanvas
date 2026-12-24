@@ -376,6 +376,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.runner = runner
             # a version's runs load the workspace files it was made with (services/version_code.py)
             runner.code = app.state.version_code = VersionCode(db, app.state.projects, app.state.projects.versions)
+            for level, hint in await asyncio.to_thread(app.state.projects.versions.problems):
+                (log.error if level == "error" else log.warning)("workspace.versions_place", hint=hint)
             runner.environment_resources = lambda thread_id, wf, env: _resources(app, thread_id, wf, env)
             # runs report app connector tools changed since publishing (E-4) like any security-relevant entry
             runner.router = lambda session, wf, project_id, scored: routing.route_run(

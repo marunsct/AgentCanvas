@@ -204,6 +204,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   Connectors is **Business connectors** and My connections is **My app sign-ins**; their addresses are unchanged.
 - Choosing a Google Sheet from a list needs a new permission: connect Google Sheets again to get it. Connections made
   before keep working with typed ids.
+- Compose gets a new volume, `versions`. Give the backup's bucket credentials `s3:AbortMultipartUpload` and
+  `s3:ListBucketMultipartUploads` too, or parts of a failed upload stay in the bucket. The doctor now reports an error
+  when a live version's code is missing.
 
 #### Security
 - Row-level security narrows every request to its organisation in every sign-in mode (development, OIDC, Matura) and for
@@ -336,6 +339,15 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - `python -m agentcanvas.support_bundle` (or `make docker-support-bundle`) collects what support needs, by an allow-list
   that leaves out secrets and content; metric `agentcanvas_log_events_total`.
 - The sizing guide's arithmetic is corrected and checked by a test.
+- The code kept for published versions has a disk of its own (Compose volume `versions`, chart `versionCode.*`), not the
+  small temporary folder; the server checks at start that its limit fits, and a full disk refuses one run, not all.
+- After a restore, `python -m agentcanvas.ops.verify` lists what did not come back: live versions without their code,
+  attached files, archived runs, packs. The doctor, a metric, an alert and a runbook cover missing code too.
+- Backups to a bucket go in parts, so a dump over 5 GiB works, with checksums per part.
+- `infra/scripts/upgrade.sh` upgrades a Compose installation one container at a time; replacing the web container still
+  closes its port for a moment, which a front proxy can hide.
+- An air-gap bundle for arm64, and an optional PgBouncer in the chart (`pooler.enabled`, off).
+- `infra/load/tiers.sh` measures several API and worker processes and writes a report.
 
 #### Evaluation and AI quality
 - Organisation guards (Settings › Safety): safety checks on input, output, tool results and knowledge that every run

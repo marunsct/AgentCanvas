@@ -7,7 +7,12 @@ free ports, runs the scenarios and turns their documents into docs/developer/sca
     uv run --project apps/api python infra/load/measure.py queue --base ... --runs 48 --limit 8
     uv run --project apps/api python infra/load/measure.py soak  --base ... --vus 10 --seconds 600 --pid <api pid>
 
+    uv run --project apps/api python infra/load/measure.py rate  --base URL,URL --rate 20 --seconds 120
+
 Scenarios
+- rate: `rate` runs a second started for `seconds`, whatever the servers do (an open loop), each on the next of the
+  `base` servers, and a list read for every fourth; how far the servers keep up shows in the times. `late` is how long
+  after its moment a run was started: more than a few ms means this driver, not the servers, was the limit.
 - mixed: `vus` users back to back; four in five iterations stream a run of the classify-and-route template (two
   model calls, a router, two set steps), one in five reads lists (threads, workflows, the run queue).
 - queue: the organisation's runs-at-once limit set to `limit`, then `runs` runs started at once across two projects;
@@ -27,6 +32,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import statistics
 import subprocess
 import sys
@@ -84,6 +90,7 @@ class Driver:
     def __init__(self, base: str, timeout: float = 120.0) -> None:
         limits = httpx.Limits(max_connections=1000, max_keepalive_connections=200)
         self.http = httpx.AsyncClient(base_url=base, timeout=timeout, limits=limits)
+        self.servers = [self.http]
         self.ttfb: list[float] = []
         self.first_step: list[float] = []
         self.run: list[float] = []
@@ -118,13 +125,13 @@ class Driver:
         p = await self.check(await self.http.post("/v1/projects", json={"name": name}), "create a project")
         return p["id"]
 
-    async def stream(self, wf: str, tag: str) -> tuple[bool, float]:
+    async def stream(self, wf: str, tag: str, http: httpx.AsyncClient | None = None) -> tuple[bool, float]:
         """One streamed run; True when it finished with success. Returns when the stream ends."""
         t0 = time.perf_counter()
         seen_first = False
         status = None
         try:
-            async with self.http.stream(
+            async with (http or self.http).stream(
                 "POST", f"/v1/workflows/{wf}/runs/stream", json={"input": {"request": f"Invoice question {tag}"}}
             ) as r:
                 if r.status_code != 200:
@@ -224,6 +231,128 @@ async def sampler(args: argparse.Namespace, samples: list[dict[str, Any]], stop:
             pass
 
 
+def cpu_s(pid: int) -> float | None:
+    """The processor time a process has used, in seconds."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            fields = f.read().rsplit(")", 1)[1].split()
+    except OSError:
+        return None
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
+def containers(prefix: str) -> dict[str, dict[str, float]]:
+    """CPU (% of a core) and memory of every container whose name starts with `prefix`, from docker stats."""
+    done = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.Name}},{{.CPUPerc}},{{.MemUsage}}"],
+                          capture_output=True, text=True, timeout=30, check=False)  # fmt: skip
+    out = {}
+    units = {"B": 1 / 2**20, "KiB": 1 / 1024, "MiB": 1.0, "GiB": 1024.0}
+    for line in done.stdout.splitlines():
+        name, cpu, mem = [*line.split(","), "", ""][:3]
+        used = re.match(r"\s*([\d.]+)([KMG]?i?B)", mem)
+        if name.startswith(prefix) and used and used[2] in units and cpu.rstrip("%").replace(".", "", 1).isdigit():
+            out[name[len(prefix) :]] = {"cpu_pct": float(cpu.rstrip("%")), "rss_mb": float(used[1]) * units[used[2]]}
+    return out
+
+
+async def watch_servers(args: argparse.Namespace, seen: dict[str, dict[str, list[float]]], conns: list[int]) -> None:
+    """Every `sample_s`: each server's CPU and memory, and the database's connections. Until cancelled."""
+    procs = dict(p.split("=", 1) for p in args.procs.split(",")) if args.procs else {}
+    last = {name: (time.perf_counter(), cpu_s(int(pid))) for name, pid in procs.items()}
+    db = None
+    if args.pg_url:
+        import psycopg  # of the API's environment
+
+        db = await psycopg.AsyncConnection.connect(args.pg_url, autocommit=True)
+    try:
+        while True:
+            await asyncio.sleep(args.sample_s)
+            now: dict[str, dict[str, float]] = {}
+            for name, pid in procs.items():
+                at, used, mem = time.perf_counter(), cpu_s(int(pid)), rss_mb(int(pid))
+                before_at, before = last[name]
+                if used is not None and before is not None and mem is not None:
+                    now[name] = {"cpu_pct": 100 * (used - before) / (at - before_at), "rss_mb": mem}
+                last[name] = (at, used)
+            if args.containers:
+                now = await asyncio.to_thread(containers, args.containers)
+            for name, sample in now.items():
+                for key, value in sample.items():
+                    seen.setdefault(name, {}).setdefault(key, []).append(value)
+            if db is not None:
+                cur = await db.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()")
+                row = await cur.fetchone()
+                conns.append(int(row[0]) - 1 if row else 0)  # not this one
+            elif (n := await asyncio.to_thread(pg_connections, args.pg)) is not None:
+                conns.append(n)
+    finally:
+        if db is not None:
+            await db.close()
+
+
+async def rate(args: argparse.Namespace) -> dict[str, Any]:
+    bases = args.base.split(",")
+    d = Driver(bases[0], timeout=300.0)
+    d.servers += [httpx.AsyncClient(base_url=b, timeout=300.0, limits=httpx.Limits(max_connections=1000))
+                  for b in bases[1:]]  # fmt: skip
+    wf = await d.workflow()
+    for _ in range(4):  # every server builds and caches the graph once, and it is not part of the measurement
+        await asyncio.gather(*(d.stream(wf, "warm-up", http) for http in d.servers))
+    d.reset()
+    scraped = args.metrics.split(",") if args.metrics else []
+
+    async def scrape() -> dict[str, float]:
+        """Every server's samples, added up."""
+        total: dict[str, float] = {}
+        async with httpx.AsyncClient(timeout=30) as http:
+            for url in scraped:
+                for key, value in metrics((await http.get(f"{url}/metrics")).text).items():
+                    total[key] = total.get(key, 0.0) + value
+        return total
+
+    before = await scrape()
+    seen: dict[str, dict[str, list[float]]] = {}
+    conns: list[int] = []
+    late: list[float] = []
+    watch = asyncio.create_task(watch_servers(args, seen, conns))
+    started: list[asyncio.Task[Any]] = []
+    t0 = time.perf_counter()
+    for i in range(int(args.rate * args.seconds)):
+        due = t0 + i / args.rate
+        if (wait := due - time.perf_counter()) > 0:
+            await asyncio.sleep(wait)
+        late.append(max(0.0, time.perf_counter() - due))
+        started.append(asyncio.create_task(d.stream(wf, f"r{i}", d.servers[i % len(d.servers)])))
+        if i % 4 == 3:
+            started.append(asyncio.create_task(d.read(wf)))
+    sending = time.perf_counter() - t0
+    in_flight = sum(not t.done() for t in started)
+    await asyncio.gather(*started)
+    took = time.perf_counter() - t0
+    if watch.done() and (problem := watch.exception()):
+        print(f"measure: the servers were not sampled to the end: {problem}", file=sys.stderr)
+    watch.cancel()
+    await asyncio.gather(watch, return_exceptions=True)
+    after = await scrape()
+    for http in d.servers:
+        await http.aclose()
+    out = {"scenario": "rate", "rate": args.rate, "seconds": round(sending, 1), "drained_s": round(took - sending, 1),
+           "in_flight_at_end": in_flight, "started": len(late), **d.result(took), "late": summary(late)}  # fmt: skip
+    if scraped:
+        out["server"] = {
+            "first_event": under(before, after, "agentcanvas_run_first_event_seconds", "2.5"),
+            "queue_wait": under(before, after, "agentcanvas_run_queue_wait_seconds", "5.0"),
+        }
+    out["servers"] = {
+        name: {"cpu_pct_mean": round(statistics.fmean(s["cpu_pct"])), "cpu_pct_max": round(max(s["cpu_pct"])),
+               "rss_mb_max": round(max(s["rss_mb"]))}
+        for name, s in sorted(seen.items())
+    }  # fmt: skip
+    if conns:
+        out["pg_connections"] = {"min": min(conns), "max": max(conns), "last": conns[-1]}
+    return out
+
+
 async def mixed(args: argparse.Namespace) -> dict[str, Any]:
     d = Driver(args.base)
     wf = await d.workflow()
@@ -315,7 +444,7 @@ async def queue(args: argparse.Namespace) -> dict[str, Any]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    ap.add_argument("scenario", choices=["mixed", "queue", "soak"])
+    ap.add_argument("scenario", choices=["mixed", "queue", "soak", "rate"])
     ap.add_argument("--base", default=os.environ.get("BASE_URL", "http://127.0.0.1:8000"))
     ap.add_argument("--vus", type=int, default=10)
     ap.add_argument("--seconds", type=float, default=60)
@@ -325,8 +454,13 @@ def main() -> None:
     ap.add_argument("--pid", type=int, default=None, help="the API process, whose memory is sampled")
     ap.add_argument("--pg", default=None, help="the Postgres container, whose connections are counted")
     ap.add_argument("--sample-s", type=float, default=10)
+    ap.add_argument("--rate", type=float, default=5, help="rate: runs started a second")
+    ap.add_argument("--metrics", default=None, help="rate: the servers whose /metrics are read, comma-separated")
+    ap.add_argument("--procs", default=None, help="rate: name=pid of each server process, comma-separated")
+    ap.add_argument("--containers", default=None, help="rate: the servers' containers, by the start of their names")
+    ap.add_argument("--pg-url", default=None, help="rate: the database whose connections are counted")
     args = ap.parse_args()
-    run = queue if args.scenario == "queue" else mixed
+    run = {"queue": queue, "rate": rate}.get(args.scenario, mixed)
     out = asyncio.run(run(args))
     json.dump(out, sys.stdout, indent=2)
     print()

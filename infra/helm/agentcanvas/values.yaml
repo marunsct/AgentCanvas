@@ -38,6 +38,24 @@ readReplica:
   enabled: false
   secretKey: AGENTCANVAS_DATABASE_READ_URL
 
+# PgBouncer in front of the control database, for installations with more API and worker pods than Postgres has
+# connections for (docs/user-guide/sizing.md, "A connection pooler": most need none). Put DATABASE_URL a second time in
+# secrets.existingSecret under `secretKey`, with <release>-agentcanvas-pooler:6432 as its host and sslmode=disable (the
+# way to Postgres itself keeps DATABASE_URL's sslmode). The run store goes past the pooler, to the address under
+# `runStoreKey`; so do migrations and backups. poolSize: how many connections each replica opens to Postgres. The image
+# is not AgentCanvas's: any with a `pgbouncer` 1.21 or later will do.
+pooler:
+  enabled: false
+  image: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
+  secretKey: POOLED_DATABASE_URL
+  runStoreKey: DATABASE_URL
+  replicas: 2
+  poolSize: 50
+  maxClients: 2000
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
 config:
   env: prod                       # AGENTCANVAS_ENV; staging and prod refuse AUTH_MODE=dev
   # AGENTCANVAS_PROFILE: enterprise = the API and worker pods refuse to start unless their security settings are strict,
@@ -338,6 +356,15 @@ workspaces:
     accessModes: [ReadWriteMany]
     size: 10Gi
     existingClaim: ""
+
+# Each API and worker pod keeps copies of the workspace files that published versions were made with, for their runs, in
+# an emptyDir of its own on the node's disk. maxMb: the copies kept (AGENTCANVAS_VERSION_CODE_MAX_MB), those used longest
+# ago go first; versions whose runs are going are kept past it. volumeMb: the volume's limit, more than maxMb by a tenth
+# at least: a run that would pass it is refused, for Kubernetes evicts a pod whose volume is over its limit. Raise both
+# when pods run many published versions with large workspaces (docs/user-guide/sizing.md)
+versionCode:
+  maxMb: 512
+  volumeMb: 1024
 
 service:
   api: { port: 8000 }

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -129,6 +130,11 @@ def test_the_release_workflow_publishes_only_from_a_tag_and_signs_what_it_publis
     chart = yaml.safe_dump(jobs["chart"])
     assert "helm push" in chart and 'cosign sign --yes "$REGISTRY/charts/agentcanvas@$digest"' in chart
     assert "airgap-bundle.sh" in yaml.safe_dump(jobs["bundle"])
+    # a bundle for each architecture the images are built for, and the release takes both
+    built = {e["arch"]: e["runner"] for e in jobs["build"]["strategy"]["matrix"]["include"]}
+    assert {e["arch"]: e["runner"] for e in jobs["bundle"]["strategy"]["matrix"]["include"]} == built
+    names = [s["with"] for s in jobs["bundle"]["steps"] if "upload-artifact" in s.get("uses", "")]
+    assert names[0]["name"] == "bundle-${{ matrix.arch }}" and "bundle-*" in yaml.safe_dump(jobs["github-release"])
     assert "scripts/release.py notes" in yaml.safe_dump(jobs["github-release"])
 
 
@@ -158,10 +164,56 @@ def test_the_airgap_bundle_holds_every_image_the_chart_and_compose_run(tmp_path:
     assert done.returncode == 0, done.stderr
     compose = yaml.safe_load((ROOT / "infra" / "compose.prod.yml").read_text())
     postgres = compose["services"]["postgres"]["image"].split(":-", 1)[1].rstrip("}").split("@")[0]
-    for image in (f"agentcanvas-api:{version}", f"agentcanvas-web:{version}", postgres, "postgres:17-alpine"):
+    for image in (
+        f"agentcanvas-api:{version}",
+        f"agentcanvas-web:{version}",
+        postgres,
+        "postgres:17-alpine",
+        "edoburu/pgbouncer:",
+    ):
         assert "  image  " in done.stdout and image in done.stdout, image
     assert f"chart  agentcanvas-{version}.tgz" in done.stdout
     assert not list(tmp_path.iterdir())  # a dry run writes nothing
+
+
+FAKE_DOCKER = """#!/bin/sh
+echo "$*" >> "$CALLS"
+case "$*" in
+  "image inspect"*) cat "$ARCH_FILE" ;;
+  "pull --platform linux/"*) [ -n "$STUCK" ] || echo "${3#linux/}" > "$ARCH_FILE" ;;
+  "save -o "*) echo images > "$3" ;;
+esac
+"""
+
+
+@pytest.mark.skipif(shutil.which("helm") is None, reason="needs helm")
+def test_the_arm64_bundle_holds_arm64_images_only(tmp_path: Path):
+    """On a machine whose images are amd64: each is pulled for arm64, and one that has none stops the bundle."""
+    version, arch = release.current(ROOT), tmp_path / "arch"
+    (tmp_path / "docker").write_text(FAKE_DOCKER)
+    (tmp_path / "docker").chmod(0o755)
+    arch.write_text("amd64\n")
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls"),
+           "ARCH_FILE": str(arch), "STUCK": ""}  # fmt: skip
+    script = [str(ROOT / "scripts" / "airgap-bundle.sh"), version, "--arch", "arm64", "--out", str(tmp_path / "out")]
+    refused = subprocess.run(script, env={**env, "STUCK": "1"}, capture_output=True, text=True, check=False)
+    assert refused.returncode == 1 and "is for 'amd64', not arm64" in refused.stderr
+    done = subprocess.run(script, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    name = f"agentcanvas-{version}-airgap-arm64.tar"
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [name, f"{name}.sha256"]
+    subprocess.run(["tar", "-xf", str(tmp_path / "out" / name), "-C", str(tmp_path)], check=True)
+    folder = tmp_path / f"agentcanvas-{version}"
+    assert (folder / "platform.txt").read_text() == "linux/arm64\n"
+    # load.sh: refused on a machine of the other architecture, unless it only passes the images on to a registry
+    (tmp_path / "uname").write_text("#!/bin/sh\necho x86_64\n")
+    (tmp_path / "uname").chmod(0o755)
+    here = subprocess.run([str(folder / "load.sh")], env=env, capture_output=True, text=True, check=False)
+    assert here.returncode == 1 and "would not run here" in here.stderr
+    there = subprocess.run([str(folder / "load.sh"), "registry.example/ac"], env={**env, "TAG_SUFFIX": "-arm64"},
+                           capture_output=True, text=True, check=False)  # fmt: skip
+    assert there.returncode == 0, there.stderr
+    assert f"push registry.example/ac/agentcanvas-api:{version}-arm64" in (tmp_path / "calls").read_text()
 
 
 def test_the_guides_say_how_to_verify_install_offline_and_what_is_supported():

@@ -62,11 +62,14 @@ spec:
           env:
             {{- include "agentcanvas.apiEnv" . | nindent 12 }}
             {{- include "agentcanvas.roleEnv" (dict "root" . "role" "worker") | nindent 12 }}
+            {{- include "agentcanvas.versionCodeEnv" . | nindent 12 }}
+            {{- with include "agentcanvas.poolerEnv" . }}{{ . | trim | nindent 12 }}{{- end }}
           envFrom:
             - secretRef:
                 name: {{ include "agentcanvas.secret" . }}
           volumeMounts:
             - { name: workspaces, mountPath: /data/workspaces }
+            - { name: versions, mountPath: /data/versions }   # copies of published versions' workspace files
             - { name: tmp, mountPath: /tmp }
             - { name: home, mountPath: /home/app }
           startupProbe:
@@ -94,6 +97,8 @@ spec:
           emptyDir: { sizeLimit: 256Mi }
         - name: workspaces
           {{- include "agentcanvas.workspacesVolume" . | nindent 10 }}
+        - name: versions
+          {{- include "agentcanvas.versionCodeVolume" . | nindent 10 }}
       {{- with .Values.worker.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
       {{- end }}

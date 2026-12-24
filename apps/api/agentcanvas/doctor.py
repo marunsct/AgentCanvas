@@ -8,7 +8,8 @@ Reads the same settings the API reads (environment variables, `.env`) and checks
 settings themselves (refused combinations, misspelt AGENTCANVAS_* names, SMTP without a sender), the database
 (reachable, migrated), the workspaces folder (writable), the blob store (a probe written, read back and deleted), the
 sandbox service and its token, the egress proxy, the identity provider's discovery document and signing keys (oidc
-and matura sign-in), the mail server, and the default model of every project (a local server answers; a hosted
+and matura sign-in), the mail server, that every live version has its workspace code, and
+the default model of every project (a local server answers; a hosted
 provider's key is in the server's environment). It changes nothing (but for the blob store's probe, deleted at once)
 and sends no credentials except the sandbox token, to the sandbox service it belongs to, and the blob store's
 signature, to the blob store.
@@ -143,6 +144,51 @@ def check_workspaces(settings: Settings) -> Check:
             )  # fmt: skip
         return Check("workspaces", "ok", f"{root} is writable; each change is kept in the blob store (object)")
     return Check("workspaces", "ok", f"{root} is writable")
+
+
+def check_version_code(settings: Settings) -> Check:
+    """The place of the copies of published versions' workspace files is writable, on a disk, and holds its limit."""
+    from agentcanvas.workspace.versions import cache_of
+
+    cache = cache_of(settings)
+    if problems := cache.problems():
+        status: Status = "error" if any(level == "error" for level, _ in problems) else "warn"
+        return Check("code cache", status, "; ".join(text for _, text in problems))
+    return Check("code cache", "ok", f"{cache.root} holds up to {settings.version_code_max_mb} MB of copies")
+
+
+async def check_live_code(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> Check:
+    """Every live version has the workspace commit its runs load: one that does not refuses each run (a workspace
+    restored from an older backup than the database, a bucket that lags behind it)."""
+    from agentcanvas.db.session import Database
+    from agentcanvas.ops.verify import missing_code
+    from agentcanvas.storage import blob
+
+    db, store = Database(settings.database_url), None
+    try:
+        if settings.workspace_storage == "object":
+            store = blob.from_settings(settings, transport=transport)
+        found = await missing_code(db, settings, store, budget_s=TIMEOUT_S * 4)
+    except Exception as exc:  # noqa: BLE001 - an older database, a store that is not set up: said elsewhere too
+        return Check("live versions", "warn", f"could not check their workspace code: {_short(exc)}")
+    finally:
+        if store is not None:
+            await store.aclose()
+        await db.dispose()
+    left = (
+        f"; {len(found.unchecked)} project(s) not checked (python -m agentcanvas.ops.verify)" if found.unchecked else ""
+    )
+    if found.missing:
+        named = "; ".join(str(v) for v in found.missing[:5])
+        more = f"; and {len(found.missing) - 5} more (python -m agentcanvas.ops.verify)" if found.missing[5:] else ""
+        return Check(
+            "live versions", "error",
+            f"{len(found.missing)} refuse every run, their workspace code is missing: {named}{more}. Publish these "
+            f"workflows again, or restore the workspaces with their history{left}",
+        )  # fmt: skip
+    if found.unchecked:
+        return Check("live versions", "warn", f"{found.live} have their workspace code{left}")
+    return Check("live versions", "ok", f"{found.live} that keep their own workspace code have it")
 
 
 async def check_blobs(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> Check:
@@ -591,6 +637,7 @@ async def run_checks(
 ) -> list[Check]:
     checks = [*check_settings(settings, environ), database := await check_database(settings)]
     checks.append(check_workspaces(settings))
+    checks.append(check_version_code(settings))
     checks.append(await check_blobs(settings, transport))
     async with httpx.AsyncClient(timeout=TIMEOUT_S, follow_redirects=False, transport=transport) as client:
         services = [check_sandbox(settings, client), check_egress(settings), check_sign_in(settings, client),
@@ -599,6 +646,7 @@ async def run_checks(
         if database.status == "error" or " is at none" in database.detail:  # no projects to read yet
             checks.append(Check("models", "skip", "the database has no tables yet"))
             return checks
+        checks.append(await check_live_code(settings, transport))
         try:
             models = await _default_models(settings)
         except Exception as exc:  # noqa: BLE001 - an older database: say so, the rest still holds

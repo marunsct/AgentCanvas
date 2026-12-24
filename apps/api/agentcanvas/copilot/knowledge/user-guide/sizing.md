@@ -70,6 +70,15 @@ measured one; divide by your workflows' share of model time if they are longer.
 | Storage | a local volume | object storage for files and workspaces (`AGENTCANVAS_BLOB_STORE=s3`, `workspaces.storage: object`) | as M, and old runs archived (`AGENTCANVAS_RUN_ARCHIVE_DAYS`) |
 | Run events | in memory | shared (`AGENTCANVAS_RUN_EVENTS=shared`, set by the chart) | shared |
 
+**Copies of published versions' workspace files.** Each API and worker pod keeps the workspace files of the versions it
+runs, in a volume of its own on the node's disk: up to 512 MB of them (`versionCode.maxMb`) in 1 GiB
+(`versionCode.volumeMb`). In Compose the containers share the `versions` volume (`AGENTCANVAS_VERSION_CODE_MAX_MB`). Most
+workspaces are a few MB, so this is enough for a hundred versions and more. Count: versions that run at the same time ×
+the size of a project's workspace. A version in use is never removed; one there is no room for is refused (503) and
+its run can be started again. Raise both values together, `volumeMb` by a tenth more at least, and plan the nodes'
+disks for `volumeMb` × pods. The server says at its start (`workspace.versions_place`) and in
+`python -m agentcanvas.doctor` (`code cache`) when the limit does not fit the disk, or the folder is in memory.
+
 How to read a size against your own load:
 
 Each row follows from the per-process figures: M's 6 workers at 50 runs each hold 300 and at 10 runs a second finish
@@ -91,8 +100,7 @@ ask for more.
 ## A connection pooler
 
 You need none until the sum above passes what your Postgres takes; try a larger `max_connections` or smaller pools
-(`AGENTCANVAS_DB_POOL_SIZE`, `AGENTCANVAS_DB_MAX_OVERFLOW`, `AGENTCANVAS_PERSISTENCE_POOL_SIZE`) first. The chart ships
-no pooler. PgBouncer 1.21 or later works in **transaction mode for the control database only**:
+(`AGENTCANVAS_DB_POOL_SIZE`, `AGENTCANVAS_DB_MAX_OVERFLOW`, `AGENTCANVAS_PERSISTENCE_POOL_SIZE`) first. PgBouncer 1.21 or later works in **transaction mode for the control database only**:
 
 | What the API uses | Transaction mode | Why |
 |---|---|---|
@@ -108,6 +116,21 @@ no pooler. PgBouncer 1.21 or later works in **transaction mode for the control d
 open, and each holds one of Postgres's. **Statement mode** does not work: the API needs transactions. The settings are
 in the [runbook](operations.md#runbooks) (DB connection exhaustion).
 
+**In the chart** it is `pooler.enabled` (off by default): two PgBouncers in transaction mode with the settings above, made
+from the Secret's `DATABASE_URL`.
+
+1. Add a key `POOLED_DATABASE_URL` (`pooler.secretKey`) to the Secret: `DATABASE_URL` with the host
+   `<release>-agentcanvas-pooler`, the port 6432 and `sslmode=disable`. (That stretch, inside the cluster, is not
+   encrypted; a NetworkPolicy lets only the API and worker pods in. PgBouncer keeps `DATABASE_URL`'s `sslmode` towards
+   Postgres.) A release named `agentcanvas` has the host `agentcanvas-pooler`.
+2. Set `pooler.enabled: true` and `pooler.poolSize`, the connections each of the two opens (50), then `helm upgrade`. Only the
+   API and worker pods go through it; the run store (the address under `pooler.runStoreKey`), migrations, backups and restores
+   go to Postgres itself. If the Secret has an `AGENTCANVAS_PERSISTENCE_URL`, name it in `runStoreKey`.
+3. After a change of the database password: `kubectl rollout restart deployment/<release>-agentcanvas-pooler`.
+
+The image (`pooler.image`) is not AgentCanvas's: mirror it, or name your own with a `pgbouncer` in it. To go back, set
+`pooler.enabled: false`.
+
 With a pooler of 200 connections, L needs 42 × 20 for the run store, 200 and 10: about 1,050. Checked with PgBouncer
 1.26 in transaction mode: 60 tasks of three kinds (two organisations and background work) over two server connections
 each saw exactly their own rows.
@@ -116,6 +139,9 @@ each saw exactly their own rows.
 
 `infra/load/local-run.sh` repeats the measurements above on any machine with Docker (about 9 minutes, a few hundred
 MB, demo models only). `.github/workflows/load.yml` runs the k6 scenarios (`infra/load/mixed.js`, `queue.js`,
-`soak.js`) and the chaos script (`infra/load/chaos.sh`) against compose prod on a CI runner. To load-test your own
+`soak.js`) and the chaos script (`infra/load/chaos.sh`) against compose prod on a CI runner. `infra/load/tiers.sh` measures
+the two tiers apart: two API servers and two workers in containers of their own, runs started at a steady rate (5, 10,
+20, 30 and 40 a second, two minutes each), and a result file with the machine, the commit, and per rate the runs finished,
+the p50, p95 and p99 times, the errors and each server's CPU and memory. `RATES="2" HOLD_S=60` is a one-minute smoke. To load-test your own
 cluster, point k6 at it with a demo-model deployment (`infra/load/compose.load.yml` shows the settings), never at
 production with real model keys: every run would be billed.

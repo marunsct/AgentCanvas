@@ -182,7 +182,7 @@ What to add to the module of each cloud for the second region (a second module i
 
 Any of the shapes above, with nothing fetched from the internet at install or run time:
 
-- **Images and chart.** Download `agentcanvas-<version>-airgap.tar` and verify it
+- **Images and chart.** Download `agentcanvas-<version>-airgap.tar` (`-airgap-arm64.tar` for arm64 nodes) and verify it
   ([Releases: install without internet access](releases.md#install-without-internet-access-air-gapped)); `load.sh`
   pushes its images to your registry, and the chart is the `.tgz` beside them. With the Terraform, set
   `chart_repository = null` and `chart` to that file (or push the chart to your registry with `helm push` and set

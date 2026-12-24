@@ -348,6 +348,30 @@ def test_object_workspaces_need_no_shared_volume():
     assert done.returncode != 0 and "blobStore.s3.endpoint" in done.stderr
 
 
+@needs_helm
+def test_copies_of_published_versions_files_have_a_volume_of_their_own_with_room_for_their_limit():
+    """They shared the 1 GiB /tmp with exports and uploads; a pod whose emptyDir is over its limit is evicted."""
+    docs = docs_of(CI_VALUES, CHART / "ci" / "worker-values.yaml")
+    found = [find(docs, "Deployment", "-api"), find(docs, "Deployment", "-worker"), find(docs, "Pod", "-doctor")]
+    for doc in found:
+        assert doc
+        spec = doc["spec"] if doc["kind"] == "Pod" else doc["spec"]["template"]["spec"]
+        (container,) = spec["containers"]
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        mounts = {m["mountPath"]: m["name"] for m in container["volumeMounts"]}
+        assert env["AGENTCANVAS_VERSION_CODE_DIR"] == "/data/versions/code"
+        (volume,) = [v for v in spec["volumes"] if v["name"] == mounts["/data/versions"]]
+        limit, cap = volume["emptyDir"]["sizeLimit"], int(env["AGENTCANVAS_VERSION_CODE_MAX_MB"])
+        assert limit == f"{env['AGENTCANVAS_VERSION_CODE_VOLUME_MB']}Mi" and cap * 10 <= int(limit[:-2]) * 9
+        assert "medium" not in volume["emptyDir"]  # the node's disk, not the pod's memory
+    done = template(CI_VALUES, sets=("versionCode.maxMb=2000",))
+    assert done.returncode != 0 and "versionCode.volumeMb" in done.stderr
+    own = docs_of(CI_VALUES, sets=("config.extraEnv.AGENTCANVAS_VERSION_CODE_MAX_MB=700",))
+    api = find(own, "Deployment", "-api")
+    names = [e["name"] for e in api["spec"]["template"]["spec"]["containers"][0]["env"]] if api else []
+    assert names.count("AGENTCANVAS_VERSION_CODE_MAX_MB") == 1
+
+
 def _pod(doc: dict[str, Any]) -> dict[str, Any]:
     spec = doc["spec"]["jobTemplate"]["spec"] if doc["kind"] == "CronJob" else doc["spec"]
     return spec["template"]["spec"]

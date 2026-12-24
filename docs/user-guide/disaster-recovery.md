@@ -13,10 +13,18 @@ back, how long a recovery takes on each kind of installation, and how to rehears
 | `<name>.workspaces.tar.gz` | the projects' workspaces. With a shared volume, the folder itself (each git repository with its history); with `AGENTCANVAS_WORKSPACE_STORAGE=object`, each project's published git bundle. Either kind restores into either kind of server |
 | `<name>.manifest.json` | written last, so a backup without one is incomplete: when, which release and database revision, each file's size and sha256, and what a restore needs to decrypt (below) |
 
-Files people attached to runs and organisation export archives are **not** in the backup when
-`AGENTCANVAS_BLOB_STORE` is `fs` or `s3`: they stay in that folder or bucket. Turn on versioning for the bucket (a
-deleted or overwritten file can then be brought back) and replicate it to another region. With `db` (the default)
-they are in the database, and so in the dump.
+**What is outside a backup.** With `AGENTCANVAS_BLOB_STORE` `fs` or `s3` these stay in that folder or bucket and are
+**not** in any backup:
+
+- files people attached to runs;
+- the steps and recordings of archived runs (`AGENTCANVAS_RUN_ARCHIVE_DAYS`);
+- packs in an organisation's gallery, and organisation export archives.
+
+Turn on versioning for the bucket (a deleted or overwritten object can then be brought back) and replicate it to another
+region. With `db` (the default) they are in the database, and so in the dump. A restore says which of them the restored
+database names and the bucket does not have ([After a restore](#after-a-restore)). Also outside: the keys (below), your
+settings (`infra/.env.prod`, the Helm values and Secret), and the copies of published versions' workspace files, which
+the server makes again.
 
 ### Keys: what a restore needs to decrypt
 
@@ -79,8 +87,21 @@ either restore reads either's backups. It deletes none: remove old ones yourself
 `AgentCanvasBackupFailed` (a backup Job failed) and `AgentCanvasBackupStale` (none succeeded for 26 hours) come
 from kube-state-metrics. Read the failed pod's log (`kubectl logs job/<release>-agentcanvas-backup-<n> --all-containers`):
 `pg_dump` errors are the `dump` container's (a server newer than `backup.image`'s client, a wrong owner password);
-the `backup` container says `backup failed:` and why (a bucket that refuses the credentials, a full volume, a dump
-over the 5 GiB a single bucket upload takes: back up to a volume then).
+the `backup` container says `backup failed:` and why (a bucket that refuses the credentials, a full volume).
+
+### Large databases
+
+Files over 64 MiB go to a bucket in parts, so a dump may be larger than the 5 GiB a bucket takes at once, up to its
+limit for one object (5 TiB). Each part is checked by the store against its MD5 and SHA-256 and sent again when it
+fails; the finished object's size is compared, and a restore checks the whole file against the manifest's sha256. A
+backup that fails removes the parts it sent, and the next one removes those of a backup that was killed more than a
+day ago (the credentials need `s3:AbortMultipartUpload` and `s3:ListBucketMultipartUploads`; a bucket lifecycle rule for
+incomplete multipart uploads does the same and is worth having).
+
+With a large database raise, in Helm, `backup.workSizeLimit` (the dump and the workspaces archive lie there on their way:
+the compressed size of both, and a restore needs the same), `backup.activeDeadlineSeconds` (1 hour: `pg_dump` and the
+upload together) and `restore.activeDeadlineSeconds`; for `migrations.preDump`, helm's `--timeout` too. From a few hundred
+GB on, let your provider's point-in-time recovery be the backup and make the portable one weekly.
 
 ## Restoring
 
@@ -136,9 +157,45 @@ puts your own values on top.
 --yes` with the server's settings and the owner's `DATABASE_URL`. Compose's `infra/scripts/restore.sh` does the same
 for a backup in a folder.
 
-After a restore, check `GET /readyz`, sign in and open a recent conversation. Runs that were going when the backup
+### After a restore
+
+Check `GET /readyz`, sign in and open a recent conversation. Runs that were going when the backup
 was taken show as running: cancel or resume them from the Run panel. With object workspaces each server's copy goes
 back to the backup's commit before its next read.
+
+**What did not come back.** The database, the workspaces and the bucket come back separately, so the database can name
+what is not there. Every restore ends by looking for it and prints it; `python -m agentcanvas.ops.verify` does so at any
+time (after a failover, say) and exits 1 when something is missing (`--json`: all of it). It changes nothing.
+
+| Missing | What people see | What to do |
+|---|---|---|
+| A live version's workspace commit | every run of that deployment is refused with 409 "Workspace code missing" | below |
+| A published workspace (object storage) | the project's files answer 503, and its workflows that use them do not run | wait for the bucket's replication, or point the project at an older bundle, below |
+| An attached file | opening it answers an error; the conversation is there | bring the object back (the bucket's versioning, its replica); otherwise it is lost |
+| An archived run | the run is listed, its steps answer 503 | the same |
+| A gallery pack, an export part | importing or downloading it fails | the same, or publish the pack and make the export again |
+
+**"Workspace code missing".** A published version runs the workspace files of the commit it was made with, never newer
+ones in their place. The commit is missing when the workspaces are older than the database: a lost volume restored from
+last night's backup beside a database restored to a minute ago, or a standby whose bucket lagged behind. In this order:
+
+1. **Bring back the newest workspaces you have**: the volume's snapshot, the bucket's replica (or its older object
+   versions), a later backup (`restore fetch` it, then `restore workspaces --dir <folder> --yes`). The workspaces may
+   safely be newer than the database: they hold the older commits too. So restore them from the newest backup, even when
+   the database goes back to an older one.
+2. **See what is left**: `python -m agentcanvas.ops.verify` lists the workflows, environments and commits. The doctor
+   names the first few as well (`live versions`).
+3. **Publish each of them again.** Open its project, look at the files its steps use (they are as old as the workspace
+   that came back: put back what was changed since), test, and publish to the same environment. Its address and keys
+   stay. This makes a new version with the files as they are now; nothing else brings a lost commit back.
+4. Conversations that wait for an answer on a lost version cannot go on: start them again.
+
+Do not delete the old versions first: the list above is made from them.
+
+**A project whose published workspace is not in the bucket** (object storage, a standby that lagged): when replication
+will not bring it, take the newest bundle that is there, `workspaces/<project>/<commit>.bundle`, and point the project at
+it as the database's owner: `UPDATE project SET workspace_head = '<commit>' WHERE id = '<project>';`. What was saved in
+between is lost; then go on from step 2.
 
 ## Recovery point and time
 
@@ -151,6 +208,9 @@ themselves, with diagrams and Terraform, are in [Reference architectures](refere
 | One server, Compose, nightly `backup.sh` | 24 h | 15–60 min | a copy of the backups and the keys off the host |
 | Kubernetes, managed Postgres with point-in-time recovery, nightly backup to a bucket | minutes (the provider's log shipping) | 30–60 min: the provider's restore, then roll the pods | PITR 7 days or more; versioned blob bucket |
 | Warm standby: a streaming replica in another region, buckets replicated | seconds to a minute | 10–20 min: promote, point the release at it | below |
+
+These hold for the database and the workspaces. Attached files and archived runs are only as safe as their bucket: its
+versioning and replication are their recovery point.
 
 The Helm pre-upgrade dump (`migrations.preDump`) holds everything saved until the upgrade began. If the migration
 went wrong, restore it with the chart version you had before ([Restoring](#restoring)); what people saved after the
@@ -170,6 +230,10 @@ dump is lost.
    installed), pointing at the replica and the replicated buckets.
 5. **Fail over:** promote the replica, scale the API and workers up (the migration Job runs first), move the DNS
    name or the ingress. Runs that were going are handed over or show as running.
+6. **Look for what the buckets lagged behind with:** `python -m agentcanvas.ops.verify` in an API pod. The database may
+   be seconds old and the bucket minutes: a workflow published just before the failover then has no workspace commit
+   here, and its runs are refused ([After a restore](#after-a-restore)). Wait for the replication to finish before you
+   publish anything again.
 
 ## Rehearse it
 
@@ -180,21 +244,34 @@ Write down how long it took and compare it with the RTO above. CI restores a Com
 one on every change (`scripts/restore-drill.sh` damages the data on a kind cluster, and restores it with the chart's
 Job); that proves the scripts, not your copies or your keys.
 
-## Upgrading Compose with the shortest gap
+## Upgrading Compose without downtime
 
-Compose prod runs two API containers (`API_REPLICAS`) behind its web server, and a running conversation survives a
-restart (its run is handed over). An upgrade's only gap is the moment the API containers are replaced:
+`infra/scripts/upgrade.sh` upgrades compose prod while it serves. Set `API_IMAGE` and `WEB_IMAGE` in `infra/.env.prod` to
+the new tags, keep the old images, and run it. It
 
-1. Pull or build the new images: `docker compose -f infra/compose.prod.yml --env-file infra/.env.prod pull`.
-2. Take a backup: `infra/scripts/backup.sh`.
-3. Migrate with the new image while the old API keeps serving: `docker compose ... run --rm migrate`. Migrations
-   only add, so the old release works on the migrated database.
-4. Replace the API, then the web server: `docker compose ... up -d --no-deps api`, then `... up -d --no-deps web`.
-   Each old container drains its streams and hands its runs over before it stops (the stop grace period); open
-   streams reconnect, and requests in the seconds the new containers take to answer `/readyz` get 502 from the web
-   server.
-5. If anything goes wrong, start the previous images again: the database stays readable by them (Rolling back in
-   [Deploy and operate](deploy.md)), or restore the backup from step 2.
+1. checks that every image is there (or pulls it), takes a backup (`SKIP_BACKUP=1` leaves it out) and migrates the
+   database while the old servers go on serving: migrations only add, so the release before runs on the new schema;
+2. replaces the sandbox, egress and API containers **one at a time**: starts a new one beside the old ones, waits until
+   it is healthy and 15 seconds more (the web server looks the API's address up every 10 s), then stops an old one as
+   gracefully as ever: it takes no new request, its streams get 30 s to end, its runs are handed over;
+3. replaces the web server last, and only when its image or settings changed.
 
-No request is refused only with two hosts behind a load balancer, upgraded one after the other, or with Kubernetes,
-whose rolling update keeps the old pods until the new ones are ready.
+**What callers notice.** Requests and streams of the API: nothing, or a stream that reconnects after 30 s; a request that
+reaches a server just stopping goes to the next one. The web server has the host's port and cannot run twice, so the
+port is closed while its container is replaced, normally a few seconds (the script prints the upper bound). Let the TLS
+proxy in front try again in that time and nobody sees it: `lb_try_duration 15s` in Caddy's `reverse_proxy`, or a
+second AgentCanvas host behind a load balancer. Allow two to three minutes for the whole upgrade.
+
+**What it needs.** Memory and database connections for one more container of each kind while it runs: `max_connections=200`
+fits three API containers, so raise it first when `API_REPLICAS` is 3 or more. A web server from a release that did not
+look the API's address up again is refused before anything changes: upgrade once with `up -d --wait`. Postgres is
+never touched: a new Postgres image takes its own `up -d --wait postgres`, in a quiet hour.
+
+**When it goes wrong.** A new container that does not become healthy within `HEALTHY_S` (240 s) is removed, its last log lines are
+printed, the old ones go on serving and the script ends with 1. **To roll back**, there or after an upgrade that finished,
+put the previous tags back in `infra/.env.prod` and run `SKIP_BACKUP=1 infra/scripts/upgrade.sh`: the same way back, one
+container at a time, with the schema left as it is ([Rolling back](deploy.md#rolling-back)). Only damaged data needs the
+backup from step 1.
+
+A plain `docker compose ... up -d --wait` still works and is quicker, but replaces every API container at once: requests get
+502 for the half minute or so until the new ones are ready.

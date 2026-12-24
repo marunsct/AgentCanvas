@@ -226,8 +226,13 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   replicas now write run events to the database.
 - Blob store: one store per process; blobs of cascade-deleted rows linger about 30 hours; usage over 400 days is slow.
 - Workspaces in object storage: full bundles, not incremental; synchronous read paths may see a stale copy. Backups
-  leave out the attached-file bucket (replicate it), refuse objects over 5 GiB (no multipart), have no CI step, and
-  `backup.sh`/`restore.sh` were not rewritten; a restore during an upgrade relies on `waitIdleSeconds`.
+  leave out the attached-file bucket (replicate it; `agentcanvas.ops.verify` lists what is missing), have no CI step,
+  and `backup.sh`/`restore.sh` were not rewritten; a restore during an upgrade relies on `waitIdleSeconds`. Uploads in
+  parts were tested against a fake bucket only.
+- Not proven in containers: `infra/scripts/upgrade.sh` (simulated with real processes and nginx: 16,900 requests, none
+  failed) and `infra/load/tiers.sh` in its Compose mode. The PgBouncer option ran against a real PgBouncer, not in a
+  cluster, and its test is skipped where `pgbouncer` is not installed. Its image, `edoburu/pgbouncer`, is a third
+  party's, pinned by digest: accept it or mirror your own.
 - Operator console: switching organisation within a minute may not move the default.
 - Sandbox: scale-down removes busy pods first (connector WebSockets are cut); when every sandbox is busy, `/readyz`
   is degraded, `helm test` fails and drains wait; no seccomp installer and no Grafana panel; children cannot change

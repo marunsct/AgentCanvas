@@ -154,13 +154,13 @@ resource "aws_iam_role_policy" "api" {
         {
           Sid      = "Bucket"
           Effect   = "Allow"
-          Action   = ["s3:ListBucket"]
+          Action   = ["s3:ListBucket", "s3:ListBucketMultipartUploads"]
           Resource = [aws_s3_bucket.blob.arn]
         },
         {
           Sid      = "Objects"
           Effect   = "Allow"
-          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"]
           Resource = ["${aws_s3_bucket.blob.arn}/*"]
         },
         {

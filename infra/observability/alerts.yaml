@@ -170,6 +170,15 @@ groups:
         annotations:
           summary: "The read replica is {{ $value | humanizeDuration }} behind the database"
           runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasRunCodeMissing
+        # a published version's workspace commit is not in the project's history, so its runs are refused: a workspace
+        # restored from an older backup than the database, or a standby whose bucket lagged behind at the failover.
+        # python -m agentcanvas.ops.verify lists every version it concerns, called or not
+        expr: sum(increase(agentcanvas_run_code_missing_total[15m])) > 0
+        labels: { severity: page }
+        annotations:
+          summary: Runs of a published workflow are refused because its workspace code is missing
+          runbook: docs/user-guide/operations.md#runbooks
       - alert: AgentCanvasBackupStale
         # the Helm chart's nightly backup (backup.enabled) has not succeeded for more than a day and a bit: from
         # kube-state-metrics, which most clusters run (the backup is a Job, not a pod Prometheus scrapes). Compose:

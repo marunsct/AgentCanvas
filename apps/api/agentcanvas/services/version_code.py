@@ -24,6 +24,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from prometheus_client import Counter
 from sqlalchemy import select
 
 from agentcanvas.db.models import AuditLog, Deployment, Project, WorkflowRow, WorkflowVersion
@@ -36,6 +37,9 @@ from agentcanvas.workspace.versions import lease as take
 log = get_logger(__name__)
 
 ACTION = "run_code_missing"
+MISSING = Counter(
+    "agentcanvas_run_code_missing_total", "Runs refused: the workspace commit of their version is not in the history"
+)
 AUDIT_EVERY_S = 3600.0  # a deployment called every second leaves one entry an hour, not one a call
 CURRENT: ContextVar[Code | None] = ContextVar("agentcanvas_version_code", default=None)
 
@@ -160,6 +164,7 @@ class VersionCode:
         except CodeMissing as exc:
             if not uses_code(wf.model_dump(mode="json")):
                 return await take(self.cache, repo, project_id, NONE)
+            MISSING.inc()
             log.error("run.code_missing", workflow_id=wf.id, version_id=version_id, commit=commit[:12])
             await self._audit(project_id, wf.id, version_id, deployment_id, commit, exc.detail)
             raise
