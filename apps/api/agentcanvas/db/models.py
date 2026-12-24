@@ -314,7 +314,9 @@ class DeploymentRelease(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True)  # rel_<ulid>
     deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
     # the version it now serves; NULL once that version is deleted (`semver` still says which it was)
-    version_id: Mapped[str | None] = mapped_column(ForeignKey("workflow_version.id", ondelete="SET NULL"))
+    version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("workflow_version.id", ondelete="SET NULL"), index=True
+    )
     semver: Mapped[str] = mapped_column(Text)
     previous_version_id: Mapped[str | None] = mapped_column(Text)  # what it served before (NULL: nothing, or off)
     action: Mapped[str] = mapped_column(Text)
@@ -377,7 +379,7 @@ class ReleaseRequest(Base):
     )
     id: Mapped[str] = mapped_column(String, primary_key=True)  # rrq_<ulid>
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"))
-    version_id: Mapped[str] = mapped_column(ForeignKey("workflow_version.id", ondelete="CASCADE"))
+    version_id: Mapped[str] = mapped_column(ForeignKey("workflow_version.id", ondelete="CASCADE"), index=True)
     environment: Mapped[str] = mapped_column(Text)
     action: Mapped[str] = mapped_column(Text)  # publish | promote
     from_environment: Mapped[str | None] = mapped_column(Text)
@@ -395,7 +397,7 @@ class ReleaseRequest(Base):
     decided_by: Mapped[str | None] = mapped_column(Text)
     decided_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     decision_comment: Mapped[str | None] = mapped_column(Text)
-    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("deployment.id", ondelete="SET NULL"))
+    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("deployment.id", ondelete="SET NULL"), index=True)
     noticed_at: Mapped[datetime | None] = mapped_column(UtcDateTime())  # announced to the approvers (claimed once)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
     created_at: Mapped[datetime] = _now()

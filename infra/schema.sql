@@ -1974,6 +1974,7 @@ ALTER TABLE ONLY public.copilot_conversation
 
 ALTER TABLE ONLY public.cost_alert
     ADD CONSTRAINT cost_alert_once UNIQUE (workflow_id, period, period_start, share);
+
 --
 -- Name: cost_alert cost_alert_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
@@ -2947,6 +2948,12 @@ CREATE INDEX ix_dataset_version_dataset_id ON public.dataset_version USING btree
 CREATE INDEX ix_dataset_workflow_id ON public.dataset USING btree (workflow_id);
 
 --
+-- Name: ix_deployment_release_version_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_deployment_release_version_id ON public.deployment_release USING btree (version_id);
+
+--
 -- Name: ix_eval_alert_workflow_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3011,6 +3018,18 @@ CREATE INDEX ix_online_evaluator_deployment_id ON public.online_evaluator USING 
 --
 
 CREATE INDEX ix_release_gate_workflow_id ON public.release_gate USING btree (workflow_id);
+
+--
+-- Name: ix_release_request_deployment_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_release_request_deployment_id ON public.release_request USING btree (deployment_id);
+
+--
+-- Name: ix_release_request_version_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_release_request_version_id ON public.release_request USING btree (version_id);
 
 --
 -- Name: ix_run_score_run_id; Type: INDEX; Schema: public; Owner: -
@@ -5137,7 +5156,6 @@ ALTER TABLE public.org_policy ENABLE ROW LEVEL SECURITY;
 --
 -- Name: org_role; Type: ROW SECURITY; Schema: public; Owner: -
 --
-
 ALTER TABLE public.org_role ENABLE ROW LEVEL SECURITY;
 
 --

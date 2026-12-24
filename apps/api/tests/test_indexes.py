@@ -24,6 +24,11 @@ SMALL = {
     ("online_evaluator", "evaluator_id"),
     ("trigger", "deployment_id"),
     ("org_notifier", "updated_by"),  # one row per organisation
+    # who made it: people are deleted rarely, and each organisation has few of these rows
+    ("connection", "created_by"),
+    ("data_table", "created_by"),
+    ("event_subscription", "created_by"),
+    ("run_notify_rule", "created_by"),
 }
 
 
