@@ -44,9 +44,15 @@ def _workflows(request: Request, session: AsyncSession, settings: Settings) -> W
 
 # ------------------------------------------------------------------------------------------------ recipes ---
 @router.get("/recipes", response_model=list[recipes.RecipeOut])
-async def list_recipes() -> list[recipes.RecipeOut]:
+async def list_recipes(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    user: CurrentUser = Depends(current_user),
+) -> list[recipes.RecipeOut]:
     """The outcome wizards: what each one does, its plain questions and what applying it makes."""
-    return [recipes.out(r) for r in recipes.all_recipes().values()]
+    locale = await _locale(request, session, settings, user)
+    return [recipes.out(r, locale) for r in recipes.all_recipes().values()]
 
 
 class ApplyIn(BaseModel):
@@ -108,7 +114,9 @@ async def apply_recipe(
     r = recipes.recipe(recipe_key)
     svc = _workflows(request, session, settings)
     project = await svc.projects.require(project_id)
-    answers = recipes.check_answers(r, body.answers, await _project_facts(session, project_id))
+    locale = await _locale(request, session, settings, user)
+    shown_as = recipes.localized(r, locale)  # what is said of an answer names its question as the person read it
+    answers = recipes.check_answers(shown_as, body.answers, await _project_facts(session, project_id), locale)
     template = list_templates(settings).get(r.template) if r.template else None
     try:
         doc = recipes.build(r, answers, template)
@@ -116,14 +124,14 @@ async def apply_recipe(
         raise InvalidInput(f"the wizard could not be applied: {exc}") from exc
     view, added = await create_with_kit(request, svc, project_id, body.name or r.name, None, user.id, doc=doc)
     wf_id = view.row.id
-    made = [f"the workflow “{view.row.name}”"]
+    made = [i18n.t("recipe.makes.workflow", locale, name=view.row.name)]
     skipped: list[str] = []
     rules = 0
     shown: AppliedTrigger | None = None
     test_id: str | None = None
     try:
         if added.tests:
-            made.append(f"{added.tests} saved test{'s' if added.tests != 1 else ''} from the template")
+            made.append(i18n.t("recipe.made.tests", locale, n=added.tests))
         if (t := recipes.trigger_of(r, answers)) is not None:
             triggers = TriggerService(session, request.app.state.keyring)
             trig, secret = await triggers.create(wf_id, TriggerIn(kind=t.kind, config=t.config), enabled=False)
@@ -134,21 +142,20 @@ async def apply_recipe(
             posted = trig.kind == "webhook" or (trig.kind == "email" and trig.config.get("auth"))
             url = f"/v1/hooks/{trig.id}" if posted and trig.config.get("auth") != "token" else None
             shown = AppliedTrigger(id=trig.id, kind=trig.kind, enabled=trig.enabled, url=url, **more)
-            made.append(f"{recipes.TRIGGER_WORDS[t.kind]}, switched off until you go live")
+            made.append(i18n.t("recipe.made.trigger", locale, what=recipes.trigger_words(t.kind, locale)))
         creator = user.id if await session.get(AppUser, user.id) else None
-        for rule, what in ((r.alerts, "failure alerts"), (r.results, "results")):
+        for rule, what in ((r.alerts, "alerts"), (r.results, "results")):
             to = recipes.recipients(rule, answers)
             if rule is None or not to:
                 continue
             if not notifier.smtp_ready(settings):
-                skipped.append(f"{what} by e-mail: this server has no mail server (set one up, then add it in "
-                               "Publish > Results & alerts)")  # fmt: skip
+                skipped.append(i18n.t(f"recipe.skipped.{what}", locale))
                 continue
             await rn.add_email_rule(
                 session, request.app.state.keyring, settings, project.org_id, wf_id, list(rule.events), to, creator,
                 fields=rule.fields, note=rule.note,
             )  # fmt: skip
-            made.append(f"{what} by e-mail to {', '.join(to)}")
+            made.append(i18n.t(f"recipe.made.{what}", locale, to=", ".join(to)))
             rules += 1
         tests = TestCaseService(session)
         for i, case in enumerate(recipes.tests_of(r, answers)):
@@ -158,7 +165,7 @@ async def apply_recipe(
             )  # fmt: skip
             test_id = test_id or row.id
             if i == 0:
-                made.append("a saved test with a sample")
+                made.append(i18n.t("recipe.makes.test", locale))
         await session.commit()
     except Exception:  # never half of it: the workflow goes, and what was made with it
         await undo_create(request, svc, project_id, wf_id, added.files_written)
@@ -167,16 +174,20 @@ async def apply_recipe(
     response.headers["Location"] = f"/v1/workflows/{wf_id}"
     return RecipeApplied(
         workflow_id=wf_id, name=view.row.name, made=made, skipped=skipped, trigger=shown, test_id=test_id,
-        notes=list(r.notes),
+        notes=list(shown_as.notes),
     )  # fmt: skip
 
 
 # ----------------------------------------------------------------------------------------------- go-live ---
+async def _locale(request: Request, session: AsyncSession, settings: Settings, user: CurrentUser) -> str:
+    return await i18n.for_person(session, settings, user.id, user.org_id, request.headers.get("accept-language"))
+
+
 async def _caller(request: Request, session: AsyncSession, settings: Settings, user: CurrentUser) -> Caller:
     """Who reads the checklist: whether they may change the organisation's notifications, and their language."""
     return Caller(
         user_id=user.id, may_set_org="org.settings" in await org_permissions(request, session, user),
-        locale=await i18n.for_person(session, settings, user.id, user.org_id, request.headers.get("accept-language")),
+        locale=await _locale(request, session, settings, user),
     )  # fmt: skip
 
 

@@ -143,3 +143,17 @@ async def test_a_bulk_runs_waiting_rows_are_found_and_say_which_row(app, api_cli
     assert r.json()["decided"] == 2, r.text
     done = (await api_client.get(f"/v1/apps/{dep}/batches/{batch['id']}")).json()
     assert done["counts"]["success"] == 2 and done["counts"].get("waiting", 0) == 0
+
+
+async def test_who_decides_and_why_you_may_not_are_said_in_the_readers_language(app, api_client):
+    """The Inbox shows both sentences as the server wrote them, so they follow the reader's language (HELP-12)."""
+    wf = await make(api_client, job(approvers={"people": ["lee@example.com"]}))
+    await waiting(api_client, wf, "ada")
+    [item] = (await api_client.get("/v1/inbox")).json()
+    assert (item["deciders"], item["why_not"]) == (
+        "lee@example.com", "this step may be decided only by: lee@example.com",
+    )  # fmt: skip
+    german = await api_client.put("/v1/org/settings", json={"limits": {"default_locale": "de"}})
+    assert german.status_code == 200, german.text
+    [item] = (await api_client.get("/v1/inbox")).json()
+    assert item["why_not"] == "über diesen Schritt entscheiden nur: lee@example.com"

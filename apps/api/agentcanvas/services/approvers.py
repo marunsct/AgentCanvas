@@ -135,10 +135,12 @@ async def member(session: AsyncSession, who: Decider) -> Member:
     return Member(who.user_id, who.role, (email or "").strip().lower(), {g.casefold() for g in groups.all()})
 
 
-def refusal(policy: Approvers, assignee_role: str | None, m: Member, started_by: str | None) -> str | None:
-    """Why `m` may not decide an item with this setting, or None when they may."""
+def refusal(
+    policy: Approvers, assignee_role: str | None, m: Member, started_by: str | None, locale: str = "en"
+) -> str | None:
+    """Why `m` may not decide an item with this setting (in `locale`), or None when they may."""
     if policy.not_initiator and started_by == m.user_id:
-        return "this step may not be decided by the person who started the run: ask another reviewer"
+        return i18n.t("deciders.notStarter", locale)
     if not policy.named:
         return None
     if m.role in policy.roles or (assignee_role and m.role == assignee_role):
@@ -147,7 +149,7 @@ def refusal(policy: Approvers, assignee_role: str | None, m: Member, started_by:
         return None
     if m.groups & {g.casefold() for g in policy.groups}:
         return None
-    return f"this step may be decided only by: {policy.summary(assignee_role)}"
+    return i18n.t("deciders.only", locale, who=policy.summary(assignee_role, locale))
 
 
 def caller_refusal(policy: Approvers) -> str | None:

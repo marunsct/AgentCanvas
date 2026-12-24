@@ -5,11 +5,13 @@ with demo models (no model server is ever called)."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
 from test_templates import demo_resources
 
+from agentcanvas import i18n
 from agentcanvas.db.models import RunNotifyRule, TestCase, Trigger, WorkflowRow
 from agentcanvas.errors import InvalidInput
 from agentcanvas.services import recipes
@@ -225,3 +227,39 @@ async def test_the_wizards_are_listed_with_what_they_make(api_client):
     assert any("switched off" in m for m in inbox["makes"])
     assert (await api_client.post(f"{P}/recipes/no_such/apply", json={})).status_code == 404
     assert json.dumps(listed).count("{{") == 0  # no template markers on the wizard's surface
+
+
+def test_every_text_of_a_wizard_is_in_german():
+    """A wizard is a business user's first page: each text it shows has a translation (i18n/recipes/de.json), and no
+    translation is left of a text that changed."""
+    shown = {text for r in recipes.all_recipes().values() for text in recipes.texts(r)}
+    german = json.loads((Path(i18n.__file__).parent / "recipes" / "de.json").read_text(encoding="utf-8"))
+    assert shown - set(german) == set(), "translate these in i18n/recipes/de.json"
+    assert set(german) - shown == set(), "no wizard says these any more"
+    assert all(text.strip() for text in german.values())
+
+
+@pytest.mark.parametrize("key", sorted(recipes.all_recipes()))
+def test_english_wizards_say_what_they_always_said(key):
+    r = recipes.all_recipes()[key]
+    assert recipes.localized(r, "en") == r
+    said = recipes.makes(r)
+    assert said[0] == f"the workflow “{r.name}”" and "a saved test with a sample" in said
+    assert not any("recipe." in s for s in said + recipes.makes(r, "de"))
+
+
+async def test_a_wizard_in_german(app, api_client):
+    set_ = await api_client.put("/v1/org/settings", json={"limits": {"default_locale": "de"}})
+    assert set_.status_code == 200, set_.text
+    listed = {r["key"]: r for r in (await api_client.get("/v1/recipes")).json()}
+    assert listed["approve_requests"]["title"] == "Anfragen genehmigen"
+    assert listed["approve_requests"]["makes"][0] == "der Workflow „Request approvals“"
+    # an answer it cannot take is named by its question as the person read it
+    bad = await api_client.post("/v1/projects/prj_default/recipes/docs_answers/apply", json={"answers": {}})
+    assert bad.status_code == 422 and "Beantworten Sie „Aus welchen Dokumenten soll es antworten?“" in bad.text
+    made = await api_client.post(
+        "/v1/projects/prj_default/recipes/form_submissions/apply",
+        json={"answers": {"source": "webhook", "alert_to": "ops@example.com", "results_to": "ops@example.com"}},
+    )
+    assert made.status_code == 201, made.text
+    assert "eine Webhook-Adresse, ausgeschaltet, bis Sie live gehen" in made.json()["made"]

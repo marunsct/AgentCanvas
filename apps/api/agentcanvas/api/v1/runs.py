@@ -22,6 +22,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from agentcanvas import i18n
 from agentcanvas.adapters.spi import ThreadStateAbility, require, supports
 from agentcanvas.api.audit import note, payload_hash, record_one
 from agentcanvas.api.deps import (
@@ -1015,9 +1016,6 @@ async def _stop_elsewhere(session: AsyncSession, thread_id: str, timeout_s: floa
 
 
 # ------------------------------------------------------------------- inbox ----
-WAITS_ON_ITS_OWN = "it continues on its own when its time comes or its event arrives"
-
-
 def _intr(
     x: InterruptTask,
     workflow_id: str | None = None,
@@ -1026,6 +1024,7 @@ def _intr(
     project: Project | None = None,
     refused: str | None = None,
     batch: tuple[str, str, int] | None = None,
+    locale: str = "en",
 ) -> InterruptOut:
     node = next((n for n in (ir or {}).get("nodes", []) if n.get("id") == x.canvas_node_id), None)
     policy = approvers.Approvers.of(x.approvers)
@@ -1047,7 +1046,7 @@ def _intr(
         decision=x.decision,
         created_at=x.created_at,
         decided_at=x.decided_at,
-        deciders=policy.summary(x.assignee_role) if policy.named else None,
+        deciders=policy.summary(x.assignee_role, locale) if policy.named else None,
         may_decide=refused is None,
         why_not=refused,
         batch_id=batch[0] if batch else None,
@@ -1091,18 +1090,21 @@ async def inbox(
     me = await approvers.member(session, _decider(user)) if rows and status == "pending" else None
     own_ok = (await org_settings.of_org(session, settings, user.org_id)).approve_own_runs if me else True
 
+    locale = await i18n.for_person(session, settings, user.id, user.org_id, request.headers.get("accept-language"))
+
     def refused(x: InterruptTask, project_id: str, started_by: str | None) -> str | None:
         if x.kind == "timer":  # waiting, but not for a person
-            return WAITS_ON_ITS_OWN
+            return i18n.t("deciders.onItsOwn", locale)
         if me is None:
             return None
         role = access.role_in(project_id) or "viewer"
         if "inbox.decide" not in (access.permissions_in(project_id) or ()):
-            return "your role cannot decide"
+            return i18n.t("deciders.role", locale)
         if not own_ok and (x.requested_by or started_by) == user.id:
-            return "your organisation does not let you approve or answer a run you started"
+            return i18n.t("deciders.ownRun", locale)
         policy = approvers.Approvers.of(x.approvers)
-        return approvers.refusal(policy, x.assignee_role, replace(me, role=role), x.requested_by or started_by)
+        started = x.requested_by or started_by
+        return approvers.refusal(policy, x.assignee_role, replace(me, role=role), started, locale)
 
     in_batch = select(BatchItem.thread_id, BatchRun.id, BatchRun.name, BatchItem.position).join(
         BatchRun, BatchRun.id == BatchItem.batch_id
@@ -1110,7 +1112,7 @@ async def inbox(
     of = in_batch.where(BatchItem.thread_id.in_({x.thread_id for x, *_ in rows}))
     batches = {th: (b, name, n) for th, b, name, n in (await session.execute(of)).all()} if rows else {}
     return [
-        _intr(x, wid, name, irs.get(wid), p, refused(x, p.id, by), batches.get(x.thread_id))
+        _intr(x, wid, name, irs.get(wid), p, refused(x, p.id, by), batches.get(x.thread_id), locale)
         for x, wid, name, p, by in rows
     ]
 
@@ -1140,7 +1142,7 @@ async def _decide(
     if task.status != "pending":
         raise Conflict(f"inbox item '{task.id}' is already {task.status}")
     if task.kind == "timer":
-        raise Conflict(f"this item is a Wait step: {WAITS_ON_ITS_OWN} (Stop cancels it)")
+        raise Conflict(f"this item is a Wait step: {i18n.t('deciders.onItsOwn')} (Stop cancels it)")
     t = await _thread(session, task.thread_id)
     await _not_your_own(session, settings, user, t, [task])
     await approvers.check(session, [task], _decider(user), t.created_by)
