@@ -1600,6 +1600,8 @@ export interface ErasedEndUserOut {
 export interface ErasedMemberOut {
   /** their email and name were removed; false when they still belong to another organisation */
   account_erased: boolean;
+  /** bulk runs of apps they started, deleted with each row's input (HELP-7) */
+  batches?: number;
   /** app-connector sign-ins removed */
   connections: number;
   /** conversations deleted (with `conversations: true`) */
@@ -1607,7 +1609,7 @@ export interface ErasedMemberOut {
   copilot_conversations: number;
   /** files they attached, deleted (with `conversations: true`) */
   files?: number;
-  /** conversations and files kept because a legal hold covers them (SEC-6a) */
+  /** conversations, files and bulk runs kept because a legal hold covers them (SEC-6a) */
   held?: number;
   /** long-term memories deleted (namespaces that carry their user id) */
   memories: number;
@@ -4685,6 +4687,8 @@ export interface ReleaseRequestOut {
   requested_by: string | null;
   requested_by_email: string | null;
   required_approvals: number;
+  /** action rollout: the staged rollout approving it starts */
+  rollout?: RolloutPlan | null;
   semver: string;
   status: "pending" | "approved" | "rejected" | "withdrawn" | "expired";
   version_id: string;
@@ -4913,6 +4917,20 @@ export interface RolloutPage {
   items: RolloutOut[];
   /** where the next page starts (none: this is the last) */
   next_cursor: string | null;
+}
+
+/** What approving a rollout request starts (AIQ-03), for its approvers. */
+export interface RolloutPlan {
+  id: string;
+  mode: "canary" | "shadow";
+  /** canary: the share it starts at; shadow: the share of live runs mirrored */
+  percent: number;
+  /** when it is rolled back on its own */
+  rules: RolloutRules;
+  /** the rollout's own status (pending until the request is approved) */
+  status: string;
+  /** canary: the shares of new conversations it moves through */
+  steps: number[];
 }
 
 /** When the controller rolls a rollout back on its own, and when a healthy canary moves on. */

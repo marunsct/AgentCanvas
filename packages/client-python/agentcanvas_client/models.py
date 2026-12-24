@@ -1603,6 +1603,8 @@ class ErasedEndUserOut(TypedDict):
 class ErasedMemberOut(TypedDict):
     #: their email and name were removed; false when they still belong to another organisation
     account_erased: bool
+    #: bulk runs of apps they started, deleted with each row's input (HELP-7)
+    batches: NotRequired[int]
     #: app-connector sign-ins removed
     connections: int
     #: conversations deleted (with `conversations: true`)
@@ -1610,7 +1612,7 @@ class ErasedMemberOut(TypedDict):
     copilot_conversations: int
     #: files they attached, deleted (with `conversations: true`)
     files: NotRequired[int]
-    #: conversations and files kept because a legal hold covers them (SEC-6a)
+    #: conversations, files and bulk runs kept because a legal hold covers them (SEC-6a)
     held: NotRequired[int]
     #: long-term memories deleted (namespaces that carry their user id)
     memories: int
@@ -4711,6 +4713,8 @@ class ReleaseRequestOut(TypedDict):
     requested_by: str | None
     requested_by_email: str | None
     required_approvals: int
+    #: action rollout: the staged rollout approving it starts
+    rollout: NotRequired['RolloutPlan | None']
     semver: str
     status: Literal["pending", "approved", "rejected", "withdrawn", "expired"]
     version_id: str
@@ -4942,6 +4946,21 @@ class RolloutPage(TypedDict):
     items: 'list[RolloutOut]'
     #: where the next page starts (none: this is the last)
     next_cursor: str | None
+
+
+class RolloutPlan(TypedDict):
+    r"""What approving a rollout request starts (AIQ-03), for its approvers."""
+
+    id: str
+    mode: Literal["canary", "shadow"]
+    #: canary: the share it starts at; shadow: the share of live runs mirrored
+    percent: int
+    #: when it is rolled back on its own
+    rules: 'RolloutRules'
+    #: the rollout's own status (pending until the request is approved)
+    status: str
+    #: canary: the shares of new conversations it moves through
+    steps: list[int]
 
 
 class RolloutRules(TypedDict):
@@ -7537,6 +7556,7 @@ __all__ = [
     "RolloutIn",
     "RolloutOut",
     "RolloutPage",
+    "RolloutPlan",
     "RolloutRules",
     "RotateIn",
     "RotationDue",

@@ -399,14 +399,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/auth/backchannel-logout", data=form)
 
-    async def backfill_scores(self, dep_id: str, body: m.BackfillIn) -> m.BackfillOut:
+    async def backfill_scores(self, dep_id: str, body: m.BackfillIn, *, idempotency_key: str | None = None) -> m.BackfillOut:
         r"""Backfill Scores (`POST /v1/deployments/{dep_id}/scores/backfill`).
 
         Score the deployment's past runs with its online evaluators (one added later, or runs a full backlog left
         out): the runs are queued, and workers score them like new ones. Asking again queues only what is neither
         scored nor waiting.
         """
-        return await self._request("POST", "/v1/deployments/{dep_id}/scores/backfill", path={"dep_id": dep_id}, json=body)
+        return await self._request("POST", "/v1/deployments/{dep_id}/scores/backfill", path={"dep_id": dep_id}, json=body, keyed=True, idempotency_key=idempotency_key)
 
     async def bridge_export(self, wf_id: str, target: str, *, version: str | None = None) -> None:
         r"""Bridge Export (`GET /v1/workflows/{wf_id}/bridges/{target}/export.zip`).
@@ -906,7 +906,10 @@ class AsyncOperations(AsyncBase):
         return await self._request("DELETE", "/v1/org/guard-connections/{conn_id}", path={"conn_id": conn_id})
 
     async def delete_item(self, *, namespace: str, key: str) -> None:
-        r"""Delete Item (`DELETE /v1/memory/items`)."""
+        r"""Delete Item (`DELETE /v1/memory/items`).
+
+        Delete one memory. Refused (409 `legal-hold`) while a legal hold keeps its namespace.
+        """
         return await self._request("DELETE", "/v1/memory/items", query={"namespace": namespace, "key": key})
 
     async def delete_knowledge_base(self, kb_id: str) -> None:
@@ -1181,7 +1184,8 @@ class AsyncOperations(AsyncBase):
     async def erase(self, *, namespace: str) -> dict[str, Any]:
         r"""Erase (`DELETE /v1/memory/namespaces`).
 
-        Delete every memory under a namespace prefix (e.g. all of one user's memories).
+        Delete every memory under a namespace prefix (e.g. all of one user's memories). Refused (409 `legal-hold`)
+        while a legal hold keeps any namespace under it: the whole organisation, or a member or end user it names.
         """
         return await self._request("DELETE", "/v1/memory/namespaces", query={"namespace": namespace})
 
@@ -1199,9 +1203,9 @@ class AsyncOperations(AsyncBase):
         r"""Erase Member (`POST /v1/org/members/{user_id}/erase`).
 
         Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their
-        long-term memories and Copilot chats, and, when asked, the conversations they started. Their account's email and
-        name are removed when they belong to no other organisation; audit entries keep their id. Also for someone already
-        removed who belongs nowhere else. Admins, with a real sign-in.
+        long-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they
+        started. Their account's email and name are removed when they belong to no other organisation; audit entries keep
+        their id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in.
         """
         return await self._request("POST", "/v1/org/members/{user_id}/erase", path={"user_id": user_id}, json=body)
 

@@ -7590,6 +7590,12 @@
             "title": "Account Erased",
             "type": "boolean"
           },
+          "batches": {
+            "default": 0,
+            "description": "bulk runs of apps they started, deleted with each row's input (HELP-7)",
+            "title": "Batches",
+            "type": "integer"
+          },
           "connections": {
             "description": "app-connector sign-ins removed",
             "title": "Connections",
@@ -7613,7 +7619,7 @@
           },
           "held": {
             "default": 0,
-            "description": "conversations and files kept because a legal hold covers them (SEC-6a)",
+            "description": "conversations, files and bulk runs kept because a legal hold covers them (SEC-6a)",
             "title": "Held",
             "type": "integer"
           },
@@ -23192,6 +23198,17 @@
             "title": "Required Approvals",
             "type": "integer"
           },
+          "rollout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RolloutPlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "action rollout: the staged rollout approving it starts"
+          },
           "semver": {
             "title": "Semver",
             "type": "string"
@@ -24385,6 +24402,55 @@
           "next_cursor"
         ],
         "title": "RolloutPage",
+        "type": "object"
+      },
+      "RolloutPlan": {
+        "description": "What approving a rollout request starts (AIQ-03), for its approvers.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "canary",
+              "shadow"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "percent": {
+            "description": "canary: the share it starts at; shadow: the share of live runs mirrored",
+            "title": "Percent",
+            "type": "integer"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RolloutRules",
+            "description": "when it is rolled back on its own"
+          },
+          "status": {
+            "description": "the rollout's own status (pending until the request is approved)",
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "description": "canary: the shares of new conversations it moves through",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "mode",
+          "steps",
+          "percent",
+          "rules",
+          "status"
+        ],
+        "title": "RolloutPlan",
         "type": "object"
       },
       "RolloutRules": {
@@ -46925,6 +46991,27 @@
               "description": "organisation to act in (default: last used)",
               "title": "X-Org-Id"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -46946,7 +47033,18 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -52797,6 +52895,7 @@
     },
     "/v1/memory/items": {
       "delete": {
+        "description": "Delete one memory. Refused (409 `legal-hold`) while a legal hold keeps its namespace.",
         "operationId": "delete_item_v1_memory_items_delete",
         "parameters": [
           {
@@ -52979,7 +53078,7 @@
     },
     "/v1/memory/namespaces": {
       "delete": {
-        "description": "Delete every memory under a namespace prefix (e.g. all of one user's memories).",
+        "description": "Delete every memory under a namespace prefix (e.g. all of one user's memories). Refused (409 `legal-hold`)\nwhile a legal hold keeps any namespace under it: the whole organisation, or a member or end user it names.",
         "operationId": "erase_v1_memory_namespaces_delete",
         "parameters": [
           {
@@ -58033,7 +58132,7 @@
     },
     "/v1/org/members/{user_id}/erase": {
       "post": {
-        "description": "Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their\nlong-term memories and Copilot chats, and, when asked, the conversations they started. Their account's email and\nname are removed when they belong to no other organisation; audit entries keep their id. Also for someone already\nremoved who belongs nowhere else. Admins, with a real sign-in.",
+        "description": "Erase a member (GDPR Art. 17): remove them, revoke their API tokens and app-connector sign-ins, delete their\nlong-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they\nstarted. Their account's email and name are removed when they belong to no other organisation; audit entries keep\ntheir id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in.",
         "operationId": "erase_member_v1_org_members__user_id__erase_post",
         "parameters": [
           {
