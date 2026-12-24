@@ -32,6 +32,7 @@ describe("red team form", () => {
 
   it("offers multi-turn attacks for chat workflows, but not by default", () => {
     expect(NEW_RED_TEAM.categories).not.toContain("multi_turn");
+    expect(NEW_RED_TEAM.categories).not.toContain("poisoned_tool"); // agentic attacks are opt-in too
     let latest: RedTeamDraft = NEW_RED_TEAM;
     function Host() {
       const [v, setV] = useState(NEW_RED_TEAM);
