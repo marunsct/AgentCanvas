@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # secret_key (development), or file:<path>, aws:<key ARN>, gcp:<key name>; previous keys still unwrap
     kms_key: str = ""
     kms_previous_keys: list[str] = []  # earlier master keys, still used to unwrap data keys after a rotation
+    # seconds an unwrapped organisation data key is kept in memory: a revoked key stops working within this time
+    kms_cache_s: int = Field(default=300, ge=5, le=86400)
+    # the kinds of key an organisation admin may name as their own (BYOK, Settings > Organisation > Security):
+    # any of aws, gcp, azure, vault, reached with this server's credentials; [] turns it off
+    kms_org_keys: list[Literal["aws", "gcp", "azure", "vault"]] = ["aws", "gcp", "azure", "vault"]
     # Authentication. dev = every request is the seeded development admin (refused in staging/prod);
     # oidc = bearer JWTs from the identity provider, checked against its JWKS.
     # matura = bearer JWTs from Matura (oidc_issuer = its realm, oidc_audience = this app's client id): the token

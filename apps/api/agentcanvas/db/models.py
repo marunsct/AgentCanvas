@@ -98,6 +98,8 @@ class OrgDataKey(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
     master_key_id: Mapped[str] = mapped_column(Text)  # which master key wrapped it ("local:…", "aws:…", "gcp:…")
     wrapped_key: Mapped[bytes] = mapped_column(LargeBinary)
+    # the organisation's own key (BYOK: "aws:…", "gcp:…", "azure:…", "vault:…") that wraps it; None: the server's
+    master_spec: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
     rotated_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
