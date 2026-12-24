@@ -261,8 +261,13 @@ def _strip(tag: str) -> str:
 
 
 def _xml(body: bytes) -> ET.Element | None:
+    """An S3 answer's XML, or None. The bucket may be an organisation's own (an S3 knowledge source), so its answers
+    are untrusted: one with a document type (where entities are declared, and so XML bombs) is refused, as S3 never
+    sends one; ElementTree never fetches external entities."""
+    if b"<!DOCTYPE" in body or b"<!ENTITY" in body:
+        return None
     try:
-        return ET.fromstring(body)
+        return ET.fromstring(body)  # no DTD (refused above): no entity to expand or fetch
     except ET.ParseError:
         return None
 

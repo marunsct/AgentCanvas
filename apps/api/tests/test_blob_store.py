@@ -325,3 +325,13 @@ async def test_the_doctor_writes_reads_and_deletes_a_probe(tmp_path):
     assert bad.status == "error" and "SignatureDoesNotMatch" in bad.detail and "wrong" not in bad.detail
     missing = await doctor.check_blobs(Settings(blob_store="s3"))
     assert missing.status == "error" and "AGENTCANVAS_BLOB_S3_ENDPOINT" in missing.detail
+
+
+def test_an_answer_with_a_document_type_is_not_parsed():
+    """An S3 knowledge source's bucket is the organisation's, so its answers are untrusted: no DTD, so no XML bomb."""
+    from agentcanvas.storage.blob import _error_code, _xml
+
+    assert _error_code(b"<Error><Code>NoSuchKey</Code></Error>") == "NoSuchKey"
+    bomb = b'<?xml version="1.0"?><!DOCTYPE e [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]><Error>&b;</Error>'
+    assert _xml(bomb) is None and _error_code(bomb) == ""
+    assert _xml(b'<!DOCTYPE x SYSTEM "file:///etc/passwd"><x/>') is None
