@@ -18,6 +18,7 @@ vi.mock("./ShareSection", () => ({ ShareSection: ({ deployment }: { deployment: 
 vi.mock("./TriggersSection", () => ({ TriggersSection: () => <p>triggers section</p> }));
 vi.mock("./ExportSection", () => ({ ExportSection: () => <p>export section</p> }));
 vi.mock("./AgentSpec", () => ({ AgentSpecExport: () => null }));
+vi.mock("./GoLive", () => ({ GoLive: () => <p data-testid="go-live">go-live checklist</p> }));
 vi.mock("./ContractSection", () => ({ ContractSection: () => null }));
 
 const { useEditor } = await import("../editor/store");
@@ -42,6 +43,7 @@ describe("the Publish drawer", () => {
     act(() => useUi.getState().setPublish("api"));
     expect(screen.getByRole("tab", { name: "Publish & API", selected: true })).toBeTruthy();
     expect(screen.getByRole("tabpanel").textContent).toBe("publish section");
+    expect(screen.getByTestId("go-live")).toBeTruthy(); // the Go-live checklist sits over every tab (HELP-8)
   });
 
   it("has a tab each for sharing, triggers and export", async () => {
