@@ -33168,7 +33168,7 @@
     },
     "/v1/datasets/{ds_id}/versions": {
       "get": {
-        "description": "The dataset's versions, newest first.",
+        "description": "The dataset's versions, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`, `Link`).",
         "operationId": "list_dataset_versions_v1_datasets__ds_id__versions_get",
         "parameters": [
           {
@@ -33193,7 +33193,27 @@
             }
           },
           {
-            "description": "only versions numbered below this one (the next page)",
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "only versions numbered below this one (the next page): use `cursor`",
             "in": "query",
             "name": "before",
             "required": false,
@@ -33206,7 +33226,8 @@
                   "type": "null"
                 }
               ],
-              "description": "only versions numbered below this one (the next page)",
+              "deprecated": true,
+              "description": "only versions numbered below this one (the next page): use `cursor`",
               "title": "Before"
             }
           },
@@ -33242,7 +33263,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -33382,7 +33417,27 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -33393,6 +33448,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33556,7 +33647,27 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -33567,6 +33678,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33711,7 +33858,27 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -33722,6 +33889,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33788,7 +33991,27 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -33799,6 +34022,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -33867,7 +34126,27 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -33878,6 +34157,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -34385,7 +34700,27 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -34396,6 +34731,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -34790,7 +35161,7 @@
     },
     "/v1/deployments/{dep_id}/releases": {
       "get": {
-        "description": "The deployment's releases (publish, promote, rollback), newest first.",
+        "description": "The deployment's releases (publish, promote, rollback), newest first; a page at a time with `limit` and\n`cursor` (`X-Next-Cursor`, `Link`).",
         "operationId": "list_releases_v1_deployments__dep_id__releases_get",
         "parameters": [
           {
@@ -34800,6 +35171,45 @@
             "schema": {
               "title": "Dep Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -34834,7 +35244,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -34899,6 +35323,27 @@
               "description": "organisation to act in (default: last used)",
               "title": "X-Org-Id"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -34927,7 +35372,18 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -35083,6 +35539,27 @@
               ],
               "title": "Authorization"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -35104,7 +35581,36 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -35115,6 +35621,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35181,7 +35723,27 @@
                 "schema": {}
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -35192,6 +35754,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35239,6 +35837,27 @@
               ],
               "title": "Authorization"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -35260,7 +35879,36 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -35271,6 +35919,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35338,7 +36022,27 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -35349,6 +36053,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35416,7 +36156,27 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -35427,6 +36187,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -35497,7 +36293,27 @@
         },
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -35508,6 +36324,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -36248,6 +37100,27 @@
               ],
               "title": "Authorization"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -36269,7 +37142,36 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -36280,6 +37182,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -36824,7 +37762,7 @@
     },
     "/v1/experiments/{exp_id}/results": {
       "get": {
-        "description": "The results by example, then target, a page at a time (an experiment has up to 5000).",
+        "description": "The results by example, then target, a page at a time (an experiment has up to 5000; the next page's\ncursor: `X-Next-Cursor`, `Link`).",
         "operationId": "experiment_results_v1_experiments__exp_id__results_get",
         "parameters": [
           {
@@ -36849,11 +37787,34 @@
             }
           },
           {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "results to skip: use `cursor`",
             "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
               "default": 0,
+              "deprecated": true,
+              "description": "results to skip: use `cursor`",
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -36891,7 +37852,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -37350,6 +38325,27 @@
               "title": "Trigger Id",
               "type": "string"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "responses": {
@@ -37361,7 +38357,36 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -37372,6 +38397,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -37412,6 +38473,27 @@
               "title": "Token",
               "type": "string"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "responses": {
@@ -37423,7 +38505,36 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              },
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -37434,6 +38545,42 @@
               }
             },
             "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many requests: wait `Retry-After` seconds (a problem document)",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "requests allowed in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "requests left in the window",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "seconds until the window ends",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "seconds to wait",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -39836,9 +40983,48 @@
     },
     "/v1/me/tokens": {
       "get": {
-        "description": "Your API tokens in this organisation, newest first (revoked ones too, marked).",
+        "description": "Your API tokens in this organisation, newest first (revoked ones too, marked); a page at a time with `limit`\nand `cursor` (`X-Next-Cursor`, `Link`).",
         "operationId": "my_tokens_v1_me_tokens_get",
         "parameters": [
+          {
+            "description": "at most this many (default: every token)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: every token)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
           {
             "description": "organisation to act in (default: last used)",
             "in": "header",
@@ -39871,7 +41057,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -40802,7 +42002,7 @@
     },
     "/v1/operator/orgs": {
       "get": {
-        "description": "Every organisation on this server, oldest first.",
+        "description": "Every organisation on this server, oldest first, a page at a time (the next page's cursor: `X-Next-Cursor`,\n`Link`).",
         "operationId": "operator_list_orgs_v1_operator_orgs_get",
         "parameters": [
           {
@@ -40837,11 +42037,34 @@
             }
           },
           {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "organisations to skip: use `cursor`",
             "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
               "default": 0,
+              "deprecated": true,
+              "description": "organisations to skip: use `cursor`",
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -40879,7 +42102,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -41690,7 +42927,7 @@
     },
     "/v1/org/audit": {
       "get": {
-        "description": "The organisation's audit log, newest first.",
+        "description": "The organisation's audit log, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`,\n`Link`).",
         "operationId": "audit_log_v1_org_audit_get",
         "parameters": [
           {
@@ -41746,7 +42983,8 @@
             }
           },
           {
-            "description": "page: entries older than this id",
+            "deprecated": true,
+            "description": "page: entries older than this id; use `cursor`",
             "in": "query",
             "name": "before",
             "required": false,
@@ -41761,7 +42999,8 @@
                   "type": "null"
                 }
               ],
-              "description": "page: entries older than this id",
+              "deprecated": true,
+              "description": "page: entries older than this id; use `cursor`",
               "title": "Before"
             }
           },
@@ -41816,6 +43055,25 @@
             }
           },
           {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -41847,7 +43105,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -44142,8 +45414,48 @@
     },
     "/v1/org/members": {
       "get": {
+        "description": "The organisation's members; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).",
         "operationId": "list_members_v1_org_members_get",
         "parameters": [
+          {
+            "description": "at most this many (default: every member)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: every member)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
           {
             "description": "organisation to act in (default: last used)",
             "in": "header",
@@ -44176,7 +45488,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -47409,9 +48735,48 @@
     },
     "/v1/org/tokens": {
       "get": {
-        "description": "Every member's API tokens in this organisation (admins).",
+        "description": "Every member's API tokens in this organisation (admins); a page at a time with `limit` and `cursor`\n(`X-Next-Cursor`, `Link`).",
         "operationId": "org_tokens_v1_org_tokens_get",
         "parameters": [
+          {
+            "description": "at most this many (default: every token)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: every token)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
           {
             "description": "organisation to act in (default: last used)",
             "in": "header",
@@ -47444,7 +48809,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -47919,7 +49298,7 @@
     },
     "/v1/org/webhooks/{hook_id}/deliveries": {
       "get": {
-        "description": "The webhook's deliveries, newest first (kept 30 days).",
+        "description": "The webhook's deliveries, newest first (kept 30 days), a page at a time (the next page's cursor:\n`X-Next-Cursor`, `Link`).",
         "operationId": "list_deliveries_v1_org_webhooks__hook_id__deliveries_get",
         "parameters": [
           {
@@ -47949,7 +49328,8 @@
             }
           },
           {
-            "description": "page: deliveries made before this time",
+            "deprecated": true,
+            "description": "page: deliveries made before this time; use `cursor`",
             "in": "query",
             "name": "before",
             "required": false,
@@ -47963,7 +49343,8 @@
                   "type": "null"
                 }
               ],
-              "description": "page: deliveries made before this time",
+              "deprecated": true,
+              "description": "page: deliveries made before this time; use `cursor`",
               "title": "Before"
             }
           },
@@ -47977,6 +49358,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -48011,7 +49411,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -48208,7 +49622,7 @@
     },
     "/v1/projects": {
       "get": {
-        "description": "The projects you see (all of the organisation's, unless its projects are private), with your role in each.",
+        "description": "The projects you see (all of the organisation's, unless its projects are private), with your role in each; a\npage at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).",
         "operationId": "list_projects_v1_projects_get",
         "parameters": [
           {
@@ -48227,6 +49641,45 @@
               ],
               "description": "only the projects in this Matura workspace",
               "title": "Workspace Id"
+            }
+          },
+          {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -48261,7 +49714,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -49264,7 +50731,7 @@
     },
     "/v1/projects/{project_id}/events": {
       "get": {
-        "description": "The project's events, newest first, a page at a time.",
+        "description": "The project's events, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`, `Link`).",
         "operationId": "event_log_v1_projects__project_id__events_get",
         "parameters": [
           {
@@ -49289,7 +50756,27 @@
             }
           },
           {
-            "description": "the id of the last event of the previous page: older ones follow",
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "the id of the last event of the previous page: use `cursor`",
             "in": "query",
             "name": "before",
             "required": false,
@@ -49302,7 +50789,8 @@
                   "type": "null"
                 }
               ],
-              "description": "the id of the last event of the previous page: older ones follow",
+              "deprecated": true,
+              "description": "the id of the last event of the previous page: use `cursor`",
               "title": "Before"
             }
           },
@@ -49372,7 +50860,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -49435,6 +50937,27 @@
               "description": "organisation to act in (default: last used)",
               "title": "X-Org-Id"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -49458,7 +50981,18 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -54993,7 +56527,7 @@
     },
     "/v1/release-requests": {
       "get": {
-        "description": "Release requests in the projects the caller sees, newest first; each says whether the caller may approve it.\nThe Inbox shows the pending ones.",
+        "description": "Release requests in the projects the caller sees, newest first; each says whether the caller may approve it.\nThe Inbox shows the pending ones. A page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).",
         "operationId": "list_release_requests_v1_release_requests_get",
         "parameters": [
           {
@@ -55036,6 +56570,45 @@
             }
           },
           {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -55067,7 +56640,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -60690,6 +62277,7 @@
     },
     "/v1/workflows/{wf_id}/datasets": {
       "get": {
+        "description": "The workflow's datasets; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).",
         "operationId": "list_datasets_v1_workflows__wf_id__datasets_get",
         "parameters": [
           {
@@ -60699,6 +62287,45 @@
             "schema": {
               "title": "Wf Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "at most this many (default: every dataset)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: every dataset)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -60733,7 +62360,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -61179,7 +62820,7 @@
     },
     "/v1/workflows/{wf_id}/experiments": {
       "get": {
-        "description": "The workflow's experiments, newest first, a page at a time.",
+        "description": "The workflow's experiments, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`,\n`Link`).",
         "operationId": "list_experiments_v1_workflows__wf_id__experiments_get",
         "parameters": [
           {
@@ -61204,7 +62845,27 @@
             }
           },
           {
-            "description": "the id of the last experiment of the previous page",
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "the id of the last experiment of the previous page: use `cursor`",
             "in": "query",
             "name": "before",
             "required": false,
@@ -61217,7 +62878,8 @@
                   "type": "null"
                 }
               ],
-              "description": "the id of the last experiment of the previous page",
+              "deprecated": true,
+              "description": "the id of the last experiment of the previous page: use `cursor`",
               "title": "Before"
             }
           },
@@ -61253,7 +62915,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -63216,6 +64892,27 @@
               "description": "organisation to act in (default: last used)",
               "title": "X-Org-Id"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -63237,7 +64934,18 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -63247,7 +64955,18 @@
                 }
               }
             },
-            "description": "the environment needs approval: it waits"
+            "description": "the environment needs approval: it waits",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -63312,6 +65031,27 @@
               "description": "organisation to act in (default: last used)",
               "title": "X-Org-Id"
             }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -63333,7 +65073,18 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -63343,7 +65094,18 @@
                 }
               }
             },
-            "description": "the environment needs approval: it waits"
+            "description": "the environment needs approval: it waits",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -63794,6 +65556,7 @@
     },
     "/v1/workflows/{wf_id}/test-cases": {
       "get": {
+        "description": "The workflow's test cases; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).",
         "operationId": "list_test_cases_v1_workflows__wf_id__test_cases_get",
         "parameters": [
           {
@@ -63803,6 +65566,45 @@
             "schema": {
               "title": "Wf Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "at most this many (default: all of them)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "at most this many (default: all of them)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
             }
           },
           {
@@ -63837,7 +65639,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -64454,7 +66270,7 @@
     },
     "/v1/workflows/{wf_id}/versions": {
       "get": {
-        "description": "The workflow's versions, newest first; a page at a time with `limit` and `before`.",
+        "description": "The workflow's versions, newest first; a page at a time with `limit` and `cursor` (the next page's cursor:\n`X-Next-Cursor`, `Link`).",
         "operationId": "list_versions_v1_workflows__wf_id__versions_get",
         "parameters": [
           {
@@ -64487,7 +66303,27 @@
             }
           },
           {
-            "description": "the id of the last version of the previous page",
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "the id of the last version of the previous page: use `cursor`",
             "in": "query",
             "name": "before",
             "required": false,
@@ -64500,7 +66336,8 @@
                   "type": "null"
                 }
               ],
-              "description": "the id of the last version of the previous page",
+              "deprecated": true,
+              "description": "the id of the last version of the previous page: use `cursor`",
               "title": "Before"
             }
           },
@@ -64536,7 +66373,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Link": {
+                "description": "the next page's address, `<\u2026>; rel=\"next\"` (RFC 8288); absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "the next page's cursor, to send as `cursor`; absent on the last page",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {

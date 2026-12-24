@@ -67,7 +67,9 @@ Every error answers with a problem document ([RFC 9457](https://www.rfc-editor.o
 | `/errors/conflict` | 409 | It conflicts with the current state (an older version, a name already used) |
 | `/errors/connection-required` | 409 | An app connection must be signed in first |
 | `/errors/precondition-required` | 428 | `If-Match` is missing |
-| `/errors/rate-limited` | 429 | Too many calls: wait `Retry-After` seconds |
+| `/errors/idempotency-key-reused` | 422 | An `Idempotency-Key` sent again with another request ([Retries](#retries)) |
+| `/errors/idempotency-key-in-use` | 409 | The request with this `Idempotency-Key` is still being done: retry after `Retry-After` |
+| `/errors/rate-limited` | 429 | Too many calls: wait `Retry-After` seconds ([Rate limits](#rate-limits)) |
 | `/errors/spending-cap` | 429 | The organisation or project reached a spending cap (`scope`, `period`): runs start again after `Retry-After` seconds, when the day or month ends, or once an admin raises the cap |
 | `/errors/upstream` | 502 | A model provider or another service the call needed failed |
 | `/errors/unavailable` | 503 | Something the call needs is not available right now: try again later |
@@ -75,10 +77,92 @@ Every error answers with a problem document ([RFC 9457](https://www.rfc-editor.o
 
 Other statuses (`404` for an unknown address, `405`) have `type` `about:blank`.
 
+## Pages
+
+A list is read a page at a time: send `limit` (how many) and, for the next page, `cursor`. A cursor is opaque:
+send back the one you were given, never build one; one the server does not know answers `422`.
+
+- **Lists that answer an object** (`GET /v1/projects/{project_id}/workflows`, `GET /v1/threads`, and every list
+  added from now on) say where the next page starts in the body: `{"items": [...], "next_cursor": "..."}`;
+  `next_cursor` is `null` on the last page.
+- **Lists that answer an array** (they did before this convention, and keep doing so for existing clients) say it
+  in two headers, absent on the last page:
+
+```http
+Link: <https://<your AgentCanvas>/api/v1/workflows/wf_1/versions?limit=50&cursor=ver_9>; rel="next"
+X-Next-Cursor: ver_9
+```
+
+Follow `Link` as it is, or send `X-Next-Cursor` as `cursor`. Some of these lists answer every item when you send no
+`limit` (an organisation's members, a workflow's test cases), as before. The older page parameters (`before`,
+`offset`) still work; the OpenAPI document marks them deprecated, and `cursor` wins when both are sent.
+
+```bash
+url="https://<your AgentCanvas>/api/v1/projects/prj_1/events?limit=200"
+while [ -n "$url" ]; do
+  curl -sS -D headers.txt -H "Authorization: Bearer act_…" "$url" | jq -c '.[]'
+  url=$(grep -i '^link:' headers.txt | sed -E 's/.*<([^>]*)>; rel="next".*/\1/' | tr -d '\r')
+done
+```
+
+## Retries
+
+A call that starts or releases something can be retried safely: send an `Idempotency-Key` header, any unique value
+of up to 255 printable characters (a UUID). The server does the request once; a retry with the same key and the
+same request (method, address and body) answers the first answer again, with the header
+`Idempotency-Replayed: true`. Answers are kept for 24 hours.
+
+| Endpoint | |
+|---|---|
+| `POST /v1/deployments/{dep_id}/runs`, `.../runs/wait`, `.../threads/{thread_id}/resume` | Start or resume a run of a deployment (not `.../runs/stream`: a stream cannot be answered twice) |
+| `POST /v1/hooks/{trigger_id}` and `/v1/hooks/{trigger_id}/{token}` | A webhook delivery (its signature is checked first, every time) |
+| `POST /v1/projects/{project_id}/events` | Send an event |
+| `POST /v1/workflows/{wf_id}/publish`, `.../promote`, `POST /v1/deployments/{dep_id}/rollback` | Release a version |
+
+- The same key with another request answers `422` (`idempotency-key-reused`): use a new key for a new request.
+- While the first request is still being done, a retry answers `409` (`idempotency-key-in-use`) with
+  `Retry-After: 1`.
+- An answer that is not a success (a `4xx` or `5xx`) is not kept: nothing was done, so a retry runs again.
+- Keys belong to the caller: a person or service account, a deployment's key holders (or one person signed in to
+  it), a webhook. Nobody else's key matches yours.
+- The kept answer is stored encrypted with the organisation's key (it can hold a run's output, or a new deployment
+  key). An answer over 1 MB is not kept: a retry then answers `409`; read what the first request made by its id.
+
+```bash
+key=$(uuidgen)
+curl -sS -X POST -H "Authorization: Bearer $DEPLOYMENT_KEY" -H "Idempotency-Key: $key" \
+  -H "Content-Type: application/json" -d '{"input": {"question": "…"}}' \
+  --retry 3 --retry-all-errors "https://<your AgentCanvas>/api/v1/deployments/dep_1/runs/wait"
+```
+
+## Rate limits
+
+A deployment's endpoints (its API, MCP, A2A and AG-UI faces) and webhooks are counted per deployment key, per
+webhook and per project ([Server settings](server-settings.md), `AGENTCANVAS_RATE_LIMIT_*`; an organisation may set
+its own). The server may also limit each API token (`AGENTCANVAS_API_TOKEN_RATE_PER_MINUTE`, off by default).
+Every answer to a counted request says where you stand, the tightest of the limits it was counted against:
+
+| Header | Meaning |
+|---|---|
+| `RateLimit-Limit` | Requests allowed in the window (a minute) |
+| `RateLimit-Remaining` | Requests left in it |
+| `RateLimit-Reset` | Seconds until the window ends |
+
+Over a limit the answer is `429` (`rate-limited`) with the same headers and `Retry-After`: wait that many seconds.
+A refused request is not counted.
+
 ## Versioning
 
 The API's version is in its addresses: `/v1`. Within `/v1` changes only add: new endpoints, new optional request
-fields, new fields in answers, new error `type`s. Write clients that ignore fields they do not know. An endpoint that
-is to go away is first marked `deprecated` in the OpenAPI document and announced in the changelog, and is removed
-no earlier than the release after. A change that cannot be made by adding would come as `/v2`, served alongside
-`/v1` for at least one release.
+fields, new fields in answers, new error `type`s, new headers. Write clients that ignore fields and headers they do
+not know, and match errors on `type`.
+
+**Deprecation.** Something that is to go away is first marked `deprecated` in the OpenAPI document (an endpoint, or
+a parameter such as `before`) and announced in the changelog; the document says since when (`x-deprecated-since`)
+and what replaces it (`x-replaced-by`). A deprecated endpoint answers with the header `Deprecation: @<unix time>`
+([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), and once the day it stops working is set, with
+`Sunset: <date>` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) and the same date as `x-sunset`. It keeps
+working until then, and at least until the release after the one that deprecated it.
+
+**Breaking changes.** A change that cannot be made by adding would come as `/v2`, served alongside `/v1` for at
+least one release (see the [support policy](support-policy.md)).
