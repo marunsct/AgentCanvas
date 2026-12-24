@@ -1,0 +1,10 @@
+# what terraform init and apply leave behind: never committed (the state holds the installation's keys)
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# your values (terraform.tfvars.example shows the shape)
+terraform.tfvars
+*.auto.tfvars

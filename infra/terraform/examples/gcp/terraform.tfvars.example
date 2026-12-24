@@ -1,0 +1,8 @@
+project_id             = "acme-prod"
+region                 = "europe-west1"
+cluster_name           = "acme-prod"
+chart_version          = "1.2.3"
+hostname               = "agentcanvas.example.com"
+oidc_issuer            = "https://login.example.com/realms/acme"
+oidc_client_id         = "agentcanvas"
+bootstrap_admin_emails = ["admin@example.com"]
