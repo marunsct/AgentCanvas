@@ -3,7 +3,7 @@
 ## The top bar
 
 Every page has the same bar: the project you are working in (click it to switch to another project or, if you
-build, make a new one), the pages (**Workflows**, **Playground**, **Live**, **Runs**, **Inbox** with the number of decisions waiting,
+build, make a new one), the pages (**Workflows**, **Playground**, **Live**, **Runs**, **Evaluation**, **Inbox** with the number of decisions waiting,
 **Knowledge**, **Memory**, **Workspace**, **Events**), **Settings**, and your initial. Your initial opens a menu with
 your email and role, the organisation (and, with Matura, a switch to your other organisations), the colour theme,
 **User guide** (this guide, inside the app) and **Sign out**. The workflow editor keeps its own bar of canvas tools and has the same menu at its right.
@@ -27,7 +27,9 @@ only), each schedule with its next and last run, each webhook's address, and the
 the workflow, where the Versions tab changes them.
 
 **Runs** lists the project's conversations, newest first: status (done, running, waiting for a person, failed),
-which workflow, where the run came from (the editor, a deployment, a schedule, an event), how long it took and what
+which workflow, where it came from (**From**: the editor, the API, a trigger — a schedule or webhook —, an event
+handler, a test, a share link, AG-UI, MCP or A2A; read from its first run, so a conversation a schedule started and a
+person continued from the Inbox stays the trigger's), how long it took and what
 it cost. Filter by status, workflow or when it started (last 24 hours, 7 or 30 days); open one to see it in the editor's timeline, or delete it. Builders can tick
 conversations and add them to an [evaluation dataset](evaluation.md#datasets) as examples. The Inbox, Runs and a share page are laid out
 for a phone (the rest of the app is a desktop tool; the editor is usable on a phone but not designed for it).

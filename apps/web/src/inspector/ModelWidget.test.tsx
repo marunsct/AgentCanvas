@@ -9,7 +9,8 @@ const posts: { path: string; json: unknown }[] = [];
 vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string, init?: { method?: string; json?: unknown }) => {
     if (init?.method === "POST") { posts.push({ path, json: init.json }); return { ok: false, error: "MissingKey: model 'anthropic:claude-haiku-5-5' needs ANTHROPIC_API_KEY" }; }
-    if (path.endsWith("/setup")) return { done: true, default_model: { model: "ollama:qwen3" } };
+    if (path.endsWith("/setup")) return { done: true, default_model: { model: "ollama:qwen3", base_url: "http://gpu:11434" } };
+    if (path.endsWith("/model-health")) return { model: "ollama:qwen3", status: "unreachable", detail: "http://gpu:11434 does not answer", local: true };
     if (path.includes("/model-health")) return { model: "anthropic:claude-haiku-5-5", status: "no_key", detail: "ANTHROPIC_API_KEY is not set", local: false };
     return [];
   }),
@@ -41,6 +42,10 @@ describe("following the project's model", () => {
     const select = screen.getByLabelText("model") as HTMLSelectElement;
     await screen.findByText("The project's model (ollama:qwen3)");
     expect(select.value).toBe("");
+    expect((await screen.findByTestId("model-status")).dataset.status).toBe("unreachable"); // the project's model, not the copy
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    await screen.findByTestId("model-test");
+    expect(posts[0].json).toEqual({ model: "ollama:qwen3", base_url: "http://gpu:11434", api_key: null });
     fireEvent.change(select, { target: { value: "__other" } });
     fireEvent.change(screen.getByLabelText("model (typed)"), { target: { value: "vllm:mine" } });
     expect(dispatch).toHaveBeenLastCalledWith([{ op: "UpdateResource", id: "r_m", patch: { config: { model: "vllm:mine", use_project_model: null } } }]);

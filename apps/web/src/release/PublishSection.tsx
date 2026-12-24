@@ -7,6 +7,10 @@ import { ApiError, apiFetch } from "../api/client";
 import type { Check, DeploymentOut, OrgSettingsOut, PublishOut, ReleasePendingOut } from "../api/generated";
 import { can } from "../api/session";
 import { useEditor } from "../editor/store";
+import { useUi } from "../editor/ui";
+import type { WF } from "../ir/model";
+import { sampleInput } from "../run/inputForm";
+import { Link } from "react-router";
 import { ApprovalSection, CheckList } from "./ApprovalSection";
 import { ConnectSection } from "./ConnectSection";
 import { DeploymentKeys } from "./DeploymentKeys";
@@ -16,6 +20,16 @@ import { EnvironmentLadder } from "./EnvironmentLadder";
 import { SystemRecordSection } from "./SystemRecordSection";
 import { confirmDialog, promptDialog } from "../ui/dialog";
 
+/** The first call to a published workflow, ready to paste: its sample input (a template's, else the input fields
+ * empty), so the call runs as the editor's Run tab would. Single quotes in it are escaped for the shell. */
+export function curlExample(origin: string, deployment: string, key: string, wf: WF | null | undefined): string {
+  const input: unknown = wf ? JSON.parse(sampleInput(wf)) : {};
+  const body = JSON.stringify({ input }).replace(/'/g, "'\\''");
+  return `curl -X POST ${origin}/api/v1/deployments/${deployment}/runs/wait \\
+  -H "Authorization: Bearer ${key}" -H "content-type: application/json" \\
+  -d '${body}'`;
+}
+
 export function PublishSection({ wfId }: { wfId: string }) {
   const qc = useQueryClient();
   const [checks, setChecks] = useState<Check[] | null>(null);
@@ -23,6 +37,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
   const [callbackSecret, setCallbackSecret] = useState<{ deployment: string; secret: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
+  const [live, setLive] = useState<{ environment: string; semver: string } | null>(null); // just published
   const org = useQuery({ queryKey: ["org-settings"], queryFn: () => apiFetch<OrgSettingsOut>("/org/settings") });
   const offered = org.data?.offered_environments ?? ["prod"];
   const [env, setEnv] = useState("prod");
@@ -32,6 +47,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
     void qc.invalidateQueries({ queryKey: ["deployments", wfId] });
     void qc.invalidateQueries({ queryKey: ["versions", wfId] });
     void qc.invalidateQueries({ queryKey: ["test-cases", wfId] });
+    void qc.invalidateQueries({ queryKey: ["live"] }); // the Live page and Home's status columns
   };
   const publish = useMutation({
     mutationFn: async (override_reason?: string) => {
@@ -45,6 +61,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
         void qc.invalidateQueries({ queryKey: ["release-requests"] });
       } else {
         setWaiting(null);
+        setLive({ environment: out.deployment.environment, semver: out.deployment.semver });
         if (out.api_key) setKey({ deployment: out.deployment.id, key: out.api_key });
       }
       refresh();
@@ -121,13 +138,12 @@ export function PublishSection({ wfId }: { wfId: string }) {
       )}
       {checks && <CheckList checks={checks} testId="publish-checklist" />}
       {waiting && <p className="callout small" role="status" data-testid="publish-waiting">{waiting} Approvers see it in their Inbox.</p>}
+      {live && <Published {...live} />}
       {key && (
         <div className="key-box" data-testid="api-key">
           <p className="small"><b>API key</b> (shown once — copy it now):</p>
           <code className="mono">{key.key}</code>
-          <pre className="json small">{`curl -X POST ${location.origin}/api/v1/deployments/${key.deployment}/runs/wait \\
-  -H "Authorization: Bearer ${key.key}" -H "content-type: application/json" \\
-  -d '{"input": {}}'`}</pre>
+          <pre className="json small" data-testid="api-curl">{curlExample(location.origin, key.deployment, key.key, useEditor.getState().wf)}</pre>
         </div>
       )}
       {callbackSecret && (
@@ -161,5 +177,26 @@ export function PublishSection({ wfId }: { wfId: string }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** After a publish: it is live, and what usually comes next — start it from outside, send its results and failures
+ * to people, share it, see it on Live. */
+function Published({ environment, semver }: { environment: string; semver: string }) {
+  const go = (tab: "triggers" | "notify" | "share") => useUi.getState().setPublish(tab);
+  return (
+    <div className="callout ok small" role="status" data-testid="publish-done">
+      <p><b>v{semver} is live in {environment}.</b> What next?</p>
+      <ul className="next-steps">
+        <li><button type="button" className="link" onClick={() => go("triggers")}>Start it from outside</button>: a webhook
+          any app can call (GitHub, Stripe, a form…) or a schedule</li>
+        <li><button type="button" className="link" onClick={() => go("notify")}>Send its results and failures</button> to
+          e-mail, Slack, Teams or a webhook</li>
+        <li><button type="button" className="link" onClick={() => go("share")}>Share it</button> as a chat page or a
+          website widget</li>
+        <li><Link to="/live" onClick={() => useUi.getState().setPublish(null)}>See it on Live</Link>, with every other
+          published workflow</li>
+      </ul>
+    </div>
   );
 }

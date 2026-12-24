@@ -21652,6 +21652,12 @@
             "title": "Runs",
             "type": "integer"
           },
+          "source": {
+            "default": "editor",
+            "description": "where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack or teams (the Runs page's From column)",
+            "title": "Source",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"

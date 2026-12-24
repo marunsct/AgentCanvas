@@ -11,14 +11,20 @@ server such as Ollama), enter the key if it needs one, **Test connection** and *
 model. See [Models and API keys](models.md). You can skip this when running with the demo models.
 
 Until a model is set up, the Copilot box, a template and the guided build first say **Set up a model first**, with a
-link to it; **Continue anyway** goes ahead (for a server that has keys of its own).
+link to it. A model that is set up but cannot answer now (its key is missing, or its local server is not running)
+stops them the same way, with **Your model does not answer**, the reason and the fix (**Add the key** or **Fix the
+model**). **Continue anyway** goes ahead, for a server that has keys of its own; the Copilot offers it only when it
+has a model to go on with (yours, or one of its own in **Settings › Copilot**), since without one it could not
+answer at all. **Cancel** closes the message. The model's status is also shown on Home, beside each model block and
+at the top of the Run tab.
 
 ## Option A: the guided build
 
 On **Home**, click **Start the guided build**. It opens a ready-to-run workflow (▶ Start → Ask AI → ■ Finish, with
 your model plugged in) and a card with four steps: run it, add a data field and use it in the instructions, add a
 **Choose a path** step, and put a human approval before Finish. Each step ticks itself off as the real canvas takes
-shape. It is the fastest way to learn the editor.
+shape. It is the fastest way to learn the editor. Your progress is kept: leave the editor and come back (or click
+**Guided build** again) and it carries on at the step you reached, in the same workflow rather than a new one.
 
 ## Option B: describe it to the Copilot
 
@@ -26,6 +32,7 @@ On **Home**, type what you want under **What do you want to build?** (for exampl
 topic and draft a reply for me to approve*) and press **Build it with the Copilot**. A new workflow opens with the
 [Copilot](copilot.md) in Build mode, already working on your description; you review each change it proposes before
 it is applied. A project with fewer than three workflows shows this box, the guided build and the templates first.
+When the Copilot is switched off (**Settings › Copilot**) the box is not shown.
 
 ## Option C: start from a template
 
@@ -73,12 +80,36 @@ examples, used in the smoke test.
 
 Changes save automatically (the header shows *Saved*). Undo and redo with the ↶ ↷ buttons or ⌘Z / ⇧⌘Z.
 
+## Make it do real work
+
+A workflow that only answers in the Run tab is a start. These make it part of how you work; Home lists them under
+**After the first run**, and so do the beginner guide (❓) and the end of the guided build.
+
+1. **Make it act.** Add a **Send email**, **Post message** (Slack, Teams or a webhook), **Add row** or **HTTP
+   request** step from the palette's **Actions** ([Steps that act](actions.md)). ▶ Run sends for real; tick **Dry
+   run**, or save a test case, to see only what it would send.
+2. **Connect what it uses.** A mail server, a web API's sign-in, Slack or Teams go in **Settings › Connections**
+   ([Connections](actions.md#connections)). Gmail, Google Sheets, Google Drive, Jira, HubSpot, Slack and GitHub are
+   [business connectors](agents-and-connectors.md#business-connectors): an admin switches them on in **Settings › Connectors**, then each
+   person connects their own account.
+3. **Start it from outside.** **Publish › Triggers & schedules** adds a webhook any app can call (GitHub, Stripe,
+   Shopify, a form tool…; click a field of a test delivery to map it to an input) or a schedule
+   ([Triggers](publish.md#triggers)).
+4. **Hear how it went.** **Publish › Results & alerts** sends each result, or only failures, to e-mail, Slack, Teams
+   or a webhook ([Results and alerts](publish.md#results-and-alerts)).
+5. **Keep what it collects.** The **Add row** step fills a table on the **Tables** page; download it as CSV.
+
+After **Publish to prod**, the drawer says the version is live and offers the same next steps, plus a share link and
+the **Live** page.
+
 ## Next steps
 
 - New to AI? Read the [Beginner's guide](beginner-guide.md).
 - Learn the vocabulary in [Core concepts](concepts.md).
 - Add a tool to the Chat assistant: see [Widgets › Tools](widgets.md#tools).
 - Save the run as a test case and freeze a version: see [Publish and integrate](publish.md).
+- Check its answers before you publish: **Evaluation** in the top bar lists each workflow with its datasets,
+  experiments and red team ([Evaluation Studio](evaluation.md)).
 - Let the [Copilot](copilot.md) build or fix a workflow from a plain description, try a model in the
   [Playground](settings.md#the-top-bar), and follow every run on the **Runs** page
   ([Settings and moving around](settings.md#your-workflows-and-the-runs-page)).

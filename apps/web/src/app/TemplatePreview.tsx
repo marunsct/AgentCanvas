@@ -2,6 +2,7 @@
  * app connectors, knowledge, people who approve, secrets) — then "Use this template". */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import type { ModelHealth } from "../api/generated";
 import type { TemplateInfo } from "../api/types";
 import { categoryOf } from "./gallery";
 import { ModelGate } from "./ModelGate";
@@ -29,8 +30,8 @@ export function needsLines(t: Pick<TemplateInfo, "needs" | "kit" | "sample_input
 
 const providers = (models: string[]) => [...new Set(models.map((m) => m.split(":")[0]))].join(" and ");
 
-export function TemplatePreview({ template: t, defaultModel, ready, busy, onUse, onClose }: {
-  template: TemplateInfo; defaultModel: string | null; ready: boolean | undefined; busy: boolean;
+export function TemplatePreview({ template: t, defaultModel, ready, health, busy, onUse, onClose }: {
+  template: TemplateInfo; defaultModel: string | null; ready: boolean | undefined; health?: ModelHealth; busy: boolean;
   onUse: () => void; onClose: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -81,7 +82,7 @@ export function TemplatePreview({ template: t, defaultModel, ready, busy, onUse,
           </>
         )}
         {gated
-          ? <ModelGate what="This template" onAnyway={() => setAnyway(true)} anyway="Use it anyway" />
+          ? <ModelGate what="This template" health={health} onAnyway={() => setAnyway(true)} anyway="Use it anyway" onCancel={onClose} />
           : (
             <div className="dialog-actions">
               <button type="button" className="cancel" onClick={onClose}>Cancel</button>

@@ -19,6 +19,7 @@ import { FilePicker } from "../ui/FilePicker";
 import type { FileRef } from "../ir/files";
 import { fileFields, uploadProjectFile, withFiles } from "./files";
 import { RunError } from "./RunError";
+import { RunModels } from "./RunModels";
 import { buildInput, draftsFrom, initialDrafts, inputFields, sampleOf, toDraft, type Draft, type FieldKind, type InputField } from "./inputForm";
 
 /** Open the run's LangSmith trace in a new tab (asks the API for the URL: a plain link carries no sign-in). */
@@ -49,11 +50,7 @@ export function isChat(wf: WF): boolean {
   return hasMessages && inputs.every((c) => c.name === "messages");
 }
 
-/** A starter input as JSON: the input form's first values (the workflow's sample input, else typed empty values). */
-export function sampleInput(wf: WF): string {
-  const fields = inputFields(wf);
-  return JSON.stringify(buildInput(fields, initialDrafts(wf, fields), {}).input, null, 2);
-}
+export { sampleInput } from "./inputForm";
 
 type Mode = "form" | "json" | "chat";
 
@@ -93,6 +90,7 @@ export function RunPanel() {
           </small>
         )}
       </h3>
+      <RunModels wf={wf} />
       <div className="row gap mode-toggle" role="radiogroup" aria-label="input mode">
         {modes.map(([m, label, title]) => (
           <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? "active" : ""} title={title}

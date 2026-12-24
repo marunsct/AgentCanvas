@@ -154,3 +154,9 @@ export function buildInput(fields: InputField[], initial: Record<string, Draft>,
 export function draftsFrom(fields: InputField[], input: Record<string, unknown>): Record<string, Draft> {
   return Object.fromEntries(fields.filter((f) => f.name in input).map((f) => [f.name, toDraft(f, input[f.name])]));
 }
+
+/** A starter input as JSON: the input form's first values (the workflow's sample input, else typed empty values). */
+export function sampleInput(wf: WF): string {
+  const fields = inputFields(wf);
+  return JSON.stringify(buildInput(fields, initialDrafts(wf, fields), {}).input, null, 2);
+}

@@ -1,7 +1,9 @@
 # Evaluation Studio
 
 Evaluation answers "is this version better than the last one?" with numbers instead of impressions. Open it from
-the editor's **Evaluate** link. It has seven tabs: **Datasets**, **Evaluators**, **Experiments**, **Release gates**,
+**Evaluation** in the top bar (each workflow of the project with its datasets and experiments, red team and release
+gates), the editor's **Evaluate** link, or the editor's command palette (⌘K: *Evaluate this workflow*, *Red team this
+workflow*). It has seven tabs: **Datasets**, **Evaluators**, **Experiments**, **Release gates**,
 **Production**, **Annotation queues** and **Fine-tuning**.
 
 ![Evaluation page](img/evaluation.png)

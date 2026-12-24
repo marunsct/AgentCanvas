@@ -16,6 +16,7 @@ const InboxPage = lazy(() => import("../inbox/InboxPage").then((m) => ({ default
 const MemoryPage = lazy(() => import("../memory/MemoryPage").then((m) => ({ default: m.MemoryPage })));
 const TablesPage = lazy(() => import("../tables/TablesPage").then((m) => ({ default: m.TablesPage })));
 const KnowledgePage = lazy(() => import("../knowledge/KnowledgePage").then((m) => ({ default: m.KnowledgePage })));
+const EvaluationIndex = lazy(() => import("../evaluation/EvaluationIndex").then((m) => ({ default: m.EvaluationIndex })));
 const EvaluationPage = lazy(() => import("../evaluation/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
 const RunsPage = lazy(() => import("../runs/RunsPage").then((m) => ({ default: m.RunsPage })));
 const GuidePage = lazy(() => import("../guide/GuidePage").then((m) => ({ default: m.GuidePage })));
@@ -55,6 +56,7 @@ const routes = createRoutesFromElements(
     <Route element={<AppShell />}>
       <Route path="/" element={<HomePage />} />
       <Route path="/workflows/:id/evaluation" element={<EvaluationPage />} />
+      <Route path="/evaluation" element={<EvaluationIndex />} />
       <Route path="/workflows/:id/workspace" element={<WorkspacePage />} />
       <Route path="/settings/:section?" element={<SettingsPage />} />
       <Route path="/oauth/callback" element={<OAuthCallback />} />

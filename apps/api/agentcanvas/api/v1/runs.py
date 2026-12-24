@@ -187,6 +187,31 @@ class ThreadOut(BaseModel):
     last_ended_at: datetime | None = None
     last_error: str | None = None
     last_run_id: str | None = None
+    source: str = Field(
+        "editor",
+        description="where the conversation came from, by its first run: editor, api, trigger, event, test, share, "
+        "ag-ui, mcp, a2a, app, slack or teams (the Runs page's From column)",
+    )
+
+
+# what the Runs page may say a conversation came from through its first run's `channel` label (a caller of the
+# deployment API sets labels too: anything else is shown as the API)
+CHANNELS = ("share", "ag-ui", "slack", "teams", "app", "form", "email")
+
+
+def run_source(origin: str | None, labels: dict[str, Any] | None, deployment_id: str | None) -> str:
+    """Where a conversation came from, by its first run: its origin (a trigger, an event handler, a test), the
+    channel a deployment's run came through, or the deployment's API, else the editor."""
+    if origin in ("trigger", "event", "test", "app"):
+        return origin
+    labels = labels or {}
+    if (channel := labels.get("channel")) in CHANNELS:
+        return str(channel)
+    if labels.get("mcp_task"):
+        return "mcp"
+    if labels.get("a2a_task"):
+        return "a2a"
+    return "api" if deployment_id else "editor"
 
 
 class ThreadPage(BaseModel):
@@ -557,6 +582,7 @@ async def list_threads(
     ids = [t.id for t, _ in page]
     totals: dict[str, tuple[int, int, float]] = {}
     last: dict[str, Any] = {}
+    first: dict[str, Any] = {}
     if page:  # added up in SQL: a conversation with thousands of runs does not load them
         found = await session.execute(
             select(Run.thread_id, func.count(), func.sum(Run.tokens_in + Run.tokens_out), func.sum(Run.cost_usd))
@@ -571,10 +597,19 @@ async def list_threads(
             .subquery()
         )
         last = {r.thread_id: r for r in (await session.execute(select(ranked).where(ranked.c.n == 1))).all()}
+        # where it came from: its first run's (a run resumed from the Inbox or a Wait step is the editor's or a timer's)
+        oldest = func.row_number().over(partition_by=Run.thread_id, order_by=(Run.started_at.asc(), Run.id.asc()))
+        ranked_first = (
+            select(Run.thread_id, Run.origin, Run.labels, oldest.label("n")).where(Run.thread_id.in_(ids)).subquery()
+        )
+        first = {
+            r.thread_id: r for r in (await session.execute(select(ranked_first).where(ranked_first.c.n == 1))).all()
+        }
     items = []
     for t, wf_name in page:
         n, tokens, cost = totals.get(t.id, (0, 0, 0.0))
         lr = last.get(t.id)
+        fr = first.get(t.id)
         items.append(
             ThreadOut(
                 id=t.id,
@@ -592,6 +627,7 @@ async def list_threads(
                 last_ended_at=lr.ended_at if lr else None,
                 last_error=lr.error if lr else None,
                 last_run_id=lr.id if lr else None,
+                source=run_source(fr.origin if fr else None, fr.labels if fr else None, t.deployment_id),
             )
         )
     return ThreadPage(items=items, next_cursor=items[-1].id if len(rows) > limit else None)

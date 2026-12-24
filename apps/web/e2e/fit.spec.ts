@@ -41,6 +41,7 @@ test("the top bar fits a 1280-pixel window in Full mode", async ({ page }) => {
   await page.getByTestId("full-toggle").click();
   const bar = page.locator(".topbar");
   await expect(page.getByRole("button", { name: "▶ Test" })).toBeInViewport();
+  await expect(page.getByTestId("publish-button")).toBeInViewport(); // the bar's last group never scrolls away
   expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.getByTestId("more-menu").click();
   await expect(page.getByTestId("workspace-link")).toBeVisible();

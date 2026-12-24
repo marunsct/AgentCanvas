@@ -15,7 +15,7 @@ import { Badge, type Tone } from "../ui/Badge";
 import { EmptyState } from "../ui/EmptyState";
 import { Table } from "../ui/Table";
 import { AddToDataset } from "./AddToDataset";
-import { sinceFor, WHEN, type When } from "./runs";
+import { sinceFor, sourceLabel, WHEN, type When } from "./runs";
 import { Activity } from "lucide-react";
 import { Fragment } from "react";
 import { TrajectoryView } from "../run/TrajectoryView";
@@ -126,7 +126,7 @@ export function RunsPage() {
                   {t.last_error && <div className="error-text small" title={t.last_error}>{t.last_error.slice(0, 120)}</div>}
                   <ErrorFix message={t.last_error} />
                 </td>
-                <td className="small" data-label="From">{t.deployment_id ? "API" : "Editor"}</td>
+                <td className="small" data-label="From">{sourceLabel(t)}</td>
                 <td className="small" data-label="Started" title={t.last_started_at ? exact(t.last_started_at) : undefined}>{t.last_started_at ? ago(t.last_started_at) : "—"}</td>
                 <td className="small" data-label="Took">{duration(t) || "—"}</td>
                 <td className="small" data-label="Runs">{t.runs}</td>

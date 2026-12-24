@@ -11,6 +11,7 @@ import { toast } from "../ui/dialog";
 import { innerWorkflow } from "../ir/model";
 import { ModelPicker } from "../ui/ModelPicker";
 import { ModelStatus } from "../ui/ModelStatus";
+import { useDebounced } from "../ui/useDebounced";
 import type { ProviderInfo } from "../api/types";
 import { useEditor } from "../editor/store";
 import { ConnectorActionWidget, ConnectorWidget } from "./ConnectorFields";
@@ -114,15 +115,22 @@ export function ModelWidget(props: WidgetProps) {
   const { id, value, onChange, disabled, readonly } = props;
   const providers = useModelProviders().data ?? [];
   const text = typeof value === "string" ? value : "";
-  const provider = providers.find((p) => p.id === text.split(":")[0]);
   const block = useSelectedModelBlock();
   const config = block?.config;
   const project = useSetup().data?.default_model;
   const follows = Boolean(config?.use_project_model);
-  const health = useModelHealth(text, text.includes(":"));
+  // a block that follows the project's model runs with it, not with the copy it was saved with: show and test that
+  const following = follows && project ? project : null;
+  const model = following ? following.model : text;
+  const provider = providers.find((p) => p.id === model.split(":")[0]);
+  const settled = useDebounced(model, 400); // typed under Other…: asked when the typing pauses, not per key
+  const health = useModelHealth(following ? null : settled, settled.includes(":"));
   const test = useMutation({
     mutationFn: () => apiFetch<TestOut>(`/projects/${PROJECT_ID}/model-health/test`, {
-      method: "POST", json: { model: text, base_url: config?.base_url || null, api_key: config?.api_key || null },
+      method: "POST",
+      json: following
+        ? { model: following.model, base_url: following.base_url || null, api_key: following.api_key || null }
+        : { model: text, base_url: config?.base_url || null, api_key: config?.api_key || null },
     }),
   });
   const pick = (m: string) => {
@@ -142,12 +150,12 @@ export function ModelWidget(props: WidgetProps) {
         project={project ? `The project's model (${project.model})` : undefined} />
       {follows && <p className="small muted" data-testid="model-follows">Follows the project's model: when it changes in{" "}
         <Link to="/settings/models">Settings › Models</Link>, this block changes with it.</p>}
-      {text.includes(":") && (
+      {model.includes(":") && (
         <p className="small muted" data-testid="model-provider-hint">
-          {provider ? providerHint(provider) : `Unknown provider "${text.split(":")[0]}": AgentCanvas passes it to LangChain's init_chat_model as is.`}
+          {provider ? providerHint(provider) : `Unknown provider "${model.split(":")[0]}": AgentCanvas passes it to LangChain's init_chat_model as is.`}
         </p>
       )}
-      {text.includes(":") && (
+      {model.includes(":") && (
         <div className="row gap wrap small" data-testid="model-block-status">
           <ModelStatus health={health.data} />
           {!readonly && <button type="button" className="small" disabled={test.isPending} onClick={() => test.mutate()}>

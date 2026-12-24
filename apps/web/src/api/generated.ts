@@ -5801,6 +5801,10 @@ export type LastError3 = string | null;
 export type LastRunId1 = string | null;
 export type LastStartedAt = string | null;
 export type Runs14 = number;
+/**
+ * where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack or teams (the Runs page's From column)
+ */
+export type Source15 = string;
 export type Status26 = string;
 export type Title12 = string | null;
 export type Tokens5 = number;
@@ -12875,6 +12879,7 @@ export interface ThreadOut {
   last_run_id?: LastRunId1;
   last_started_at?: LastStartedAt;
   runs?: Runs14;
+  source?: Source15;
   status: Status26;
   title: Title12;
   tokens?: Tokens5;

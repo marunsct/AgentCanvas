@@ -1,8 +1,10 @@
 /** The beginner guide: what an agentic workflow is, the words on the canvas, and a first build — no AI knowledge assumed. */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useCopilot } from "../copilot/copilot";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
-import { startTour } from "../tutor/Tutor";
+import { NextSteps } from "../guide/NextSteps";
+import { startTour, tourFor } from "../tutor/Tutor";
 
 const SEEN = "agentcanvas.helpSeen";
 
@@ -10,12 +12,17 @@ function seen(): boolean {
   try { return localStorage.getItem(SEEN) === "1"; } catch { return true; } // no storage: don't pop up every time
 }
 
-/** Open the guide by itself once, the first time someone opens an empty workflow. */
+/** Open the guide by itself once, the first time someone opens an empty workflow, unless the guided build or the
+ * Copilot is about to fill it (both start from an empty workflow): the guide would cover the card or the chat. */
 export function useFirstVisitHelp() {
+  const wfId = useEditor((s) => s.wf?.id);
   const empty = useEditor((s) => Boolean(s.wf && s.wf.nodes.length === 0 && s.wf.resources.length === 0));
+  const asked = useRef(Boolean(useCopilot.getState().request)); // Home's "Build it with the Copilot" sent one
   useEffect(() => {
-    if (empty && !seen()) useUi.getState().setHelp(true);
-  }, [empty]);
+    if (!empty || !wfId || seen()) return;
+    if (asked.current || useCopilot.getState().request || tourFor() === wfId) return;
+    useUi.getState().setHelp(true);
+  }, [empty, wfId]);
 }
 
 export function HelpDrawer() {
@@ -80,6 +87,9 @@ export function HelpDrawer() {
         <li>Click the coloured square marked <i>model</i> on the Ask AI block and choose <b>AI model</b>. Then click the Ask AI block's right-hand dot and choose <b>Finish</b>.</li>
         <li>Open the <b>Run</b> tab, type <code>{'{"question": "What is an AI agent?"}'}</code> and press <b>▶ Run</b>.</li>
       </ol>
+
+      <h4>Make it do real work</h4>
+      <NextSteps compact onPublish={(tab) => { close(); useUi.getState().setPublish(tab); }} />
 
       <h4>Getting unstuck</h4>
       <ul>

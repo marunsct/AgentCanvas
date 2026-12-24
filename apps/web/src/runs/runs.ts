@@ -31,3 +31,15 @@ export function sinceFor(when: When, now: Date = new Date()): string | undefined
   const hours = WHEN.find((w) => w.id === when)?.hours;
   return hours ? new Date(now.getTime() - hours * 3_600_000).toISOString() : undefined;
 }
+
+const SOURCES: Record<string, string> = {
+  editor: "Editor", api: "API", trigger: "Trigger", event: "Event", test: "Test", share: "Share link", "ag-ui": "AG-UI",
+  mcp: "MCP", a2a: "A2A", app: "App", slack: "Slack", teams: "Teams", form: "Form", email: "E-mail",
+};
+
+/** The Runs page's "From": where a conversation came from (a schedule or webhook, a share link, an app, Slack…), by
+ * its first run; a server without `source` says only API or Editor. */
+export function sourceLabel(t: { source?: string | null; deployment_id?: string | null }): string {
+  if (t.source) return SOURCES[t.source] ?? t.source;
+  return t.deployment_id ? "API" : "Editor";
+}

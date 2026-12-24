@@ -9,7 +9,7 @@ import { PROJECT_ID, PROJECT_NAME, useSetup, useTemplates, useWorkflows } from "
 import { projectRole, useCan, useMe } from "../api/session";
 import type { TemplateInfo } from "../api/types";
 import { FileImport, FORMAT_LABELS, type ImportOut } from "../release/Import";
-import { startTour } from "../tutor/Tutor";
+import { resumeTarget, startTour, TOUR_NAME } from "../tutor/Tutor";
 import { QueryStatus } from "../ui/QueryStatus";
 import { PageHeader } from "../ui/PageHeader";
 import { kitNote } from "./gallery";
@@ -17,7 +17,8 @@ import { ModelGate, useModelReady } from "./ModelGate";
 import { TemplateGallery } from "./TemplateGallery";
 import { TemplatePreview } from "./TemplatePreview";
 import { WorkflowList } from "./WorkflowList";
-import type { InvitationOut as Invitation, KitOut } from "../api/generated";
+import { NextSteps } from "../guide/NextSteps";
+import type { InvitationOut as Invitation, KitOut, ModelHealth, SettingsOut as CopilotSettingsOut } from "../api/generated";
 import { toast } from "../ui/dialog";
 import { useModelHealth } from "../api/queries"; // the setup banner's model status
 import { ModelStatus } from "../ui/ModelStatus";
@@ -30,12 +31,22 @@ export function nameFrom(description: string): string {
   return `${cut.slice(0, cut.lastIndexOf(" ") > 30 ? cut.lastIndexOf(" ") : 60).trim()}…`;
 }
 
+/** The Copilot's settings: whether it is on, and the model it would use ("Copilot settings" when it has its own). */
+function useCopilotSettings() {
+  return useQuery({
+    queryKey: ["copilot-settings", PROJECT_ID],
+    queryFn: () => apiFetch<CopilotSettingsOut>(`/projects/${PROJECT_ID}/copilot-settings`),
+  });
+}
+
 export function HomePage() {
   const me = useMe((s) => s.me);
   const canBuild = useCan("builder");
   const workflows = useWorkflows();
   const templates = useTemplates();
-  const { ready, model } = useModelReady();
+  const { ready, model, health } = useModelReady();
+  const copilot = useCopilotSettings();
+  const copilotOn = copilot.data?.enabled !== false; // not known yet: shown (switched off, the box only led to "off")
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [name, setName] = useState("");
@@ -60,7 +71,11 @@ export function HomePage() {
   });
 
   const tour = useMutation({
-    mutationFn: () => apiFetch<{ id: string }>(`/projects/${PROJECT_ID}/workflows`, { method: "POST", json: { name: "My first workflow" } }),
+    // the guided build under way, or the workflow an earlier one made: never another "My first workflow" per click
+    mutationFn: async () => {
+      const id = resumeTarget(workflows.data?.items ?? []);
+      return id ? { id } : apiFetch<{ id: string }>(`/projects/${PROJECT_ID}/workflows`, { method: "POST", json: { name: TOUR_NAME } });
+    },
     onSuccess: (wf) => {
       startTour(wf.id); // the editor gives the empty workflow the guided build's ready-to-run starter
       void qc.invalidateQueries({ queryKey: ["workflows"] });
@@ -83,14 +98,21 @@ export function HomePage() {
           </div>
         </section>
       )}
-      {tourGate && <ModelGate what="The guided build" testId="tour-model-gate" onAnyway={() => { setTourGate(false); tour.mutate(); }} />}
+      {fresh && (
+        <details className="guided next-work" data-testid="home-next-steps">
+          <summary><b>After the first run: make it do real work</b></summary>
+          <NextSteps />
+        </details>
+      )}
+      {tourGate && <ModelGate what="The guided build" testId="tour-model-gate" health={health} onCancel={() => setTourGate(false)}
+        onAnyway={() => { setTourGate(false); tour.mutate(); }} />}
       {tour.error && <p className="error-text">{(tour.error as Error).message}</p>}
     </>
   );
   const newWorkflow = canBuild && (
     <section id="new-workflow">
       <h2>New workflow</h2>
-      {!fresh && <BuildPrompt ready={ready} />}
+      {!fresh && copilotOn && <BuildPrompt ready={ready} health={health} copilot={copilot.data} />}
       <form className="row gap" onSubmit={(e) => { e.preventDefault(); create.mutate({ name: name.trim() || "Untitled workflow" }); }}>
         <input placeholder="Workflow name" value={name} onChange={(e) => setName(e.target.value)} aria-label="workflow name" />
         <button type="submit" className={fresh ? "" : "primary"} disabled={create.isPending}>Create empty</button>
@@ -125,11 +147,11 @@ export function HomePage() {
         <p className="muted" data-testid="read-only-note">You can view workflows and runs here; your role ({projectRole(me)}) cannot create or edit them.</p>
       )}
       {canBuild && <SetupBanner />}
-      {canBuild && fresh && <BuildPrompt ready={ready} lead />}
+      {canBuild && fresh && copilotOn && <BuildPrompt ready={ready} health={health} copilot={copilot.data} lead />}
       {guided}
       {fresh ? <>{newWorkflow}<h2 className="home-list-title">Your workflows</h2><WorkflowList /></> : <><WorkflowList />{newWorkflow}</>}
       {preview && (
-        <TemplatePreview template={preview} defaultModel={model} ready={ready} busy={create.isPending}
+        <TemplatePreview template={preview} defaultModel={model} ready={ready} health={health} busy={create.isPending}
           onClose={() => setPreview(null)}
           onUse={() => create.mutate({ name: name.trim() || preview.name, template: preview.id })} />
       )}
@@ -138,8 +160,12 @@ export function HomePage() {
 }
 
 /** "Describe what you want to build": a new workflow opens in the editor with the Copilot in Build mode, and the
- * description sent as its first message. */
-function BuildPrompt({ ready, lead = false }: { ready: boolean | undefined; lead?: boolean }) {
+ * description sent as its first message. Without a model that answers it asks for one first; going ahead anyway is
+ * offered only when the Copilot has a model to go ahead with (its own, or the project's that the check doubts): with
+ * none it could only open an empty workflow and say "the Copilot needs a model". */
+function BuildPrompt({ ready, health, copilot, lead = false }: {
+  ready: boolean | undefined; health: ModelHealth | undefined; copilot: CopilotSettingsOut | undefined; lead?: boolean;
+}) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [text, setText] = useState("");
@@ -177,7 +203,15 @@ function BuildPrompt({ ready, lead = false }: { ready: boolean | undefined; lead
           {build.isPending ? "Creating…" : "Build it with the Copilot"}</button>
         <span className="muted small">It proposes the blocks; you review each change before it is applied.</span>
       </div>
-      {gate && <ModelGate what="The Copilot" testId="build-model-gate" onAnyway={go} />}
+      {gate && (
+        <ModelGate what="The Copilot" testId="build-model-gate" health={health} onCancel={() => setGate(false)}
+          onAnyway={copilot?.resolved || health?.model ? go : undefined}>
+          {!copilot?.resolved && !health?.model && (
+            <p className="small muted" data-testid="build-model-gate-copilot">
+              Or give the Copilot a model of its own in <Link to="/settings/copilot">Settings › Copilot</Link>.</p>
+          )}
+        </ModelGate>
+      )}
       {build.error && <p className="error-text" role="alert">{(build.error as Error).message}</p>}
     </form>
   );

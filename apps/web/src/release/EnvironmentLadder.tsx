@@ -59,6 +59,7 @@ export function EnvironmentLadder({ wfId, environments, deployments }: {
     void qc.invalidateQueries({ queryKey: ["deployments", wfId] });
     void qc.invalidateQueries({ queryKey: ["release-requests"] });
     if (dep) void qc.invalidateQueries({ queryKey: ["releases", dep] });
+    void qc.invalidateQueries({ queryKey: ["live"] });
   };
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);

@@ -4,21 +4,52 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useSetup } from "../api/queries";
 import { useEditor } from "../editor/store";
+import { useUi } from "../editor/ui";
+import { NextSteps } from "../guide/NextSteps";
 import { useRun } from "../run/runStore";
-import { currentStep, starterCommands, STEPS } from "./steps";
+import { currentStep, starterCommands, STEPS, type TutorRun } from "./steps";
 
-const KEY = "agentcanvas.tour"; // workflow id the tour runs on (per browser tab)
+// the workflow the tour runs on, and what its runs have shown so far: kept in the browser, so leaving the editor
+// (or closing the tab) and coming back resumes the step reached, rather than starting over at "Run it"
+const KEY = "agentcanvas.tour";
+const SEEN = "agentcanvas.tour.seen";
 
 export function startTour(workflowId: string) {
-  try { sessionStorage.setItem(KEY, workflowId); } catch { /* storage unavailable: the tour just won't persist */ }
+  try {
+    if (localStorage.getItem(KEY) !== workflowId) localStorage.removeItem(SEEN); // another workflow: from the start
+    localStorage.setItem(KEY, workflowId);
+  } catch { /* storage unavailable: the tour just won't persist */ }
   window.dispatchEvent(new Event(TOUR_EVENT));
 }
 
 const TOUR_EVENT = "agentcanvas:tour"; // a tour started while the editor is open (from the beginner guide)
 
-function tourFor(): string | null {
-  try { return sessionStorage.getItem(KEY); } catch { return null; }
+/** The workflow the guided build runs on, if one is under way. */
+export function tourFor(): string | null {
+  try { return localStorage.getItem(KEY); } catch { return null; }
 }
+
+function seenFor(workflowId: string | null): TutorRun {
+  try {
+    const kept = JSON.parse(localStorage.getItem(SEEN) ?? "null") as (TutorRun & { id: string }) | null;
+    if (kept && kept.id === workflowId) return { finished: Boolean(kept.finished), interrupted: Boolean(kept.interrupted) };
+  } catch { /* nothing kept */ }
+  return { finished: false, interrupted: false };
+}
+
+function keepSeen(workflowId: string, seen: TutorRun) {
+  try { localStorage.setItem(SEEN, JSON.stringify({ id: workflowId, ...seen })); } catch { /* ignore */ }
+}
+
+/** Where "Start the guided build" goes: the guided build under way (its workflow still exists), or the workflow an
+ * earlier one made, rather than another "My first workflow" each time. */
+export function resumeTarget(workflows: { id: string; name: string }[]): string | null {
+  const now = tourFor();
+  if (now && workflows.some((w) => w.id === now)) return now;
+  return workflows.find((w) => w.name === TOUR_NAME)?.id ?? null;
+}
+
+export const TOUR_NAME = "My first workflow";
 
 export function Tutor() {
   const wf = useEditor((s) => s.wf);
@@ -27,7 +58,9 @@ export function Tutor() {
   const [startSeq] = useState(() => useRun.getState().runSeq); // runSeq is cumulative: count only runs after mount
   const interrupts = useRun((s) => s.interrupts.length);
   const error = useRun((s) => s.error);
-  const [seen, setSeen] = useState({ finished: false, interrupted: false });
+  const [seen, setSeen] = useState<TutorRun>(() => seenFor(active));
+  useEffect(() => { setSeen(seenFor(active)); }, [active]); // another tour started: what it has shown
+  useEffect(() => { if (active && (seen.finished || seen.interrupted)) keepSeen(active, seen); }, [active, seen]);
   const setup = useSetup();
   const seeded = useRef<string | null>(null); // the workflow the starter was considered for (once each)
   const setupKnown = Boolean(setup.data) || setup.isError;
@@ -44,21 +77,29 @@ export function Tutor() {
     window.addEventListener(TOUR_EVENT, on);
     return () => window.removeEventListener(TOUR_EVENT, on);
   }, []);
+  // only runs of the tour's own workflow count (the editor stays open when another workflow is opened in it)
+  const tourId = useRef(active);
+  tourId.current = active;
   useEffect(() => {
-    if (finishedSeq > startSeq && !error) setSeen((s) => ({ ...s, finished: true }));
+    if (finishedSeq > startSeq && !error && useEditor.getState().wf?.id === tourId.current) setSeen((s) => ({ ...s, finished: true }));
   }, [finishedSeq, startSeq, error]);
   useEffect(() => {
-    if (interrupts > 0) setSeen((s) => ({ ...s, interrupted: true }));
+    if (interrupts > 0 && useEditor.getState().wf?.id === tourId.current) setSeen((s) => ({ ...s, interrupted: true }));
   }, [interrupts]);
   if (!wf || active !== wf.id) return null;
   const i = currentStep(wf, seen);
-  const close = () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } setActive(null); };
+  const close = () => {
+    try { localStorage.removeItem(KEY); localStorage.removeItem(SEEN); } catch { /* ignore */ }
+    setActive(null);
+  };
 
   if (i >= STEPS.length) {
     return (
       <aside className="tutor" aria-label="guided build" data-testid="tutor">
         <h4>🎉 You built a human-in-the-loop agent workflow</h4>
-        <p className="small">Runs, data fields, paths and a person in the loop — the whole model. Next: try a template, save a run as a test case, or publish it with Publish in the top bar.</p>
+        <p className="small">Runs, data fields, paths and a person in the loop — the whole model. Next, make it do real work:</p>
+        <NextSteps compact onPublish={(tab) => useUi.getState().setPublish(tab)} />
+        <p className="small muted">Or try a template, save a run as a test case, or publish it with Publish in the top bar.</p>
         <div className="row gap"><Link to="/" className="small">Templates</Link><span className="spacer" /><button type="button" className="small" onClick={close}>Close</button></div>
       </aside>
     );
