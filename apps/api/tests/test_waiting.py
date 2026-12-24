@@ -66,7 +66,8 @@ async def test_a_person_who_only_runs_apps_decides_what_names_them(app, triage_a
     assert (
         entry.actor_id == "usr_lee"
         and entry.target == f"interrupt_id={item['id']}"
-        and "Invoice" not in str(entry.detail)
+       
+    assert "Invoice" not in str(entry.detail)
     )
 
 
