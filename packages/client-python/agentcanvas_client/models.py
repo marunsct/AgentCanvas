@@ -5691,7 +5691,7 @@ class RunPolicyOut(TypedDict):
     blocked: NotRequired[list[str]]
     #: []: every connector is approved
     connectors: list[str]
-    #: the connector gallery's and the business connectors' ids, to pick from
+    #: the ids to pick from: the connector gallery's, the business connectors' and the organisation's own
     gallery: list[str]
     mode: Literal["warn", "block"]
     #: []: every model is approved

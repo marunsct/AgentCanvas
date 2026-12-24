@@ -5621,7 +5621,7 @@ The organisation's approved models and connectors; a field left out keeps its va
 |---|---|---|---|
 | `blocked` | array of string |  | models refused whatever the approved list says |
 | `connectors` | array of string | yes | []: every connector is approved |
-| `gallery` | array of string | yes | the connector gallery's and the business connectors' ids, to pick from |
+| `gallery` | array of string | yes | the ids to pick from: the connector gallery's, the business connectors' and the organisation's own |
 | `mode` | one of `"warn"`, `"block"` | yes |  |
 | `models` | array of string | yes | []: every model is approved |
 | `packages_mode` | one of `"off"`, `"allowlist"`, `"any"` |  | what the server installs of a project's requirements.txt (AGENTCANVAS_SANDBOX_DEPENDENCIES) Default `"off"`. |
