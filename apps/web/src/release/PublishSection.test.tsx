@@ -27,6 +27,7 @@ vi.mock("./ConnectSection", () => ({ ConnectSection: () => null }));
 vi.mock("./DeploymentOAuth", () => ({ DeploymentOAuth: () => null }));
 vi.mock("./SystemRecordSection", () => ({ SystemRecordSection: () => null }));
 vi.mock("./EnvironmentLadder", () => ({ EnvironmentLadder: () => null }));
+vi.mock("./RolloutSection", () => ({ RolloutSection: () => null }));
 vi.mock("./ApprovalSection", async (orig) => ({ ...(await orig<object>()), ApprovalSection: () => null }));
 const wf = {
   id: "wf_1", name: "w", nodes: [], edges: [], resources: [],

@@ -156,7 +156,17 @@ keeps serving the rest, so stopping a rollout needs no rollback.
   webhook, result message or Inbox item, and does not count against an end user's limits. Its cost is counted like
   any run's. Shadow runs are listed with the source *shadow*.
 
-Start one with `POST /v1/deployments/{id}/rollout`, for example `{"version": "1.4.0", "mode": "canary", "steps": [5,
+**In the editor:** open **Publish › Publish & API** and, under the environment's deployment, **Staged rollout**. Pick
+a saved version that is not live there, **Canary** (with its steps, e.g. `5, 25, 50, 100`) or **Shadow** (with the
+share of runs to mirror), and the rules below (an empty box turns that rule off), then **Start rollout**. While it
+runs, the panel shows the candidate against the live version (finished runs, error rate, runs stopped by a guard,
+mean online score) and whether a rule is broken, every 15 seconds. **Move to N %** goes to the next step; at the last
+step (and for a shadow rollout) **Complete: release vX** asks first, then releases it. **Stop rollout** stops it, with
+a reason. A rollout waiting for approval links to its release request in the Inbox, which says what approving it
+starts (the mode, the steps or share, and the rules) rather than that the version goes live. Below, **Before** lists
+the deployment's earlier rollouts and how each ended.
+
+Through the API, start one with `POST /v1/deployments/{id}/rollout`, for example `{"version": "1.4.0", "mode": "canary", "steps": [5,
 50, 100]}` or `{"version": "1.4.0", "mode": "shadow", "percent": 20}`. The candidate is checked like a promotion: the
 environment's rule must allow promoting it, and the checklist and release gate must pass (an admin may override a
 failed gate with a reason). Where the environment's rule asks for approvals, the rollout waits behind a release
