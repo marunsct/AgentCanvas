@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_event_support_inbox",
   "name": "Support inbox from email events",
-  "description": "Each email that reaches your support address starts a run: it is checked for prompt injection, personal data is hidden, your workspace code tidies it, and an AI sorts it and drafts a reply. A person adds a missing order number, and urgent replies wait for a manager's approval.",
+  "description": "Each email that reaches your support address starts a run: it is checked for prompt injection, personal data is hidden, your workspace code tidies it, and an AI sorts it and drafts a reply. A person adds a missing order number; every reply is approved (urgent ones by a manager) before it is sent in the customer's thread, and each is logged in the Support log table.",
   "state": {
     "channels": [
       {
@@ -14,6 +14,16 @@
         "name": "email",
         "io": "in",
         "description": "The email's text, as the customer wrote it"
+      },
+      {
+        "name": "sender",
+        "io": "in",
+        "description": "The customer's e-mail address (the reply goes there)"
+      },
+      {
+        "name": "message_id",
+        "io": "in",
+        "description": "The email's Message-ID, so the reply shows in the same conversation"
       },
       {
         "name": "suspicious",
@@ -73,6 +83,16 @@
         },
         "io": "out",
         "description": "The manager's decision on an urgent reply"
+      },
+      {
+        "name": "sent",
+        "io": "out",
+        "description": "What Send the reply did (a test run only says what it would send)"
+      },
+      {
+        "name": "logged",
+        "io": "out",
+        "description": "The row added to the Support log (a test run only says what it would add)"
       },
       {
         "name": "status",
@@ -239,14 +259,57 @@
       }
     },
     {
-      "id": "n_ready",
-      "type": "core.set",
-      "name": "mark_ready",
-      "label": "Mark ready to send",
+      "id": "n_review",
+      "type": "core.approval",
+      "name": "review_reply",
+      "label": "Review the reply",
       "config": {
+        "show": "reply",
+        "output": "approved"
+      }
+    },
+    {
+      "id": "n_gate",
+      "type": "core.router",
+      "name": "approved_gate",
+      "label": "Approved?",
+      "config": {
+        "cases": [
+          {
+            "when": "state.approved == true",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_send",
+      "type": "action.email",
+      "name": "send_reply",
+      "label": "Send the reply",
+      "config": {
+        "to": "{{ state.sender }}",
+        "subject": "Re: {{ state.subject }}",
+        "body": "{{ state.reply }}",
+        "reply_to_message": "{{ state.message_id }}",
+        "output": "sent"
+      }
+    },
+    {
+      "id": "n_log",
+      "type": "action.add_row",
+      "name": "log_reply",
+      "label": "Add to the Support log",
+      "config": {
+        "table": "Support log",
         "values": {
-          "status": "ready to send"
-        }
+          "subject": "{{ state.subject }}",
+          "category": "{{ state.category }}",
+          "approved": "{{ state.approved }}",
+          "sent": "{{ state.sent.summary }}"
+        },
+        "output": "logged"
       }
     }
   ],
@@ -376,37 +439,6 @@
       }
     },
     {
-      "id": "e12",
-      "kind": "flow",
-      "source": {
-        "node": "n_urgent",
-        "port": "route:routine"
-      },
-      "target": {
-        "node": "n_ready"
-      }
-    },
-    {
-      "id": "e13",
-      "kind": "flow",
-      "source": {
-        "node": "n_approve"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
-      "id": "e14",
-      "kind": "flow",
-      "source": {
-        "node": "n_ready"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
       "id": "w100",
       "kind": "wiring",
       "source": {
@@ -427,6 +459,79 @@
         "node": "n_draft",
         "port": "model"
       }
+    },
+    {
+      "id": "h9e39",
+      "kind": "flow",
+      "source": {
+        "node": "n_approve"
+      },
+      "target": {
+        "node": "n_gate"
+      }
+    },
+    {
+      "id": "h9e40",
+      "kind": "flow",
+      "source": {
+        "node": "n_urgent",
+        "port": "route:routine"
+      },
+      "target": {
+        "node": "n_review"
+      }
+    },
+    {
+      "id": "h9e41",
+      "kind": "flow",
+      "source": {
+        "node": "n_review"
+      },
+      "target": {
+        "node": "n_gate"
+      }
+    },
+    {
+      "id": "h9e42",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:yes"
+      },
+      "target": {
+        "node": "n_send"
+      }
+    },
+    {
+      "id": "h9e43",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "n_log"
+      }
+    },
+    {
+      "id": "h9e44",
+      "kind": "flow",
+      "source": {
+        "node": "n_send"
+      },
+      "target": {
+        "node": "n_log"
+      }
+    },
+    {
+      "id": "h9e45",
+      "kind": "flow",
+      "source": {
+        "node": "n_log"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -437,18 +542,20 @@
         "events",
         "prompt injection",
         "privacy",
-        "workspace code",
-        "human approval"
+        "human approval",
+        "send email"
       ],
       "difficulty": "advanced",
       "sample_input": {
         "subject": "Charged twice for order AB-482913",
-        "email": "Hi,\n\nI was charged twice for order AB-482913 this morning and my account is now overdrawn. Please refund the second payment today. You can reach me at jane.doe@example.com or +1 415 555 0134.\n\nThanks,\nJane\n\n> On Mon, 3 Nov, Support wrote:\n> Thank you for your order!"
+        "email": "Hi,\n\nI was charged twice for order AB-482913 this morning and my account is now overdrawn. Please refund the second payment today. You can reach me at jane.doe@example.com or +1 415 555 0134.\n\nThanks,\nJane\n\n> On Mon, 3 Nov, Support wrote:\n> Thank you for your order!",
+        "sender": "jane.doe@example.com",
+        "message_id": "<c4f1@mail.example.com>"
       }
     },
     "kit": {
       "files": {
-        "events/{{workflow_key}}_email.py": "\"\"\"Start the support inbox workflow for every email the support address receives.\n\nYour mail system sends the event to POST /v1/projects/<project>/events, or try it with Send a test event on the\nEvents page:\n\n    {\"type\": \"support.email.received\",\n     \"data\": {\"message_id\": \"<abc123@mail.example.com>\", \"subject\": \"Charged twice\", \"body\": \"Hi, ...\"}}\n\"\"\"\n\nfrom agentcanvas.sdk import on\n\n\n# dedup_key: when the mail system delivers the same email twice, the workflow starts once\n@on(\"support.email.received\", dedup_key=\"event.data.message_id\")\ndef start_support_inbox(event, act):\n    \"\"\"A new support email: check it, tidy it and draft a reply.\"\"\"\n    act.start_workflow(\n        \"{{workflow_id}}\",\n        input={\"subject\": event.data.get(\"subject\", \"\"), \"email\": event.data.get(\"body\", \"\")},\n    )\n",
+        "events/{{workflow_key}}_email.py": "\"\"\"Start the support inbox workflow for every email the support address receives.\n\nYour mail system sends the event to POST /v1/projects/<project>/events, or try it with Send a test event on the\nEvents page:\n\n    {\"type\": \"support.email.received\",\n     \"data\": {\"message_id\": \"<abc123@mail.example.com>\", \"from\": \"jane@example.com\",\n              \"subject\": \"Charged twice\", \"body\": \"Hi, ...\"}}\n\"\"\"\n\nfrom agentcanvas.sdk import on\n\n\n# dedup_key: when the mail system delivers the same email twice, the workflow starts once\n@on(\"support.email.received\", dedup_key=\"event.data.message_id\")\ndef start_support_inbox(event, act):\n    \"\"\"A new support email: check it, tidy it and draft a reply.\"\"\"\n    act.start_workflow(\n        \"{{workflow_id}}\",\n        input={\n            \"subject\": event.data.get(\"subject\", \"\"),\n            \"email\": event.data.get(\"body\", \"\"),\n            \"sender\": event.data.get(\"from\", \"\"),\n            \"message_id\": event.data.get(\"message_id\", \"\"),\n        },\n    )\n",
         "events/schemas/support.email.received.json": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"support.email.received\",\n  \"description\": \"An email arrived at the support address.\",\n  \"type\": \"object\",\n  \"required\": [\n    \"message_id\",\n    \"subject\",\n    \"body\"\n  ],\n  \"properties\": {\n    \"message_id\": {\n      \"type\": \"string\",\n      \"description\": \"The email's Message-ID, so a repeat starts nothing\"\n    },\n    \"from\": {\n      \"type\": \"string\",\n      \"description\": \"The sender's address\"\n    },\n    \"subject\": {\n      \"type\": \"string\"\n    },\n    \"body\": {\n      \"type\": \"string\",\n      \"description\": \"The email's text\"\n    }\n  }\n}\n",
         "scripts/support_inbox_clean.py": "\"\"\"Tidy a support email for the steps after it: drop the quoted earlier messages and the signature, find the\norder number, and say whether a person needs to add it before a reply is drafted.\"\"\"\n\nimport re\n\nfrom agentcanvas.sdk import emit\n\n# Order numbers look like AB-123456. Change the pattern to your shop's format.\nORDER_NUMBER = re.compile(r\"\\b[A-Z]{2}-\\d{6}\\b\")\nEARLIER_MESSAGE = re.compile(r\"^(On .+ wrote:|-+ ?Original Message ?-+|From: .+)$\", re.IGNORECASE)\n\n\ndef run(state: dict) -> dict:\n    \"\"\"Tidy the email, find its order number and say whether a person must add one.\"\"\"\n    subject = \" \".join(str(state.get(\"subject\") or \"\").split())\n    lines = []\n    for line in str(state.get(\"email\") or \"\").splitlines():\n        text = line.strip()\n        if text == \"--\" or EARLIER_MESSAGE.match(text):\n            break  # the signature, or the earlier messages of the thread\n        if not text.startswith(\">\"):  # a quoted line\n            lines.append(text)\n    body = re.sub(r\"\\n{3,}\", \"\\n\\n\", \"\\n\".join(lines)).strip()\n    found = ORDER_NUMBER.search(f\"{subject}\\n{body}\")\n    order_number = found.group(0) if found else \"\"\n    try:  # other workflows can react to it with @on(\"support.email.tidied\")\n        emit(\"support.email.tidied\", {\"order_number\": order_number, \"needs_details\": not order_number})\n    except RuntimeError:\n        pass  # outside a run on the server (a sandbox, a plain test) there is nowhere to send it\n    return {\n        \"message\": f\"Subject: {subject}\\n\\n{body}\" if subject else body,\n        \"order_number\": order_number,\n        \"needs_details\": not order_number,\n    }\n"
       },

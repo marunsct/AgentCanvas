@@ -421,7 +421,8 @@ def test_supported_templates_generate_valid_python(framework, name):
 
 @pytest.mark.parametrize("framework", FRAMEWORKS)
 def test_most_templates_run_on_both(framework):
-    assert len(_supported(framework)) >= 20, _supported(framework)
+    # templates that deliver (HELP-9) end in steps that act, which run on LangGraph flows only (the block says why)
+    assert len(_supported(framework)) >= 17, _supported(framework)
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_social_posts",
   "name": "Social media posts",
-  "description": "Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network.",
+  "description": "Turns one announcement into a LinkedIn post, a post for X and an Instagram caption, one step per network, and adds them to the Content calendar table (Tables page) for someone to review and post.",
   "state": {
     "channels": [
       {
@@ -21,6 +21,11 @@
       {
         "name": "instagram_caption",
         "io": "out"
+      },
+      {
+        "name": "calendar_row",
+        "io": "out",
+        "description": "The row added to the Content calendar (a test run only says what it would add)"
       }
     ]
   },
@@ -88,6 +93,23 @@
         "prompt": "Write an Instagram caption (friendly, emojis welcome, 5 hashtags at the end) announcing:\n\n{{ state.announcement }}",
         "output": "instagram_caption"
       }
+    },
+    {
+      "id": "n_cal",
+      "type": "action.add_row",
+      "name": "add_to_calendar",
+      "label": "Add to the content calendar",
+      "config": {
+        "table": "Content calendar",
+        "values": {
+          "announcement": "{{ state.announcement }}",
+          "linkedin": "{{ state.linkedin_post }}",
+          "x": "{{ state.x_post }}",
+          "instagram": "{{ state.instagram_caption }}",
+          "status": "to review"
+        },
+        "output": "calendar_row"
+      }
     }
   ],
   "edges": [
@@ -122,16 +144,6 @@
       }
     },
     {
-      "id": "e4",
-      "kind": "flow",
-      "source": {
-        "node": "n_ig"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
       "id": "w5",
       "kind": "wiring",
       "source": {
@@ -163,6 +175,26 @@
         "node": "n_ig",
         "port": "model"
       }
+    },
+    {
+      "id": "h9e21",
+      "kind": "flow",
+      "source": {
+        "node": "n_ig"
+      },
+      "target": {
+        "node": "n_cal"
+      }
+    },
+    {
+      "id": "h9e22",
+      "kind": "flow",
+      "source": {
+        "node": "n_cal"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -170,7 +202,8 @@
       "category": "Content",
       "tags": [
         "social media",
-        "marketing"
+        "marketing",
+        "tables"
       ],
       "difficulty": "beginner",
       "sample_input": {

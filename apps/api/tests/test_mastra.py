@@ -448,7 +448,8 @@ def test_supported_templates_generate_typescript_node_runs(name, tmp_path):
 
 
 def test_most_templates_run_on_mastra():
-    assert len(_supported("mastra")) >= 20, _supported("mastra")
+    # templates that deliver (HELP-9) end in steps that act, which run on LangGraph flows only (the block says why)
+    assert len(_supported("mastra")) >= 17, _supported("mastra")
 
 
 @installed

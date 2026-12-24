@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_feedback_triage",
   "name": "Feedback sentiment triage",
-  "description": "Reads a piece of customer feedback, labels its sentiment and routes it: negative feedback gets a careful drafted reply, positive feedback a thank-you.",
+  "description": "Reads a piece of customer feedback, labels its sentiment and routes it: negative feedback gets a careful drafted reply, positive feedback a thank-you. Each one is added to the Feedback table (Tables page).",
   "state": {
     "channels": [
       {
@@ -18,6 +18,11 @@
       {
         "name": "reply",
         "io": "out"
+      },
+      {
+        "name": "logged",
+        "io": "out",
+        "description": "The row added to the Feedback table (a test run only says what it would add)"
       }
     ]
   },
@@ -116,6 +121,21 @@
           "reply": "Thanks for your feedback. We read every message and use it to improve."
         }
       }
+    },
+    {
+      "id": "n_log",
+      "type": "action.add_row",
+      "name": "log_feedback",
+      "label": "Add to the Feedback table",
+      "config": {
+        "table": "Feedback",
+        "values": {
+          "feedback": "{{ state.feedback }}",
+          "sentiment": "{{ state.sentiment }}",
+          "reply": "{{ state.reply }}"
+        },
+        "output": "logged"
+      }
     }
   ],
   "edges": [
@@ -173,36 +193,6 @@
       }
     },
     {
-      "id": "e6",
-      "kind": "flow",
-      "source": {
-        "node": "n_sorry"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
-      "id": "e7",
-      "kind": "flow",
-      "source": {
-        "node": "n_thanks"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
-      "id": "e8",
-      "kind": "flow",
-      "source": {
-        "node": "n_neutral"
-      },
-      "target": {
-        "node": "END"
-      }
-    },
-    {
       "id": "w9",
       "kind": "wiring",
       "source": {
@@ -223,6 +213,46 @@
         "node": "n_sorry",
         "port": "model"
       }
+    },
+    {
+      "id": "h9e7",
+      "kind": "flow",
+      "source": {
+        "node": "n_sorry"
+      },
+      "target": {
+        "node": "n_log"
+      }
+    },
+    {
+      "id": "h9e8",
+      "kind": "flow",
+      "source": {
+        "node": "n_thanks"
+      },
+      "target": {
+        "node": "n_log"
+      }
+    },
+    {
+      "id": "h9e9",
+      "kind": "flow",
+      "source": {
+        "node": "n_neutral"
+      },
+      "target": {
+        "node": "n_log"
+      }
+    },
+    {
+      "id": "h9e10",
+      "kind": "flow",
+      "source": {
+        "node": "n_log"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -231,7 +261,8 @@
       "tags": [
         "sentiment",
         "routing",
-        "reviews"
+        "reviews",
+        "tables"
       ],
       "difficulty": "beginner",
       "sample_input": {

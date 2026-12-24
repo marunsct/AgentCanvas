@@ -2,13 +2,18 @@
   "ir_version": "1.1",
   "id": "tpl_meeting_notes",
   "name": "Meeting notes and action items",
-  "description": "Turns a meeting transcript into a summary, decisions and action items (owner, task, due date) as structured output, then drafts the follow-up email.",
+  "description": "Turns a meeting transcript into a summary, decisions and action items (owner, task, due date) as structured output, then drafts the follow-up email; once you approve it, it is sent to the attendees.",
   "state": {
     "channels": [
       {
         "name": "transcript",
         "io": "in",
         "description": "The meeting transcript or rough notes"
+      },
+      {
+        "name": "attendees",
+        "io": "in",
+        "description": "Who gets the follow-up: e-mail addresses, separated by commas"
       },
       {
         "name": "messages",
@@ -29,6 +34,18 @@
       {
         "name": "follow_up_email",
         "io": "out"
+      },
+      {
+        "name": "approved",
+        "io": "out",
+        "type": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "sent",
+        "io": "out",
+        "description": "What Send the follow-up did (a test run only says what it would send)"
       }
     ]
   },
@@ -132,6 +149,43 @@
         "prompt": "Write a short follow-up email to the attendees from these meeting notes: the summary, the decisions, then the action items as a list with owners and due dates.\n\n{{ state.structured_response }}",
         "output": "follow_up_email"
       }
+    },
+    {
+      "id": "n_ok",
+      "type": "core.approval",
+      "name": "review_follow_up",
+      "label": "Review the follow-up",
+      "config": {
+        "show": "follow_up_email",
+        "output": "approved"
+      }
+    },
+    {
+      "id": "n_gate",
+      "type": "core.router",
+      "name": "approved_gate",
+      "label": "Approved?",
+      "config": {
+        "cases": [
+          {
+            "when": "state.approved == true",
+            "route": "yes"
+          }
+        ],
+        "default": "no"
+      }
+    },
+    {
+      "id": "n_send",
+      "type": "action.email",
+      "name": "send_follow_up",
+      "label": "Send the follow-up",
+      "config": {
+        "to": "{{ state.attendees }}",
+        "subject": "Notes and action items from our meeting",
+        "body": "{{ state.follow_up_email }}",
+        "output": "sent"
+      }
     }
   ],
   "edges": [
@@ -163,16 +217,6 @@
       },
       "target": {
         "node": "n_email"
-      }
-    },
-    {
-      "id": "e4",
-      "kind": "flow",
-      "source": {
-        "node": "n_email"
-      },
-      "target": {
-        "node": "END"
       }
     },
     {
@@ -208,6 +252,58 @@
         "port": "middleware"
       },
       "order": 0
+    },
+    {
+      "id": "h9e11",
+      "kind": "flow",
+      "source": {
+        "node": "n_email"
+      },
+      "target": {
+        "node": "n_ok"
+      }
+    },
+    {
+      "id": "h9e12",
+      "kind": "flow",
+      "source": {
+        "node": "n_ok"
+      },
+      "target": {
+        "node": "n_gate"
+      }
+    },
+    {
+      "id": "h9e13",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:yes"
+      },
+      "target": {
+        "node": "n_send"
+      }
+    },
+    {
+      "id": "h9e14",
+      "kind": "flow",
+      "source": {
+        "node": "n_gate",
+        "port": "route:no"
+      },
+      "target": {
+        "node": "END"
+      }
+    },
+    {
+      "id": "h9e15",
+      "kind": "flow",
+      "source": {
+        "node": "n_send"
+      },
+      "target": {
+        "node": "END"
+      }
     }
   ],
   "metadata": {
@@ -216,11 +312,13 @@
       "tags": [
         "meetings",
         "action items",
-        "structured output"
+        "structured output",
+        "send email"
       ],
       "difficulty": "intermediate",
       "sample_input": {
-        "transcript": "Ana: Let's ship the beta on 3 March. Ben: OK, I'll finish the onboarding emails by Friday. Ana: Chen, can you book the launch webinar? Chen: Yes, next week."
+        "transcript": "Ana: Let's ship the beta on 3 March. Ben: OK, I'll finish the onboarding emails by Friday. Ana: Chen, can you book the launch webinar? Chen: Yes, next week.",
+        "attendees": "ana@example.com, ben@example.com, chen@example.com"
       }
     }
   }
