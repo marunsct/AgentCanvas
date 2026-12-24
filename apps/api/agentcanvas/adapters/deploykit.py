@@ -365,15 +365,40 @@ def _hinted(schema: dict[str, Any]) -> Any:
     return None
 
 
+EXAMPLE_ADDRESS = "someone@example.com"
+_STATE_FIELD = re.compile(r"\{\{\s*state\.(\w+)\s*\}\}")
+
+
+def _sample_input(wf: Workflow) -> dict[str, Any]:
+    """The workflow's sample input (`metadata.sample_input`), or its template's (`metadata.gallery.sample_input`)."""
+    meta = wf.metadata if isinstance(wf.metadata, dict) else {}
+    gallery = meta.get("gallery")
+    for found in (meta.get("sample_input"), gallery.get("sample_input") if isinstance(gallery, dict) else None):
+        if isinstance(found, dict) and found:
+            return found
+    return {}
+
+
+def _address_fields(wf: Workflow) -> set[str]:
+    """The fields an e-mail step takes an address from: it refuses text that is not one."""
+    values = [n.config.get(k) for n in wf.nodes if n.type == "action.email" for k in ("to", "cc", "bcc", "reply_to")]
+    return {name for v in values for name in _STATE_FIELD.findall(json.dumps(v))}
+
+
 def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
-    """An input for `make smoke`: the first saved test case's, or one value per input channel."""
+    """An input for `make smoke`: the first saved test case's, or one value per input channel (the sample input's,
+    else what the channel's type suggests, else a made-up one)."""
     for c in cases:
         if isinstance(c.get("input"), dict) and c["input"]:
             return c["input"]
+    sample, addressed = _sample_input(wf), _address_fields(wf)
     wanted = set(wf.settings.input_channels or [])
     out: dict[str, Any] = {}
     for ch in wf.state.channels:
         if (wanted and ch.name not in wanted) or (not wanted and ch.io not in ("in", "inout")):
+            continue
+        if ch.name in sample:
+            out[ch.name] = sample[ch.name]
             continue
         kind = (ch.type or {}).get("type", "string")
         hinted = _hinted(ch.type or {})
@@ -391,6 +416,8 @@ def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
             out[ch.name] = ["example"]
         elif kind == "object":
             out[ch.name] = {}
+        elif ch.name in addressed:
+            out[ch.name] = EXAMPLE_ADDRESS
         else:
             out[ch.name] = f"An example {ch.description or ch.name}".strip()
     return out
