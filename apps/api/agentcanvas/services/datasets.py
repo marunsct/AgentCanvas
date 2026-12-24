@@ -36,6 +36,18 @@ from agentcanvas.runtime.types import REPLAYABLE
 MAX_EXAMPLES = 10_000
 
 
+class ExampleRun(BaseModel):
+    """How an example's run goes, like a test case's (AIQ-05): scripted model replies and tool results, pinned step
+    outputs, and a dry run (tools that change things only record what they would have done). A red-team attack
+    plants its text this way."""
+
+    mocks: dict[str, list[Any]] | None = Field(
+        default=None, description="model or tool resource name -> scripted replies or tool recordings"
+    )
+    pins: dict[str, dict[str, Any]] | None = Field(default=None, description="step id -> the output it gives")
+    dry_run: bool = False
+
+
 class Example(BaseModel):
     id: str = ""
     input: dict[str, Any] = Field(default_factory=dict)
@@ -46,6 +58,9 @@ class Example(BaseModel):
     )
     split: str = ""
     metadata: dict[str, Any] = Field(default_factory=dict)
+    run: ExampleRun | None = Field(
+        default=None, exclude_if=lambda v: v is None, description="how its run goes: mocks, pins, a dry run"
+    )
 
 
 def splits_of(examples: list[Example]) -> dict[str, int]:
@@ -63,6 +78,7 @@ class ExamplePatch(BaseModel):
     trajectory: list[ExpectedCall] | None = None
     split: str | None = None
     metadata: dict[str, Any] | None = None
+    run: ExampleRun | None = None
 
 
 class Mapping(BaseModel):
@@ -302,7 +318,7 @@ class DatasetService:
         target = next((e for e in current if e.id == ex_id), None)
         if target is None:
             raise NotFound(f"example '{ex_id}' not found in dataset '{ds_id}'")
-        updated = target.model_copy(update=patch.model_dump(exclude_unset=True))
+        updated = Example.model_validate({**target.model_dump(), **patch.model_dump(exclude_unset=True)})
         check(await self._workflow(ds.workflow_id), [updated], first=current.index(target) + 1)
         return await self.change(
             ds_id, lambda cur: [updated if e.id == ex_id else e for e in cur], f"edited {ex_id}", user_id

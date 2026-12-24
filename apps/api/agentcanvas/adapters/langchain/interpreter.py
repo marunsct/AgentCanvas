@@ -328,6 +328,8 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
                 min_score=cfg.get("min_score", 0.0),
                 sources_output=cfg.get("sources_output"),
                 resources=resources,
+                filter=cfg.get("filter"),
+                rerank=cfg.get("rerank", True),
             )
         elif n.type in GUARDS:
             fn = guard_node(n, cfg, wired("model"), resources)

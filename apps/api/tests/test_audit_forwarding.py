@@ -28,6 +28,8 @@ ROUTINE = {
     "test_connector", "try_action", "test_webhook", "redeliver", "test_notify_rule", "withdraw_release",
     # asking a remote MCP server how it signs in (Browse the MCP registry): no credentials, nothing changes
     "probe_mcp_server",
+    # red-team schedules (AIQ-05): what is attacked how often, an evaluation setting like the experiments'
+    "create_red_team_schedule", "update_red_team_schedule", "delete_red_team_schedule",
     # workflows, versions, canvases and their code
     "create_workflow", "replace_workflow", "rename_workflow", "duplicate_workflow", "apply_commands", "create_version",
     "restore_version", "import_file", "import_agent_spec", "refactor_inline", "refactor_to_subgraph", "pull",
@@ -57,7 +59,7 @@ ROUTINE = {
     # knowledge bases
     "create_knowledge_base", "update_knowledge_base", "delete_knowledge_base", "add_text", "add_url", "add_sitemap",
     "upload_documents", "delete_document", "reindex_knowledge_base", "recrawl_now", "set_recrawl", "search_knowledge",
-    "sync_knowledge_source",
+    "sync_knowledge_source", "set_document_meta", "clear_unanswered",
     # the Copilot, presence, the person's own preferences and invitations, memory items
     "send_message", "stop_turn", "code_help", "decide_proposal", "accept_proposal", "choose_chat_model", "new_chat",
     "open_thread", "rename_thread", "heartbeat", "leave", "put_preferences", "decline_invitation", "delete_item",

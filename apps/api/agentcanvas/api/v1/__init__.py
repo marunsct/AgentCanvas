@@ -54,6 +54,7 @@ from agentcanvas.api.v1 import (
     presence,
     projects,
     protocols,
+    red_team,
     releases,
     roles,
     run_notify,
@@ -118,6 +119,7 @@ signed_in.include_router(gitsync.router)
 signed_in.include_router(datasets.router)
 signed_in.include_router(evaluators.router)
 signed_in.include_router(experiments.router)
+signed_in.include_router(red_team.router)
 signed_in.include_router(presence.router)
 signed_in.include_router(finetune.router)
 signed_in.include_router(gates.router)

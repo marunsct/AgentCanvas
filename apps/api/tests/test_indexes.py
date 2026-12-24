@@ -35,6 +35,7 @@ SMALL = {
     ("org_model", "created_by"),
     ("org_model", "updated_by"),
     ("knowledge_source", "created_by"),
+    ("red_team_schedule", "created_by"),
 }
 
 

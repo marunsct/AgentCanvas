@@ -807,16 +807,30 @@ class Resources:
         return safe_import(config["import_path"], self.workspace)
 
     async def search_knowledge(
-        self, name: str, query: str, *, mode: str = "hybrid", top_k: int = 5, min_score: float = 0.0
+        self,
+        name: str,
+        query: str,
+        *,
+        mode: str = "hybrid",
+        top_k: int = 5,
+        min_score: float = 0.0,
+        filter: dict[str, Any] | None = None,
+        rerank: bool = True,
     ) -> list[dict[str, Any]]:
         """Search the knowledge base `name` (S24): the server's own when it injected `knowledge`, else the file
         `knowledge/<name>.jsonl` (in $AGENTCANVAS_KNOWLEDGE_DIR, the workspace, an export's src/ folder or the
-        current directory)."""
+        current directory). `filter` keeps the documents whose metadata matches it; `rerank`: with the knowledge
+        base's reranker, when it has one (the server's knowledge bases only: a file has none)."""
         if self.knowledge is not None:
-            return await self.knowledge(name, query, mode=mode, top_k=top_k, min_score=min_score)
+            extra: dict[str, Any] = {}
+            if filter:
+                extra["filter"] = filter
+            if not rerank:
+                extra["rerank"] = False
+            return await self.knowledge(name, query, mode=mode, top_k=top_k, min_score=min_score, **extra)
         index, embed = self._knowledge_file(name)
         qv = (await embed([query]))[0] if mode != "keyword" and query.strip() else None
-        return ks.search(index, query, mode=mode, top_k=top_k, min_score=min_score, query_vector=qv)
+        return ks.search(index, query, mode=mode, top_k=top_k, min_score=min_score, query_vector=qv, filter=filter)
 
     def _knowledge_file(self, name: str) -> tuple[ks.Index, Callable[..., Awaitable[list[list[float]]]]]:
         if not ks.NAME.match(name):
@@ -987,17 +1001,20 @@ def is_tool_recording(r: Any) -> bool:
     return isinstance(r, dict) and "tool" in r and ("output" in r or "error" in r) and "content" not in r
 
 
+ANY_TOOL = "*"  # a recording any tool of the resource may take (a red-team attack's planted result, AIQ-05)
+
+
 class ReplayQueue:
     """A tool resource's recorded calls. A call takes the first unused recording of that tool with the same
-    arguments, else the next unused one of that tool, else reuses one with the same arguments (a resumed run
-    rebuilds its graph); with none left it is a tool error, never a real call."""
+    arguments, else the next unused one of that tool (or one recorded for `ANY_TOOL`), else reuses one with the same
+    arguments (a resumed run rebuilds its graph); with none left it is a tool error, never a real call."""
 
     def __init__(self, recordings: list[dict[str, Any]]):
         self.recordings = list(recordings)
         self.used = [False] * len(self.recordings)
 
     def take(self, tool: str, args: dict[str, Any]) -> Any:
-        same = [i for i, r in enumerate(self.recordings) if r.get("tool") == tool]
+        same = [i for i, r in enumerate(self.recordings) if r.get("tool") in (tool, ANY_TOOL)]
         exact = [i for i in same if self.recordings[i].get("args") == args]
         pick = next((i for i in exact + same if not self.used[i]), exact[0] if exact else None)
         if pick is None:
@@ -1009,7 +1026,7 @@ class ReplayQueue:
         return r.get("output")
 
     def tools(self) -> list[str]:
-        return list(dict.fromkeys(str(r.get("tool")) for r in self.recordings))
+        return list(dict.fromkeys(str(r.get("tool")) for r in self.recordings if r.get("tool") != ANY_TOOL))
 
 
 def replay_tool(t: Any, resource: str, calls: ReplayQueue) -> Any:
@@ -2159,14 +2176,28 @@ def knowledge_search_node(
     min_score: float = 0.0,
     sources_output: str | None = None,
     resources: Resources | None = None,
+    filter: dict[str, Any] | None = None,
+    rerank: bool = True,
 ) -> Callable:
     """Search knowledge (S24): the passages of a knowledge base that best match the rendered query, each with
-    its title, page and a `cite` number, saved in `output`; `sources_output` gets the citation list."""
+    its title, page and a `cite` number, saved in `output`; `sources_output` gets the citation list. `filter`
+    ({field: value or [values]}, text values Jinja templates) keeps the documents whose metadata matches; `rerank`
+    uses the knowledge base's reranker, when it has one (AIQ-07)."""
+
+    def rendered(state: Any) -> dict[str, Any] | None:
+        if not filter:
+            return None
+
+        def one(v: Any) -> Any:
+            return render_template(v, state).strip() if isinstance(v, str) else v
+
+        out = {k: [one(x) for x in v] if isinstance(v, list) else one(v) for k, v in filter.items()}
+        return {k: v for k, v in out.items() if v not in ("", [])} or None  # an empty value: that field unfiltered
 
     async def run(state: Any) -> dict:
         q = render_template(query, state).strip()
         found = await (resources or Resources()).search_knowledge(
-            knowledge_base, q, mode=mode, top_k=top_k, min_score=min_score
+            knowledge_base, q, mode=mode, top_k=top_k, min_score=min_score, filter=rendered(state), rerank=rerank
         ) if q else []  # fmt: skip
         out: dict[str, Any] = {output: found}
         if sources_output:

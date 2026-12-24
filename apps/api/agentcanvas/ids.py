@@ -76,6 +76,8 @@ PREFIXES = {
     "chb",  # a deployment's Slack app (HELP-5a): in the addresses Slack calls
     "cht",  # a Slack thread as one of a deployment's conversations (HELP-5a)
     "chr",  # one reply to post to Slack (HELP-5a)
+    "rts",  # a red-team schedule: a deployment attacked on a cron schedule (AIQ-05)
+    "kmq",  # a question a knowledge search found nothing for (AIQ-07)
 }
 
 

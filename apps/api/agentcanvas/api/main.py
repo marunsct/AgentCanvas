@@ -54,7 +54,7 @@ from agentcanvas.runtime.paused import DatabasePaused, DatabaseReplies, MemoryPa
 from agentcanvas.runtime.runner import Runner, StartCheck
 from agentcanvas.security.auth import check_auth_settings
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import audit_sink, dispatch, oauth, routing, run_hold
+from agentcanvas.services import audit_sink, dispatch, knowledge_rerank, oauth, routing, run_hold
 from agentcanvas.services import projects as projects_module
 from agentcanvas.services.actions import ActionService
 from agentcanvas.services.callbacks import CallbackJob
@@ -78,6 +78,7 @@ from agentcanvas.services.policy_gate import PolicyGate
 from agentcanvas.services.presence import PresenceHub
 from agentcanvas.services.projects import ProjectRegistry
 from agentcanvas.services.ratelimit import RateLimiter
+from agentcanvas.services.red_teaming import RedTeamScheduler
 from agentcanvas.services.redeploy import HandoverJob
 from agentcanvas.services.releases import ReleaseAnnouncer
 from agentcanvas.services.retention import RetentionJob
@@ -275,9 +276,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             masking.install_langsmith()
             await app.state.secrets.sync()
             # S24: Search knowledge blocks read this server's knowledge bases
-            app.state.projects.knowledge = Searcher(
-                db, knowledge_embedder(adapter), lambda project_id: app.state.projects.secrets.get(project_id, {})
+            # AIQ-07: model rerankers call the model service as AI judges do; HTTP ones go through the pinned client
+            app.state.rerank_complete = knowledge_rerank.project_model(
+                lambda: app.state.runner, app.state.projects.resources
             )
+            app.state.projects.knowledge = Searcher(
+                db, knowledge_embedder(adapter), lambda project_id: app.state.projects.secrets.get(project_id, {}),
+                complete=app.state.rerank_complete, public_only=hosted,
+                transport=lambda: getattr(app.state, "rerank_transport", None),
+            )  # fmt: skip
             app.state.crawl = CrawlJob(
                 db,
                 knowledge_embedder(adapter),
@@ -463,6 +470,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 db, runner, handover_target, settings.handover_interval_s, settings.orphan_after_s
             )
             app.state.experiments = ExperimentJob(db, runner, settings.handover_interval_s, settings.orphan_after_s)
+            # AIQ-05: red-team schedules, polled by the cron scheduler's tick
+            app.state.cron.red_team = RedTeamScheduler(db, runner, app.state.experiments, app.state.projects.registry)
             # workers (and servers that do everything) take the runs api servers dispatched; with SQLite nobody does
             app.state.dispatch = (
                 dispatch.DispatchJob(db, runner, settings.dispatch_poll_s) if role != "api" and db.is_postgres else None

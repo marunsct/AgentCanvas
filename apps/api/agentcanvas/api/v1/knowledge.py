@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,7 @@ from agentcanvas.services.knowledge import (
     builtin_only,
     knowledge_embedder,
 )
+from agentcanvas.services.knowledge_rerank import RerankSpec
 from agentcanvas.services.knowledge_sync import MAX_EVERY_HOURS, S3, KnowledgeSync
 
 router = APIRouter(tags=["knowledge"])
@@ -49,6 +50,9 @@ class KnowledgeBasePatch(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     embedding: Embedding | None = None
     chunking: Chunking | None = None
+    rerank: RerankSpec | None = Field(
+        default=None, description="the reranker its searches use; null removes it (left out: unchanged)"
+    )
 
 
 class RecrawlIn(BaseModel):
@@ -97,6 +101,7 @@ class KnowledgeBaseOut(BaseModel):
     stale: bool = Field(description="settings changed since the documents were indexed: reindex")
     version: int
     recrawl: RecrawlOut
+    rerank: RerankSpec | None = Field(None, description="the reranker its searches use (AIQ-07)")
     documents: int
     chunks: int
     created_at: datetime
@@ -111,7 +116,21 @@ class DocumentOut(BaseModel):
     url: str | None
     chunks: int
     characters: int
+    meta: dict[str, Any] | None = Field(None, description="what a search filter matches")
     created_at: datetime
+
+
+class DocumentPatch(BaseModel):
+    meta: dict[str, Any] | None = Field(
+        description='what a Search knowledge step\'s filter matches: {"team": "sales", "tags": ["policy"]}; null clears'
+    )
+
+
+class Unanswered(BaseModel):
+    query: str
+    count: int = Field(description="runs that asked it")
+    last_at: datetime
+    run_id: str = Field(description="the latest run that asked it")
 
 
 class ChunkOut(BaseModel):
@@ -140,6 +159,10 @@ class SearchIn(BaseModel):
     mode: Literal["hybrid", "semantic", "keyword"] = "hybrid"
     top_k: int = Field(default=5, ge=1, le=50)
     min_score: float = Field(default=0.0, ge=0, le=1, description="0-1 in every mode (see the guide)")
+    filter: dict[str, Any] | None = Field(
+        default=None, description="only documents whose metadata matches: {field: value or [values]}"
+    )
+    rerank: bool = Field(default=True, description="with the knowledge base's reranker, when it has one")
 
 
 class SearchResult(BaseModel):
@@ -152,6 +175,7 @@ class SearchResult(BaseModel):
     heading: str | None
     score: float
     cite: int
+    rerank_score: float | None = Field(None, description="a reranking service's relevance score, when it gave one")
 
 
 class SearchOut(BaseModel):
@@ -171,7 +195,7 @@ def _out(kb: KnowledgeBase, documents: int, chunks: int) -> KnowledgeBaseOut:
     return KnowledgeBaseOut(
         id=kb.id, project_id=kb.project_id, name=kb.name, description=kb.description, embedding=kb.embedding,
         chunking=Chunking.model_validate(kb.chunking), stale=kb.stale, version=kb.version, recrawl=_recrawl(kb),
-        documents=documents,
+        rerank=RerankSpec.model_validate(kb.rerank) if isinstance(kb.rerank, dict) else None, documents=documents,
         chunks=chunks, created_at=kb.created_at, updated_at=kb.updated_at,
     )  # fmt: skip
 
@@ -183,7 +207,7 @@ async def _full(s: KnowledgeService, kb: KnowledgeBase) -> KnowledgeBaseOut:
 def _doc(d: KnowledgeDocument) -> DocumentOut:
     return DocumentOut(
         id=d.id, name=d.name, source=d.source, source_id=d.source_id, url=d.url, chunks=d.chunks,
-        characters=len(d.content), created_at=d.created_at,
+        characters=len(d.content), meta=d.meta, created_at=d.created_at,
     )  # fmt: skip
 
 
@@ -264,8 +288,9 @@ async def update_knowledge_base(
     if embedding is not None:
         embedding = _on_project_server(embedding, await _project_settings(s, (await s.get(kb_id)).project_id))
     kb = await s.update(
-        kb_id, name=body.name, description=body.description, embedding=embedding, chunking=body.chunking
-    )
+        kb_id, name=body.name, description=body.description, embedding=embedding, chunking=body.chunking,
+        rerank=body.rerank if "rerank" in body.model_fields_set else False,
+    )  # fmt: skip
     return await _full(s, kb)
 
 
@@ -372,6 +397,36 @@ async def delete_document(kb_id: str, doc_id: str, s: KnowledgeService = Depends
     return Response(status_code=204)
 
 
+@router.patch("/knowledge/{kb_id}/documents/{doc_id}", response_model=DocumentOut)
+async def set_document_meta(
+    kb_id: str, doc_id: str, body: DocumentPatch, request: Request, s: KnowledgeService = Depends(svc)
+) -> DocumentOut:
+    """Set a document's metadata: field names with text, numbers, true/false or lists of them, which a Search
+    knowledge step's filter matches. Searches see it at once."""
+    doc = await s.set_meta(kb_id, doc_id, body.meta)
+    note(request, document=doc.name, fields=sorted(body.meta or {}))
+    return _doc(doc)
+
+
+@router.get("/knowledge/{kb_id}/unanswered", response_model=list[Unanswered])
+async def list_unanswered(
+    kb_id: str,
+    days: int = Query(default=30, ge=1, le=365),
+    limit: int = Query(default=100, ge=1, le=500),
+    s: KnowledgeService = Depends(svc),
+) -> list[Unanswered]:
+    """The questions runs searched this knowledge base for and found nothing (no passage above the step's minimum
+    score), the most asked first: what to add. Test runs are left out."""
+    return [Unanswered.model_validate(u) for u in await s.unanswered(kb_id, days=days, limit=limit)]
+
+
+@router.delete("/knowledge/{kb_id}/unanswered", status_code=204)
+async def clear_unanswered(kb_id: str, request: Request, s: KnowledgeService = Depends(svc)) -> Response:
+    """Forget the unanswered questions (for example after adding the documents they asked for)."""
+    note(request, cleared=await s.clear_unanswered(kb_id))
+    return Response(status_code=204)
+
+
 @router.get("/knowledge/{kb_id}/documents/{doc_id}/chunks", response_model=list[ChunkOut])
 async def list_chunks(kb_id: str, doc_id: str, s: KnowledgeService = Depends(svc)) -> list[ChunkOut]:
     """How the document was split (the first 200 chunks)."""
@@ -382,10 +437,17 @@ async def list_chunks(kb_id: str, doc_id: str, s: KnowledgeService = Depends(svc
 
 
 @router.post("/knowledge/{kb_id}/search", response_model=SearchOut)
-async def search_knowledge(kb_id: str, body: SearchIn, s: KnowledgeService = Depends(svc)) -> SearchOut:
+async def search_knowledge(
+    kb_id: str, body: SearchIn, request: Request, s: KnowledgeService = Depends(svc)
+) -> SearchOut:
     """What a Search knowledge block with these settings would find."""
     kb = await s.get(kb_id)
-    found = await s.search(kb, body.query, mode=body.mode, top_k=body.top_k, min_score=body.min_score)
+    state = request.app.state
+    found = await s.search(
+        kb, body.query, mode=body.mode, top_k=body.top_k, min_score=body.min_score, filter=body.filter,
+        rerank=body.rerank, complete=getattr(state, "rerank_complete", None),
+        public_only=state.settings.edition == "hosted", transport=getattr(state, "rerank_transport", None),
+    )  # fmt: skip
     return SearchOut(results=[SearchResult(chunk_id=r.pop("id"), **r) for r in found])
 
 
