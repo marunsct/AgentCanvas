@@ -113,8 +113,8 @@ A workflow that only answers in the Run tab is a start. These make it part of ho
    request** step from the palette's **Actions** ([Steps that act](actions.md)). ▶ Run sends for real; tick **Dry
    run**, or save a test case, to see only what it would send.
 2. **Connect what it uses.** A mail server, a web API's sign-in, Slack or Teams go in **Settings › Connections**
-   ([Connections](actions.md#connections)). Gmail, Google Sheets, Google Drive, Jira, HubSpot, Slack and GitHub are
-   [business connectors](agents-and-connectors.md#business-connectors): an admin switches them on in **Settings › Connectors**, then each
+   ([Connections](actions.md#connections)). Gmail, Google Sheets, Google Drive, Jira, HubSpot, Slack, GitHub, Outlook,
+   Excel, Teams, SharePoint, Salesforce, ServiceNow and Zendesk are [business connectors](agents-and-connectors.md#business-connectors): an admin switches them on in **Settings › Connectors**, then each
    person connects their own account.
 3. **Start it from outside.** **Publish › Triggers & schedules** adds a webhook any app can call (GitHub, Stripe,
    Shopify, a form tool…; click a field of a test delivery to map it to an input) or a schedule

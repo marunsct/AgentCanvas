@@ -720,8 +720,9 @@ Under **Publish › Triggers & schedules**:
   is not taking answers. Do not ask for passwords or card numbers on a form.
 
 - **When something happens in an app** starts a run for each new item in an app the organisation connected: a new
-  e-mail in Gmail, a new row in a Google Sheet, a new file in a Drive folder, a new issue in GitHub or Jira, a new
-  contact or deal in HubSpot, a new message in a Slack channel. An admin first switches the app on and connects it
+  e-mail in Gmail or Outlook, a new row in a Google Sheet, a new file in a Drive folder, a new issue in GitHub or
+  Jira, a new contact or deal in HubSpot, a new record in Salesforce, a new incident in ServiceNow, a new ticket in
+  Zendesk, a new message in a Slack channel. An admin first switches the app on and connects it
   for the organisation under **Settings › Connectors** ([Connectors](connectors/index.md)): the trigger always reads
   the app with that service connection, since no person starts its runs. Pick the app, the event, and the event's
   settings (the repository, the sheet, the channel…). **Choose what fills each field** shows an item as the app
