@@ -57,6 +57,7 @@ from agentcanvas.services import (
     networks,
     outbound,
     releases,
+    rollout,
 )
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.deployments import KEY_PREFIX, Check, DeploymentService
@@ -708,6 +709,8 @@ async def _start(
         thread = await own_thread(session, dep, body.thread_id, bound_end_user(request, dep))
         who = who or thread.end_user
         wf, version_id = await _continue_on(session, dep, wf, body.thread_id)
+    else:  # a new conversation: a canary's share of them runs its candidate (AIQ-03)
+        wf, version_id = await rollout.serve(session, dep, wf, who)
     await enduser_limits.check(request, session, dep, who)  # AIQ-09: each end user's share of the deployment
     h = await request.app.state.runner.start(
         wf, thread_id=body.thread_id, input=body.input, context=await _api_context(session, dep, wf, body),

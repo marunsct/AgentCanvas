@@ -15,7 +15,8 @@ and the hand-over continues it from its last checkpoint like a drained one.
 
 **New versions.** A conversation of a deployment continues on the deployment's current version only when that
 version can resume it (`resume_compatible`: the same state channels and pause points); otherwise it finishes on
-the version it started on, and new conversations get the new version.
+the version it started on, and new conversations get the new version. While a canary rollout is active, a
+conversation that started on its candidate stays there (services/rollout.py).
 """
 
 from __future__ import annotations
@@ -95,6 +96,10 @@ async def thread_version(session: AsyncSession, thread_id: str, current: Workflo
     pinned = await session.get(WorkflowVersion, pinned_id)
     if pinned is None:
         return current
+    from agentcanvas.services import rollout
+
+    if await rollout.stays_on(session, thread_id, pinned_id, current.id):  # a canary's conversation (AIQ-03)
+        return pinned
     reasons = resume_compatible(Workflow.model_validate(pinned.ir), Workflow.model_validate(current.ir))
     if not reasons:
         return current

@@ -215,7 +215,8 @@ class ThreadOut(BaseModel):
     source: str = Field(
         "editor",
         description="where the conversation came from, by its first run: editor, api, trigger, event, test, share, "
-        "ag-ui, mcp, a2a, app, slack or teams (the Runs page's From column)",
+        "ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's "
+        "From column)",
     )
 
 
@@ -227,7 +228,7 @@ CHANNELS = ("share", "ag-ui", "slack", "teams", "app", "form", "email")
 def run_source(origin: str | None, labels: dict[str, Any] | None, deployment_id: str | None) -> str:
     """Where a conversation came from, by its first run: its origin (a trigger, an event handler, a test), the
     channel a deployment's run came through, or the deployment's API, else the editor."""
-    if origin in ("trigger", "event", "test", "app"):
+    if origin in ("trigger", "event", "test", "app", "shadow"):
         return origin
     labels = labels or {}
     if (channel := labels.get("channel")) in CHANNELS:

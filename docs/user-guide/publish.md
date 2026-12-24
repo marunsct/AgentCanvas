@@ -141,6 +141,54 @@ a time. A rule changed later applies to later requests; waiting ones keep the ru
 Every release, request and approval is in the audit log, and organisation webhooks receive `deployment.promoted`,
 `deployment.rolled_back`, `release.requested` and `release.approved` ([Events](events.md)).
 
+#### Staged rollouts: canary and shadow
+
+A staged rollout tries a version on part of an environment's traffic before it serves everyone. The live version
+keeps serving the rest, so stopping a rollout needs no rollback.
+
+- **Canary** sends a share of **new conversations** to the candidate: by default 5 %, then 25 %, 50 % and 100 %
+  (`steps`). Who gets it is decided by the end user (the `user_id` you send, the person signed in, the share link
+  visitor) when there is one, so a person keeps getting the same version; otherwise each new conversation is drawn
+  on its own. A conversation stays on the version it started on while the rollout lasts. It covers every way in:
+  the API, MCP and A2A, AG-UI, share links, apps, Slack and Teams, schedules, webhooks and bulk runs.
+- **Shadow** runs a share of the live version's new conversations again on the candidate, with the same input, as
+  **dry runs**: tools that change things are recorded, not called. Nobody sees a shadow run's answer; it sends no
+  webhook, result message or Inbox item, and does not count against an end user's limits. Its cost is counted like
+  any run's. Shadow runs are listed with the source *shadow*.
+
+Start one with `POST /v1/deployments/{id}/rollout`, for example `{"version": "1.4.0", "mode": "canary", "steps": [5,
+50, 100]}` or `{"version": "1.4.0", "mode": "shadow", "percent": 20}`. The candidate is checked like a promotion: the
+environment's rule must allow promoting it, and the checklist and release gate must pass (an admin may override a
+failed gate with a reason). Where the environment's rule asks for approvals, the rollout waits behind a release
+request (*action: rollout*); approving it starts the rollout, and the approvals are kept on the release when it
+completes. A request that is rejected, withdrawn or expires cancels the rollout.
+
+- `POST …/rollout/advance` moves a canary to its next step. At the last step, and for a shadow rollout, it
+  **completes** the rollout: the candidate is released to the environment (a promotion in its history) after the
+  quick checks run once more.
+- `POST …/rollout/abort` stops it. New conversations get the live version again; conversations that began on the
+  candidate continue on the live version when it can resume them.
+- `GET …/rollout` shows the latest rollout, with how the candidate compares with live now; `GET …/rollouts` lists
+  them.
+
+**Rules.** Every 30 seconds a server compares the candidate's runs since the rollout began with the live version's
+(from a week before it began): the error rate, the share of runs an organisation guard or safety block stopped, and
+the online evaluators' mean score ([Production](evaluation.md#production-online-evaluation)). Once the candidate has
+`min_runs` finished runs (default 20), it is **rolled back on its own** when:
+
+| Rule | Default |
+|---|---|
+| `max_error_rate_increase`: its error rate is this much above live's | 0.05 (5 points) |
+| `max_guard_block_rate_increase`: guards stop this much more of its runs | 0.05 |
+| `max_score_drop`: its mean online score is this much lower, with `min_scores` (10) on each side | 0.1 |
+| `abort_on_eval_alert` (canary): an online evaluator's alert opens on the deployment | on |
+
+Set a rule to `null` to turn it off. A rollback by a rule is in the audit log (`rollout_rolled_back`), sends the
+`rollout.rolled_back` event, and for a high-risk system drafts an AI incident. With `advance_after_minutes`, a healthy
+canary moves on to its next step by itself; it never completes by itself. Publishing, promoting or rolling back the
+environment while a rollout runs ends it (`aborted`). Organisation webhooks receive `rollout.started`,
+`rollout.advanced`, `rollout.completed`, `rollout.rolled_back` and `rollout.aborted` ([Events](events.md)).
+
 ### Deployment keys
 
 A deployment can have several keys at once (up to 20 that work), each with a name and, if you like, an expiry, so

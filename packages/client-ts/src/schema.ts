@@ -1,5 +1,10 @@
 /* The API's request and response bodies. Generated from packages/ir-schema/openapi.json by apps/api/scripts/gen_clients.py (make clients). Do not edit. */
 
+export interface AbortIn {
+  /** why it is stopped (the rollout and audit log keep it) */
+  reason?: string;
+}
+
 export interface AcceptIn {
   /** the indices of the changes to apply; null = all */
   commands?: number[] | null;
@@ -96,6 +101,11 @@ export interface AddToDataset {
   dataset_id: string;
   /** the corrected output: channel -> expected value */
   reference: { [key: string]: unknown };
+}
+
+export interface AdvanceIn {
+  /** said in the release history when it completes */
+  message?: string;
 }
 
 /**
@@ -384,6 +394,19 @@ export interface ApproveOut {
   /** the deployment, once the last approval released it */
   deployment?: DeploymentOut | null;
   request: ReleaseRequestOut;
+}
+
+export interface ArmStats {
+  error_rate: number | null;
+  errors: number;
+  guard_block_rate: number | null;
+  /** runs a guard or safety block stopped */
+  guard_blocked: number;
+  mean_score: number | null;
+  /** finished runs (success or error) */
+  runs: number;
+  /** online scores */
+  scored: number;
 }
 
 /**
@@ -901,6 +924,16 @@ export interface CommandResult {
   project_id: string;
   updated_at: string;
   version: number;
+}
+
+export interface Comparison {
+  at: string;
+  /** the rule the candidate breaks (none: healthy, or too early) */
+  breach?: string | null;
+  candidate: ArmStats;
+  /** the candidate has enough runs for the rules to be judged */
+  judged: boolean;
+  live: ArmStats;
 }
 
 export interface Connect {
@@ -4493,7 +4526,8 @@ export interface ReleasePendingOut {
 }
 
 export interface ReleaseRequestOut {
-  action: "publish" | "promote";
+  /** rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it */
+  action: "publish" | "promote" | "rollout";
   allow_self: boolean;
   approvals: ApprovalOut[];
   /** project roles that may approve besides admins */
@@ -4699,6 +4733,76 @@ export interface RollbackIn {
 export interface RollbackOut {
   deployment: DeploymentOut;
   release: DeploymentReleaseOut;
+}
+
+export interface RolloutIn {
+  message?: string;
+  mode?: "canary" | "shadow";
+  /** admins: start although the release gate fails (audited) */
+  override_reason?: string | null;
+  /** shadow: the share of live runs mirrored (100) */
+  percent?: number | null;
+  rules?: RolloutRules;
+  /** canary: the percentages of new conversations it moves through, rising (default 5, 25, 50, 100) */
+  steps?: number[] | null;
+  /** the candidate, by version id or semver */
+  version: string;
+}
+
+export interface RolloutOut {
+  candidate_semver: string;
+  candidate_version_id: string;
+  /** the candidate against the live version, now */
+  comparison?: Comparison | null;
+  created_at: string;
+  deployment_id: string;
+  ended_at: string | null;
+  /** who ended it (none: the controller, by a rule) */
+  ended_by: string | null;
+  environment: string;
+  id: string;
+  live_semver: string | null;
+  live_version_id: string;
+  message: string;
+  mode: "canary" | "shadow";
+  /** canary: the share of new conversations on the candidate; shadow: of runs mirrored */
+  percent: number;
+  /** why it ended */
+  reason: string | null;
+  /** the release request its approvers decide (pending) */
+  release_request_id: string | null;
+  rules: RolloutRules;
+  started_at: string | null;
+  started_by: string | null;
+  status: "pending" | "active" | "completed" | "aborted" | "rolled_back" | "cancelled";
+  /** where it is in `steps` (from 0) */
+  step: number;
+  step_started_at: string | null;
+  steps: number[];
+}
+
+export interface RolloutPage {
+  items: RolloutOut[];
+  /** where the next page starts (none: this is the last) */
+  next_cursor: string | null;
+}
+
+/** When the controller rolls a rollout back on its own, and when a healthy canary moves on. */
+export interface RolloutRules {
+  /** canary: roll back when an online evaluator's alert opens on the deployment */
+  abort_on_eval_alert?: boolean;
+  /** canary: move on to the next step after this long when healthy (not past the last; null: by hand) */
+  advance_after_minutes?: number | null;
+  /** roll back when the candidate's error rate is this much above live's (null: off) */
+  max_error_rate_increase?: number | null;
+  /** roll back when the share of runs a guard stopped is this much above live's (null: off) */
+  max_guard_block_rate_increase?: number | null;
+  /** roll back when the online evaluators' mean is this much below live's (null: off) */
+  max_score_drop?: number | null;
+  /** finished candidate runs before any rule is judged */
+  min_runs?: number;
+  /** online scores each side needs before scores count */
+  min_scores?: number;
 }
 
 export interface RotateIn {
@@ -6178,7 +6282,7 @@ export interface ThreadOut {
   last_run_id?: string | null;
   last_started_at?: string | null;
   runs?: number;
-  /** where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack or teams (the Runs page's From column) */
+  /** where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column) */
   source?: string;
   status: string;
   title: string | null;

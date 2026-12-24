@@ -568,7 +568,7 @@ class NotifierJob:
             queued = 0
             for r in rows:
                 channels = configs.get(r.org_id, [])
-                quiet = r.origin in ("test", "eval") or (
+                quiet = r.origin in ("test", "eval", "shadow") or (
                     r.deployment_id is None and r.origin in ("user", None) and not Approvers.of(r.approvers).routed
                 )
                 state = "quiet" if quiet else "waiting" if channels else "off"
@@ -579,7 +579,7 @@ class NotifierJob:
                 )
                 if claimed.rowcount != 1:  # type: ignore[attr-defined]
                     continue  # another server announced it
-                if r.kind != "timer" and r.origin not in ("test", "eval"):  # the organisation's event webhooks
+                if r.kind != "timer" and r.origin not in ("test", "eval", "shadow"):  # the organisation's webhooks
                     data = {"interrupt_id": r.id, "kind": r.kind, "thread_id": r.thread_id, "run_id": r.run_id,
                             "deployment_id": r.deployment_id}  # fmt: skip
                     await outbound.emit(s, r.org_id, r.project_id, "approval.requested", data)

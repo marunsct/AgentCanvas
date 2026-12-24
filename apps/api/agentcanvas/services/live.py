@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.db.models import Deployment, DeploymentShare, Run, Thread, Trigger, WorkflowRow, WorkflowVersion
 from agentcanvas.services.triggers import MINUTE, PRIVATE, Cron, zone
 
-# runs that are not the workflow's own work: experiments, test cases and the Copilot's test runs
-NOT_COUNTED = ("test", "eval")
+# runs that are not the workflow's own work: experiments, test cases, the Copilot's test runs, a rollout's shadows
+NOT_COUNTED = ("test", "eval", "shadow")
 LOOKAHEAD_DAYS = 366  # a schedule that does not fire within a year (30 February, say) shows no next run
 
 

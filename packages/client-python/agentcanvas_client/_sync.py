@@ -41,6 +41,15 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/deployments/{dep_id}/a2a", path={"dep_id": dep_id})
 
+    def abort_rollout(self, dep_id: str, *, body: m.AbortIn | None | None = None) -> m.RolloutOut:
+        r"""Abort Rollout (`POST /v1/deployments/{dep_id}/rollout/abort`).
+
+        Stop the rollout: new conversations get the live version again (it never stopped serving), and shadow runs
+        stop. Conversations that began on the candidate continue on the live version when it can resume them. A pending
+        rollout's release request is withdrawn with it.
+        """
+        return self._request("POST", "/v1/deployments/{dep_id}/rollout/abort", path={"dep_id": dep_id}, json=body)
+
     def accept_invitation(self, org_id: str) -> None:
         r"""Accept Invitation (`POST /v1/me/invitations/{org_id}/accept`).
 
@@ -110,6 +119,15 @@ class SyncOperations(SyncBase):
         Add a public web page or document by its address (private and internal addresses are refused).
         """
         return self._request("POST", "/v1/knowledge/{kb_id}/documents/url", path={"kb_id": kb_id}, json=body)
+
+    def advance_rollout(self, dep_id: str, *, body: m.AdvanceIn | None | None = None) -> m.RolloutOut:
+        r"""Advance Rollout (`POST /v1/deployments/{dep_id}/rollout/advance`).
+
+        Move a canary to its next step; at its last step (and for a shadow rollout) complete it: the candidate is
+        released to the deployment and serves everyone (the quick checks run once more; a rollout an environment's
+        approvers approved is released with their approvals).
+        """
+        return self._request("POST", "/v1/deployments/{dep_id}/rollout/advance", path={"dep_id": dep_id}, json=body)
 
     def agent_code(self, wf_id: str, node_id: str, *, framework: str | None = None) -> m.AgentCodeOut:
         r"""Agent Code (`GET /v1/workflows/{wf_id}/agents/{node_id}/code`).
@@ -1549,6 +1567,13 @@ class SyncOperations(SyncBase):
         r"""Get Release Request (`GET /v1/release-requests/{req_id}`)."""
         return self._request("GET", "/v1/release-requests/{req_id}", path={"req_id": req_id})
 
+    def get_rollout(self, dep_id: str) -> m.RolloutOut:
+        r"""Get Rollout (`GET /v1/deployments/{dep_id}/rollout`).
+
+        The deployment's latest rollout, with how its candidate compares with the live version now.
+        """
+        return self._request("GET", "/v1/deployments/{dep_id}/rollout", path={"dep_id": dep_id})
+
     def get_rule(self, name: str) -> m.ReleaseRule:
         r"""Get Rule (`GET /v1/org/environments/{name}/rule`).
 
@@ -2144,6 +2169,17 @@ class SyncOperations(SyncBase):
         publisher, then the organisation's own.
         """
         return self._request("GET", "/v1/org/roles")
+
+    def list_rollouts(self, dep_id: str, *, limit: int | None = None, cursor: str | None = None) -> m.RolloutPage:
+        r"""List Rollouts (`GET /v1/deployments/{dep_id}/rollouts`).
+
+        The deployment's rollouts, newest first (without comparisons), a page at a time.
+        """
+        return self._request("GET", "/v1/deployments/{dep_id}/rollouts", path={"dep_id": dep_id}, query={"limit": limit, "cursor": cursor})
+
+    def iter_list_rollouts(self, dep_id: str, *, limit: int | None = None) -> Iterator[m.RolloutOut]:
+        r"""Every item of `list_rollouts`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/deployments/{dep_id}/rollouts", path={"dep_id": dep_id}, query={"limit": limit}, envelope=True)
 
     def list_rules(self) -> list[m.ReleaseRule]:
         r"""List Rules (`GET /v1/org/environment-rules`).
@@ -3498,6 +3534,16 @@ class SyncOperations(SyncBase):
         run: tools that change things only record what they would have done.
         """
         return self._request("POST", "/v1/workflows/{wf_id}/red-team", path={"wf_id": wf_id}, json=body)
+
+    def start_rollout(self, dep_id: str, body: m.RolloutIn, *, idempotency_key: str | None = None) -> m.RolloutOut:
+        r"""Start Rollout (`POST /v1/deployments/{dep_id}/rollout`).
+
+        Try a version on part of the deployment's traffic before it serves everyone: `canary` sends a share of new
+        conversations to it, moving through `steps`; `shadow` runs a share of live runs again on it as dry runs nobody
+        sees. The version is checked like a promotion (the environment's rule, policies, secrets, tests, release gate).
+        Where the rule asks for approvals, the rollout waits (`status: pending`) for its release request to be approved.
+        """
+        return self._request("POST", "/v1/deployments/{dep_id}/rollout", path={"dep_id": dep_id}, json=body, keyed=True, idempotency_key=idempotency_key)
 
     def start_run(self, wf_id: str, body: m.RunRequest) -> EventStream:
         r"""Start Run (`POST /v1/workflows/{wf_id}/runs/stream`).

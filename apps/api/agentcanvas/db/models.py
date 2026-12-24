@@ -380,7 +380,7 @@ class ReleaseRequest(Base):
         CheckConstraint(
             "status IN ('pending','approved','rejected','withdrawn','expired')", name="release_request_status"
         ),
-        CheckConstraint("action IN ('publish','promote')", name="release_request_action"),
+        CheckConstraint("action IN ('publish','promote','rollout')", name="release_request_action"),
         Index("release_request_workflow_idx", "workflow_id", "created_at"),
         Index("release_request_status_idx", "status", "expires_at"),
         # one request waits per workflow and environment at a time
@@ -397,7 +397,7 @@ class ReleaseRequest(Base):
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"))
     version_id: Mapped[str] = mapped_column(ForeignKey("workflow_version.id", ondelete="CASCADE"), index=True)
     environment: Mapped[str] = mapped_column(Text)
-    action: Mapped[str] = mapped_column(Text)  # publish | promote
+    action: Mapped[str] = mapped_column(Text)  # publish | promote | rollout (approving starts a staged rollout, AIQ-03)
     from_environment: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="pending", server_default=text("'pending'"))
     requested_by: Mapped[str | None] = mapped_column(Text)
@@ -416,6 +416,55 @@ class ReleaseRequest(Base):
     deployment_id: Mapped[str | None] = mapped_column(ForeignKey("deployment.id", ondelete="SET NULL"), index=True)
     noticed_at: Mapped[datetime | None] = mapped_column(UtcDateTime())  # announced to the approvers (claimed once)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = _now()
+
+
+ROLLING = text("status IN ('pending','active')")
+
+
+class DeploymentRollout(Base):
+    """A staged rollout of a candidate version on a deployment (AIQ-03, services/rollout.py). `canary`: `percent` of
+    new conversations run the candidate, the rest the live version (`deployment.version_id`, unchanged until the
+    rollout completes); `shadow`: `percent` of the live version's fresh runs are run again on the candidate as dry
+    runs nobody sees. `steps` are the percentages it moves through (`step` is where it is); `rules` say when it is
+    rolled back on its own (error rate, guard blocks, online scores, an eval alert). `pending` waits for the
+    environment's approvers (`request_id`); one rollout is pending or active per deployment."""
+
+    __tablename__ = "deployment_rollout"
+    __table_args__ = (
+        CheckConstraint("mode IN ('canary','shadow')", name="deployment_rollout_mode"),
+        CheckConstraint(
+            "status IN ('pending','active','completed','aborted','rolled_back','cancelled')",
+            name="deployment_rollout_status",
+        ),
+        CheckConstraint("percent >= 0 AND percent <= 100", name="deployment_rollout_percent"),
+        Index("deployment_rollout_deployment_idx", "deployment_id", "created_at"),
+        Index("deployment_rollout_candidate_idx", "candidate_version_id"),  # deleting a version (cascade)
+        Index("deployment_rollout_status_idx", "status"),  # the controller reads the active ones
+        Index("deployment_rollout_once", "deployment_id", unique=True, postgresql_where=ROLLING,
+              sqlite_where=ROLLING),
+    )  # fmt: skip
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # rol_<ulid>
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
+    candidate_version_id: Mapped[str] = mapped_column(ForeignKey("workflow_version.id", ondelete="CASCADE"))
+    live_version_id: Mapped[str] = mapped_column(Text)  # what the deployment served when it started
+    mode: Mapped[str] = mapped_column(Text)
+    percent: Mapped[int] = mapped_column(Integer)
+    steps: Mapped[list[Any]] = mapped_column(Json, default=list)
+    step: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    rules: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+    status: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)  # why it ended (a rule it broke, who stopped it)
+    stats: Mapped[dict[str, Any] | None] = mapped_column(Json)  # the last comparison the controller made
+    request_id: Mapped[str | None] = mapped_column(Text)  # the release request its approvers decide (pending)
+    message: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
+    started_by: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime())  # when it went active
+    step_started_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    ended_by: Mapped[str | None] = mapped_column(Text)
+    ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime())  # a server checks it until then
+    checked_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     created_at: Mapped[datetime] = _now()
 
 

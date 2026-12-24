@@ -104,6 +104,8 @@ SECURITY_ACTIONS = frozenset({
     "apply_manifest", "import_project",  # projects as code: can change triggers, gates, variables and policies at once
     "apply_recipe", "fix_go_live",  # outcome wizards, the Go-live checklist: make triggers and alerts, turn them on
     "promote", "rollback", "approve_release", "reject_release",  # what runs in an environment, and who approved it
+    # staged rollouts (AIQ-03): a candidate on part of the traffic, moved on, stopped, or rolled back by a rule
+    "start_rollout", "advance_rollout", "abort_rollout", "rollout_rolled_back",
     "create_incident", "update_incident",  # the AI incident register: what went wrong, and what was reported (AIQ-11)
     "set_rule", "delete_rule",  # who must approve a release to an environment
     "create_webhook", "update_webhook", "delete_webhook",  # where the organisation's events are sent

@@ -310,6 +310,9 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("POST", "/workflows/{wf_id}/publish"): "deployment.publish",
     ("POST", "/workflows/{wf_id}/promote"): "deployment.publish",
     ("POST", "/deployments/{dep_id}/rollback"): "deployment.publish",
+    ("POST", "/deployments/{dep_id}/rollout"): "deployment.publish",  # staged rollouts (AIQ-03): what runs there
+    ("POST", "/deployments/{dep_id}/rollout/advance"): "deployment.publish",
+    ("POST", "/deployments/{dep_id}/rollout/abort"): "deployment.publish",
     ("DELETE", "/deployments/{dep_id}"): "deployment.publish",
     ("POST", "/release-requests/{req_id}/withdraw"): "deployment.publish",
     ("GET", "/deployments/{dep_id}/share"): "deployment.manage",  # the link is a capability

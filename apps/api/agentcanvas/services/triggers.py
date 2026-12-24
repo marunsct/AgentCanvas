@@ -966,7 +966,11 @@ class TriggerService:
                 raise InvalidInput("the trigger's deployment is unpublished")
             ver = await self.s.get(WorkflowVersion, dep.version_id)
             assert ver is not None
-            return Workflow.model_validate(ver.ir), {"deployment_id": dep.id, "version_id": ver.id}
+            from agentcanvas.services import rollout
+
+            # each of its runs starts a conversation: a canary's share of them runs its candidate (AIQ-03)
+            wf, version_id = await rollout.serve(self.s, dep, Workflow.model_validate(ver.ir))
+            return wf, {"deployment_id": dep.id, "version_id": version_id}
         return Workflow.model_validate(row.draft_ir), {}
 
 

@@ -34,7 +34,7 @@ from agentcanvas.observability import counted_stream
 from agentcanvas.runtime import streaming
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import approvers, enduser_limits
+from agentcanvas.services import approvers, enduser_limits, rollout
 from agentcanvas.services.apps import (
     AppService,
     AppSettingsIn,
@@ -300,6 +300,8 @@ async def app_run_stream(
     guards, and the deployment's limits, yours included as its end user."""
     f = await _open(request, session, user, app_id)
     wf, version_id, me = f.wf, f.dep.version_id, end_user(f.dep.id, user.id)
+    if not body.thread_id:  # a new conversation: a canary's share of them runs its candidate (AIQ-03)
+        wf, version_id = await rollout.serve(session, f.dep, wf, me)
     attached = await _attached(session, f, user, body.files)
     if f.app.mode == "chat":
         if not (body.message or "").strip() and not attached:

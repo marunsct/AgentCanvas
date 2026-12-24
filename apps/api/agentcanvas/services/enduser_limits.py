@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.db.models import Deployment, Run, ShareThread, Thread
@@ -66,7 +66,8 @@ async def used_today(session: AsyncSession, dep_id: str, who: str, *, visitor: b
         )
     else:
         q = q.where(Thread.deployment_id == dep_id, Thread.end_user == who)
-    runs, spent = (await session.execute(q.where(Run.started_at >= day))).one()
+    mine = or_(Run.origin.is_(None), Run.origin != "shadow")  # a rollout's shadow runs are not the end user's (AIQ-03)
+    runs, spent = (await session.execute(q.where(Run.started_at >= day, mine))).one()
     return int(runs), float(spent)
 
 

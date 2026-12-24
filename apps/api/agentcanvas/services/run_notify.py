@@ -301,7 +301,7 @@ class RunNotifyJob(OutboxJob):
     async def on_run_finished(self, h: Any, status: str, error: str | None, interrupts: list[dict[str, Any]]) -> None:
         """A run ended here: the organisation's event webhooks hear of it, and the workflow's rules that want it get
         their messages, queued in one transaction."""
-        if h.origin in ("test", "eval") or status not in ("success", "error"):
+        if h.origin in ("test", "eval", "shadow") or status not in ("success", "error"):
             return
         queued = 0
         async with self.db.sessionmaker() as s:

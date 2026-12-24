@@ -51,7 +51,7 @@ from agentcanvas.observability import counted_stream
 from agentcanvas.runtime import streaming
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import annotation, approvers, enduser_limits, networks
+from agentcanvas.services import annotation, approvers, enduser_limits, networks, rollout
 from agentcanvas.services.apps import AppService, FormShape, form_input, form_shape, result_of
 from agentcanvas.services.deployments import DeploymentService
 from agentcanvas.services.disclosure import AI_HEADER
@@ -526,6 +526,9 @@ async def share_run_stream(
     """Send a visitor's message: starts a conversation (its id comes back in RUN_STARTED and `x-thread-id`) or
     continues one of theirs, streaming the answer (SSE)."""
     share, dep, wf = await _open(request, session, token)
+    version_id = dep.version_id
+    if not body.thread_id:  # a new conversation: a canary's share of them runs its candidate (AIQ-03)
+        wf, version_id = await rollout.serve(session, dep, wf, visitor_hash(body.visitor))
     shares = ShareService(session)
     shape = input_shape(wf, share.input_field)
     attached = await _attached(session, dep, wf, body)
@@ -542,7 +545,7 @@ async def share_run_stream(
         message = body.message if body.message.strip() else "Please look at the attached file."
         payload = {**run_input(shape, message), **attached}
         said = body.message.strip()
-    version_id, thread_id = dep.version_id, body.thread_id
+    thread_id = body.thread_id
     if thread_id:
         await shares.check_thread(dep.id, thread_id, body.visitor)
         wf, version_id = await _continue_on(session, dep, wf, thread_id)

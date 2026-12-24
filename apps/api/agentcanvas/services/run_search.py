@@ -36,7 +36,8 @@ log = get_logger(__name__)
 
 MAX_TEXT = 4000  # characters kept (and embedded) per run
 CANDIDATES = 5000  # newest rows of a project a search ranks
-PEOPLES = or_(Run.origin.is_(None), Run.origin != "test")  # experiment and test runs are not conversations
+# experiment and test runs, and a rollout's shadow runs (AIQ-03), are not people's conversations
+PEOPLES = or_(Run.origin.is_(None), Run.origin.not_in(("test", "shadow")))
 BATCH = 64
 INDEXING = 4  # finished runs indexed at once per process; the rest wait their turn
 SNIPPET = 220
@@ -190,7 +191,7 @@ class RunSearchService:
     # ------------------------------------------------------------ indexing ----
     async def on_run_finished(self, h: Any, status: str, error: str | None, _interrupts: list[dict[str, Any]]) -> None:
         """Runner finish hook: index the run in the background and return at once."""
-        if h.drained or h.superseded or h.origin == "test":
+        if h.drained or h.superseded or h.origin in ("test", "shadow"):
             return  # a hand-over is indexed when its continuation finishes; experiment runs are not conversations
         task = asyncio.create_task(self._index(h), name=f"run-search:{h.run_id}")
         self.tasks.add(task)

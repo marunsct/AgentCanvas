@@ -62,6 +62,7 @@ from agentcanvas.api.v1 import (
     red_team,
     releases,
     roles,
+    rollouts,
     rotation,
     run_notify,
     run_queue,
@@ -141,6 +142,7 @@ signed_in.include_router(traces.router)
 signed_in.include_router(annotation.router)
 signed_in.include_router(deployments.router)
 signed_in.include_router(releases.router)
+signed_in.include_router(rollouts.router)  # staged rollouts: canary and shadow (AIQ-03)
 signed_in.include_router(share.router)
 signed_in.include_router(apps.router)  # apps for the organisation's own people (HELP-6)
 signed_in.include_router(batches.router)  # bulk runs of an app from a CSV file (HELP-7)

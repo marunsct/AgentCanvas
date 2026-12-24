@@ -47,6 +47,7 @@ from agentcanvas.ir.contract import contract
 from agentcanvas.ir.files import file_refs
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.services import rollout
 from agentcanvas.services.apps import end_user, form_shape, pinned, result_of
 from agentcanvas.services.experiments import context_for
 from agentcanvas.services.run_hold import RunsHeld
@@ -556,11 +557,13 @@ class BatchJob:
                 await self.admit(s, dep, wf, who)  # the deployment's and the end user's limits
             except Exception as exc:  # noqa: BLE001 - sorted below like the start's own refusals
                 return await self._refused(batch, item, exc)
+            # each row is a new conversation: a canary's share runs its candidate, the same for all of one person's
+            run_wf, version_id = await rollout.serve(s, dep, wf, who)
         try:
             await self.runner.start(
-                wf, thread_id=thread_id, input=dict(item.input or {}),
-                context=context_for(wf, {}, batch.created_by, batch.org_id), deployment_id=dep.id,
-                version_id=dep.version_id, origin="app", labels={"channel": "app", "batch": batch.id},
+                run_wf, thread_id=thread_id, input=dict(item.input or {}),
+                context=context_for(run_wf, {}, batch.created_by, batch.org_id), deployment_id=dep.id,
+                version_id=version_id, origin="app", labels={"channel": "app", "batch": batch.id},
                 user_id=batch.created_by, end_user=who,
             )  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - every refusal is the row's, said on it

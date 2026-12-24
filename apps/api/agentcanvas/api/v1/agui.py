@@ -56,7 +56,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.observability import counted_stream
 from agentcanvas.runtime import agui, nesting, streaming
 from agentcanvas.runtime.types import CLIENT_TOOL, ResumeSpec
-from agentcanvas.services import approvers, enduser_limits
+from agentcanvas.services import approvers, enduser_limits, rollout
 from agentcanvas.services.data_subjects import end_user_label
 from agentcanvas.services.disclosure import AI_HEADER, marked
 from agentcanvas.services.run_results import ResultRepo
@@ -279,9 +279,11 @@ async def api_ag_ui(
     if thread is not None and (thread.deployment_id != dep.id or (mine is not None and thread.end_user != mine)):
         raise Conflict(f"thread '{body.thread_id}' is taken; start the conversation with another threadId")
     version_id = dep.version_id
+    end_user = end_user_label(dep.id, user_id) if user_id else (thread.end_user if thread is not None else None)
     if thread is not None:
         wf, version_id = await _continue_on(session, dep, wf, thread.id)
-    end_user = end_user_label(dep.id, user_id) if user_id else (thread.end_user if thread is not None else None)
+    else:  # a new conversation: a canary's share of them runs its candidate (AIQ-03)
+        wf, version_id = await rollout.serve(session, dep, wf, end_user)
     await enduser_limits.check(request, session, dep, end_user)  # AIQ-09
     adapter = runner.adapter_for(wf)
     if (tools or context) and not supports(adapter, "browser_tools"):
