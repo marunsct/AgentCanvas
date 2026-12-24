@@ -4856,6 +4856,11 @@ export interface RunHoldOut {
   until: string | null;
 }
 
+export interface RunLimit {
+  /** the most runs that go at once, for everyone together; more wait in the run queue. null: no limit of its own (the organisation's still holds) */
+  max_concurrent_runs?: number | null;
+}
+
 export interface RunOut {
   /** the completion callback a deployment run asked for */
   callback?: RunCallbackOut | null;
@@ -4897,6 +4902,30 @@ export interface RunPolicyOut {
   mode: "warn" | "block";
   /** []: every model is approved */
   models: string[];
+}
+
+export interface RunQueueOut {
+  /** the organisation's runs-at-once limit (null: none) */
+  limit: number | null;
+  oldest_wait_s: number | null;
+  /** the projects with runs going or waiting, most waiting first */
+  projects: RunQueueProject[];
+  running: number;
+  /** the queue's depth: runs waiting for a slot or for a worker */
+  waiting: number;
+}
+
+export interface RunQueueProject {
+  /** its own runs-at-once limit (null: none) */
+  max_concurrent_runs: number | null;
+  name: string;
+  /** how long its longest-waiting run has waited, in seconds */
+  oldest_wait_s: number | null;
+  project_id: string;
+  /** its runs that hold a slot */
+  running: number;
+  /** its runs waiting for a slot or for a worker */
+  waiting: number;
 }
 
 export interface RunRequest {

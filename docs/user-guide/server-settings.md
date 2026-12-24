@@ -184,6 +184,8 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_BATCH_MAX_ROWS` | `1000` | the most rows one bulk run of an app may have (a CSV uploaded on the app's page, HELP-7); a longer file is refused, so split it |
 | `AGENTCANVAS_BATCH_CONCURRENCY` | `4` | the most rows of one bulk run that run at once; a person may choose fewer. The organisation's limit on runs at once still holds for all of them together |
 | `AGENTCANVAS_BATCH_POLL_S` | `2.0` | how often a server looks for bulk runs' rows to start, in seconds |
+| `AGENTCANVAS_RUN_EVENTS` | `"local"` | where a run's events are kept for streaming (docs/user-guide/operations.md, "Streaming a run from any server"): local = in the memory of the server that runs it, as before (a request for its events on another server gets a 404 that names its conversation); shared = also in the database for a moment, written in small batches as they happen, so any server streams any run live (several replicas behind a load balancer). Servers whose AGENTCANVAS_ROLE is api or worker always share |
+| `AGENTCANVAS_RUN_EVENTS_KEEP_S` | `600.0` | how long a run's shared events are kept after it ended, in seconds (its own row keeps what lasts) |
 
 ## Read directly from the environment
 

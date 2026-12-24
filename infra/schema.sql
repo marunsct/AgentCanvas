@@ -901,7 +901,6 @@ CREATE TABLE public.experiment_result (
     repetition integer DEFAULT 0 NOT NULL,
     CONSTRAINT experiment_result_status CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'done'::text])))
 );
-
 ALTER TABLE ONLY public.experiment_result FORCE ROW LEVEL SECURITY;
 
 --

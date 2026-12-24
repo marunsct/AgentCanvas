@@ -1736,6 +1736,15 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Get Deployment Run Limit (`GET /v1/deployments/{dep_id}/run-limit`).
+   *
+   * The deployment's own runs-at-once limit, for everyone together (null: none).
+   */
+  getDeploymentRunLimit(depId: string, options: CallOptions = {}): Promise<S.RunLimit> {
+    return this.request("GET", "/v1/deployments/{dep_id}/run-limit", { ...options, path: { dep_id: depId } });
+  }
+
+  /**
    * Get Encryption Key (`GET /v1/org/encryption-key`).
    *
    * Which key wraps the organisation's data key, and whether it can be unwrapped now.
@@ -1888,6 +1897,15 @@ export class AgentCanvasClient extends BaseClient {
    */
   getProjectBatchResults(batchId: string, options: CallOptions = {}): Promise<string> {
     return this.request("GET", "/v1/batches/{batch_id}/results", { ...options, path: { batch_id: batchId } });
+  }
+
+  /**
+   * Get Project Run Limit (`GET /v1/projects/{project_id}/run-limit`).
+   *
+   * The project's own runs-at-once limit (null: none).
+   */
+  getProjectRunLimit(projectId: string, options: CallOptions = {}): Promise<S.RunLimit> {
+    return this.request("GET", "/v1/projects/{project_id}/run-limit", { ...options, path: { project_id: projectId } });
   }
 
   /** Get Queue (`GET /v1/annotation-queues/{aq_id}`). */
@@ -3123,6 +3141,16 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Org Queue (`GET /v1/org/queue`).
+   *
+   * The organisation's run queue now: how many runs go and wait, and the longest wait, per project. A project's
+   * runs past its own limit, or the organisation's, wait; slots go round the projects (oldest first in each).
+   */
+  orgQueue(options: CallOptions = {}): Promise<S.RunQueueOut> {
+    return this.request("GET", "/v1/org/queue", { ...options });
+  }
+
+  /**
    * Org Spending (`GET /v1/org/spending`).
    *
    * What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per
@@ -3368,6 +3396,16 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Put Deployment Run Limit (`PUT /v1/deployments/{dep_id}/run-limit`).
+   *
+   * Set the most of the deployment's runs that go at once, for everyone together (null: none). Never above the
+   * organisation's limit. Its runs past it wait in the run queue; the project's own limit still holds.
+   */
+  putDeploymentRunLimit(depId: string, body: S.RunLimit, options: CallOptions = {}): Promise<S.RunLimit> {
+    return this.request("PUT", "/v1/deployments/{dep_id}/run-limit", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Put Encryption Key (`PUT /v1/org/encryption-key`).
    *
    * Use the organisation's own key: it wraps and unwraps a test value first, then wraps the data key (nothing
@@ -3473,6 +3511,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   putProjectMember(projectId: string, body: S.ProjectMemberIn, options: CallOptions = {}): Promise<S.ProjectMemberOut> {
     return this.request("PUT", "/v1/projects/{project_id}/members", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Put Project Run Limit (`PUT /v1/projects/{project_id}/run-limit`).
+   *
+   * Set the most of the project's runs that go at once (project admins and organisation admins; null: none).
+   * Never above the organisation's limit. Its runs past it wait in the run queue, and other projects' runs go by.
+   */
+  putProjectRunLimit(projectId: string, body: S.RunLimit, options: CallOptions = {}): Promise<S.RunLimit> {
+    return this.request("PUT", "/v1/projects/{project_id}/run-limit", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
   }
 
   /**
@@ -3873,8 +3921,10 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Run Events (`GET /v1/runs/{run_id}/events`).
    *
-   * Follow a run's events. The replica running a run keeps them, and requests are spread over the replicas: on
-   * another one this answers 404 with the conversation to read instead (`GET /v1/threads/{id}`).
+   * Follow a run's events, live, from after `after`. The server running a run keeps them; with the shared run
+   * event stream (AGENTCANVAS_RUN_EVENTS=shared, or a worker tier) every server streams every run, and a run that
+   * ended is followed for AGENTCANVAS_RUN_EVENTS_KEEP_S. Without it, on another server this answers 404 with the
+   * conversation to read instead (`GET /v1/threads/{id}`).
    *
    * Answers its server-sent events as they come.
    */

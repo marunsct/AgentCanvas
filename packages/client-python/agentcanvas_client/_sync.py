@@ -1396,6 +1396,13 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/deployments/{dep_id}/oauth", path={"dep_id": dep_id})
 
+    def get_deployment_run_limit(self, dep_id: str) -> m.RunLimit:
+        r"""Get Deployment Run Limit (`GET /v1/deployments/{dep_id}/run-limit`).
+
+        The deployment's own runs-at-once limit, for everyone together (null: none).
+        """
+        return self._request("GET", "/v1/deployments/{dep_id}/run-limit", path={"dep_id": dep_id})
+
     def get_encryption_key(self) -> m.EncryptionKeyOut:
         r"""Get Encryption Key (`GET /v1/org/encryption-key`).
 
@@ -1515,6 +1522,13 @@ class SyncOperations(SyncBase):
         A bulk run's results as a CSV file, as its starter downloads them.
         """
         return self._request("GET", "/v1/batches/{batch_id}/results", path={"batch_id": batch_id})
+
+    def get_project_run_limit(self, project_id: str) -> m.RunLimit:
+        r"""Get Project Run Limit (`GET /v1/projects/{project_id}/run-limit`).
+
+        The project's own runs-at-once limit (null: none).
+        """
+        return self._request("GET", "/v1/projects/{project_id}/run-limit", path={"project_id": project_id})
 
     def get_queue(self, aq_id: str) -> m.QueueOut:
         r"""Get Queue (`GET /v1/annotation-queues/{aq_id}`)."""
@@ -2491,6 +2505,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/org/guards/options")
 
+    def org_queue(self) -> m.RunQueueOut:
+        r"""Org Queue (`GET /v1/org/queue`).
+
+        The organisation's run queue now: how many runs go and wait, and the longest wait, per project. A project's
+        runs past its own limit, or the organisation's, wait; slots go round the projects (oldest first in each).
+        """
+        return self._request("GET", "/v1/org/queue")
+
     def org_spending(self, *, since: str | None = None, until: str | None = None, limit: int | None = None) -> m.SpendingOut:
         r"""Org Spending (`GET /v1/org/spending`).
 
@@ -2687,6 +2709,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("PUT", "/v1/deployments/{dep_id}/oauth", path={"dep_id": dep_id}, json=body)
 
+    def put_deployment_run_limit(self, dep_id: str, body: m.RunLimit) -> m.RunLimit:
+        r"""Put Deployment Run Limit (`PUT /v1/deployments/{dep_id}/run-limit`).
+
+        Set the most of the deployment's runs that go at once, for everyone together (null: none). Never above the
+        organisation's limit. Its runs past it wait in the run queue; the project's own limit still holds.
+        """
+        return self._request("PUT", "/v1/deployments/{dep_id}/run-limit", path={"dep_id": dep_id}, json=body)
+
     def put_encryption_key(self, body: m.EncryptionKeyIn) -> m.EncryptionKeyOut:
         r"""Put Encryption Key (`PUT /v1/org/encryption-key`).
 
@@ -2772,6 +2802,14 @@ class SyncOperations(SyncBase):
         (project admins and organisation admins). The role may be above their organisation role: it applies here only.
         """
         return self._request("PUT", "/v1/projects/{project_id}/members", path={"project_id": project_id}, json=body)
+
+    def put_project_run_limit(self, project_id: str, body: m.RunLimit) -> m.RunLimit:
+        r"""Put Project Run Limit (`PUT /v1/projects/{project_id}/run-limit`).
+
+        Set the most of the project's runs that go at once (project admins and organisation admins; null: none).
+        Never above the organisation's limit. Its runs past it wait in the run queue, and other projects' runs go by.
+        """
+        return self._request("PUT", "/v1/projects/{project_id}/run-limit", path={"project_id": project_id}, json=body)
 
     def put_run_policy(self, body: m.RunPolicyIn) -> m.RunPolicyOut:
         r"""Put Run Policy (`PUT /v1/org/run-policy`).
@@ -3090,8 +3128,10 @@ class SyncOperations(SyncBase):
     def run_events(self, run_id: str, *, after: int | None = None) -> EventStream:
         r"""Run Events (`GET /v1/runs/{run_id}/events`).
 
-        Follow a run's events. The replica running a run keeps them, and requests are spread over the replicas: on
-        another one this answers 404 with the conversation to read instead (`GET /v1/threads/{id}`).
+        Follow a run's events, live, from after `after`. The server running a run keeps them; with the shared run
+        event stream (AGENTCANVAS_RUN_EVENTS=shared, or a worker tier) every server streams every run, and a run that
+        ended is followed for AGENTCANVAS_RUN_EVENTS_KEEP_S. Without it, on another server this answers 404 with the
+        conversation to read instead (`GET /v1/threads/{id}`).
 
         Answers its server-sent events as they come (use it in a `with`).
         """

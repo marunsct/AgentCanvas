@@ -4882,6 +4882,11 @@ class RunHoldOut(TypedDict):
     until: str | None
 
 
+class RunLimit(TypedDict):
+    #: the most runs that go at once, for everyone together; more wait in the run queue. null: no limit of its own (the organisation's still holds)
+    max_concurrent_runs: NotRequired[int | None]
+
+
 class RunOut(TypedDict):
     #: the completion callback a deployment run asked for
     callback: NotRequired['RunCallbackOut | None']
@@ -4924,6 +4929,30 @@ class RunPolicyOut(TypedDict):
     mode: Literal["warn", "block"]
     #: []: every model is approved
     models: list[str]
+
+
+class RunQueueOut(TypedDict):
+    #: the organisation's runs-at-once limit (null: none)
+    limit: int | None
+    oldest_wait_s: float | None
+    #: the projects with runs going or waiting, most waiting first
+    projects: 'list[RunQueueProject]'
+    running: int
+    #: the queue's depth: runs waiting for a slot or for a worker
+    waiting: int
+
+
+class RunQueueProject(TypedDict):
+    #: its own runs-at-once limit (null: none)
+    max_concurrent_runs: int | None
+    name: str
+    #: how long its longest-waiting run has waited, in seconds
+    oldest_wait_s: float | None
+    project_id: str
+    #: its runs that hold a slot
+    running: int
+    #: its runs waiting for a slot or for a worker
+    waiting: int
 
 
 class RunRequest(TypedDict):
@@ -7232,9 +7261,12 @@ __all__ = [
     "RunHit",
     "RunHoldIn",
     "RunHoldOut",
+    "RunLimit",
     "RunOut",
     "RunPolicyIn",
     "RunPolicyOut",
+    "RunQueueOut",
+    "RunQueueProject",
     "RunRequest",
     "RunSearchResult",
     "RunSummaryOut",
