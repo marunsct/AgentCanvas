@@ -621,7 +621,8 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   the output fields the builder ticks. The link is sealed and works for 30 days.
 - Go live has a page of its own, outside the editor, and keeps its warnings visible; publishing offers to move triggers and
   forms that run the draft to the published version.
-- The new step **Read rows** reads a table of the project, a Google Sheet or an Excel file; the morning report uses it.
+- The new step **Read rows** reads a table of the project, a Google Sheet or an Excel file; the morning report uses it, and
+  so does the Social media posts template, which now reads its last posts first so that it does not repeat them.
 - Go live, the Publish drawer and common refusals are in English and German.
 
 #### Fixed
@@ -665,6 +666,11 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   them could block the server for minutes.
 - Two publishes of one draft at the same moment both succeed with the same version instead of one answering 409.
 - An S3 answer that contains a document type is refused.
+- Removing Slack or Microsoft Teams, or switching a deployment's app off, no longer closes the section over its own
+  message and the button to set it up again.
+- The Live page fits a phone: a workflow's buttons go to a second line.
+- Two deployments on one Postgres server that upgrade at the same moment no longer fail over the API's database role: the
+  second one tries again.
 
 #### Upgrading
 - The new migrations run at start-up, in one chain ending at `a6e2c4f8b1d5`; take a backup
