@@ -1,8 +1,8 @@
 # Command line
 
 `agentcanvas` is AgentCanvas's command line, for CI pipelines and terminals. It keeps a project as files
-([Projects as code](projects-as-code.md)), checks workflows (validation, test cases, experiments) and releases them
-(publish, promote, roll back), with an answer a pipeline can read and an exit code for each outcome. It uses the
+([Projects as code](projects-as-code.md)), checks workflows (validation, test cases, experiments), releases them
+(publish, promote, approve, roll back) and runs them, with an answer a pipeline can read and an exit code for each outcome. It uses the
 [Python client](api.md#client-libraries) and needs Python 3.11 or later.
 
 It is not on PyPI yet: install it from a checkout of the release your server runs.
@@ -60,12 +60,17 @@ A token the server does not trust ends the command with exit code 3.
 | `agentcanvas pull [DIR]` | Downloads the project's manifest into a folder (default: here). `--clean` removes manifest files the project no longer has; other files (a README, `.git`) are never touched. | the server sends a path outside the folder |
 | `agentcanvas push [DIR]` | Plans what applying the folder would change and shows it, item by item. Changes nothing. | with `--check`: the plan has changes (the project drifted from the files) |
 | `agentcanvas push [DIR] --apply` | Plans, then applies exactly that plan. `--prune` also deletes what the files leave out (never secrets). `--plan-hash HASH` applies only if the plan is still the one you reviewed. | the server refuses the plan or a change |
+| `agentcanvas import [DIR] [--name NAME]` | Makes a new project from a folder's manifest, for example on another server, and lists what is left to do (secrets to set, versions to publish). | the name is taken, or the server refuses the files |
+| `agentcanvas secrets set NAME [-e ENVIRONMENT]` | Sets a secret for every environment, or one. The value comes from standard input, or from an environment variable with `--from-env VARIABLE` (see below). `agentcanvas secrets list` lists the names, never the values. | the server refuses |
 | `agentcanvas validate [-w WORKFLOW]…` | Validates the workflows' drafts on the server (every workflow by default). | a workflow has an error |
 | `agentcanvas test [-w WORKFLOW]… [--version V]` | Runs the saved test cases, against the draft or a version. | a test case fails |
 | `agentcanvas eval -w WORKFLOW --dataset NAME [--min-score [EVALUATOR=]SCORE]…` | Runs an experiment on a dataset with the workflow's evaluators, waits for it (`--timeout`, here for the whole experiment: default 30 minutes) and checks the mean scores. `--min-score 0.8` applies to every evaluator, `--min-score exact=0.9` to one. | the experiment does not finish, or a score is below its minimum or missing |
 | `agentcanvas publish -w WORKFLOW [-e ENVIRONMENT]` | Publishes the draft (to `prod` by default) after the release checklist. `-m` sets the message; admins may give `--override-reason`. | the checklist or the release gate fails |
 | `agentcanvas promote -w WORKFLOW --from ENV --to ENV` | Releases what one environment serves, unchanged, to another (or `--version V` instead of `--from`). | the target's checks fail |
 | `agentcanvas rollback -w WORKFLOW -e ENVIRONMENT [--version V]` | Points the environment back at the version it served before (or the one named). | the server refuses |
+| `agentcanvas deployments list [-w WORKFLOW]…` | What each environment serves, and the releases that wait for approval, with their request ids. | |
+| `agentcanvas deployments approve REQUEST`, `reject REQUEST` | Decides a release that waits (see below). `-m` adds a comment. `agentcanvas deployments rollback` is the same as `rollback`. | the server refuses |
+| `agentcanvas run -w WORKFLOW [-i JSON]` | Runs the draft, waits for it (`--wait`, default 30 minutes) and prints its answer. `--stream` shows its events as they come; `--detach` only starts it and prints its id. With `-e ENVIRONMENT`, or `--deployment dep_…`, it runs what is published (see below). | the run ends in error or is cancelled, or is still running after `--wait` |
 | `agentcanvas runs tail RUN_ID` | Follows a run's events until it ends. | the run ends in error or is cancelled |
 | `agentcanvas export -w WORKFLOW [-f FRAMEWORK] [--target T] [PATH]` | Downloads the workflow as a project of its framework, or another one, as a zip. | the export fails |
 | `agentcanvas whoami`, `login`, `logout` | Who the credential acts as, and its limits; signing in and out. | |
@@ -76,10 +81,36 @@ A workflow is named by its folder in the manifest (`support-bot`), its name, or 
 ([Environments and promotion](publish.md#environments-and-promotion)), `publish` and `promote` answer
 `"status": "pending"` with the request and exit 0: the release happens when it is approved.
 
+Approving needs a person's sign-in: the server refuses an API token (exit 3), so a pipeline cannot approve its own
+release and a leaked token cannot either. The command line then says where the Inbox is. `reject` takes a token of
+someone who may approve.
+
+**Running workflows.** The input is a JSON object: `--input '{"question": "Where is my order?"}'`, or `--input-file
+FILE` (`-`: standard input). As text, a finished run prints its answer as JSON and nothing else, so it can be piped:
+the draft's answer is the conversation's values, a deployment's is its output. A published workflow runs with its
+deployment's own key, never your token: set it in `AGENTCANVAS_DEPLOYMENT_KEY`. A run that pauses for a person exits 0
+with `"status": "interrupted"` and what it asks; `--thread ID` continues a conversation.
+
+```bash
+agentcanvas run -w support-bot -i '{"question": "Where is my order 1042?"}'
+AGENTCANVAS_DEPLOYMENT_KEY=$KEY agentcanvas run -w support-bot -e prod --input-file question.json --stream
+```
+
+**Secret values.** A value is never an argument: arguments stay in the shell's history, every process on the machine
+can read them, and CI logs show them.
+
+```bash
+printf %s "$OPENAI_API_KEY" | agentcanvas secrets set OPENAI_API_KEY
+agentcanvas secrets set OPENAI_API_KEY --from-env PROD_OPENAI_KEY -e prod
+```
+
+In a terminal, `agentcanvas secrets set NAME` asks for the value without showing it. One newline at the end of the
+input is dropped.
+
 **Deployment keys.** A first publish makes the deployment's key, shown once. The command line never prints it:
 `--key-file FILE` writes it to a file only you can read. Without it, make a key later under the deployment's keys.
 
-**Retried jobs.** `publish`, `promote`, `rollback` and `push --apply` take `--idempotency-key KEY`. A job that is run
+**Retried jobs.** `publish`, `promote`, `rollback`, `import`, `push --apply` and `run` with a deployment take `--idempotency-key KEY`. A job that is run
 again with the same key (for example the CI run's id) is done once and gets the first answer
 ([API reference](api.md)).
 
@@ -88,7 +119,7 @@ again with the same key (for example the CI run's id) is done once and gets the 
 Each command writes text, or with `--json` (the same as `--output json`, or `AGENTCANVAS_OUTPUT=json`) one JSON document on one line:
 `{"command": "test", "ok": true, "exit_code": 0, ...}`. An error is
 `{"ok": false, "error": {"status": 422, "code": "invalid", "title": "...", "detail": "...", "errors": [...]}}`, with the
-release checklist when a release was refused. `runs tail --output json` writes one line per event
+release checklist when a release was refused. `runs tail --output json` and `run --stream --output json` write one line per event
 (`{"event": {...}}`), then the result.
 
 | Exit code | Means |

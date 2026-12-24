@@ -201,6 +201,14 @@ def _other(doc: dict[str, Any]) -> list[str]:
     if command == "runs tail":
         return [f"Run {code(doc.get('run_id'))}: {text(doc.get('status'))}"
                 + (f" ({text(doc.get('error'))})" if doc.get("error") else "")]  # fmt: skip
+    if command == "run":  # its status only: what a run answers may not be for everyone who sees the job
+        return [f"Run {code(doc.get('run_id'))} of {code(doc.get('workflow'))}: {text(doc.get('status'))}."]
+    if command == "import":
+        todo = [f"- to do: {text(i.get('kind'))} {code(i.get('name'))}: {text(i.get('skipped') or i.get('note'))}"
+                for i in doc.get("skipped") or []]  # fmt: skip
+        return [f"New project {code(doc.get('name'))} ({code(doc.get('project_id'))}).", *_then(todo)]
+    if command == "secrets set":
+        return [f"Secret {code(doc.get('name'))} is set for {text(doc.get('environment') or 'every environment')}."]
     if command == "export":
         return [f"{code(doc.get('workflow'))} exported to {code(doc.get('file'))} ({text(doc.get('bytes'))} bytes)."]
     if command == "pull":
@@ -214,6 +222,7 @@ def _other(doc: dict[str, Any]) -> list[str]:
 RENDER: dict[str, Callable[[dict[str, Any]], list[str]]] = {
     "push": _push, "validate": _validate, "test": _test, "eval": _eval,
     "publish": _release, "promote": _release, "rollback": _release,
+    "deployments approve": _release, "deployments rollback": _release,
 }  # fmt: skip
 
 
@@ -318,7 +327,7 @@ def comment(env: Mapping[str, str], marker: str, body: str, request: Request = h
 
 
 # ------------------------------------------------------------------------------------------- the step ----
-GLOBAL_WITH_VALUE = {"--url", "--project", "-p", "--org", "--output"}
+GLOBAL_WITH_VALUE = {"--url", "--project", "-p", "--org", "--output", "--timeout"}
 
 
 def command_word(argv: list[str]) -> str | None:

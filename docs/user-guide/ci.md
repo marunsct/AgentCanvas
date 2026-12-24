@@ -33,8 +33,9 @@ trades its own identity token for a one-hour token of the account, so no secret 
 
 Without an identity token, make a token on the service account (`acs_…`, Create token) and keep it in the CI's
 secret store as `AGENTCANVAS_TOKEN`. Limit the account to the project, the permissions and the environments the
-pipeline needs: for these recipes `manifest:apply`, `workflows:read`, `evals:run`, `deployments:publish` and
-`deployments:promote` for the environments it promotes to.
+pipeline needs: for these recipes `workspace.read`, `workflow.edit` and what the files change (applying each kind
+needs its own permission, [Projects as code](projects-as-code.md)), `eval.manage` (test cases and experiments) and
+`deployment.publish`, for the environments it publishes and promotes to.
 
 A token the server does not trust ends the command with exit code 3.
 
@@ -145,6 +146,21 @@ To act on a result in a later step, give the step an `id` and read its outputs:
 What the server answers (workflow names, messages) is shown in the summary and the comment as text only: it cannot
 add links, pictures or @-mentions, and in the job's log it cannot act as a workflow command. The token is never
 printed.
+
+Two more commands help in a pipeline. Set a project's secrets from the CI's secret store (the value goes through the
+step's environment, never through the command), and try what was just released:
+
+```yaml
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+        env: { STAGING_OPENAI_KEY: "${{ secrets.STAGING_OPENAI_KEY }}" }
+        with: { command: secrets set OPENAI_API_KEY --from-env STAGING_OPENAI_KEY -e staging }
+      - uses: marunsct/AgentCanvas/.github/actions/agentcanvas@v1.2.3
+        env: { AGENTCANVAS_DEPLOYMENT_KEY: "${{ secrets.STAGING_BOT_KEY }}" }
+        with: { command: "run -w support-bot -e staging --input-file smoke.json --wait 300", install: false }
+```
+
+The summary shows how the run ended, not its answer; the answer is in the job's log and the step's `result-file`.
+Setting secrets needs the permission `secrets.manage` on the service account.
 
 ## GitLab CI
 

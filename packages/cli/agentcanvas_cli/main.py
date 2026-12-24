@@ -72,6 +72,7 @@ class Ctx:
         self.saved = config.load(env)
         self._api: Client | None = None
         self._traded: Client | None = None
+        self.deployed: Client | None = None  # a client with a deployment's key (`run -e`)
         self._project: str | None = None
 
     @property
@@ -144,7 +145,7 @@ class Ctx:
         return self._api
 
     def close(self) -> None:
-        for client in (self._api, self._traded):
+        for client in (self._api, self._traded, self.deployed):
             if client is not None:
                 client.close()
 
@@ -213,7 +214,7 @@ def cmd_login(ctx: Ctx) -> Result:
     url = ctx.url()
     token = ctx.env.get("AGENTCANVAS_TOKEN")
     if ctx.args.token_stdin:
-        token = (ctx.args.stdin or sys.stdin).readline().strip()
+        token = _stdin(ctx).readline().strip()
     elif not token and not ctx.env.get("AGENTCANVAS_SERVICE_ACCOUNT"):
         import getpass
 
@@ -352,6 +353,65 @@ def cmd_push(ctx: Ctx) -> Result:
     lines.append(f"Applied {len(applied)} change{'s' * (len(applied) != 1)}.")
     lines += [f"  {i['kind']} {i['name']}: {i['note']}" for i in applied if i.get("note")]
     return Result(OK, data, lines)
+
+
+def cmd_import(ctx: Ctx) -> Result:
+    root = Path(ctx.args.dir)
+    try:
+        manifest = files.read(root)
+    except (FileNotFoundError, ValueError) as e:
+        raise Usage(str(e)) from None
+    body: dict[str, Any] = {"files": manifest}
+    if ctx.args.name:
+        body["name"] = ctx.args.name
+    made = cast(dict[str, Any], ctx.api.import_project(cast(Any, body), idempotency_key=ctx.args.idempotency_key))
+    applied = cast(list[dict[str, Any]], made["applied"])
+    todo = cast(list[dict[str, Any]], made["skipped"])
+    lines = [f"New project {made['name']} ({made['project_id']}) from {root}: {len(applied)} items."]
+    lines += [f"  {i['kind']} {i['name']}: {i['note']}" for i in applied if i.get("note")]
+    lines += [f"  to do: {i['kind']} {i['name']}: {i.get('skipped') or i.get('note') or ''}" for i in todo]
+    return Result(OK, {k: made[k] for k in ("project_id", "name", "plan_hash", "applied", "skipped")}, lines)
+
+
+def cmd_secrets_set(ctx: Ctx) -> Result:
+    """The value comes from standard input or an environment variable, never from an argument: arguments are kept in
+    the shell's history, shown to every process on the machine, and written to CI logs."""
+    name: str = ctx.args.name
+    if variable := ctx.args.from_env:
+        value = ctx.env.get(variable)
+        if not value:
+            raise Usage(f"the environment variable {variable} is not set, or empty")
+    else:
+        stdin = _stdin(ctx)
+        if stdin.isatty():
+            import getpass
+
+            value = getpass.getpass(f"Value of {name}: ")
+        else:
+            value = stdin.read()
+            value = value.removesuffix("\n").removesuffix("\r")  # the newline `echo` and editors add
+        if not value:
+            raise Usage(
+                'no value: pipe it in (`printf %s "$VALUE" | agentcanvas secrets set NAME`), or --from-env VARIABLE'
+            )
+    project = ctx.project()
+    environment: str | None = ctx.args.environment
+    ctx.api.put_secret(project, name, {"value": value}, environment=environment)
+    data = {"project_id": project, "name": name, "environment": environment}
+    return Result(OK, data, [f"Secret {name} is set for {environment or 'every environment'}."])
+
+
+def cmd_secrets_list(ctx: Ctx) -> Result:
+    project = ctx.project()
+    rows = [
+        {k: s.get(k) for k in ("name", "environment", "reference", "last_rotated_at", "rotation_due")}
+        for s in ctx.api.list_secrets(project)
+    ]
+    lines = [
+        f"{s['name']}  {s['environment'] or 'every environment'}" + ("  (rotation due)" if s["rotation_due"] else "")
+        for s in rows
+    ]
+    return Result(OK, {"project_id": project, "secrets": rows}, lines or ["The project has no secrets."])
 
 
 def cmd_validate(ctx: Ctx) -> Result:
@@ -495,19 +555,26 @@ def _released(ctx: Ctx, got: Mapping[str, Any], verb: str) -> Result:
         "api_key_file": None,
     }
     lines = [f"{dep['semver']} is live in {dep['environment']} ({dep['id']}): {dep['endpoint']}"]
-    if key := got.get("api_key"):  # shown once: never printed (CI logs keep everything)
-        if path := getattr(ctx.args, "key_file", None):
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as f:
-                f.write(str(key) + "\n")
-            data["api_key_file"] = path
-            lines.append(f"Its new API key is in {path}.")
-        else:
-            lines.append(
-                "A new API key was made and is not shown: give --key-file to keep it, or make another "
-                "under the deployment's keys."
-            )
+    data["api_key_file"] = _keep_key(ctx, got.get("api_key"), lines)
     return Result(OK, data, lines)
+
+
+def _keep_key(ctx: Ctx, key: object, lines: list[str]) -> str | None:
+    """A deployment's new key, shown once by the server: into `--key-file`, never printed (CI logs keep everything)."""
+    if not key:
+        return None
+    path: str | None = getattr(ctx.args, "key_file", None)
+    if not path:
+        lines.append(
+            "A new API key was made and is not shown: give --key-file to keep it, or make another "
+            "under the deployment's keys."
+        )
+        return None
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(str(key) + "\n")
+    lines.append(f"Its new API key is in {path}.")
+    return path
 
 
 def cmd_publish(ctx: Ctx) -> Result:
@@ -540,18 +607,214 @@ def cmd_promote(ctx: Ctx) -> Result:
 
 def cmd_rollback(ctx: Ctx) -> Result:
     wf_id, name = ctx.one()
-    deps = [d for d in ctx.api.list_deployments(wf_id) if d["environment"] == ctx.args.environment]
-    if not deps:
-        raise Usage(f"{name} has no deployment in {ctx.args.environment}")
+    found = _deployment(ctx, wf_id, name, ctx.args.environment)
     body: dict[str, Any] = {}
     if ctx.args.version:
         body["version"] = ctx.args.version
     if ctx.args.message:
         body["message"] = ctx.args.message
-    got = ctx.api.rollback(deps[0]["id"], body=cast(Any, body), idempotency_key=ctx.args.idempotency_key)
+    got = ctx.api.rollback(found["id"], body=cast(Any, body), idempotency_key=ctx.args.idempotency_key)
     dep, rel = got["deployment"], got["release"]
     data = {"status": "rolled_back", "deployment": dep, "release": rel}
     return Result(OK, data, [f"{ctx.args.environment} serves {dep['semver']} again (was {rel['previous_semver']})."])
+
+
+def cmd_deployments_list(ctx: Ctx) -> Result:
+    chosen = ctx.chosen()
+    names = dict(chosen)
+    rows: list[dict[str, Any]] = []
+    for wf_id, name in chosen:
+        rows += [{**d, "workflow": name, "workflow_id": wf_id} for d in ctx.api.list_deployments(wf_id)]
+    waiting = [
+        cast(dict[str, Any], r)
+        for r in ctx.api.iter_list_release_requests(status="pending", limit=100)
+        if r["workflow_id"] in names
+    ]
+    lines = [
+        f"{d['workflow']}  {d['environment']}  {d['semver']}  {d['id']}" + ("" if d["active"] else "  (unpublished)")
+        for d in rows
+    ]
+    lines += [
+        f"waits for approval: {names[r['workflow_id']]} {r['semver']} to {r['environment']} "
+        f"(request {r['id']}, {len(r['approvals'])} of {r['required_approvals']} approved)"
+        for r in waiting
+    ]
+    return Result(OK, {"deployments": rows, "requests": waiting}, lines or ["Nothing is published."])
+
+
+def cmd_deployments_approve(ctx: Ctx) -> Result:
+    body = {"comment": ctx.args.message or ""}
+    try:
+        got = cast(dict[str, Any], ctx.api.approve_release(ctx.args.request_id, body=cast(Any, body)))
+    except ApiError as e:
+        if e.status != 403:
+            raise
+        where = f"{config.origin(ctx.url())}/inbox"
+        return Result(AUTH, {"error": _problem(e)}, [*_error_lines(e), f"An approver can decide it at {where}."])
+    req, dep = cast(dict[str, Any], got["request"]), cast("dict[str, Any] | None", got.get("deployment"))
+    if dep is None:
+        left = f"{len(req['approvals'])} of {req['required_approvals']} approvals"
+        done = "approved" if req["status"] == "approved" else f"approved; it still waits ({left})"
+        data = {"status": req["status"], "request": req, "deployment": None, "api_key_file": None}
+        return Result(OK, data, [f"{req['semver']} to {req['environment']}: {done}."])
+    lines = [f"Approved: {dep['semver']} is live in {dep['environment']} ({dep['id']}): {dep['endpoint']}"]
+    kept = _keep_key(ctx, got.get("api_key"), lines)
+    return Result(OK, {"status": "released", "request": req, "deployment": dep, "api_key_file": kept}, lines)
+
+
+def cmd_deployments_reject(ctx: Ctx) -> Result:
+    body = {"comment": ctx.args.message or ""}
+    req = cast(dict[str, Any], ctx.api.reject_release(ctx.args.request_id, body=cast(Any, body)))
+    data = {"status": req["status"], "request": req}
+    return Result(OK, data, [f"Rejected: {req['semver']} does not go to {req['environment']}."])
+
+
+# ---------------------------------------------------------------------------------------------- runs ----
+def _run_input(ctx: Ctx) -> dict[str, Any]:
+    """The run's input: `--input` JSON, or a file's (`-`: standard input)."""
+    text, where = cast("str | None", ctx.args.input), "--input"
+    if ctx.args.input_file:
+        where = ctx.args.input_file
+        try:
+            text = _stdin(ctx).read() if where == "-" else Path(where).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            raise Usage(f"--input-file {where}: {e}") from None
+    if text is None:
+        return {}
+    try:
+        value: Any = json.loads(text)
+    except ValueError as e:
+        raise Usage(f'{where}: not JSON ({e}); the input is an object, e.g. {{"question": "Hello"}}') from None
+    if not isinstance(value, dict):
+        raise Usage(f'{where}: the input is a JSON object, e.g. {{"question": "Hello"}}')
+    return cast(dict[str, Any], value)
+
+
+def _stdin(ctx: Ctx) -> TextIO:
+    return cast("TextIO | None", getattr(ctx.args, "stdin", None)) or sys.stdin
+
+
+@dataclass
+class _Target:
+    """What `run` runs: a workflow's draft with the caller's token, or a deployment with its own key."""
+
+    api: Client
+    name: str
+    wf_id: str | None = None
+    dep_id: str | None = None
+
+    def start(self, body: dict[str, Any], key: str | None) -> str:
+        if self.dep_id:
+            return self.api.api_run_start(self.dep_id, cast(Any, body), idempotency_key=key)["run_id"]
+        with self.api.start_run(cast(str, self.wf_id), cast(Any, {**body, "stream": False})) as answer:
+            return str(answer.result["run_id"])
+
+    def stream(self, body: dict[str, Any]) -> Any:
+        if self.dep_id:
+            return self.api.api_run_stream(self.dep_id, cast(Any, body))
+        return self.api.start_run(cast(str, self.wf_id), cast(Any, body))
+
+    def result(self, run_id: str) -> dict[str, Any]:
+        """Its status and, once it ended, its output (a draft's: the conversation's values)."""
+        if self.dep_id:
+            got = cast(dict[str, Any], self.api.api_run_get(self.dep_id, run_id))
+            return {k: got.get(k) for k in ("thread_id", "status", "error", "output")} | {
+                "interrupts": got.get("interrupts") or []
+            }
+        run = self.api.get_run(run_id)
+        out: dict[str, Any] = {
+            "thread_id": run["thread_id"], "status": run["status"], "error": run.get("error"), "output": None,
+            "interrupts": [],
+        }  # fmt: skip
+        if run["status"] in ("success", "interrupted"):
+            thread = self.api.get_thread(run["thread_id"])
+            out |= {"output": thread.get("values"), "interrupts": thread.get("interrupts") or []}
+        return out
+
+
+def _target(ctx: Ctx) -> _Target:
+    args = ctx.args
+    if not args.deployment and not args.environment:
+        if not args.workflow:
+            raise Usage("run what? Give -w WORKFLOW (its draft), -w WORKFLOW -e ENVIRONMENT or --deployment dep_…")
+        if args.idempotency_key:
+            raise Usage("--idempotency-key is for a deployment's runs (-e or --deployment)")
+        wf_id, name = ctx.one()
+        return _Target(ctx.api, name, wf_id=wf_id)
+    key = (ctx.env.get("AGENTCANVAS_DEPLOYMENT_KEY") or "").strip()
+    if not key:
+        raise Usage("a deployment runs with its own key: set AGENTCANVAS_DEPLOYMENT_KEY (never on the command line)")
+    if args.idempotency_key and args.stream:
+        raise Usage("--idempotency-key goes with waiting or --detach, not with --stream")
+    dep_id, name = cast("str | None", args.deployment), cast(str, args.deployment)
+    if not dep_id:
+        if not args.workflow:
+            raise Usage("-e names an environment of a workflow: give -w WORKFLOW too, or --deployment dep_…")
+        wf_id, name = ctx.one()
+        dep_id = _deployment(ctx, wf_id, name, args.environment)["id"]
+    ctx.deployed = ctx.client(key)
+    return _Target(ctx.deployed, name, dep_id=dep_id)
+
+
+def _deployment(ctx: Ctx, wf_id: str, name: str, environment: str) -> dict[str, Any]:
+    deps = [d for d in ctx.api.list_deployments(wf_id) if d["environment"] == environment]
+    if not deps:
+        raise Usage(f"{name} has no deployment in {environment}")
+    return cast(dict[str, Any], deps[0])
+
+
+def cmd_run(ctx: Ctx) -> Result:
+    target = _target(ctx)
+    body: dict[str, Any] = {"input": _run_input(ctx)}
+    if ctx.args.thread:
+        body["thread_id"] = ctx.args.thread
+    data: dict[str, Any] = {"workflow": target.name, "deployment_id": target.dep_id}
+    if ctx.args.stream:
+        with target.stream(body) as stream:
+            run_id = str(stream.run_id or "")
+            data["events"] = _follow(ctx, stream)
+    else:
+        run_id = target.start(body, ctx.args.idempotency_key)
+    data["run_id"] = run_id
+    if ctx.args.detach:
+        lines = [run_id] if target.dep_id else [run_id, f"Follow it with `agentcanvas runs tail {run_id}`."]
+        return Result(OK, data | {"status": "running"}, lines)
+    deadline = time.monotonic() + ctx.args.wait
+    pause = 0.5
+    while (got := target.result(run_id))["status"] == "running":
+        if time.monotonic() > deadline:
+            detail = f"run {run_id} is still running after {ctx.args.wait:g} s (it goes on; --wait waits longer)"
+            return Result(FAILED, data | got | {"error": {"code": "timeout", "detail": detail}}, [detail])
+        ctx.sleep(pause)
+        pause = min(pause * 1.5, 5)
+    problem = got.pop("error")
+    data |= got | {"run_error": problem}
+    code = TERMINAL_RUN.get(got["status"], FAILED)
+    if code != OK:
+        data["error"] = {"code": f"run-{got['status']}", "detail": problem or f"the run ended {got['status']}"}
+        return Result(code, data, [f"run {run_id}: {got['status']}" + (f" ({problem})" if problem else "")])
+    lines = [json.dumps(got["output"], indent=2, ensure_ascii=False, default=str)]
+    if got["status"] == "interrupted":
+        waits = json.dumps(got["interrupts"], ensure_ascii=False, default=str)
+        lines += [f"run {run_id} waits for an answer in conversation {got['thread_id']}: {waits}"]
+    return Result(OK, data, lines)
+
+
+def _follow(ctx: Ctx, stream: Any) -> int:
+    """Write a run's events as they come (JSON lines with `--json`); how many there were."""
+    events = 0
+    for event in stream:
+        events += 1
+        try:
+            body = event.json()
+        except ValueError:
+            body = {"data": event.data}
+        if ctx.json:
+            ctx.out.write(json.dumps({"event": body}, separators=(",", ":"), default=str) + "\n")
+        else:
+            ctx.out.write(_event_line(body) + "\n")
+        ctx.out.flush()
+    return events
 
 
 def cmd_runs_tail(ctx: Ctx) -> Result:
@@ -559,17 +822,7 @@ def cmd_runs_tail(ctx: Ctx) -> Result:
     events = 0
     try:
         with ctx.api.run_events(run_id, after=ctx.args.after) as stream:
-            for event in stream:
-                events += 1
-                try:
-                    body = event.json()
-                except ValueError:
-                    body = {"data": event.data}
-                if ctx.json:
-                    ctx.out.write(json.dumps({"event": body}, separators=(",", ":"), default=str) + "\n")
-                else:
-                    ctx.out.write(_event_line(body) + "\n")
-                ctx.out.flush()
+            events = _follow(ctx, stream)
     except ApiError as e:
         if e.status != 404:
             raise
@@ -682,6 +935,11 @@ def parser() -> Parser:
     p.add_argument("--check", action="store_true", help="exit 1 when the plan has changes (drift)")
     keyed(p)
 
+    p = command("import", cmd_import, "make a new project from a folder's manifest")
+    p.add_argument("dir", nargs="?", default=".", help="the folder (default: here)")
+    p.add_argument("--name", help="the new project's name (default: the one in agentcanvas.yaml)")
+    keyed(p)
+
     p = command("validate", cmd_validate, "validate the workflows' drafts on the server; errors fail")
     workflow(p, many=True)
 
@@ -720,17 +978,61 @@ def parser() -> Parser:
     p.add_argument("--key-file", help="write a new deployment key to this file (it is never printed)")
     keyed(p)
 
-    p = command("rollback", cmd_rollback, "point an environment back at a version it served before")
-    workflow(p)
-    p.add_argument("--environment", "-e", required=True)
-    p.add_argument("--version", help="by id or semver (default: the release before the current one)")
+    def rolls_back(p: argparse.ArgumentParser) -> None:
+        workflow(p)
+        p.add_argument("--environment", "-e", required=True)
+        p.add_argument("--version", help="by id or semver (default: the release before the current one)")
+        p.add_argument("--message", "-m")
+        keyed(p)
+
+    rolls_back(command("rollback", cmd_rollback, "point an environment back at a version it served before"))
+
+    def group(name: str, help: str) -> Any:
+        g = sub.add_parser(name, help=help, description=help)
+        _common(g, False)
+        inner = g.add_subparsers(dest="subcommand", metavar="COMMAND", parser_class=Parser)
+        inner.required = True
+        return inner
+
+    dsub = group("deployments", "deployments: list, approve, reject, rollback")
+    p = command("list", cmd_deployments_list, "what each environment serves, and the releases that wait", into=dsub)
+    workflow(p, many=True)
+    p = command(
+        "approve", cmd_deployments_approve, "approve a release that waits (needs a person's sign-in)", into=dsub
+    )
+    p.add_argument("request_id", help="the release request (rrq_…), as `deployments list` shows it")
     p.add_argument("--message", "-m")
+    p.add_argument("--key-file", help="write a new deployment key to this file (it is never printed)")
+    p = command("reject", cmd_deployments_reject, "turn a release that waits down", into=dsub)
+    p.add_argument("request_id", help="the release request (rrq_…), as `deployments list` shows it")
+    p.add_argument("--message", "-m")
+    rolls_back(command("rollback", cmd_rollback, "the same as `agentcanvas rollback`", into=dsub))
+
+    ssub = group("secrets", "a project's secrets: set, list")
+    p = command(
+        "set", cmd_secrets_set, "set a secret, its value from standard input or an environment variable", into=ssub
+    )
+    p.add_argument("name", help="the secret's name, e.g. OPENAI_API_KEY")
+    p.add_argument("--from-env", metavar="VARIABLE", help="take the value from this environment variable")
+    p.add_argument("--environment", "-e", help="only for this environment (default: every one)")
+    command("list", cmd_secrets_list, "the secrets' names (never their values)", into=ssub)
+
+    p = command("run", cmd_run, "run a workflow and wait for its answer; a failed run fails")
+    p.add_argument("--workflow", "-w", action="append", help="its folder in the manifest, its name or its id")
+    p.add_argument("--environment", "-e", help="run what this environment serves (default: the draft), with the "
+                   "deployment's key in AGENTCANVAS_DEPLOYMENT_KEY")  # fmt: skip
+    p.add_argument("--deployment", metavar="ID", help="or a deployment by id (dep_…): needs its key only")
+    given = p.add_mutually_exclusive_group()
+    given.add_argument("--input", "-i", metavar="JSON", help='the input, e.g. \'{"question": "Hello"}\'')
+    given.add_argument("--input-file", metavar="FILE", help="or a file that holds it (-: standard input)")
+    p.add_argument("--thread", metavar="ID", help="continue this conversation")
+    how = p.add_mutually_exclusive_group()
+    how.add_argument("--stream", action="store_true", help="show the run's events as they come, then its answer")
+    how.add_argument("--detach", action="store_true", help="start it and print its id, without waiting")
+    p.add_argument("--wait", type=float, default=1800, metavar="SECONDS", help="how long to wait (default 1800)")
     keyed(p)
 
-    runs = sub.add_parser("runs", help="runs: tail", description="runs")
-    _common(runs, False)
-    rsub = runs.add_subparsers(dest="runs_command", metavar="COMMAND", parser_class=Parser)
-    rsub.required = True
+    rsub = group("runs", "runs: tail")
     p = command("tail", cmd_runs_tail, "follow a run's events until it ends; a failed run fails", into=rsub)
     p.add_argument("run_id")
     p.add_argument("--after", type=int, help="only events after this sequence number")
@@ -745,7 +1047,7 @@ def parser() -> Parser:
 
 
 def _name(args: argparse.Namespace) -> str:
-    return "runs tail" if args.command == "runs" else str(args.command)
+    return " ".join(str(w) for w in (args.command, getattr(args, "subcommand", None)) if w)
 
 
 def _problem(e: ApiError) -> dict[str, Any]:

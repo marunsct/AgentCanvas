@@ -181,3 +181,13 @@ def test_links_between_the_pages_lead_somewhere(page):
         assert target.is_file(), (page, link)
         if anchor:
             assert anchor in slugs(target), (page, link, anchor)
+
+
+def test_the_permissions_ci_names_exist():
+    """The CI page says which permissions to give the pipeline's account: they are the ones the server has."""
+    from agentcanvas.security.permissions import PERMISSIONS
+
+    text = (GUIDE / "ci.md").read_text()
+    named = set(re.findall(r"`([a-z]+[.:][a-z]+)`", text)) - {"smoke.json"}
+    assert {"workspace.read", "eval.manage", "deployment.publish", "secrets.manage"} <= named
+    assert named <= set(PERMISSIONS), "a permission the server does not have"

@@ -1,8 +1,8 @@
 # agentcanvas (command line)
 
 The AgentCanvas command line for CI pipelines and terminals: keep a project as files (`pull`, `push`), check workflows
-(`validate`, `test`, `eval`) and release them (`publish`, `promote`, `rollback`), follow runs (`runs tail`) and export
-them (`export`). Every command answers text or, with `--output json`, one JSON document, and its exit code says how it
+(`validate`, `test`, `eval`), release them (`publish`, `promote`, `rollback`, `deployments`), run them (`run`,
+`runs tail`), start a project from files (`import`), set secrets (`secrets set`) and export workflows (`export`). Every command answers text or, with `--output json`, one JSON document, and its exit code says how it
 went: 0 done, 1 a check failed or the server refused, 2 asked wrongly, 3 not signed in or not allowed, 4 the server
 could not be reached or failed.
 

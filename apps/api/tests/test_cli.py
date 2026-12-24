@@ -2,7 +2,7 @@
 validate, test, eval, publish, promote, rollback, runs tail and export, each with its exit code and JSON answer
 (some against golden files: UPDATE_GOLDEN=1 rewrites them). Sign-in (a saved token, a CI job's identity token traded
 for a service account's), exit codes for refusals and unreachable servers, and a hostile manifest are checked against
-scripted answers (httpx.MockTransport). No network.
+scripted answers (httpx.MockTransport). So are run (start, wait, stream), import, secrets and deployments. No network.
 
 The CLI is synchronous: here it runs in a worker thread, its requests carried to the app on the test's event loop."""
 
@@ -486,3 +486,144 @@ async def test_pull_and_push_carry_the_organisation_library_pin(api_client, cli,
     assert code == 0 and [(i["kind"], i["action"]) for i in done["applied"]] == [("library", "update")], done
     assert (await api_client.get(f"/v1/projects/{P}/library")).json()["tag"] == "v2"
     assert (await cli.ajson("push", str(folder), "--check"))[0] == 0
+
+
+# --------------------------------------------------------------- run, import, secrets, deployments ----
+async def test_run_starts_waits_and_streams(app, api_client, cli):
+    wf, _ = await rich_project(api_client)
+    code, done = await cli.ajson("run", "-w", "greeter", "--input", '{"who": "Ada"}')
+    assert code == 0 and done["status"] == "success" and done["output"]["out"] == "Hello Ada", done
+    code, out, _ = await cli.arun("run", "-w", wf, "-i", '{"who": "Bo"}')
+    assert code == 0 and json.loads(out)["out"] == "Hello Bo"  # as text: the answer, ready for jq
+
+    code, out, _ = await cli.arun("run", "-w", "greeter", "-i", '{"who": "Cy"}', "--stream", "--json")
+    lines = [json.loads(line) for line in out.splitlines()]
+    assert code == 0 and lines[-1]["status"] == "success" and lines[-1]["output"]["out"] == "Hello Cy"
+    assert lines[-1]["events"] == len(lines) - 1 and any(e["event"]["type"] == "RUN_FINISHED" for e in lines[:-1])
+
+    code, out, _ = await cli.arun("run", "-w", "greeter", "--detach", "-i", '{"who": "Di"}')
+    run_id = out.splitlines()[0]
+    assert code == 0 and "runs tail" in out
+    code, out, _ = await cli.arun("runs", "tail", run_id)
+    assert code == 0 and "success" in out.splitlines()[-1]
+
+    for bad in (["-i", "{who"], ["-i", '["Ada"]'], ["--input-file", "/nonexistent.json"], ["--idempotency-key", "k"]):
+        assert (await cli.ajson("run", "-w", "greeter", *bad))[0] == 2, bad
+    assert (await cli.ajson("run"))[0] == 2  # what?
+
+    # what an environment serves runs with the deployment's own key, taken from the environment only
+    await api_client.request("DELETE", f"/v1/workflows/{wf}/gates/prod")
+    pub = (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).json()
+    code, out = await cli.ajson("run", "-w", "greeter", "-e", "prod")
+    assert code == 2 and "AGENTCANVAS_DEPLOYMENT_KEY" in out["error"]["detail"]
+    keyed = {"AGENTCANVAS_DEPLOYMENT_KEY": pub["api_key"]}
+    args = ["-w", "greeter", "-e", "prod", "-i", '{"who": "Eve"}', "--idempotency-key", "job-1"]
+    code, one = await cli.ajson("run", *args, **keyed)
+    assert code == 0 and one["output"]["out"] == "Hello Eve" and one["deployment_id"] == pub["deployment"]["id"]
+    assert (await cli.ajson("run", *args, **keyed))[1]["run_id"] == one["run_id"]  # a retried job: once
+    code, out, _ = await cli.arun(
+        "run", "--deployment", pub["deployment"]["id"], "-i", '{"who": "Flo"}', "--stream", "--json", **keyed
+    )
+    assert code == 0 and json.loads(out.splitlines()[-1])["output"]["out"] == "Hello Flo" and pub["api_key"] not in out
+    assert (await cli.ajson("run", "-w", "greeter", "-e", "nowhere", **keyed))[0] == 2
+
+
+def test_run_says_how_the_run_ended_and_how_long_it_waited():
+    status = "running"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            assert json.loads(request.content) == {"input": {"q": 1}, "stream": False}  # from standard input
+            return httpx.Response(202, json={"run_id": "run_1", "thread_id": "t1"})
+        if request.url.path.endswith("/threads/t1"):
+            pause = [{"id": "i1", "value": "Approve?"}]
+            return httpx.Response(200, json={"values": {"draft": "x"}, "interrupts": pause})
+        error = "model refused" if status == "error" else None
+        return httpx.Response(200, json={"id": "run_1", "thread_id": "t1", "status": status, "error": error})
+
+    def run(*more: str) -> tuple[int, dict[str, Any], str]:
+        argv = ["run", "-w", "wf_1", "--input-file", "-", *more]
+        code, out, _ = scripted(handler).run(*argv, "--json", stdin='{"q": 1}')
+        _, text, err = scripted(handler).run(*argv, stdin='{"q": 1}')
+        return code, json.loads(out), text + err
+
+    code, out, text = run("--wait", "0")
+    assert code == 1 and out["error"]["code"] == "timeout" and out["run_id"] == "run_1" and "still running" in text
+    status = "error"
+    code, out, text = run()
+    assert code == 1 and out["error"] == {"code": "run-error", "detail": "model refused"} and "model refused" in text
+    status = "interrupted"  # waits for a person: not a failure, and it says for what
+    code, out, text = run()
+    assert code == 0 and out["interrupts"][0]["id"] == "i1" and "waits for an answer in conversation t1" in text
+
+
+async def test_import_makes_a_project_from_the_files(api_client, cli, tmp_path):
+    await rich_project(api_client)
+    folder = str(tmp_path / "support")
+    assert (await cli.arun("pull", folder))[0] == 0
+    code, made = await cli.ajson("import", folder, "--name", "Support two", "--idempotency-key", "import-1")
+    assert code == 0 and made["project_id"].startswith("prj_") and made["name"] == "Support two", made
+    assert any(i["kind"] == "secret" for i in made["skipped"])  # what is left to do
+    again = await cli.ajson("import", folder, "--name", "Support two", "--idempotency-key", "import-1")
+    assert again[1]["project_id"] == made["project_id"]
+    code, out, _ = await cli.arun("import", folder, "--name", "Support three")
+    assert code == 0 and "New project Support three" in out and "to do: secret" in out
+    code, taken = await cli.ajson("import", folder, "--name", "Support two")
+    assert code == 1 and taken["error"]["status"] == 409
+    assert (await cli.ajson("import", str(tmp_path / "empty")))[0] == 2
+
+
+async def test_a_secrets_value_never_comes_from_an_argument(app, api_client, cli):
+    value = "sk-live-9f8e7d"
+    code, out, err = await asyncio.to_thread(cli.run, "secrets", "set", "SMTP_PASSWORD", stdin=value + "\n")
+    assert code == 0 and value not in out + err
+    code, out = await cli.ajson("secrets", "set", "API_KEY", "--from-env", "CI_KEY", "-e", "prod", CI_KEY=value)
+    assert code == 0 and out["environment"] == "prod" and value not in json.dumps(out)
+    assert app.state.projects.secrets.get(P, {}).get("SMTP_PASSWORD") == value  # the newline is echo's
+    code, listed = await cli.ajson("secrets", "list")
+    assert {(s["name"], s["environment"]) for s in listed["secrets"]} >= {("SMTP_PASSWORD", None), ("API_KEY", "prod")}
+    assert value not in json.dumps(listed)
+    assert (await cli.arun("secrets", "set", "API_KEY", value))[0] == 2  # an argument is refused
+    assert (await cli.arun("secrets", "set", "API_KEY", "--from-env", "UNSET"))[0] == 2
+    assert (await asyncio.to_thread(cli.run, "secrets", "set", "API_KEY", stdin="\n"))[0] == 2
+
+
+async def test_deployments_are_listed_and_a_waiting_release_decided(api_client, cli, tmp_path):
+    wf, _ = await rich_project(api_client)
+    await api_client.request("DELETE", f"/v1/workflows/{wf}/gates/prod")
+    rule = {"required_approvals": 1, "allow_self": True}
+    assert (await api_client.put("/v1/org/environments/prod/rule", json=rule)).status_code == 200
+    code, asked = await cli.ajson("publish", "-w", "greeter")
+    assert code == 0 and asked["status"] == "pending"
+    code, listed = await cli.ajson("deployments", "list")
+    assert code == 0 and listed["command"] == "deployments list" and listed["deployments"] == []
+    assert [r["id"] for r in listed["requests"]] == [asked["request"]["id"]]
+
+    code, out = await cli.ajson("deployments", "reject", asked["request"]["id"], "-m", "not yet")
+    assert code == 0 and out["status"] == "rejected"
+    asked = (await cli.ajson("publish", "-w", "greeter"))[1]
+    key_file = tmp_path / "prod.key"
+    code, out = await cli.ajson("deployments", "approve", asked["request"]["id"], "--key-file", str(key_file))
+    assert code == 0 and out["status"] == "released" and out["deployment"]["environment"] == "prod", out
+    assert key_file.read_text().strip() and key_file.read_text().strip() not in json.dumps(out)
+    code, text, _ = await cli.arun("deployments", "list", "-w", "greeter")
+    assert code == 0 and text.startswith("greeter  prod  ")
+    assert (await cli.ajson("deployments", "approve", "rrq_missing"))[0] == 1
+
+    ir = greeter(wf, "Hello")
+    ir["nodes"][0]["name"] = "say_hello"  # another version, the same answers
+    cur = (await api_client.get(f"/v1/workflows/{wf}")).json()
+    await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir}, headers={"If-Match": str(cur["version"])})
+    asked = (await cli.ajson("publish", "-w", "greeter"))[1]
+    assert (await cli.ajson("deployments", "approve", asked["request"]["id"]))[0] == 0
+    code, back = await cli.ajson("deployments", "rollback", "-w", "greeter", "-e", "prod")
+    assert code == 0 and back["deployment"]["semver"] == out["deployment"]["semver"]
+
+
+def test_an_api_token_cannot_approve_and_is_told_where_to():
+    def handler(request: httpx.Request) -> httpx.Response:
+        detail = "sign in to approve a release: an API token cannot"
+        return httpx.Response(403, json={"title": "Forbidden", "status": 403, "detail": detail})
+
+    code, _, err = scripted(handler).run("deployments", "approve", "rrq_1")
+    assert code == 3 and "an API token cannot" in err and "https://ac.example/inbox" in err

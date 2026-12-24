@@ -287,3 +287,18 @@ def test_outputs_cannot_be_broken_by_their_values(tmp_path):
     path = tmp_path / "out"
     action.set_outputs(str(path), {"result": "line\nother<<EOF\nEOF\nmore", "ok": "true"})
     assert outputs(path) == {"result": "line\nother<<EOF\nEOF\nmore", "ok": "true"}
+
+
+def test_a_runs_answer_and_a_secret_stay_out_of_the_summary():
+    ran = {
+        "command": "run",
+        "run_id": "run_1",
+        "workflow": "greeter",
+        "status": "success",
+        "output": {"out": "private"},
+    }
+    md = action.summary(["run", "-w", "greeter"], ran, 0)
+    assert "success" in md and "private" not in md
+    put = {"command": "secrets set", "name": "API_KEY", "environment": None}
+    assert "every environment" in action.summary(["secrets", "set", "API_KEY"], put, 0)
+    assert action.command_word(["--timeout", "60", "run", "-w", "greeter"]) == "run"
