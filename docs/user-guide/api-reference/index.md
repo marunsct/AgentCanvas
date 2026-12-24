@@ -2,7 +2,7 @@
 
 # API reference
 
-Every endpoint of the AgentCanvas API, release 0.32.3: 555 endpoints in 55 areas, and the [schemas](schemas.md) of their bodies. These pages are made from the server's OpenAPI document (`packages/ir-schema/openapi.json`, or `GET /v1/openapi.json` on your server), so they describe the release they come with.
+Every endpoint of the AgentCanvas API, release 0.32.3: 574 endpoints in 57 areas, and the [schemas](schemas.md) of their bodies. These pages are made from the server's OpenAPI document (`packages/ir-schema/openapi.json`, or `GET /v1/openapi.json` on your server), so they describe the release they come with.
 
 - **Before you start:** [API conventions](../api.md) (addresses, sign-in, errors, pages, retries, rate limits and the deprecation policy), [client libraries](../clients.md) and the [cookbook](../cookbook.md).
 - **Sign-in.** Each endpoint says what signs in to it. Most take `Authorization: Bearer <token>` (a personal API token `act_…`, a service account's `acs_…`, or the identity provider's access token) and need a permission; a token limited to some permissions only reaches endpoints whose permission it holds. Those calls may also send `X-Org-Id` to act in another of your organisations (by default, the one you used last). The roles are in [Organisations, roles and policies](../accounts.md#roles).
@@ -35,6 +35,7 @@ Every endpoint of the AgentCanvas API, release 0.32.3: 555 endpoints in 55 areas
 | [guide](guide.md) | 2 |
 | [inbox](inbox.md) | 2 |
 | [knowledge](knowledge.md) | 26 |
+| [library](library.md) | 6 |
 | [memory](memory.md) | 4 |
 | [online evaluation](online-evaluation.md) | 9 |
 | [operator](operator.md) | 10 |
@@ -47,6 +48,7 @@ Every endpoint of the AgentCanvas API, release 0.32.3: 555 endpoints in 55 areas
 | [presence](presence.md) | 4 |
 | [projects](projects.md) | 14 |
 | [projects as code](projects-as-code.md) | 4 |
+| [prompts](prompts.md) | 13 |
 | [release gates](release-gates.md) | 3 |
 | [releases](releases.md) | 17 |
 | [run queue](run-queue.md) | 5 |
