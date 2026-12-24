@@ -2994,7 +2994,7 @@ export class AgentCanvasClient extends BaseClient {
    * List Threads (`GET /v1/threads`).
    *
    * Conversations (threads) newest first, each with its workflow's name and a summary of its runs: of the projects
-   * the caller sees.
+   * the caller sees. Read from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).
    */
   listThreads(options: CallOptions & { query?: { workflow_id?: string | null; project_id?: string | null; status?: string | null; since?: string | null; until?: string | null; limit?: number; cursor?: string | null } } = {}): Promise<S.ThreadPage> {
     return this.request("GET", "/v1/threads", { ...options });
@@ -3361,7 +3361,8 @@ export class AgentCanvasClient extends BaseClient {
    * Operator Usage (`GET /v1/operator/usage`).
    *
    * What every organisation's runs and other model calls cost, for chargeback: per organisation, project or UTC
-   * day, counted as each organisation's spending report counts (`GET /v1/org/spending`).
+   * day, counted as each organisation's spending report counts (`GET /v1/org/spending`). Read from the database's
+   * read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).
    */
   operatorUsage(options: CallOptions & { query?: { since?: string | null; until?: string | null; group_by?: "org" | "project" | "day"; org_id?: string | null; format?: "json" | "csv" } } = {}): Promise<S.UsageOut | string> {
     return this.request("GET", "/v1/operator/usage", { ...options });
@@ -3411,7 +3412,8 @@ export class AgentCanvasClient extends BaseClient {
    * Org Spending (`GET /v1/org/spending`).
    *
    * What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per
-   * project, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8).
+   * project, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8). Read
+   * from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).
    */
   orgSpending(options: CallOptions & { query?: { since?: string | null; until?: string | null; limit?: number } } = {}): Promise<S.SpendingOut> {
     return this.request("GET", "/v1/org/spending", { ...options });

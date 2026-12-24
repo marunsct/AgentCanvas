@@ -56299,7 +56299,7 @@
     },
     "/v1/operator/usage": {
       "get": {
-        "description": "What every organisation's runs and other model calls cost, for chargeback: per organisation, project or UTC\nday, counted as each organisation's spending report counts (`GET /v1/org/spending`).",
+        "description": "What every organisation's runs and other model calls cost, for chargeback: per organisation, project or UTC\nday, counted as each organisation's spending report counts (`GET /v1/org/spending`). Read from the database's\nread-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).",
         "operationId": "operator_usage_v1_operator_usage_get",
         "parameters": [
           {
@@ -63301,7 +63301,7 @@
     },
     "/v1/org/spending": {
       "get": {
-        "description": "What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per\nproject, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8).",
+        "description": "What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per\nproject, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8). Read\nfrom the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).",
         "operationId": "org_spending_v1_org_spending_get",
         "parameters": [
           {
@@ -75322,7 +75322,7 @@
     },
     "/v1/threads": {
       "get": {
-        "description": "Conversations (threads) newest first, each with its workflow's name and a summary of its runs: of the projects\nthe caller sees.",
+        "description": "Conversations (threads) newest first, each with its workflow's name and a summary of its runs: of the projects\nthe caller sees. Read from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).",
         "operationId": "list_threads_v1_threads_get",
         "parameters": [
           {
