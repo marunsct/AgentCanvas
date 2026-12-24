@@ -30,7 +30,7 @@ public_router = APIRouter(tags=["forms"])
 class TriggerFormField(BaseModel):
     name: str
     label: str | None = Field(None, description="what people see; the field's name when none is set")
-    description: str | None = None
+    description: str | None = Field(None, description="a line under the field, for the person who fills it in")
     type: dict[str, Any] = Field(description="the field's JSON Schema (`title`: its label)")
     reducer: str = Field("replace", description="add_messages: a conversation's field, sent as one message")
     file: bool = False

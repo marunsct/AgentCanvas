@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { TriggerCreated, TriggerOut } from "../api/generated";
+import { useT } from "../i18n";
 import type { WF } from "../ir/model";
 import { confirmDialog } from "../ui/dialog";
 import { type InputField, inputFields } from "../run/inputForm";
@@ -11,6 +12,7 @@ import { CopyText } from "./CopyText";
 
 export type FormDraft = {
   title: string; description: string; fields: string[]; labels: Record<string, string>;
+  help: Record<string, string>; // a line under a field, for the person who fills it in
   submit_label: string; success_message: string;
 };
 
@@ -19,7 +21,7 @@ export function draftFor(wf: WF | null, title = ""): FormDraft {
   const fields = wf ? inputFields(wf) : [];
   const main = fields.filter((f) => f.primary);
   return {
-    title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {},
+    title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {}, help: {},
     submit_label: "Send", success_message: "Thank you. We have received your answers.",
   };
 }
@@ -28,9 +30,11 @@ export function draftFor(wf: WF | null, title = ""): FormDraft {
 export function configOf(d: FormDraft, all: InputField[]): Record<string, unknown> {
   const order = all.map((f) => f.name);
   const fields = order.length ? order.filter((n) => d.fields.includes(n)) : d.fields;
-  const labels = Object.fromEntries(Object.entries(d.labels).map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v && fields.includes(k)));
+  const texts = (given: Record<string, string>) =>
+    Object.fromEntries(Object.entries(given).map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v && fields.includes(k)));
   return {
-    title: d.title.trim() || "Form", description: d.description.trim(), fields: fields.length ? fields : null, labels,
+    title: d.title.trim() || "Form", description: d.description.trim(), fields: fields.length ? fields : null,
+    labels: texts(d.labels), help: texts(d.help),
     submit_label: d.submit_label.trim() || "Send", success_message: d.success_message.trim() || "Thank you.",
   };
 }
@@ -39,7 +43,10 @@ export function configOf(d: FormDraft, all: InputField[]): Record<string, unknow
 export function draftOf(config: Record<string, unknown>, wf: WF | null): FormDraft {
   const base = draftFor(wf);
   const s = (k: string, d: string) => (typeof config[k] === "string" ? (config[k] as string) : d);
+  // a form made before it had lines of its own shows the data fields' descriptions: they are here to be reworded
+  const shown = Object.fromEntries((wf ? inputFields(wf) : []).filter((f) => f.description).map((f) => [f.name, f.description!]));
   return {
+    help: config.help && typeof config.help === "object" ? { ...(config.help as Record<string, string>) } : shown,
     title: s("title", base.title), description: s("description", ""),
     fields: Array.isArray(config.fields) ? (config.fields as string[]) : base.fields,
     labels: config.labels && typeof config.labels === "object" ? { ...(config.labels as Record<string, string>) } : {},
@@ -48,6 +55,7 @@ export function draftOf(config: Record<string, unknown>, wf: WF | null): FormDra
 }
 
 function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange: (d: FormDraft) => void; fields: InputField[] }) {
+  const t = useT();
   const set = (patch: Partial<FormDraft>) => onChange({ ...draft, ...patch });
   return (
     <div className="form-settings small">
@@ -57,7 +65,7 @@ function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange:
       </label>
       {fields.length > 0 ? (
         <table aria-label="the form's fields">
-          <thead><tr><th>Ask for</th><th>Field</th><th>Shown as</th></tr></thead>
+          <thead><tr><th>Ask for</th><th>Field</th><th>Shown as</th><th>{t("formBuilder.help")}</th></tr></thead>
           <tbody>
             {fields.map((f) => {
               const on = draft.fields.includes(f.name);
@@ -68,6 +76,8 @@ function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange:
                   <td><code>{f.name}</code></td>
                   <td><input aria-label={`label for ${f.name}`} disabled={!on} placeholder={f.name} maxLength={120}
                     value={draft.labels[f.name] ?? ""} onChange={(e) => set({ labels: { ...draft.labels, [f.name]: e.target.value } })} /></td>
+                  <td><input aria-label={t("formBuilder.helpFor", { field: f.name })} disabled={!on} maxLength={500}
+                    value={draft.help[f.name] ?? ""} onChange={(e) => set({ help: { ...draft.help, [f.name]: e.target.value } })} /></td>
                 </tr>
               );
             })}

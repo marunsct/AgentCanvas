@@ -100,7 +100,7 @@
       "description": "Say what you need and why. You get an e-mail once it is decided.",
       "fields": ["name", "email", "request", "amount"],
       "labels": {"name": "Your name", "email": "Your e-mail address", "request": "What do you need, and why?", "amount": "What does it cost? (optional)"},
-      "submit_label": "Ask for approval",
+      "help": {"email": "The decision is sent to this address."}, "submit_label": "Ask for approval",
       "success_message": "Thank you. You will get an e-mail once your request is decided."
     }}
   ],

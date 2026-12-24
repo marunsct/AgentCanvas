@@ -9,6 +9,7 @@ larger than `MAX_JSON`), a conversation's field as one message, and a file field
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from agentcanvas.errors import InvalidInput
@@ -41,25 +42,35 @@ def default_fields(wf: Workflow) -> list[str]:
 
 def fields(wf: Workflow, config: dict[str, Any]) -> list[dict[str, Any]]:
     """The form's fields, in its order: each input field it asks for, with the label people see (also as its
-    schema's `title`, which the shared input form shows), its description, and for a file field what it takes."""
+    schema's `title`, which the shared input form shows), the line under it, and for a file field what it takes.
+    That line is the form's own (`help`): a data field's description is a note for whoever builds the workflow, so only
+    a form made before `help` existed still shows it, and none that only repeats the label."""
     by = {c.name: c for c in _inputs(wf)}
     chosen = config.get("fields")
     names = [n for n in (chosen if isinstance(chosen, list) else default_fields(wf)) if n in by]
     given = config.get("labels")
     labels: dict[str, Any] = given if isinstance(given, dict) else {}
+    own = config.get("help")
     out = []
     for name in dict.fromkeys(names):
         c = by[name]
         label = str(labels.get(name) or "").strip() or None
+        about = own.get(name) if isinstance(own, dict) else c.description
+        if about and _plain(about) == _plain(label or name):
+            about = None
         schema = dict(c.type or {})
         if label:
             schema["title"] = label
         out.append({
-            "name": name, "label": label, "description": c.description, "type": schema, "reducer": c.reducer,
+            "name": name, "label": label, "description": about or None, "type": schema, "reducer": c.reducer,
             "file": is_file_schema(c.type), "accept": accepts(c.type),
             "multiple": is_file_schema(c.type) and (c.type or {}).get("type") == "array",
         })  # fmt: skip
     return out
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\W+", " ", text).strip().casefold()
 
 
 def _json_size(value: Any) -> int:

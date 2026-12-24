@@ -125,6 +125,8 @@
  "form.tooLarge": "„{name}“ ist größer als {mb} MB",
  "form.tooMany": "Von hier kommen gerade zu viele Antworten. Bitte warten Sie eine Minute und versuchen Sie es erneut.",
  "form.unavailable": "Formular nicht verfügbar",
+ "formBuilder.help": "Zeile darunter (optional)",
+ "formBuilder.helpFor": "Zeile unter {field}",
  "home.buildIt": "Mit dem Copilot bauen",
  "home.buildNote": "Er schlägt die Bausteine vor; Sie prüfen jede Änderung, bevor sie übernommen wird.",
  "home.buildPlaceholder": "z. B. Support-E-Mails lesen, nach Thema sortieren, eine Antwort entwerfen und mich vor dem Senden fragen",

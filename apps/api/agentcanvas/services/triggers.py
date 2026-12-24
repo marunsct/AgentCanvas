@@ -279,6 +279,10 @@ class FormConfig(BaseModel):
         default=None, max_length=100, description="the input fields it asks for, in order; null: every input field"
     )
     labels: dict[str, str] = Field(default_factory=dict, description="field -> the label people see")
+    help: dict[str, str] | None = Field(
+        default=None, description="field -> a line shown under it, for the person who fills it in; null (a form "
+        "made before this setting): the data fields' own descriptions",
+    )  # fmt: skip
     submit_label: str = Field(default="Send", min_length=1, max_length=60)
     success_message: str = Field(
         default="Thank you. We have received your answers.", min_length=1, max_length=1000,
@@ -291,6 +295,15 @@ class FormConfig(BaseModel):
         if len(v) > 100 or any(len(k) > 100 or len(t) > 200 or not _LINE.match(t) for k, t in v.items()):
             raise ValueError("at most 100 labels, each one line of at most 200 characters")
         return {k: t.strip() for k, t in v.items() if t.strip()}
+
+    @field_validator("help")
+    @classmethod
+    def _help(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        if v is None:
+            return None
+        if len(v) > 100 or any(len(k) > 100 or len(t) > 500 for k, t in v.items()):
+            raise ValueError("at most 100 lines under the fields, each at most 500 characters")
+        return {k: " ".join(t.split()) for k, t in v.items() if t.strip()}
 
 
 # what a trigger's config keeps that is never shown: a webhook's secret, a token's or password's hash, a form's

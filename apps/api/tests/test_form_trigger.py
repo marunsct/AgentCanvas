@@ -9,6 +9,7 @@ import asyncio
 import base64
 import json
 
+import pytest
 from sqlalchemy import select
 from test_publish import make_greeter
 from test_ratelimit import limits  # noqa: F401 - fixture
@@ -66,6 +67,36 @@ async def test_a_form_asks_for_the_chosen_fields_and_starts_a_run(app, api_clien
     sent = await api_client.post(f"/v1/forms/{token}", json={"values": {"who": "Ada"}})
     assert sent.status_code == 202 and sent.json() == {"message": "Thank you. We have received your answers."}
     assert (await _last_run(app, api_client, trig["id"]))["out"] == "Hello Ada"
+
+
+async def test_a_forms_page_speaks_to_the_visitor(app, api_client):
+    """A data field's description is written for the builder ("Who asks"): the visitor read it under the field."""
+    wf = await make_greeter(api_client)
+    ir = (await api_client.get(f"/v1/workflows/{wf}")).json()
+    next(c for c in ir["ir"]["state"]["channels"] if c["name"] == "who")["description"] = "Who asks"
+    r = await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir["ir"]}, headers={"If-Match": str(ir["version"])})
+    assert r.status_code == 200, r.text
+
+    async def under(**config) -> str | None:
+        token = (await _form(api_client, wf, fields=["who"], **config))["secret"]
+        return (await api_client.get(f"/v1/forms/{token}")).json()["fields"][0]["description"]
+
+    assert await under(help={"who": "As on your  badge"}) == "As on your badge"
+    assert await under(help={}) is None
+    assert (
+        await under(labels={"who": "Your name"}, help={"who": "Your name."}) is None
+    )  # says nothing the label does not
+    assert await under() == "Who asks"  # a form made before it had lines of its own is as it was
+    long = {"kind": "form", "config": {"help": {"who": "x" * 501}}}
+    assert (await api_client.post(f"/v1/workflows/{wf}/triggers", json=long)).status_code == 422
+
+
+@pytest.mark.parametrize("key", ["approve_requests", "form_submissions"])
+def test_a_wizards_form_says_nothing_meant_for_the_builder(key):
+    from agentcanvas.services import recipes
+
+    (form,) = [t for t in recipes.recipe(key).triggers if t.kind == "form"]
+    assert isinstance(form.config.get("help"), dict), "without its own lines the page shows the data fields' notes"
 
 
 async def test_a_form_reads_what_is_sent_strictly(app, api_client):

@@ -49,6 +49,20 @@ describe("form triggers (HELP-4)", () => {
     expect((screen.getByRole("button", { name: "Make the form" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("has a line under a field written for the visitor, never the builder's note by surprise", async () => {
+    const noted = normalize({ ...wf, state: { channels: [{ name: "who", type: { type: "string" }, io: "in", description: "Who asks" }] } });
+    expect(configOf({ ...draftFor(noted), help: { who: " As on your badge ", out: "x" } }, inputFields(noted))).toMatchObject({ help: { who: "As on your badge" } });
+    expect(configOf(draftFor(noted), inputFields(noted)).help).toEqual({}); // a new form shows no description
+    expect(draftOf({ title: "Old" }, noted).help).toEqual({ who: "Who asks" }); // an older one does: here to reword
+    expect(draftOf({ title: "New", help: {} }, noted).help).toEqual({});
+    const onCreate = vi.fn(async () => true);
+    render(<NewFormTrigger onCreate={onCreate} wf={noted} />);
+    fireEvent.click(screen.getByRole("button", { name: /\+ Form/ }));
+    fireEvent.change(screen.getByLabelText("line under who"), { target: { value: "Your full name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make the form" }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ help: { who: "Your full name" } })));
+  });
+
   it("shows the link to copy and open, and makes a new one", async () => {
     const t = { id: "tr_f", kind: "form", enabled: true, config: { title: "Get in touch" }, form_url: "/f/fm_abc" } as never;
     render(<FormRow t={t} act={async (c) => { await c(); }} onShown={() => {}} wf={wf} />);
