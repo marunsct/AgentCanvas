@@ -431,9 +431,9 @@ def end_user(dep_id: str, tenant: str, aad: str, user: str) -> str:
 
 def labels(binding_id: str, conversation: str, progress: str | None, notice: bool) -> dict[str, str]:
     """The run labels that say where its reply goes (the Runs page shows the run came from Teams)."""
-    out = {"channel": "teams", "teams_binding": binding_id, "teams_conversation": conversation[:200]}
+    out = {"channel": "teams", "teams_binding": binding_id, "teams_conversation": conversation}
     if progress:
-        out["teams_progress"] = progress[:200]
+        out["teams_progress"] = progress
     if notice:
         out["teams_notice"] = "1"
     return out

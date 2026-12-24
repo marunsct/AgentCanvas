@@ -20,6 +20,7 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 from sqlalchemy import select
 from test_approvers import _member
 from test_channel_slack import chat_ir, settle, threads_of
@@ -44,7 +45,7 @@ class Key:
     def __init__(self, kid: str, endorsements: tuple[str, ...] = ("msteams", "skype")):
         self.kid = kid
         self.private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.private.public_key()))
+        jwk = json.loads(RSAAlgorithm.to_jwk(self.private.public_key()))
         self.jwk = {**jwk, "kid": kid, "use": "sig", "endorsements": list(endorsements)}
 
     def sign(self, **claims: Any) -> str:
@@ -257,8 +258,9 @@ async def test_every_request_is_authenticated_before_anything_else(app, api_clie
     key = ms.keys[0]
     stranger = Key("k1")  # the same key id, not Microsoft's key
     hs = forged_hs256(key, {"iss": teams.ISSUER, "aud": APP, "exp": int(time.time()) + 600, "serviceurl": SERVICE})
-    unsigned = jwt.encode({"iss": teams.ISSUER, "aud": APP, "serviceurl": SERVICE}, None, algorithm="none",
-                          headers={"kid": "k1"})  # fmt: skip
+    head = base64.urlsafe_b64encode(b'{"alg":"none","kid":"k1"}').rstrip(b"=").decode()
+    claims = json.dumps({"iss": teams.ISSUER, "aud": APP, "exp": int(time.time()) + 600, "serviceurl": SERVICE})
+    unsigned = f"{head}.{base64.urlsafe_b64encode(claims.encode()).rstrip(b'=').decode()}."
     refusals = [
         ("", activity()),  # no token
         ("not-a-jwt", activity()),
