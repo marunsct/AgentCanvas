@@ -1,0 +1,370 @@
+"""HTTP service for this flow, with the same API as an AgentCanvas deployment.
+
+    POST /v1/deployments/{deployment}/runs/wait                    run; the final state or the pending questions
+    POST /v1/deployments/{deployment}/runs/stream                  the same run as Server-Sent Events
+    POST /v1/deployments/{deployment}/threads/{thread_id}/resume   answer an approval or a question
+    POST /v1/deployments/{deployment}/runs/{run_id}/feedback       your end user's thumbs up or down
+    GET  /healthz   GET /docs
+
+`{deployment}` can be any name: it is kept so a client moves from AgentCanvas by changing only the base URL and the
+key. Every call except /healthz and /docs needs `Authorization: Bearer <one of API_KEYS>`.
+
+Each run starts afresh: a thread is one run and its pauses. A paused run (an approval, a question, a tool call that
+needs a yes) is kept in DATABASE_URL (Postgres) when it is set, so any copy of the service continues it, otherwise
+as a file in RUNS_DIR (one machine only). Run `make doctor` to check the environment; the service runs the same
+checks when it starts and stops with a plain message instead of failing on the first request.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import json
+import logging
+import os
+import re
+import sys
+import time
+import uuid
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # src/: the runtime and workspace code
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request  # noqa: E402
+from fastapi.responses import JSONResponse, Response, StreamingResponse  # noqa: E402
+from pydantic import BaseModel, Field, StringConstraints  # noqa: E402
+
+import __PKG__.checks as checks  # noqa: E402
+from agentcanvas.adapters.__FRAMEWORK__ import runtime as rt  # noqa: E402
+from __PKG__.host import Host  # noqa: E402
+from __PKG__.__MODULE__ import __OBJECT__ as FLOW  # noqa: E402
+
+KIT = checks.KIT
+log = logging.getLogger("__PKG__")
+RUN_TIMEOUT_S = float(os.environ.get("RUN_TIMEOUT_SECONDS", "300"))
+NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")  # a thread or run id: it names a file or a row, never a path
+ThreadId = Annotated[str, StringConstraints(pattern=NAME.pattern)]
+
+
+class RunIn(BaseModel):
+    input: dict[str, Any] = Field(default_factory=dict)
+    thread_id: ThreadId | None = Field(None, description="a thread this service started (its pause is answered "
+                                       "with /resume)")  # fmt: skip
+    context: dict[str, Any] = Field(default_factory=dict, description="accepted for compatibility; a flow has none")
+    user_id: str | None = Field(None, max_length=200)
+    metadata: dict[str, Annotated[str, StringConstraints(max_length=200)]] = Field(default_factory=dict, max_length=20)
+
+
+class ResumeIn(BaseModel):
+    value: Any = None
+    interrupt_id: str | None = None
+
+
+class Result(BaseModel):
+    run_id: str
+    thread_id: str
+    status: Literal["success", "interrupted", "error", "cancelled", "running"]
+    output: dict[str, Any] | None = None
+    interrupts: list[dict[str, Any]] = Field(default_factory=list)
+    error: str | None = None
+
+
+class FeedbackIn(BaseModel):
+    rating: Literal["up", "down"]
+    comment: str = Field(default="", max_length=2000)
+
+
+class Files:
+    """Paused runs and run ids as files in RUNS_DIR (one machine only)."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    async def start(self) -> None:
+        for sub in ("paused", "runs", "threads"):
+            (self.root / sub).mkdir(parents=True, exist_ok=True)
+
+    async def stop(self) -> None:
+        return None
+
+    def _path(self, kind: str, name: str) -> Path:
+        if not NAME.match(name):
+            raise HTTPException(404, f"'{name}' not found")
+        return self.root / kind / f"{name}.json"
+
+    async def paused(self, thread_id: str) -> str | None:
+        path = self._path("paused", thread_id)
+        return path.read_text(encoding="utf-8") if path.is_file() else None
+
+    async def pause(self, thread_id: str, text: str) -> None:
+        self._path("paused", thread_id).write_text(text, encoding="utf-8")
+
+    async def unpause(self, thread_id: str) -> None:
+        self._path("paused", thread_id).unlink(missing_ok=True)
+
+    async def add_run(self, run_id: str, thread_id: str) -> None:
+        self._path("runs", run_id).write_text(json.dumps({"thread_id": thread_id}), encoding="utf-8")
+        self._path("threads", thread_id).write_text("{}", encoding="utf-8")
+
+    async def thread_of(self, run_id: str) -> str | None:
+        path = self._path("runs", run_id)
+        return json.loads(path.read_text(encoding="utf-8"))["thread_id"] if path.is_file() else None
+
+    async def known(self, thread_id: str) -> bool:
+        return self._path("threads", thread_id).is_file()
+
+
+class Postgres:
+    """Paused runs and run ids in Postgres: every copy of the service sees them."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url.replace("postgresql+psycopg://", "postgresql://")
+
+    async def _do(self, sql: str, args: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
+        import psycopg
+
+        async with await psycopg.AsyncConnection.connect(self.url, autocommit=True) as conn:
+            cur = await conn.execute(sql, args)  # type: ignore[arg-type]
+            return await cur.fetchall() if cur.description else []
+
+    async def start(self) -> None:
+        await self._do("CREATE TABLE IF NOT EXISTS agentcanvas_paused (thread_id text PRIMARY KEY, paused text "
+                       "NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())")  # fmt: skip
+        await self._do("CREATE TABLE IF NOT EXISTS agentcanvas_runs (run_id text PRIMARY KEY, thread_id text NOT "
+                       "NULL, created_at timestamptz NOT NULL DEFAULT now())")  # fmt: skip
+        await self._do("CREATE INDEX IF NOT EXISTS agentcanvas_runs_thread ON agentcanvas_runs (thread_id)")
+
+    async def stop(self) -> None:
+        return None
+
+    async def paused(self, thread_id: str) -> str | None:
+        rows = await self._do("SELECT paused FROM agentcanvas_paused WHERE thread_id = %s", (thread_id,))
+        return rows[0][0] if rows else None
+
+    async def pause(self, thread_id: str, text: str) -> None:
+        await self._do("INSERT INTO agentcanvas_paused (thread_id, paused) VALUES (%s, %s) ON CONFLICT (thread_id) "
+                       "DO UPDATE SET paused = EXCLUDED.paused, updated_at = now()", (thread_id, text))  # fmt: skip
+
+    async def unpause(self, thread_id: str) -> None:
+        await self._do("DELETE FROM agentcanvas_paused WHERE thread_id = %s", (thread_id,))
+
+    async def add_run(self, run_id: str, thread_id: str) -> None:
+        await self._do("INSERT INTO agentcanvas_runs (run_id, thread_id) VALUES (%s, %s)", (run_id, thread_id))
+
+    async def thread_of(self, run_id: str) -> str | None:
+        rows = await self._do("SELECT thread_id FROM agentcanvas_runs WHERE run_id = %s", (run_id,))
+        return rows[0][0] if rows else None
+
+    async def known(self, thread_id: str) -> bool:
+        return bool(await self._do("SELECT 1 FROM agentcanvas_runs WHERE thread_id = %s LIMIT 1", (thread_id,)))
+
+
+class Service:
+    """The flow, where its paused runs are kept, and the threads running in this process."""
+
+    def __init__(self) -> None:
+        self.store: Files | Postgres | None = None
+        self.locks: dict[str, asyncio.Lock] = {}
+
+    async def start(self) -> None:
+        url = checks.database_url()
+        where = Path(os.environ.get("RUNS_DIR") or "data/runs")
+        self.store = Postgres(url) if url else Files(where)
+        await self.store.start()
+        if not url and KIT["needs_database"]:
+            log.warning("no DATABASE_URL: paused runs are kept in %s (this machine only)", where)
+
+    async def stop(self) -> None:
+        if self.store is not None:
+            await self.store.stop()
+
+    def host(self) -> Host:
+        return Host(KIT["demo_mocks"] if checks.demo() else None)  # DEMO_MODE: scripted replies, no keys
+
+    async def execute(self, thread_id: str, flow_input: Any, resume: tuple[Any, Any] | None = None
+                      ) -> AsyncIterator[dict[str, Any]]:  # fmt: skip
+        """Run (or continue) the flow on `thread_id`, yielding canonical run events; the last one is RUN_FINISHED
+        or RUN_ERROR."""
+        assert self.store is not None
+        if len(self.locks) > 10_000:  # forget threads that are not running
+            self.locks = {t: k for t, k in self.locks.items() if k.locked()}
+        lock = self.locks.setdefault(thread_id, asyncio.Lock())
+        if lock.locked():
+            raise HTTPException(409, f"thread '{thread_id}' is already running; wait for it to finish")
+        run_id = f"run_{uuid.uuid4().hex}"
+        async with lock:
+            await self.store.add_run(run_id, thread_id)
+            yield {"type": "RUN_STARTED", "runId": run_id, "threadId": thread_id}
+            started = time.perf_counter()
+            last: dict[str, Any] | None = None
+            try:
+                async with asyncio.timeout(RUN_TIMEOUT_S):
+                    async for ev in rt.run(FLOW, self.host(), input=flow_input, resume=resume, run_id=thread_id):
+                        paused = ev.pop("paused", None)
+                        if paused is not None:
+                            await self.store.pause(thread_id, paused.to_json())
+                        if ev["type"] in ("RUN_FINISHED", "RUN_ERROR"):
+                            last = ev  # the last event: told below, with this service's run id
+                        else:
+                            yield ev
+            except TimeoutError:
+                last = {"type": "RUN_ERROR", "code": "timeout",
+                        "message": f"the run took longer than {RUN_TIMEOUT_S:g} s (RUN_TIMEOUT_SECONDS)"}  # fmt: skip
+            except Exception as exc:  # noqa: BLE001 - every failure reaches the caller as RUN_ERROR
+                log.exception("run failed", extra={"run_id": run_id, "thread_id": thread_id})
+                last = {"type": "RUN_ERROR", "code": "error", "message": f"{type(exc).__name__}: {exc}"}
+            last = last or {"type": "RUN_ERROR", "code": "error", "message": "the flow ended without an answer"}
+            if last["type"] == "RUN_FINISHED":
+                if last.get("outcome") != "interrupt":
+                    await self.store.unpause(thread_id)
+                yield {
+                    "type": "RUN_FINISHED", "runId": run_id, "threadId": thread_id,
+                    "status": "interrupted" if last.get("outcome") == "interrupt" else "success",
+                    "output": last.get("output") or {}, "interrupts": last.get("interrupts") or [],
+                    "duration_ms": round((time.perf_counter() - started) * 1000),
+                }  # fmt: skip
+                return
+            if resume is None:  # a failed continuation keeps the paused run, to try again
+                await self.store.unpause(thread_id)
+            log.error("run %s failed: %s", run_id, last.get("message"))
+            yield {"type": "RUN_ERROR", "code": last.get("code", "error"), "runId": run_id, "threadId": thread_id,
+                   "message": last.get("message", "")}  # fmt: skip
+
+
+service = Service()
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+    problems = checks.startup_problems()
+    if problems:
+        sys.stderr.write(checks.explain(problems, "The service cannot start yet"))
+        sys.stderr.flush()
+        os._exit(3)  # a plain message, not a traceback; the platform restarts it once the settings are fixed
+    await service.start()
+    log.info("%s %s (%s) is ready", KIT["name"], KIT["version"], KIT["framework"])
+    try:
+        yield
+    finally:
+        await service.stop()
+
+
+app = FastAPI(title=KIT["name"], version=KIT["version"], lifespan=lifespan)
+
+
+async def authorised(authorization: str | None = Header(None)) -> None:
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    keys = [k.strip() for k in os.environ.get("API_KEYS", "").split(",") if k.strip()]
+    keys = [k for k in keys if k.lower() not in checks.PLACEHOLDERS]  # placeholders are never keys
+    if not token or not any(hmac.compare_digest(token, k) for k in keys):
+        raise HTTPException(401, "a valid API key is required (Authorization: Bearer <key>)")
+
+
+async def _start(body: RunIn) -> str:
+    assert service.store is not None
+    if body.thread_id is None:
+        return f"th_{uuid.uuid4().hex}"
+    if not await service.store.known(body.thread_id):
+        raise HTTPException(404, f"thread '{body.thread_id}' not found")
+    if await service.store.paused(body.thread_id) is not None:
+        raise HTTPException(409, f"thread '{body.thread_id}' waits for an answer; answer it with /resume")
+    return body.thread_id
+
+
+async def _result(events: AsyncIterator[dict[str, Any]]) -> Result:
+    res: Result | None = None
+    async for ev in events:
+        if ev["type"] == "RUN_STARTED":
+            res = Result(run_id=ev["runId"], thread_id=ev["threadId"], status="error")
+        elif ev["type"] == "RUN_FINISHED" and res:
+            res.status, res.output, res.interrupts = ev["status"], ev["output"], ev["interrupts"]
+        elif ev["type"] == "RUN_ERROR" and res:
+            res.status, res.error = "error", ev["message"]
+    assert res is not None
+    return res
+
+
+def _sse(events: AsyncIterator[dict[str, Any]]) -> AsyncIterator[str]:
+    async def gen() -> AsyncIterator[str]:
+        seq = 0
+        async for ev in events:
+            seq += 1
+            yield f"id: {seq}\ndata: {json.dumps({**ev, 'seq': seq}, default=str)}\n\n"
+
+    return gen()
+
+
+async def _first(events: AsyncIterator[dict[str, Any]]) -> tuple[dict[str, Any], AsyncIterator[dict[str, Any]]]:
+    """The first event (raising a 409 before the response starts), and the stream with it put back."""
+    first = await anext(events)
+
+    async def rest() -> AsyncIterator[dict[str, Any]]:
+        yield first
+        async for ev in events:
+            yield ev
+
+    return first, rest()
+
+
+@app.get("/healthz", include_in_schema=False)
+async def healthz() -> dict[str, Any]:
+    return {"ok": service.store is not None, "workflow": KIT["name"], "version": KIT["version"]}
+
+
+@app.post("/v1/deployments/{deployment}/runs/wait", response_model=Result, dependencies=[Depends(authorised)])
+async def run_wait(deployment: str, body: RunIn) -> Result:
+    """Run the flow and return its final state (or its pending question)."""
+    thread_id = await _start(body)
+    return await _result(service.execute(thread_id, body.input))
+
+
+@app.post("/v1/deployments/{deployment}/runs/stream", dependencies=[Depends(authorised)])
+async def run_stream(deployment: str, body: RunIn) -> Response:
+    """Run the flow, streaming canonical events (Server-Sent Events)."""
+    thread_id = await _start(body)
+    first, events = await _first(service.execute(thread_id, body.input))
+    headers = {"x-run-id": first["runId"], "x-thread-id": thread_id, "cache-control": "no-cache"}
+    return StreamingResponse(_sse(events), media_type="text/event-stream", headers=headers)
+
+
+@app.post(
+    "/v1/deployments/{deployment}/threads/{thread_id}/resume", response_model=Result, dependencies=[Depends(authorised)]
+)
+async def resume(deployment: str, thread_id: str, body: ResumeIn) -> Result:
+    """Answer the pending question (approval, input) of a paused run."""
+    assert service.store is not None
+    if not NAME.match(thread_id):
+        raise HTTPException(404, "thread not found")
+    text = await service.store.paused(thread_id)
+    if text is None:
+        known = await service.store.known(thread_id)
+        raise HTTPException(409 if known else 404, f"thread '{thread_id}' has no pending question")
+    paused = rt.Paused.from_json(text)
+    if body.interrupt_id and body.interrupt_id != getattr(paused, "interrupt_id", body.interrupt_id):
+        raise HTTPException(409, f"interrupt '{body.interrupt_id}' was already answered")
+    return await _result(service.execute(thread_id, None, (paused, body.value)))
+
+
+@app.post("/v1/deployments/{deployment}/runs/{run_id}/feedback", status_code=204, dependencies=[Depends(authorised)])
+async def feedback(deployment: str, run_id: str, body: FeedbackIn) -> Response:
+    """Your end user's thumbs up or down on a run's answer: logged as one JSON line (and to FEEDBACK_FILE if set)."""
+    assert service.store is not None
+    thread_id = await service.store.thread_of(run_id) if NAME.match(run_id) else None
+    if thread_id is None:
+        raise HTTPException(404, f"run '{run_id}' not found")
+    record = {"run_id": run_id, "thread_id": thread_id, "rating": body.rating, "comment": body.comment,
+              "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}  # fmt: skip
+    log.info("feedback %s", json.dumps(record))
+    if path := os.environ.get("FEEDBACK_FILE"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+    return Response(status_code=204)
+
+
+@app.exception_handler(HTTPException)
+async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)

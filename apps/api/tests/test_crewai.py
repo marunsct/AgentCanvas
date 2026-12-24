@@ -429,7 +429,7 @@ def test_export_is_a_crewai_project(tmp_path):
             "src/agentcanvas/adapters/crewai/runtime.py", "tests/test_flow.py"} <= names  # fmt: skip
     assert not any("langchain" in n for n in names)
     assert "crewai==1.15.39" in (project / "pyproject.toml").read_text()
-    assert (project / ".env.example").read_text() == "OPENAI_API_KEY=\n"
+    assert "\nOPENAI_API_KEY=\n" in (project / ".env.example").read_text()  # with the deploy kit's settings (DEV-11)
     for py in project.rglob("*.py"):
         compile(py.read_text(), str(py), "exec")
     python = crewai_adapter.crewai_python()

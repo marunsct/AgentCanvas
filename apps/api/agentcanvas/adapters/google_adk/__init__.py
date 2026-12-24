@@ -74,4 +74,6 @@ class GoogleADKAdapter(CrewAIAdapter):
     ) -> tuple[str, bytes]:
         from agentcanvas.adapters.google_adk.packager import package
 
-        return package(wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version)
+        return package(
+            wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version, target=target
+        )

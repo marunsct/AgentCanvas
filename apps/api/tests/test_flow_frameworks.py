@@ -502,7 +502,7 @@ def test_export_is_a_project_of_its_own(framework, tmp_path):
     assert not any("langchain" in n for n in names)
     pyproject = (project / "pyproject.toml").read_text()
     assert PINS[framework] in pyproject
-    assert (project / ".env.example").read_text() == "OPENAI_API_KEY=\n"
+    assert "\nOPENAI_API_KEY=\n" in (project / ".env.example").read_text()  # with the deploy kit's settings (DEV-11)
     for py in project.rglob("*.py"):
         compile(py.read_text(), str(py), "exec")
     python = designs.part_python(framework)
