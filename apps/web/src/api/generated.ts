@@ -3997,6 +3997,10 @@ export type Role8 = "model" | "backup" | "cheapest of" | "project default";
 export type UsedBy1 = string[];
 export type Namespace1 = string;
 export type Parts = string[];
+/**
+ * javascript: a .mjs file (Node.js)
+ */
+export type Language = "python" | "javascript";
 export type Name71 = string;
 /**
  * create it in this workflow's own folder
@@ -7513,6 +7517,10 @@ export type Mode13 = ("warn" | "block") | null;
  */
 export type Models4 = string[] | null;
 /**
+ * Python packages projects may install into the sandbox when the server allows only approved ones (AGENTCANVAS_SANDBOX_DEPENDENCIES=allowlist): a name (any version) or name==version; []: none
+ */
+export type PythonPackages = string[] | null;
+/**
  * models refused whatever the approved list says
  */
 export type Blocked5 = string[];
@@ -7529,6 +7537,14 @@ export type Mode14 = "warn" | "block";
  * []: every model is approved
  */
 export type Models5 = string[];
+/**
+ * what the server installs of a project's requirements.txt (AGENTCANVAS_SANDBOX_DEPENDENCIES)
+ */
+export type PackagesMode = "off" | "allowlist" | "any";
+/**
+ * approved Python packages for the sandbox (name, or name==version)
+ */
+export type PythonPackages1 = string[];
 /**
  * the organisation's runs-at-once limit (null: none)
  */
@@ -14901,6 +14917,7 @@ export interface NamespaceOut {
  * via the `definition` "NewScript".
  */
 export interface NewScript {
+  language?: Language;
   name: Name71;
   workflow_id?: WorkflowId12;
   writes?: Writes;
@@ -16937,6 +16954,7 @@ export interface RunPolicyIn {
   connectors?: Connectors2;
   mode?: Mode13;
   models?: Models4;
+  python_packages?: PythonPackages;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16948,6 +16966,8 @@ export interface RunPolicyOut {
   gallery: Gallery;
   mode: Mode14;
   models: Models5;
+  packages_mode?: PackagesMode;
+  python_packages?: PythonPackages1;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema

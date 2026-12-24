@@ -3285,6 +3285,8 @@ class NamespaceOut(TypedDict):
 
 
 class NewScript(TypedDict):
+    #: javascript: a .mjs file (Node.js)
+    language: NotRequired[Literal["python", "javascript"]]
     name: str
     #: create it in this workflow's own folder
     workflow_id: NotRequired[str | None]
@@ -5173,6 +5175,8 @@ class RunPolicyIn(TypedDict):
     mode: NotRequired[Literal["warn", "block"] | None]
     #: provider:model names, or prefixes ending in * (anthropic:*); []: every model
     models: NotRequired[list[str] | None]
+    #: Python packages projects may install into the sandbox when the server allows only approved ones (AGENTCANVAS_SANDBOX_DEPENDENCIES=allowlist): a name (any version) or name==version; []: none
+    python_packages: NotRequired[list[str] | None]
 
 
 class RunPolicyOut(TypedDict):
@@ -5185,6 +5189,10 @@ class RunPolicyOut(TypedDict):
     mode: Literal["warn", "block"]
     #: []: every model is approved
     models: list[str]
+    #: what the server installs of a project's requirements.txt (AGENTCANVAS_SANDBOX_DEPENDENCIES)
+    packages_mode: NotRequired[Literal["off", "allowlist", "any"]]
+    #: approved Python packages for the sandbox (name, or name==version)
+    python_packages: NotRequired[list[str]]
 
 
 class RunQueueOut(TypedDict):

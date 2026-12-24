@@ -15891,6 +15891,16 @@
       },
       "NewScript": {
         "properties": {
+          "language": {
+            "default": "python",
+            "description": "javascript: a .mjs file (Node.js)",
+            "enum": [
+              "python",
+              "javascript"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "name": {
             "pattern": "^[a-z][a-z0-9_]{0,62}$",
             "title": "Name",
@@ -25609,6 +25619,25 @@
             ],
             "description": "provider:model names, or prefixes ending in * (anthropic:*); []: every model",
             "title": "Models"
+          },
+          "python_packages": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(==[A-Za-z0-9.+!_-]+)?$",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Python packages projects may install into the sandbox when the server allows only approved ones (AGENTCANVAS_SANDBOX_DEPENDENCIES=allowlist): a name (any version) or name==version; []: none",
+            "title": "Python Packages"
           }
         },
         "title": "RunPolicyIn",
@@ -25654,6 +25683,25 @@
               "type": "string"
             },
             "title": "Models",
+            "type": "array"
+          },
+          "packages_mode": {
+            "default": "off",
+            "description": "what the server installs of a project's requirements.txt (AGENTCANVAS_SANDBOX_DEPENDENCIES)",
+            "enum": [
+              "off",
+              "allowlist",
+              "any"
+            ],
+            "title": "Packages Mode",
+            "type": "string"
+          },
+          "python_packages": {
+            "description": "approved Python packages for the sandbox (name, or name==version)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Python Packages",
             "type": "array"
           }
         },

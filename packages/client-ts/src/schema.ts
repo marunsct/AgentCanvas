@@ -3270,6 +3270,8 @@ export interface NamespaceOut {
 }
 
 export interface NewScript {
+  /** javascript: a .mjs file (Node.js) */
+  language?: "python" | "javascript";
   name: string;
   /** create it in this workflow's own folder */
   workflow_id?: string | null;
@@ -5143,6 +5145,8 @@ export interface RunPolicyIn {
   mode?: "warn" | "block" | null;
   /** provider:model names, or prefixes ending in * (anthropic:*); []: every model */
   models?: string[] | null;
+  /** Python packages projects may install into the sandbox when the server allows only approved ones (AGENTCANVAS_SANDBOX_DEPENDENCIES=allowlist): a name (any version) or name==version; []: none */
+  python_packages?: string[] | null;
 }
 
 export interface RunPolicyOut {
@@ -5155,6 +5159,10 @@ export interface RunPolicyOut {
   mode: "warn" | "block";
   /** []: every model is approved */
   models: string[];
+  /** what the server installs of a project's requirements.txt (AGENTCANVAS_SANDBOX_DEPENDENCIES) */
+  packages_mode?: "off" | "allowlist" | "any";
+  /** approved Python packages for the sandbox (name, or name==version) */
+  python_packages?: string[];
 }
 
 export interface RunQueueOut {

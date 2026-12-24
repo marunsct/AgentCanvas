@@ -105,6 +105,12 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_SANDBOX_MCP_IMAGE` |  | "docker": the image connectors run in (unset: AGENTCANVAS_SANDBOX_IMAGE); it needs Python 3 and the programs the connectors start, such as the API image built with WITH_BROWSER=true |
 | `AGENTCANVAS_SANDBOX_MCP_URL` |  | "remote": a sandbox service for connectors (unset: AGENTCANVAS_SANDBOX_URL) |
 | `AGENTCANVAS_SANDBOX_MCP_SESSIONS` | `8` | connector sandboxes one API server runs at once |
+| `AGENTCANVAS_SANDBOX_JS_IMAGE` |  | "docker": the image JavaScript code steps run in, which needs Node.js 22.13 or later (unset: AGENTCANVAS_SANDBOX_IMAGE), e.g. node:22-slim or the API image built with WITH_MASTRA=true |
+| `AGENTCANVAS_SANDBOX_DEPENDENCIES` | `"off"` | Python packages a project lists in requirements.txt, installed into the sandbox (script execution docker or remote): off = not installed (requirements.txt only goes into exports), allowlist = only packages on the organisation's list (Settings > Policies), any = every package. Each line pins one version (name==1.2.3, optionally with --hash=sha256:...); only wheels from AGENTCANVAS_SANDBOX_PACKAGE_INDEX, no dependencies resolved: list every package the code needs |
+| `AGENTCANVAS_SANDBOX_PACKAGE_INDEX` | `""` | where packages come from: a PEP 503 simple index or mirror over https (https://pypi.org/simple, or your own), or file:///path for a folder of wheels the sandbox can read. Installs reach it through the egress proxy, and no other host |
+| `AGENTCANVAS_SANDBOX_PACKAGE_HOSTS` | `[]` | hosts the index sends downloads to besides its own, e.g. files.pythonhosted.org for PyPI |
+| `AGENTCANVAS_SANDBOX_DEPS_MAX_MB` | `200` | the most one project's packages may take, installed |
+| `AGENTCANVAS_SANDBOX_DEPS_REQUIRE_HASHES` | `False` | every line of requirements.txt must carry its --hash=sha256:... (uv pip compile --generate-hashes writes them) |
 | `AGENTCANVAS_EGRESS_PROXY` |  | sandbox.json egress allow-lists (docker, remote): sandboxed code reaches the network only through this proxy (`agentcanvas.sandbox.egress`), which admits the hosts of the call's signed list. "remote": its address as the sandbox sees it (e.g. egress:3128); "docker": unset starts and uses the `agentcanvas-egress` container |
 | `AGENTCANVAS_EGRESS_PROXY_RESOLVE` | `False` | "remote": hand the sandbox the proxy's IPv4 address instead of its name, so the sandbox needs no DNS (Kubernetes: a Service's ClusterIP is the same from every pod; not in compose, where the API sees the proxy on another network) |
 | `AGENTCANVAS_EGRESS_SECRET` |  | signs each call's list; shared with the proxy (docker: derived when unset) |
@@ -226,7 +232,7 @@ These are read where they are used rather than through the server's settings:
 | `AGENTCANVAS_LOCAL_MODELS_HOST` | `agentcanvas/adapters/langchain/nodes.py`, `agentcanvas/copilot/evals.py`, `agentcanvas/registry/__init__.py` |
 | `AGENTCANVAS_MASTRA_DIR` | `agentcanvas/adapters/mastra/__init__.py` |
 | `AGENTCANVAS_MODEL_PRICES` | `agentcanvas/registry/__init__.py` |
-| `AGENTCANVAS_NODE` | `agentcanvas/adapters/mastra/__init__.py` |
+| `AGENTCANVAS_NODE` | `agentcanvas/adapters/mastra/__init__.py`, `agentcanvas/sandbox/runners.py` |
 | `AGENTCANVAS_PERSISTENCE_POOL_SIZE` | `agentcanvas/adapters/langchain/persistence.py` |
 | `AGENTCANVAS_SANDBOX_CONCURRENCY` | `agentcanvas/sandbox/service.py` |
 | `AGENTCANVAS_SANDBOX_METRICS_PORT` | `agentcanvas/sandbox/service.py` |

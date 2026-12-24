@@ -188,7 +188,10 @@ The export carries exactly the [Workspace](workspace.md) code the workflow uses,
 - every workspace module those files import, found by following their `import` lines;
 - data files in the workflow's own folder (prompts, JSON, CSV …);
 - the Python packages listed in `requirements.txt` at the workspace root or in the workflow's folder, added to the
-  export's `pyproject.toml` (one line per package, like `rapidfuzz>=3`; options and URLs are skipped).
+  export's `pyproject.toml` (one line per package, like `rapidfuzz>=3`; options and URLs are skipped);
+- a JavaScript code step's `.mjs` file and the `.mjs` files it imports by relative path. A LangGraph export runs each
+  call with Node.js 22 or later (`NODE`, else `node` on the PATH), without the sandbox's limits (its `GAPS.md` says
+  so); a Mastra export imports the file itself; the other frameworks refuse JavaScript steps.
 
 Other workflows' code is left out. If the workflow names code that is not in the workspace (a deleted file, say),
 the export stops and names it, so a broken download never leaves AgentCanvas. `make test` runs
