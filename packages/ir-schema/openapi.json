@@ -10942,6 +10942,31 @@
             "title": "Role",
             "type": "string"
           },
+          "support_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the operator asked for support access",
+            "title": "Support Reason"
+          },
+          "support_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the service operator's support access (a viewer seat): it ends by itself at this time",
+            "title": "Support Until"
+          },
           "user_id": {
             "title": "User Id",
             "type": "string"
@@ -13108,6 +13133,264 @@
         "title": "OnlinePatch",
         "type": "object"
       },
+      "OperatorMember": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "custom_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Role"
+          },
+          "deactivated": {
+            "title": "Deactivated",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "support_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an operator's support access, until then",
+            "title": "Support Until"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "role",
+          "custom_role",
+          "accepted",
+          "deactivated",
+          "support_until"
+        ],
+        "title": "OperatorMember",
+        "type": "object"
+      },
+      "OperatorProject": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "title": "OperatorProject",
+        "type": "object"
+      },
+      "OperatorQuotas": {
+        "description": "The operator's ceilings for one organisation, below the server's; a field left out or null: none.",
+        "properties": {
+          "max_actions_per_run": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the most actions (e-mails sent, web requests) one run may make",
+            "title": "Max Actions Per Run"
+          },
+          "max_concurrent_runs": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "runs in flight at once; past it runs wait in a queue by priority",
+            "title": "Max Concurrent Runs"
+          },
+          "max_cost_usd_day": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "USD a UTC day for the whole organisation; past it runs stop",
+            "title": "Max Cost Usd Day"
+          },
+          "max_cost_usd_month": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "USD a calendar month (UTC) for the whole organisation",
+            "title": "Max Cost Usd Month"
+          },
+          "max_run_seconds": {
+            "anyOf": [
+              {
+                "maximum": 2592000.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the longest a run may take, in seconds, when its workflow's budget sets no time limit",
+            "title": "Max Run Seconds"
+          },
+          "max_token_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the longest an API token may live, in days; none may never expire",
+            "title": "Max Token Days"
+          },
+          "rate_limit_per_deployment": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "calls a minute, each deployment",
+            "title": "Rate Limit Per Deployment"
+          },
+          "rate_limit_per_project": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "runs a minute per project",
+            "title": "Rate Limit Per Project"
+          },
+          "rate_limit_per_share_client": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "messages a minute per share-link visitor",
+            "title": "Rate Limit Per Share Client"
+          },
+          "rate_limit_per_webhook": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "calls a minute per webhook",
+            "title": "Rate Limit Per Webhook"
+          },
+          "session_idle_minutes": {
+            "anyOf": [
+              {
+                "maximum": 525600.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a web sign-in nobody used for this many minutes ends (cookie sessions)",
+            "title": "Session Idle Minutes"
+          },
+          "session_max_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "every web sign-in ends this many hours after it started (cookie sessions)",
+            "title": "Session Max Hours"
+          }
+        },
+        "title": "OperatorQuotas",
+        "type": "object"
+      },
       "OrgConnectorIn": {
         "properties": {
           "client_id": {
@@ -13164,6 +13447,186 @@
           }
         },
         "title": "OrgConnectorIn",
+        "type": "object"
+      },
+      "OrgDetail": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delete_after": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when its deletion (asked for by its admin) happens",
+            "title": "Delete After"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "limits": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "what applies now: the lowest of the server's, the operator's and its own",
+            "title": "Limits",
+            "type": "object"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "members_list": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorMember"
+            },
+            "title": "Members List",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "oldest_queued_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Queued Seconds"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          },
+          "projects_list": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorProject"
+            },
+            "title": "Projects List",
+            "type": "array"
+          },
+          "queued": {
+            "description": "runs waiting for a slot (the concurrent-run limit)",
+            "title": "Queued",
+            "type": "integer"
+          },
+          "quotas": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "the operator's ceilings for this organisation",
+            "title": "Quotas",
+            "type": "object"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "runs_30d": {
+            "description": "runs started in the last 30 days",
+            "title": "Runs 30D",
+            "type": "integer"
+          },
+          "spend_month_usd": {
+            "description": "likewise, this calendar month (UTC)",
+            "title": "Spend Month Usd",
+            "type": "number"
+          },
+          "spend_today_usd": {
+            "description": "runs and model calls outside runs, this UTC day",
+            "title": "Spend Today Usd",
+            "type": "number"
+          },
+          "status": {
+            "description": "suspended: by an operator; deleting: its admin asked for its deletion (grace period)",
+            "enum": [
+              "active",
+              "suspended",
+              "deleting",
+              "deleted",
+              "closed_in_matura"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "storage_bytes": {
+            "$ref": "#/components/schemas/StorageBytes"
+          },
+          "suspended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Suspension"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "created_at",
+          "members",
+          "projects",
+          "members_list",
+          "projects_list",
+          "runs_30d",
+          "running",
+          "queued",
+          "oldest_queued_seconds",
+          "spend_today_usd",
+          "spend_month_usd",
+          "storage_bytes",
+          "quotas",
+          "limits",
+          "suspended",
+          "delete_after"
+        ],
+        "title": "OrgDetail",
+        "type": "object"
+      },
+      "OrgIn": {
+        "properties": {
+          "admin_email": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "pattern": "^[^@\\s]+@[^@\\s]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "invited as its first admin: they join at their first verified sign-in",
+            "title": "Admin Email"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "OrgIn",
         "type": "object"
       },
       "OrgLimits": {
@@ -13449,6 +13912,14 @@
             },
             "description": "what applies now",
             "title": "Effective",
+            "type": "object"
+          },
+          "operator": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "ceilings the service's operator set for this organisation, below the server's",
+            "title": "Operator",
             "type": "object"
           },
           "own": {
@@ -13799,6 +14270,53 @@
           "security"
         ],
         "title": "OrgSettingsOut",
+        "type": "object"
+      },
+      "OrgSummary": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "title": "Members",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          },
+          "status": {
+            "description": "suspended: by an operator; deleting: its admin asked for its deletion (grace period)",
+            "enum": [
+              "active",
+              "suspended",
+              "deleting",
+              "deleted",
+              "closed_in_matura"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "created_at",
+          "members",
+          "projects"
+        ],
+        "title": "OrgSummary",
         "type": "object"
       },
       "Peer": {
@@ -15327,6 +15845,31 @@
           }
         },
         "title": "QueuePatch",
+        "type": "object"
+      },
+      "QuotasOut": {
+        "properties": {
+          "limits": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "what applies now",
+            "title": "Limits",
+            "type": "object"
+          },
+          "quotas": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Quotas",
+            "type": "object"
+          }
+        },
+        "required": [
+          "quotas",
+          "limits"
+        ],
+        "title": "QuotasOut",
         "type": "object"
       },
       "ReasoningMessage": {
@@ -20309,6 +20852,31 @@
         "title": "StateEdit",
         "type": "object"
       },
+      "StatusOut": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "status": {
+            "description": "degraded: running, but a part (the sandbox for workspace code, the blob store) does not answer",
+            "enum": [
+              "operational",
+              "degraded",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "checked_at"
+        ],
+        "title": "StatusOut",
+        "type": "object"
+      },
       "StopOut": {
         "properties": {
           "stopped": {
@@ -20419,6 +20987,26 @@
         "title": "StopRunsOut",
         "type": "object"
       },
+      "StorageBytes": {
+        "properties": {
+          "exports": {
+            "description": "organisation export archives waiting to be downloaded",
+            "title": "Exports",
+            "type": "integer"
+          },
+          "files": {
+            "description": "files attached to runs",
+            "title": "Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "exports"
+        ],
+        "title": "StorageBytes",
+        "type": "object"
+      },
       "SubgraphRequest": {
         "properties": {
           "name": {
@@ -20447,6 +21035,56 @@
         "title": "SubgraphRequest",
         "type": "object"
       },
+      "SupportIn": {
+        "properties": {
+          "hours": {
+            "default": 4,
+            "description": "how long the seat lasts",
+            "exclusiveMinimum": 0.0,
+            "maximum": 72.0,
+            "title": "Hours",
+            "type": "number"
+          },
+          "reason": {
+            "description": "shown to the organisation's admins",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "SupportIn",
+        "type": "object"
+      },
+      "SupportOut": {
+        "properties": {
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "role": {
+            "const": "viewer",
+            "default": "viewer",
+            "title": "Role",
+            "type": "string"
+          },
+          "until": {
+            "description": "act in it with X-Org-Id until then; it ends by itself",
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "until"
+        ],
+        "title": "SupportOut",
+        "type": "object"
+      },
       "Surface": {
         "properties": {
           "detail": {
@@ -20463,6 +21101,80 @@
           "detail"
         ],
         "title": "Surface",
+        "type": "object"
+      },
+      "SuspendIn": {
+        "properties": {
+          "reason": {
+            "description": "shown to the organisation's members",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "SuspendIn",
+        "type": "object"
+      },
+      "SuspendOut": {
+        "properties": {
+          "status": {
+            "const": "suspended",
+            "default": "suspended",
+            "title": "Status",
+            "type": "string"
+          },
+          "stopped_runs": {
+            "title": "Stopped Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stopped_runs"
+        ],
+        "title": "SuspendOut",
+        "type": "object"
+      },
+      "Suspension": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the operator's email",
+            "title": "By"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "reason"
+        ],
+        "title": "Suspension",
         "type": "object"
       },
       "SystemMessage": {
@@ -23209,6 +23921,143 @@
         "title": "UrlSource",
         "type": "object"
       },
+      "UsageOut": {
+        "properties": {
+          "group_by": {
+            "enum": [
+              "org",
+              "project",
+              "day"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/UsageRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "group_by",
+          "rows"
+        ],
+        "title": "UsageOut",
+        "type": "object"
+      },
+      "UsageRow": {
+        "properties": {
+          "cost_usd": {
+            "description": "runs (as the spending report counts them)",
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a UTC day, 2026-12-24 (group_by=day)",
+            "title": "Day"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "other_calls": {
+            "description": "model calls outside runs: the Copilot, AI judges",
+            "title": "Other Calls",
+            "type": "integer"
+          },
+          "other_cost_usd": {
+            "title": "Other Cost Usd",
+            "type": "number"
+          },
+          "other_tokens_in": {
+            "title": "Other Tokens In",
+            "type": "integer"
+          },
+          "other_tokens_out": {
+            "title": "Other Tokens Out",
+            "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          },
+          "total_cost_usd": {
+            "title": "Total Cost Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "org_id",
+          "org_name",
+          "runs",
+          "tokens_in",
+          "tokens_out",
+          "cost_usd",
+          "other_calls",
+          "other_tokens_in",
+          "other_tokens_out",
+          "other_cost_usd",
+          "total_cost_usd"
+        ],
+        "title": "UsageRow",
+        "type": "object"
+      },
       "UsedProjectModel": {
         "properties": {
           "blocks": {
@@ -24700,7 +25549,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the\nworkspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) is checked too but\ndoes not make the server unready: everything but workspace code still works, and taking every replica out of\nthe load balancer for it would stop all of that as well; it is listed in `degraded`. `?verbose=1` lists each\ncheck's result.",
+        "description": "Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the\nworkspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) and the blob store\n(AGENTCANVAS_BLOB_STORE fs or s3) are checked too but do not make the server unready: everything but\nworkspace code (or attached files and exports) still works, and taking every replica out of the load\nbalancer for it would stop all of that as well; they are listed in `degraded`. `?verbose=1` lists each\ncheck's result.",
         "operationId": "readyz_readyz_get",
         "parameters": [
           {
@@ -36011,6 +36860,817 @@
         "summary": "Update Online",
         "tags": [
           "online evaluation"
+        ]
+      }
+    },
+    "/v1/operator/orgs": {
+      "get": {
+        "description": "Every organisation on this server, oldest first.",
+        "operationId": "operator_list_orgs_v1_operator_orgs_get",
+        "parameters": [
+          {
+            "description": "part of a name or id",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "part of a name or id",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrgSummary"
+                  },
+                  "title": "Response Operator List Orgs V1 Operator Orgs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator List Orgs",
+        "tags": [
+          "operator"
+        ]
+      },
+      "post": {
+        "description": "A new organisation, with a default project and, given an email, its first admin invited.",
+        "operationId": "operator_create_org_v1_operator_orgs_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator Create Org",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/v1/operator/orgs/{org_id}": {
+      "get": {
+        "description": "One organisation: members, projects, runs, spending, storage, quotas and status.",
+        "operationId": "operator_read_org_v1_operator_orgs__org_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator Read Org",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/v1/operator/orgs/{org_id}/quotas": {
+      "put": {
+        "description": "Replace the operator's ceilings for the organisation: concurrent runs, run time, spending a day and a month,\nrate limits, actions a run, token lifetime, session timeouts. Each below the server's own (when it has one); the\norganisation's own values are cut to them at once, and it cannot set more.",
+        "operationId": "operator_set_quotas_v1_operator_orgs__org_id__quotas_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorQuotas"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotasOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator Set Quotas",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/v1/operator/orgs/{org_id}/resume": {
+      "post": {
+        "description": "Open a suspended organisation again (runs that were stopped stay stopped).",
+        "operationId": "operator_resume_org_v1_operator_orgs__org_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator Resume Org",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/v1/operator/orgs/{org_id}/support-access": {
+      "delete": {
+        "description": "End your support access now.",
+        "operationId": "operator_end_support_v1_operator_orgs__org_id__support_access_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator End Support",
+        "tags": [
+          "operator"
+        ]
+      },
+      "post": {
+        "description": "A viewer seat for you in the organisation, for `hours` (at most 72): its admins see it among the members, with\nthe reason, and may remove it. Then act in it with `X-Org-Id`; API tokens do not work with it.",
+        "operationId": "operator_grant_support_v1_operator_orgs__org_id__support_access_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator Grant Support",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/v1/operator/orgs/{org_id}/suspend": {
+      "post": {
+        "description": "Suspend the organisation: every sign-in, API token, deployment key, share link, webhook and run start is\nrefused (`organisation_suspended_by_operator`, with the reason), and its runs stop. Nothing is deleted.",
+        "operationId": "operator_suspend_org_v1_operator_orgs__org_id__suspend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuspendOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator Suspend Org",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/v1/operator/usage": {
+      "get": {
+        "description": "What every organisation's runs and other model calls cost, for chargeback: per organisation, project or UTC\nday, counted as each organisation's spending report counts (`GET /v1/org/spending`).",
+        "operationId": "operator_usage_v1_operator_usage_get",
+        "parameters": [
+          {
+            "description": "from this time (default: the first of this month, UTC)",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "from this time (default: the first of this month, UTC)",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "up to this time (default: now)",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "up to this time (default: now)",
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "org",
+              "enum": [
+                "org",
+                "project",
+                "day"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "description": "one organisation only",
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "one organisation only",
+              "title": "Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageOut"
+                }
+              },
+              "text/csv": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Operator Usage",
+        "tags": [
+          "operator"
         ]
       }
     },
@@ -48214,6 +49874,38 @@
         "summary": "Share Resume",
         "tags": [
           "share"
+        ]
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "description": "The service's status, for a status page or a monitor: anyone may ask, and the answer says nothing else (no\nversion, no names). Worked out at most every few seconds whoever asks.",
+        "operationId": "service_status_v1_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Service Status",
+        "tags": [
+          "operator"
         ]
       }
     },

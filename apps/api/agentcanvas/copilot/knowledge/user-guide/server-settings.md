@@ -51,6 +51,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_AUDIT_FORWARD_INTERVAL_S` | `2.0` | how often each server looks for entries to deliver |
 | `AGENTCANVAS_MATURA_SYNC_INTERVAL_S` | `3600` | how often the change feed is read (webhooks bring changes in between) |
 | `AGENTCANVAS_BOOTSTRAP_ADMIN_EMAILS` | `[]` | emails that become admins of the default organisation on first sign-in (bootstraps an empty install) |
+| `AGENTCANVAS_OPERATOR_EMAILS` | `[]` | the operators of this service (OPS-7a): people whose verified email is listed here may use /v1/operator (every organisation's usage, quotas, suspension, support access) when signed in, never with an API token. Empty: nobody |
 | `AGENTCANVAS_ALLOW_LOCAL_MCP` | `False` | app connectors that start a local process (stdio MCP servers); local edition |
 | `AGENTCANVAS_WORKSPACES_DIR` | `"./workspaces"` | one git repository per project |
 | `AGENTCANVAS_SCRIPT_EXECUTION` | `"inprocess"` | how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith Sandbox (credentials from LANGSMITH_API_KEY) |
@@ -128,6 +129,15 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_CRON_CATCHUP_S` | `3600` | a cron occurrence no scheduler ticked in (a restart, an outage) fires once when ticking resumes, if it is no older than this; 0 = only the minute a scheduler ticks in |
 | `AGENTCANVAS_MAX_UPLOAD_MB` | `10` | the largest file a person may attach to a run (Run tab, share links, inline in API calls), in MB; at most 20, the largest request body the web server accepts (infra/nginx.conf) |
 | `AGENTCANVAS_MAX_PROJECT_FILES_MB` | `1024` | all of a project's attached files; 0 = no limit |
+| `AGENTCANVAS_BLOB_STORE` | `"db"` | where attached files and organisation export archives are kept (agentcanvas/storage/blob.py): db = in the database (as before), fs = files under AGENTCANVAS_BLOB_FS_DIR, s3 = a bucket of Amazon's object storage or one that speaks its protocol (MinIO, Ceph, Google Cloud Storage with HMAC keys). Bytes kept before a change stay readable where they are; move them with python -m agentcanvas.storage.migrate |
+| `AGENTCANVAS_BLOB_FS_DIR` | `"./blobs"` | fs: the folder (every replica must see the same one) |
+| `AGENTCANVAS_BLOB_S3_ENDPOINT` |  | s3: the store's address (e.g. https://s3.eu-west-1.amazonaws.com, http://minio:9000), bucket, region, and a folder inside the bucket ("" = its root) |
+| `AGENTCANVAS_BLOB_S3_BUCKET` |  | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_BLOB_S3_REGION` | `"us-east-1"` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_BLOB_S3_PREFIX` | `""` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_BLOB_S3_ACCESS_KEY_ID` |  | s3: an access key; unset = AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or a web identity (AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE, as EKS sets them for a service account) |
+| `AGENTCANVAS_BLOB_S3_SECRET_ACCESS_KEY` |  | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_BLOB_S3_VIRTUAL_HOSTED` | `False` | s3: address the bucket as <bucket>.<endpoint host> instead of <endpoint>/<bucket> (AWS buckets with dots in their names need path style; MinIO and Ceph usually want path style too) |
 | `AGENTCANVAS_DRAIN_GRACE_S` | `20.0` | safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs to continue |
 | `AGENTCANVAS_HANDOVER_INTERVAL_S` | `10.0` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_ORPHAN_AFTER_S` | `60.0` | a running run whose instance has not refreshed it for this long lost its instance and is handed over |
