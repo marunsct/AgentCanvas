@@ -54,6 +54,7 @@ SECURITY_ACTIONS = frozenset({
     "update_share", "regenerate_share",  # public share links of deployments
     "create_trigger", "enable_trigger",  # webhooks and schedules: a way in that runs workflows without a person
     "put_secret", "delete_secret",  # project secrets
+    "put_variable", "delete_variable",  # project variables: where an environment's runs send (DEV-2)
     "put_client", "delete_client", "callback", "delete_connection",  # OAuth app credentials and connected accounts
     # where flow steps send from (their keys and passwords), and what they sent: data leaving the organisation
     "create_action_connection", "update_action_connection", "delete_action_connection", "flow_action",

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import cloudmodels
@@ -276,30 +276,36 @@ class WorkflowService:
         )  # fmt: skip
         if project_id:
             found += allow_lists.check_lists(wf, await self.allow_lists(project_id))
-        found += await self._cloud_credentials(wf, project_id, hosted=settings.edition == "hosted")
-        found += self._provider_keys(wf, project_id)
+        found += await self._cloud_credentials(
+            wf, project_id, hosted=settings.edition == "hosted", environment=environment
+        )
+        found += self._provider_keys(wf, project_id, environment)
         found += await self._connectors(wf, project_id)
-        found += await self._action_connections(wf, project_id, publishing=environment is not None)
+        found += await self._action_connections(wf, project_id, environment)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
         return sorted(found + drift, key=lambda d: SEVERITY_ORDER[d.severity]) if drift else found
 
     async def _action_connections(
-        self, wf: Workflow, project_id: str | None, *, publishing: bool = False
+        self, wf: Workflow, project_id: str | None, environment: str | None = None
     ) -> list[Diagnostic]:
-        """E131: a step that acts names a connection it cannot use, or, publishing, one the project does not have;
-        W132: one the project does not have yet, while editing (test runs preview it)."""
+        """E131: a step that acts names a connection it cannot use, or, publishing to an environment, one the project
+        does not have there (every environment's connections and that environment's own, DEV-2); W132: one the
+        project does not have yet, while editing (test runs preview it)."""
         if not project_id or not _uses_connections(wf.model_dump(mode="json")):
             return []
         from agentcanvas.validation.rules.actions import connection_problems
 
-        rows = await self.repo.s.execute(
-            select(Connection.name, Connection.kind).where(Connection.project_id == project_id)
-        )
-        return connection_problems(wf, {name: kind for name, kind in rows.all()}, publishing=publishing)
+        q = select(Connection.name, Connection.kind).where(Connection.project_id == project_id)
+        if environment is not None:
+            q = q.where(or_(Connection.environment.is_(None), Connection.environment == environment))
+        rows = await self.repo.s.execute(q.order_by(Connection.environment.is_not(None)))  # its own comes last: wins
+        return connection_problems(wf, {name: kind for name, kind in rows.all()}, publishing=environment is not None)
 
-    async def _cloud_credentials(self, wf: Workflow, project_id: str | None, *, hosted: bool) -> list[Diagnostic]:
+    async def _cloud_credentials(
+        self, wf: Workflow, project_id: str | None, *, hosted: bool, environment: str | None = None
+    ) -> list[Diagnostic]:
         """W028: a model in your own cloud account with no credentials in sight (the project's secrets, or the
         server's identity, which the hosted edition does not lend)."""
         from agentcanvas.services import projects
@@ -307,7 +313,7 @@ class WorkflowService:
         blocks = [r for r in wf.resources if r.type == "model.chat" and cloudmodels.cloud_of(r.config.get("model", ""))]
         if not blocks or not project_id:
             return []
-        secrets = projects.CURRENT.secrets.get(project_id, {}) if projects.CURRENT else {}
+        secrets = projects.CURRENT.secrets_for(project_id, environment) if projects.CURRENT else {}
         out = []
         for r in blocks:
             model = str(r.config["model"])
@@ -390,7 +396,7 @@ class WorkflowService:
                 ))  # fmt: skip
         return out
 
-    def _provider_keys(self, wf: Workflow, project_id: str | None) -> list[Diagnostic]:
+    def _provider_keys(self, wf: Workflow, project_id: str | None, environment: str | None = None) -> list[Diagnostic]:
         """W033: a hosted model whose provider's key is not set (no project secret, no server variable)."""
         from agentcanvas.services import projects
 
@@ -405,7 +411,7 @@ class WorkflowService:
                 hint="Add the key in Settings > Secrets, or pick a model that is set up here",
             )
             for block, model, key, backup in missing_keys(
-                wf.model_dump(mode="json"), projects.CURRENT.secrets.get(project_id, {})
+                wf.model_dump(mode="json"), projects.CURRENT.secrets_for(project_id, environment)
             )
         ]  # fmt: skip
 

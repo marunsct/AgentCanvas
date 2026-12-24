@@ -23,6 +23,13 @@ DEFAULT_PROJECT = "prj_default"
 _SAFE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
+def _replace(target: dict[str, str], values: dict[str, str]) -> None:
+    """`target` holds `values`, changed in place (resolvers hold the dict)."""
+    if target != values:
+        target.clear()
+        target.update(values)
+
+
 class ProjectRegistry:
     def __init__(self, settings: Settings, adapter: Any, resources_class: Any = None):
         self.settings = settings
@@ -31,6 +38,12 @@ class ProjectRegistry:
         self._resources: dict[str, Any] = {}
         self._catalogs: dict[str, tuple[str, Catalog, Registry]] = {}
         self.secrets: dict[str, dict[str, str]] = {}  # project id -> {name: value}, filled by the secrets service
+        # DEV-2, filled by the secrets service: project id -> environment -> its own secret values, and project id ->
+        # environment ("" every one) -> variable values
+        self.environment_secrets: dict[str, dict[str, dict[str, str]]] = {}
+        self.variables: dict[str, dict[str, dict[str, str]]] = {}
+        # (project id, environment or "") -> the merged (secrets, variables) a run there reads, updated in place
+        self._views: dict[tuple[str, str], tuple[dict[str, str], dict[str, str]]] = {}
         self.knowledge: Any = None  # services.knowledge.Searcher (S24), set at startup
         # project id -> its answer cache; set at startup to the database's, so replicas share it (G-8)
         self.answer_cache: Callable[[str], Any] | None = None
@@ -44,35 +57,86 @@ class ProjectRegistry:
             raise ValueError(f"invalid project id '{project_id}'")
         return Workspace(Path(self.settings.workspaces_dir) / project_id).ensure()
 
-    def resources(self, project_id: str) -> Any:
-        if project_id not in self._resources:
+    # ------------------------------------------------------------------ environments' values (DEV-2) ----
+    def secrets_for(self, project_id: str, environment: str | None = None) -> dict[str, str]:
+        """The secrets a run in `environment` reads: every environment's values with the environment's own on top.
+        None: every environment's values only (the draft). The dict is updated in place when a value changes."""
+        if not environment:
+            return self.secrets.setdefault(project_id, {})
+        return self._view(project_id, environment)[0]
+
+    def variables_for(self, project_id: str, environment: str | None = None) -> dict[str, str]:
+        """The variables a run in `environment` reads (as `secrets_for`)."""
+        return self._view(project_id, environment or "")[1]
+
+    def secret_values(self, project_id: str) -> dict[str, str]:
+        """Every secret value of the project, every environment's and each environment's own (keys `NAME` and
+        `NAME@env`): what anything that shows a conversation of the project masks, whatever environment it ran in."""
+        out = dict(self.secrets.get(project_id, {}))
+        for env, values in self.environment_secrets.get(project_id, {}).items():
+            out.update({f"{name}@{env}": v for name, v in values.items()})
+        return out
+
+    def _view(self, project_id: str, environment: str) -> tuple[dict[str, str], dict[str, str]]:
+        key = (project_id, environment)
+        view = self._views.get(key)
+        if view is None:
+            secrets = self.secrets.setdefault(project_id, {}) if not environment else {}
+            view = self._views[key] = (secrets, {})
+            self._fill(project_id, environment, view)
+        return view
+
+    def _fill(self, project_id: str, environment: str, view: tuple[dict[str, str], dict[str, str]]) -> None:
+        secrets, variables = view
+        own = self.variables.get(project_id, {})
+        _replace(variables, {**own.get("", {}), **(own.get(environment, {}) if environment else {})})
+        if environment:  # every environment's secrets are `self.secrets[project_id]` itself, kept up to date in place
+            mine = self.environment_secrets.get(project_id, {}).get(environment, {})
+            _replace(secrets, {**self.secrets.get(project_id, {}), **mine})
+
+    def values_changed(self, project_id: str) -> None:
+        """The secrets service reloaded the project's values: bring its environments' views up to date in place."""
+        for (pid, env), view in self._views.items():
+            if pid == project_id:
+                self._fill(pid, env, view)
+
+    # ----------------------------------------------------------------------------------- resolvers ----
+    def resources(self, project_id: str, environment: str | None = None) -> Any:
+        """The project's resolver; with `environment`, the one its deployment and trigger runs there use: that
+        environment's secrets, variables and connections (DEV-2)."""
+        key = f"{project_id}@{environment}" if environment else project_id
+        if key not in self._resources:
             ws = self.workspace(project_id)
-            secrets = self.secrets.setdefault(project_id, {})
+            secrets = self.secrets_for(project_id, environment)
             from agentcanvas.sandbox import script_runner
 
             runner = script_runner(self.settings, ws.root, secrets)
-            self._resources[project_id] = self.adapter.new_resources(
+            res = self.adapter.new_resources(
                 workspace=ws.root,
                 secrets=secrets,
                 script_runner=runner,
                 registry=lambda: self.registry(project_id),
                 resources_class=self.resources_class,
             )
+            res.variables = self.variables_for(project_id, environment)
+            res.environment = environment
+            res.mask_values = lambda: self.secret_values(project_id)
             if self.settings.sandbox_mcp and runner is not None:  # local app connectors start in its sandbox
-                self._resources[project_id].mcp_sandbox = runner
+                res.mcp_sandbox = runner
             if self.knowledge is not None:  # passages pass the organisation's retrieval guards (AIQ-02b)
                 from agentcanvas.services.org_guards import guarded_search
 
-                self._resources[project_id].knowledge = guarded_search(self.knowledge.for_project(project_id))
+                res.knowledge = guarded_search(self.knowledge.for_project(project_id))
             if self.answer_cache is not None:
-                self._resources[project_id].answers = self.answer_cache(project_id)
+                res.answers = self.answer_cache(project_id)
             if self.files is not None:
-                self._resources[project_id].files = self.files.for_project(project_id)
+                res.files = self.files.for_project(project_id)
             if self.actions is not None:
-                self._resources[project_id].actions = self.actions.for_project(project_id)
+                res.actions = self.actions.for_project(project_id, environment)
             if self.guards is not None:  # External safety check blocks' connections, the tool-result guards
-                self._resources[project_id].guards = self.guards.for_project(project_id)
-        return self._resources[project_id]
+                res.guards = self.guards.for_project(project_id)
+            self._resources[key] = res
+        return self._resources[key]
 
     async def aclose(self) -> None:
         """Release per-project sandboxes (a LangSmith Sandbox stays up until its idle timeout otherwise), and the
@@ -88,12 +152,17 @@ class ProjectRegistry:
 
     async def forget(self, project_id: str) -> None:
         """A deleted project: close its sandbox and drop what is cached for it."""
-        res = self._resources.pop(project_id, None)
-        runner = getattr(res, "script_runner", None)
-        if runner is not None and hasattr(runner, "aclose"):
-            await runner.aclose()
+        for key in [k for k in self._resources if k == project_id or k.startswith(f"{project_id}@")]:
+            res = self._resources.pop(key, None)
+            runner = getattr(res, "script_runner", None)
+            if runner is not None and hasattr(runner, "aclose"):
+                await runner.aclose()
         self._catalogs.pop(project_id, None)
         self.secrets.pop(project_id, None)
+        self.environment_secrets.pop(project_id, None)
+        self.variables.pop(project_id, None)
+        for key in [k for k in self._views if k[0] == project_id]:
+            del self._views[key]
         for wf_id in [w for w, p in PROJECT_OF.items() if p == project_id]:
             PROJECT_OF.pop(wf_id, None)
 
@@ -137,5 +206,5 @@ class ProjectRegistry:
             raise Unavailable(f"workflow '{workflow_id}' has no project in this process: retry the request")
         return DEFAULT_PROJECT
 
-    def for_workflow(self, wf: Any) -> Any:
-        return self.resources(self.project_of(wf.id) if wf is not None else DEFAULT_PROJECT)
+    def for_workflow(self, wf: Any, environment: str | None = None) -> Any:
+        return self.resources(self.project_of(wf.id) if wf is not None else DEFAULT_PROJECT, environment)

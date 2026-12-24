@@ -16,7 +16,7 @@ export function SecretRefField(props: FieldProps) {
         disabled={disabled || readonly} aria-label="API key secret"
         onChange={(e) => onChange(e.target.value.trim() ? { $secret: e.target.value.trim() } : undefined, fieldPathId.path)} />
       <datalist id={`${id}-secrets`}>
-        {(secrets.data ?? []).map((s) => <option key={s.name} value={s.name} />)}
+        {[...new Set((secrets.data ?? []).map((s) => s.name))].map((n) => <option key={n} value={n} />)}
       </datalist>
       {!known && <p className="small error-text">No project secret named {name}. Add it on the <Link to="/workspace">Workspace</Link> page.</p>}
       {schema.description && <p className="small muted">{schema.description}</p>}

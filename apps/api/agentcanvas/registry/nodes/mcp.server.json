@@ -55,6 +55,20 @@
                   "title": "Secret name"
                 }
               }
+            },
+            {
+              "type": "object",
+              "title": "Variable",
+              "required": [
+                "$var"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "$var": {
+                  "type": "string",
+                  "title": "Variable name"
+                }
+              }
             }
           ]
         }
@@ -111,6 +125,20 @@
                 "$secret": {
                   "type": "string",
                   "title": "Secret name"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "title": "Variable",
+              "required": [
+                "$var"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "$var": {
+                  "type": "string",
+                  "title": "Variable name"
                 }
               }
             }

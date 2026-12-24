@@ -177,7 +177,8 @@ def checker(request: Request, session: AsyncSession, svc: WorkflowService, wf_id
         return await gates.evaluate(state.db, state.experiments, gate, wf, live, user.id, commit)
 
     return releases.Checker(
-        workflows=svc, secrets=set(projects.secrets.get(project_id, {})), demo=projects.resources_class is not None,
+        workflows=svc, secrets=lambda env: set(projects.secrets_for(project_id, env)),
+        variables=lambda env: set(projects.variables_for(project_id, env)), demo=projects.resources_class is not None,
         run_tests=run_tests, evaluate=evaluate,
     )  # fmt: skip
 

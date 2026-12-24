@@ -63,6 +63,20 @@
                   "title": "Secret name"
                 }
               }
+            },
+            {
+              "type": "object",
+              "title": "Variable",
+              "required": [
+                "$var"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "$var": {
+                  "type": "string",
+                  "title": "Variable name"
+                }
+              }
             }
           ]
         },

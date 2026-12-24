@@ -142,13 +142,14 @@ def _taken(slug: str) -> bool:
         return False
 
 
-def _secret_names(value: Any) -> set[str]:
+def _secret_names(value: Any, key: str = "$secret") -> set[str]:
+    """The names `{"$secret": NAME}` (or `{"$var": NAME}`, with `key` "$var") references in `value` use."""
     if isinstance(value, dict):
-        if "$secret" in value and isinstance(value["$secret"], str):
-            return {value["$secret"]}
-        return set().union(*(_secret_names(v) for v in value.values())) if value else set()
+        if key in value and isinstance(value[key], str):
+            return {value[key]}
+        return set().union(*(_secret_names(v, key) for v in value.values())) if value else set()
     if isinstance(value, list):
-        return set().union(*(_secret_names(v) for v in value)) if value else set()
+        return set().union(*(_secret_names(v, key) for v in value)) if value else set()
     return set()
 
 
@@ -406,6 +407,7 @@ except ImportError:  # pragma: no cover
 from {pkg} import graph as generated  # noqa: E402
 
 SECRETS = {secrets}
+VARIABLES = {variables}  # the project's variables ({{"$var": NAME}}): the values of the environment this runs as
 
 
 def make_resources() -> Resources:
@@ -413,8 +415,11 @@ def make_resources() -> Resources:
     if os.environ.get("DEMO_MODE", "").lower() in ("1", "true", "yes"):  # canned replies, no model keys needed
         from agentcanvas.adapters.langchain.testing import DemoResources
 
-        return DemoResources(secrets=secrets)
-    return Resources(secrets=secrets)
+        resources = DemoResources(secrets=secrets)
+    else:
+        resources = Resources(secrets=secrets)
+    resources.variables = {{k: os.environ[k] for k in VARIABLES if k in os.environ}}
+    return resources
 
 
 async def _build():
@@ -637,6 +642,7 @@ def package(
     pkg = package_name(wf.name)
     root = pkg.replace("_", "-")
     secrets = sorted(_secret_names(wf.model_dump(mode="json")))
+    variables = sorted(_secret_names(wf.model_dump(mode="json"), "$var"))
     cases = _exportable_cases(wf, test_cases or [])
     kit = deploykit.files(wf, deploykit.facts(wf, pkg, version, cases), deploykit.TARGETS[target])
     found = bundle.collect(workspace, wf.id, wf.model_dump_json(), source) if workspace is not None else None
@@ -652,7 +658,7 @@ def package(
         f"src/{pkg}/__init__.py": repr(f"{one_line(wf.name)} (exported from AgentCanvas).")
         + "\n",  # a literal the name cannot end
         f"src/{pkg}/graph.py": source,
-        f"src/{pkg}/server.py": SERVER.format(pkg=pkg, secrets=json.dumps(secrets)),
+        f"src/{pkg}/server.py": SERVER.format(pkg=pkg, secrets=json.dumps(secrets), variables=json.dumps(variables)),
         f"src/{pkg}/__main__.py": MAIN.format(pkg=pkg),
         "src/agentcanvas/NOTICE.md": (
             "The AgentCanvas node library, vendored so the project runs alone. It is licensed under the Business "

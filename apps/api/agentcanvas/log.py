@@ -94,6 +94,9 @@ def hide_secret_values(_logger: Any, _method: str, event: MutableMapping[str, An
 
     registry = projects.CURRENT
     hidden = [v for vals in (registry.secrets.values() if registry else ()) for v in vals.values() if len(v) >= 6]
+    if registry is not None:  # each environment's own values too (DEV-2)
+        own = registry.environment_secrets.values()
+        hidden += [v for by_env in own for vals in by_env.values() for v in vals.values() if len(v) >= 6]
     if not hidden:
         return event
     for key, value in event.items():

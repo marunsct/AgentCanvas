@@ -94,4 +94,10 @@ describe("Settings › Connections", () => {
       .toEqual({ name: "K", kind: "http_auth", config: { scheme: "api_key", header: "X-Key", hosts: ["a.example.com"] }, secret: { token: "k" } });
     expect(toBody({ ...EMPTY, name: "B", kind: "http_auth", scheme: "basic", hosts: "h.example.com", username: "u", secret: "p" }).secret).toEqual({ password: "p" });
   });
+
+  it("a connection can be one environment's only", () => {
+    expect(toBody({ ...EMPTY, name: "Alerts", kind: "webhook", url: "https://hooks.example.com/x", environment: "prod" }))
+      .toMatchObject({ name: "Alerts", kind: "webhook", environment: "prod" });
+    expect(toBody({ ...EMPTY, name: "Alerts", kind: "webhook" })).not.toHaveProperty("environment");
+  });
 });

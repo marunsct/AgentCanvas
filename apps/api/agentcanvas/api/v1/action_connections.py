@@ -1,7 +1,8 @@
 """A project's action connections (HELP-1a, HELP-1b, services/actions.py): where its Send email, HTTP request, Post
 message and Add row steps send from. Everyone in the project sees them (never a secret: only whether one is set);
 builders add, change, test and delete them. A secret is written once and kept encrypted; leaving it out of a change
-keeps the one already set."""
+keeps the one already set. A connection is every environment's (`environment` null), or one environment's own: a run
+there uses it instead of every environment's of the same name (DEV-2)."""
 
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from agentcanvas.db.models import Connection as ConnectionRow
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.services import actions
+from agentcanvas.services.environments import require_environment
 
 router = APIRouter(prefix="/projects/{project_id}/action-connections", tags=["action connections"])
 Kind = Literal["smtp", "http_auth", "slack_webhook", "slack_bot", "teams_webhook", "webhook"]
@@ -51,6 +53,11 @@ class ActionConnectionIn(BaseModel):
         description="smtp: password; http_auth: token (bearer, api_key) or password (basic); slack_webhook, "
         "teams_webhook: url; slack_bot: token (xoxb-…); webhook: url and an optional token (sent as a bearer token)",
     )
+    environment: str | None = Field(
+        None, pattern=r"^[a-z][a-z0-9-]{0,30}$",
+        description="the environment this is the connection of (e.g. prod), replacing every environment's of the "
+        "same name there; null: every environment's",
+    )  # fmt: skip
 
 
 class ActionConnectionPatch(BaseModel):
@@ -64,6 +71,7 @@ class ActionConnectionPatch(BaseModel):
 class ActionConnectionOut(BaseModel):
     id: str
     name: str
+    environment: str | None = Field(description="null: every environment's; else that environment's own")
     kind: str
     kind_label: str = Field(description="the kind in plain words")
     config: dict[str, Any]
@@ -100,6 +108,7 @@ def _out(row: ConnectionRow, secret: dict[str, Any]) -> ActionConnectionOut:
     return ActionConnectionOut(
         id=row.id,
         name=row.name,
+        environment=row.environment,
         kind=row.kind,
         kind_label=kind["label"],
         config=dict(row.config or {}),
@@ -123,7 +132,7 @@ async def list_action_connections(
         await session.scalars(
             select(ConnectionRow)
             .where(ConnectionRow.project_id == project_id, ConnectionRow.kind.in_(list(actions.KINDS)))
-            .order_by(ConnectionRow.name)
+            .order_by(ConnectionRow.name, ConnectionRow.environment.is_not(None), ConnectionRow.environment)
         )
     ).all()
     keyring = request.app.state.keyring
@@ -140,10 +149,12 @@ async def create_action_connection(
 ) -> ActionConnectionOut:
     """Add a connection. Its secret is kept encrypted with the organisation's data key."""
     org_id = await _org(session, project_id)
+    environment = await require_environment(session, user.org_id, body.environment)
     config, secret = actions.check_connection(body.kind, body.config, body.secret)
     row = ConnectionRow(
         id=new_id("acn"),
         project_id=project_id,
+        environment=environment,
         kind=body.kind,
         name=body.name.strip(),
         config=config,
@@ -156,9 +167,10 @@ async def create_action_connection(
         await session.commit()
     except IntegrityError:
         await session.rollback()
-        raise Conflict(f"this project has a connection named '{body.name.strip()}' already") from None
+        where = f" in {environment}" if environment else " for every environment"
+        raise Conflict(f"this project has a connection named '{body.name.strip()}'{where} already") from None
     await session.refresh(row)
-    note(request, connection=row.name, kind=row.kind, secrets=sorted(secret))
+    note(request, connection=row.name, kind=row.kind, secrets=sorted(secret), environment=environment or "every")
     return _out(row, secret)
 
 
@@ -195,7 +207,10 @@ async def update_action_connection(
         await session.rollback()
         raise Conflict(f"this project has a connection named '{body.name}' already") from None
     await session.refresh(row)
-    note(request, connection=row.name, kind=row.kind, secrets_changed=sorted((body.secret or {}).keys()))
+    note(
+        request, connection=row.name, kind=row.kind, secrets_changed=sorted((body.secret or {}).keys()),
+        environment=row.environment or "every",
+    )  # fmt: skip
     return _out(row, secret)
 
 
@@ -205,7 +220,7 @@ async def delete_action_connection(
 ) -> Response:
     """Delete a connection: steps that name it stop working until another has its name."""
     row = await _row(session, project_id, conn_id)
-    note(request, connection=row.name, kind=row.kind)
+    note(request, connection=row.name, kind=row.kind, environment=row.environment or "every")
     await session.delete(row)
     await session.commit()
     return Response(status_code=204)

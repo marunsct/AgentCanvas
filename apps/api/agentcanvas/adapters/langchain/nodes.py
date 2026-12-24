@@ -630,6 +630,11 @@ class Resources:
     ):
         self._overrides = overrides or {}
         self._secrets = secrets if secrets is not None else {}
+        # DEV-2: the project's variables as a run in `environment` sees them ({"$var": NAME}), updated in place; and
+        # every secret value of the project (each environment's too), which what shows a conversation masks
+        self.variables: dict[str, str] = {}
+        self.environment: str | None = None
+        self.mask_values: Callable[[], dict[str, str]] | None = None
         self._http_transport = http_transport
         self.workspace = workspace  # project workspace root: scripts./tools./nodes. resolve here
         self.script_runner = script_runner  # sandboxed execution of workspace scripts (M5-T4); None = in-process
@@ -671,7 +676,7 @@ class Resources:
     def secrets_fingerprint(self) -> str:
         """Changes whenever a secret value does (the secrets cache updates the dict in place): clients and graphs
         built with the old values are rebuilt."""
-        values = json.dumps(sorted(self._secrets.items()))
+        values = json.dumps([sorted(self._secrets.items()), sorted(self.variables.items())])
         return hashlib.sha256(values.encode()).hexdigest()[:16]
 
     def model(self, name: str, config: dict[str, Any]) -> BaseChatModel:
@@ -916,16 +921,25 @@ class Resources:
         return self._http_transport
 
     def resolve(self, value: Any) -> Any:
-        """A config value with `{"$secret": name}` replaced by the project's secret."""
+        """A config value with `{"$secret": name}` replaced by the project's secret, and `{"$var": name}` by its
+        variable (DEV-2), as the run's environment has them."""
         return self._resolve(value)
 
     def _resolve(self, value: Any) -> Any:
         if isinstance(value, dict) and "$secret" in value:
             key = value["$secret"]
             if key not in self._secrets:
-                raise KeyError(f"secret '{key}' is not set for this project")
+                raise KeyError(f"secret '{key}' is not set for this project{self._where()}")
             return self._secrets[key]
+        if isinstance(value, dict) and isinstance(value.get("$var"), str) and len(value) == 1:
+            key = value["$var"]
+            if key not in self.variables:
+                raise KeyError(f"variable '{key}' is not set for this project{self._where()}")
+            return self.variables[key]
         return value
+
+    def _where(self) -> str:
+        return f" in {self.environment}" if self.environment else ""
 
 
 # ------------------------------------------------------------ dry run (FR-X-02) ----

@@ -860,11 +860,27 @@ class AnswerCacheRow(Base):
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
 
 
+def _per_environment(table: str) -> tuple[Index, Index, Index]:
+    """One name per project for every environment (`environment` NULL), and one per environment that overrides it
+    (DEV-2): two partial unique indexes, and the project's index a deleted project's cascade reads."""
+    every, one = text("environment IS NULL"), text("environment IS NOT NULL")
+    return (
+        Index(f"{table}_name_default", "project_id", "name", unique=True, postgresql_where=every, sqlite_where=every),
+        Index(f"{table}_name_env", "project_id", "environment", "name", unique=True, postgresql_where=one,
+              sqlite_where=one),
+        Index(f"{table}_project_idx", "project_id"),
+    )  # fmt: skip
+
+
 class Secret(Base):
+    """A project secret (M5-T6). `environment` NULL: every environment's value; a name: that environment's own value,
+    which deployment and trigger runs there use instead (DEV-2, `ProjectRegistry.secrets_for`)."""
+
     __tablename__ = "secret"
-    __table_args__ = (UniqueConstraint("project_id", "name"),)
+    __table_args__ = _per_environment("secret")
     id: Mapped[str] = mapped_column(String, primary_key=True)
     project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    environment: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
     # encrypted with the organisation's data key; false = written before envelope encryption (S10 and earlier)
@@ -879,9 +895,11 @@ class Connection(Base):
     the secret part (a password, a token) is in `secret_enc`, encrypted with the organisation's data key."""
 
     __tablename__ = "connection"
-    __table_args__ = (UniqueConstraint("project_id", "name"),)
+    __table_args__ = _per_environment("connection")
     id: Mapped[str] = mapped_column(String, primary_key=True)
     project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    # NULL: every environment's; a name: that environment's own connection of this name (DEV-2)
+    environment: Mapped[str | None] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     config: Mapped[dict[str, Any]]
@@ -889,6 +907,25 @@ class Connection(Base):
     # untested | ok | failed: how its last test went (`status_detail` says why it failed)
     status: Mapped[str] = mapped_column(Text, server_default=text("'untested'"), default="untested")
     status_detail: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class Variable(Base):
+    """A project variable (DEV-2): a plain setting that differs between environments, such as a CRM's address.
+    Blocks refer to it as {"$var": "CRM_URL"}; unlike a secret its value is shown. `environment` NULL: every
+    environment's value; a name: that environment's own."""
+
+    __tablename__ = "project_variable"
+    __table_args__ = _per_environment("project_variable")
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
+    environment: Mapped[str | None] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    value: Mapped[str] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = mapped_column(
