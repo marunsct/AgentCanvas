@@ -44,12 +44,58 @@ accepting switches to the new organisation, and AgentCanvas opens the one used l
 
 | Role | Can |
 |---|---|
+| **user** | run the apps shared with them, and nothing else: they see no workflows, runs or settings |
 | **viewer** | see workflows and runs |
-| **reviewer** | also answer approvals and human-input requests in the Inbox |
+| **reviewer** | also answer approvals and human-input requests in the Inbox, and approve releases |
 | **builder** | also build, run, test and publish workflows |
 | **admin** | also manage members, policies, release gates and read the audit log |
 
 Buttons for actions your role can't take are hidden.
+
+### Permissions and custom roles
+
+Each role is a set of **permissions** (Settings › Organisation › Roles lists them all): Read, Decide inbox items,
+Approve releases, Build, Run, Publish, Manage deployments, Manage secrets, Edit code, Manage connections, Manage
+knowledge, Manage evaluation, Manage members, Read the audit log, Read spending, Manage spending caps, Manage policies,
+Stop all runs, Export data, Manage projects, Manage API and SCIM tokens, Organisation settings, and Delete the
+organisation. The five roles above have exactly the permissions they always had.
+
+Two ready-made roles are there in every organisation:
+
+| Role | Based on | Can |
+|---|---|---|
+| **auditor** | viewer | also read the audit log and spending; changes nothing |
+| **publisher** | reviewer | also publish, promote and roll back, and manage deployments' keys and share links; does not build |
+
+An organisation may define its own roles under **Settings › Organisation › Roles › New role**: a key (what members'
+roles name, such as `operator`), a name, the built-in role it is **based on**, and the permissions it has. Ticking a
+permission its base lacks grants it; unticking one the base has denies it. Some examples:
+
+- an **operator**: a viewer who may also run workflows, but not change them;
+- a **builder without secrets**: a builder who may not set or delete a project's secrets;
+- a **people manager**: a viewer who may also invite and remove members.
+
+Give a role to someone in Settings › Organisation › Members, or in a project's own members, like a built-in one.
+Changing a role's permissions applies to its members at once. A role still given to someone cannot be deleted: give
+them another role first.
+
+A custom role counts as its base role wherever roles are compared: an API token's role, the strongest of someone's
+project roles, the roles from your identity provider's groups and from SCIM. If one of those changes someone's base
+role, their custom role no longer applies and they have the new built-in role.
+
+**Nobody hands out more than they have.** Defining or changing a role, or giving one to someone, needs every
+permission that role has and a base no higher than your own; nor can you change, remove or sign out a member whose
+role can do more than yours. Admins have every permission, so nothing changes for them. Three permissions are never
+given to a role below admin: Manage API and SCIM tokens, Organisation settings (which includes security and the
+groups that give roles) and Delete the organisation.
+
+### Separation of duties
+
+With **Settings › Organisation › Security › Those who build may not publish** on, whoever may change workflows in a
+project may not publish, promote or roll them back there, nor take a deployment down: a **publisher** (or a custom
+role that publishes but does not build), or an admin, releases what builders made. Builders keep everything else. It
+adds to the environments' [release rules](releases.md) (approvals, four eyes) and to forbidding approving your own
+runs; admins may still publish, as they can switch it off.
 
 Everyone has a role in the organisation, and may have a different one in some projects (see
 [Projects and their members](#projects-and-their-members)). The organisation role decides the organisation's own
@@ -65,6 +111,9 @@ pages; the project role decides everything inside the project:
 | Creating a project | organisation role | builder |
 | Members, policies, security, notifications, spending, audit log, SCIM, single sign-on groups, the organisation's data | organisation role | admin |
 | Making API tokens | organisation role | any (a token's role is at most yours) |
+
+A custom role's permissions apply the same way: a project role named in a project's members decides that project, the
+organisation role the organisation's pages.
 
 ## Projects and their members
 
@@ -148,7 +197,8 @@ curl -H "Authorization: Bearer act_…" https://<your AgentCanvas>/api/v1/projec
 
 - A token acts as you, in the organisation you made it in only (`X-Org-Id` naming another one is refused), and with
   the lower of its role and your role now: demoting you demotes your tokens, removing you from the organisation
-  stops them.
+  stops them. With a custom role, a token made with your base role acts with your custom role's permissions; one made
+  with a lower role has only that built-in role's.
 - Only a fingerprint (SHA-256) of the token is stored. Revoke a token there and it stops working at once; admins see
   everyone's tokens in the same place and can revoke any of them.
 - A token cannot make another token, the organisation's SCIM token, invite or remove members, or change which groups

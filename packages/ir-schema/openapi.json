@@ -8764,7 +8764,8 @@
                 "admin",
                 "builder",
                 "reviewer",
-                "viewer"
+                "viewer",
+                "user"
               ],
               "type": "string"
             },
@@ -10780,6 +10781,18 @@
       },
       "MeOut": {
         "properties": {
+          "custom_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a custom or ready-made role on top of `role` (SEC-4)",
+            "title": "Custom Role"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -10806,6 +10819,14 @@
             "default": {},
             "title": "Org Names",
             "type": "object"
+          },
+          "permissions": {
+            "description": "what you may do in the organisation (a project may give you more)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
           },
           "portal_url": {
             "anyOf": [
@@ -10845,12 +10866,9 @@
             "type": "string"
           },
           "role": {
-            "enum": [
-              "admin",
-              "builder",
-              "reviewer",
-              "viewer"
-            ],
+            "description": "a built-in role, a ready-made one (auditor, publisher) or the organisation's",
+            "maxLength": 40,
+            "minLength": 2,
             "title": "Role",
             "type": "string"
           }
@@ -10869,6 +10887,18 @@
             "description": "false: belongs to another organisation and has not accepted yet",
             "title": "Accepted",
             "type": "boolean"
+          },
+          "custom_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a custom or ready-made role on top of `role` (SEC-4)",
+            "title": "Custom Role"
           },
           "deactivated": {
             "default": false,
@@ -10897,11 +10927,13 @@
             "type": "boolean"
           },
           "role": {
+            "description": "the built-in role (a custom role's base)",
             "enum": [
               "admin",
               "builder",
               "reviewer",
-              "viewer"
+              "viewer",
+              "user"
             ],
             "title": "Role",
             "type": "string"
@@ -13496,6 +13528,18 @@
             ],
             "description": "members must sign in with multi-factor authentication; turning it on needs a sign-in that is multi-factor itself",
             "title": "Require Mfa"
+          },
+          "separate_publish": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "separation of duties: whoever may build in a project may not publish there; a publisher or an admin releases what builders made",
+            "title": "Separate Publish"
           }
         },
         "title": "OrgSecurity",
@@ -13529,6 +13573,12 @@
           "require_mfa": {
             "description": "members must sign in with multi-factor authentication",
             "title": "Require Mfa",
+            "type": "boolean"
+          },
+          "separate_publish": {
+            "default": false,
+            "description": "whoever may build in a project may not publish there",
+            "title": "Separate Publish",
             "type": "boolean"
           },
           "your_address": {
@@ -13629,7 +13679,7 @@
                 "type": "null"
               }
             ],
-            "description": "the IP allow-list and required multi-factor sign-in"
+            "description": "the IP allow-list, required multi-factor sign-in, private projects, separation of duties"
           },
           "sso_groups": {
             "anyOf": [
@@ -13796,6 +13846,48 @@
           "seen_at"
         ],
         "title": "Peer",
+        "type": "object"
+      },
+      "PermissionOut": {
+        "properties": {
+          "admin_only": {
+            "description": "never granted to a role below admin",
+            "title": "Admin Only",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "description": "the weakest built-in role that has it",
+            "enum": [
+              "admin",
+              "builder",
+              "reviewer",
+              "viewer",
+              "user"
+            ],
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "description",
+          "level",
+          "admin_only"
+        ],
+        "title": "PermissionOut",
         "type": "object"
       },
       "PinnedTool": {
@@ -14443,12 +14535,9 @@
             "title": "Group"
           },
           "role": {
-            "enum": [
-              "admin",
-              "builder",
-              "reviewer",
-              "viewer"
-            ],
+            "description": "a built-in role, a ready-made one (auditor, publisher) or the organisation's own",
+            "maxLength": 40,
+            "minLength": 2,
             "title": "Role",
             "type": "string"
           }
@@ -14465,6 +14554,18 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "custom_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a custom or ready-made role on top of `role` (SEC-4)",
+            "title": "Custom Role"
           },
           "display_name": {
             "anyOf": [
@@ -14524,11 +14625,13 @@
             "type": "string"
           },
           "role": {
+            "description": "the built-in role (a custom role's base)",
             "enum": [
               "admin",
               "builder",
               "reviewer",
-              "viewer"
+              "viewer",
+              "user"
             ],
             "title": "Role",
             "type": "string"
@@ -14581,7 +14684,8 @@
                   "admin",
                   "builder",
                   "reviewer",
-                  "viewer"
+                  "viewer",
+                  "user"
                 ],
                 "type": "string"
               },
@@ -16528,6 +16632,196 @@
           }
         },
         "title": "RetryPolicySpec",
+        "type": "object"
+      },
+      "RoleChange": {
+        "properties": {
+          "denies": {
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 25,
+            "title": "Denies",
+            "type": "array"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "grants": {
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 25,
+            "title": "Grants",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "RoleChange",
+        "type": "object"
+      },
+      "RoleIn": {
+        "properties": {
+          "base": {
+            "enum": [
+              "admin",
+              "builder",
+              "reviewer",
+              "viewer",
+              "user"
+            ],
+            "title": "Base",
+            "type": "string"
+          },
+          "denies": {
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 25,
+            "title": "Denies",
+            "type": "array"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "grants": {
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 25,
+            "title": "Grants",
+            "type": "array"
+          },
+          "key": {
+            "description": "lowercase letters, digits, - and _; members and bindings name the role by it",
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "base"
+        ],
+        "title": "RoleIn",
+        "type": "object"
+      },
+      "RoleOut": {
+        "properties": {
+          "base": {
+            "description": "the built-in role it builds on: its rank wherever roles are compared",
+            "enum": [
+              "admin",
+              "builder",
+              "reviewer",
+              "viewer",
+              "user"
+            ],
+            "title": "Base",
+            "type": "string"
+          },
+          "denies": {
+            "description": "permissions of its base it does not have",
+            "items": {
+              "type": "string"
+            },
+            "title": "Denies",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "grants": {
+            "description": "permissions it has beyond its base",
+            "items": {
+              "type": "string"
+            },
+            "title": "Grants",
+            "type": "array"
+          },
+          "key": {
+            "description": "what a member's or project binding's role names",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "builtin",
+              "ready_made",
+              "custom"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "members": {
+            "default": 0,
+            "description": "members of the organisation who have it",
+            "title": "Members",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "everything it may do",
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "kind",
+          "base",
+          "grants",
+          "denies",
+          "permissions"
+        ],
+        "title": "RoleOut",
         "type": "object"
       },
       "RollbackIn": {
@@ -21379,7 +21673,8 @@
               "admin",
               "builder",
               "reviewer",
-              "viewer"
+              "viewer",
+              "user"
             ],
             "title": "Role",
             "type": "string"
@@ -21441,7 +21736,8 @@
                   "admin",
                   "builder",
                   "reviewer",
-                  "viewer"
+                  "viewer",
+                  "user"
                 ],
                 "type": "string"
               },
@@ -21524,7 +21820,8 @@
               "admin",
               "builder",
               "reviewer",
-              "viewer"
+              "viewer",
+              "user"
             ],
             "title": "Role",
             "type": "string"
@@ -37483,6 +37780,77 @@
         ]
       }
     },
+    "/v1/org/permissions": {
+      "get": {
+        "description": "Every permission a role may have, weakest level first.",
+        "operationId": "list_permissions_v1_org_permissions_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PermissionOut"
+                  },
+                  "title": "Response List Permissions V1 Org Permissions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Permissions",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
     "/v1/org/policies": {
       "get": {
         "description": "The organisation's workflow policies, checked by the validator and when publishing.",
@@ -37774,6 +38142,305 @@
           }
         ],
         "summary": "Replace Policy",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/roles": {
+      "get": {
+        "description": "The roles a member or project binding may have: the five built-in ones, the ready-made auditor and\npublisher, then the organisation's own.",
+        "operationId": "list_roles_v1_org_roles_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleOut"
+                  },
+                  "title": "Response List Roles V1 Org Roles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Roles",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "post": {
+        "description": "Define a role: a built-in base, plus the permissions it grants, minus those it denies. Nobody defines a role\nthat can do more than they can.",
+        "operationId": "create_role_v1_org_roles_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Role",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/roles/{role_key}": {
+      "delete": {
+        "description": "Delete a role nobody has (409 while a member or a project binding has it).",
+        "operationId": "delete_role_v1_org_roles__role_key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_key",
+            "required": true,
+            "schema": {
+              "title": "Role Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Role",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "put": {
+        "description": "Change a role's name, description and permissions; its base stays. Its members get the change at once.",
+        "operationId": "update_role_v1_org_roles__role_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_key",
+            "required": true,
+            "schema": {
+              "title": "Role Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Role",
         "tags": [
           "organisation"
         ]

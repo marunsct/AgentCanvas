@@ -970,7 +970,8 @@ CREATE TABLE public.membership (
     last_used_at timestamp with time zone,
     suspended boolean DEFAULT false NOT NULL,
     scim_external_id text,
-    CONSTRAINT membership_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text])))
+    custom_role text,
+    CONSTRAINT membership_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text, 'user'::text])))
 );
 
 --
@@ -1191,6 +1192,27 @@ CREATE TABLE public.org_policy (
 ALTER TABLE ONLY public.org_policy FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: org_role; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.org_role (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    key text NOT NULL,
+    name text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    base text NOT NULL,
+    grants jsonb DEFAULT '[]'::jsonb NOT NULL,
+    denies jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT org_role_base CHECK ((base = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text, 'user'::text])))
+);
+
+ALTER TABLE ONLY public.org_role FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: organization; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1228,7 +1250,7 @@ CREATE TABLE public.personal_token (
     last_used_at timestamp with time zone,
     revoked_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    CONSTRAINT personal_token_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text])))
+    CONSTRAINT personal_token_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text, 'user'::text])))
 );
 
 ALTER TABLE ONLY public.personal_token FORCE ROW LEVEL SECURITY;
@@ -1276,8 +1298,9 @@ CREATE TABLE public.project_member (
     role text NOT NULL,
     created_by text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    custom_role text,
     CONSTRAINT project_member_principal CHECK (((user_id IS NULL) <> (group_id IS NULL))),
-    CONSTRAINT project_member_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text])))
+    CONSTRAINT project_member_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text, 'user'::text])))
 );
 
 ALTER TABLE ONLY public.project_member FORCE ROW LEVEL SECURITY;
@@ -2319,6 +2342,20 @@ ALTER TABLE ONLY public.org_policy
 
 ALTER TABLE ONLY public.org_policy
     ADD CONSTRAINT org_policy_pkey PRIMARY KEY (id);
+
+--
+-- Name: org_role org_role_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_role
+    ADD CONSTRAINT org_role_key UNIQUE (org_id, key);
+
+--
+-- Name: org_role org_role_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_role
+    ADD CONSTRAINT org_role_pkey PRIMARY KEY (id);
 
 --
 -- Name: organization organization_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3821,6 +3858,13 @@ ALTER TABLE ONLY public.org_policy
     ADD CONSTRAINT org_policy_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
 
 --
+-- Name: org_role org_role_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.org_role
+    ADD CONSTRAINT org_role_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
 -- Name: personal_token personal_token_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4525,6 +4569,12 @@ CREATE POLICY agentcanvas_tenant ON public.org_notifier USING (((current_setting
 CREATE POLICY agentcanvas_tenant ON public.org_policy USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
+-- Name: org_role agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.org_role USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: personal_token agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -4977,6 +5027,12 @@ ALTER TABLE public.org_notifier ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.org_policy ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: org_role; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.org_role ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: personal_token; Type: ROW SECURITY; Schema: public; Owner: -
