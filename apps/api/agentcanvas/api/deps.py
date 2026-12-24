@@ -79,6 +79,12 @@ class CurrentUser:
     permissions: frozenset[str] | None = field(default=None, repr=False)
     # what the caller may do in the project(s) the request names, set by `org_scope`
     project_permissions: frozenset[str] | None = field(default=None, repr=False)
+    # SEC-5: a service account's token (`acs_…`): the account; a token's scopes (permissions, or `operator`), the
+    # projects and the environments it is confined to. None: no such limit (a sign-in, or a token without one)
+    service_account_id: str | None = None
+    scopes: frozenset[str] | None = None
+    token_projects: frozenset[str] | None = None
+    token_environments: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         self.org_role = self.org_role or self.role
@@ -195,7 +201,7 @@ async def _caller(
     request: Request, credentials: HTTPAuthorizationCredentials | None, org: str | None, session: AsyncSession
 ) -> CurrentUser:
     settings: Settings = request.app.state.settings
-    if credentials is not None and tokens.is_personal(credentials.credentials):
+    if credentials is not None and tokens.is_api_token(credentials.credentials):
         caller = await _token_caller(request, session, credentials.credentials)
         if org and org != caller.org_id:
             raise Forbidden(f"this API token acts in organisation '{caller.org_id}' only")
@@ -203,7 +209,8 @@ async def _caller(
             id=caller.user_id, org_id=caller.org_id, role=caller.role, email=caller.email,
             memberships={caller.org_id: caller.role}, token_id=caller.token_id,
             member_role=caller.member_role or caller.role, token_role=caller.token_role or None,
-            custom_role=caller.custom_role,
+            custom_role=caller.custom_role, service_account_id=caller.service_account_id, scopes=caller.scopes,
+            token_projects=caller.project_ids, token_environments=caller.environments,
         )  # fmt: skip
     if settings.auth_mode == "dev":
         return CurrentUser(id=DEV_USER, org_id=DEV_ORG, role="admin", memberships={DEV_ORG: "admin"})
@@ -360,15 +367,26 @@ async def project_access(request: Request, session: AsyncSession, user: CurrentU
     found = getattr(request.state, "project_access", None)
     if found is None:
         cache = auth_cache.of(request.app.state)
-        key = (user.org_id, user.id, user.member_role, user.token_role, user.custom_role)
+        key = (
+            user.org_id, user.id, user.member_role, user.token_role, user.custom_role, user.service_account_id,
+            user.token_projects, user.scopes,
+        )  # fmt: skip
         found = cache.get("access", key)
         if found is None:
             read_at = cache.generation
             own, _ = await org_state(request, session, user.org_id)
-            found = await project_access_.load(
-                session, user.org_id, user.id, user.member_role, user.token_role, private=project_access_.private(own),
-                custom_role=user.custom_role, defs=await org_roles(request, session, user.org_id),
-            )  # fmt: skip
+            if user.service_account_id is not None:  # no bindings: the projects it was given are its own (SEC-5)
+                only = user.token_projects
+                found = project_access_.Access(
+                    user.member_role, project_access_.private(own), {p: user.member_role for p in only or ()},
+                    user.token_role, only=only, scopes=user.scopes,
+                )  # fmt: skip
+            else:
+                found = await project_access_.load(
+                    session, user.org_id, user.id, user.member_role, user.token_role,
+                    private=project_access_.private(own), custom_role=user.custom_role,
+                    defs=await org_roles(request, session, user.org_id), only=user.token_projects, scopes=user.scopes,
+                )  # fmt: skip
             cache.put("access", key, found, read_at)
         request.state.project_access = found
     return found
@@ -390,7 +408,8 @@ async def own_permissions(request: Request, session: AsyncSession, user: Current
     lower role, no more than that role's), and the built-in base it ranks as: the most they may hand out to anyone."""
     defs = await org_roles(request, session, user.org_id) if roles.is_custom(user.custom_role) else None
     perms = permissions.of(user.member_role, user.custom_role, defs)
-    return project_access_.capped(perms, user.member_role, user.token_role), user.org_role
+    perms = permissions.narrowed(project_access_.capped(perms, user.member_role, user.token_role), user.scopes)
+    return perms, user.org_role
 
 
 async def org_permissions(request: Request, session: AsyncSession, user: CurrentUser) -> frozenset[str]:
@@ -484,6 +503,7 @@ ROLE_EXCEPTIONS = {
     ("POST", "/knowledge/{kb_id}/search"): "viewer",
     ("DELETE", "/org"): "admin",  # deleting the organisation (E-7)
     ("GET", "/status"): "user",  # public: the service's status for a status page (OPS-7a)
+    ("POST", "/auth/token-exchange"): "user",  # public: a workload's identity token is the check (SEC-5)
     ("PATCH", "/projects/{project_id}"): "admin",  # a project's name and existence are the organisation's
     ("DELETE", "/projects/{project_id}"): "admin",  # a read: what a Search knowledge block would find (S24)
     ("PUT", "/projects/{project_id}/workspace"): "admin",  # which Matura workspace a project lives in
@@ -500,11 +520,11 @@ ROLE_EXCEPTIONS = {
 def required_role(method: str, path: str) -> str:
     """The weakest role allowed `method` on the route template `path` (with or without the /v1 prefix)."""
     path = path.removeprefix("/v1")
-    # the log, spending, everyone's tokens, the SCIM token, where notifications and event webhooks go, which runs a
-    # guard stopped, the organisation's deletion and its export: admins only
+    # the log, spending, everyone's tokens, service accounts, the SCIM token, where notifications and event webhooks
+    # go, which runs a guard stopped, the organisation's deletion and its export: admins only
     if path.startswith((
-        "/org/audit", "/org/spending", "/org/tokens", "/org/scim", "/org/notifications", "/org/deletion",
-        "/org/export", "/org/webhooks", "/org/guards/events", "/server/",
+        "/org/audit", "/org/spending", "/org/tokens", "/org/service-accounts", "/org/scim", "/org/notifications",
+        "/org/deletion", "/org/export", "/org/webhooks", "/org/guards/events", "/server/",
     )):  # fmt: skip
         return "admin"
     if path.startswith("/org/") and path.endswith("/export"):  # someone else's data (E-7)
@@ -551,6 +571,8 @@ async def role_policy(
     )
     in_project = not org_level and user.project_permissions is not None
     perms = user.project_permissions if in_project else await org_permissions(request, session, user)
+    if not in_project and user.token_projects is not None:  # a token confined to projects (SEC-5) reads around them
+        perms = (perms or frozenset()) & CONFINED_OUTSIDE
     user.permissions = perms
     if needed is None or needed in (perms or frozenset()):
         return
@@ -561,6 +583,18 @@ async def role_policy(
     if RANK.get(role, -1) >= RANK[level]:  # the role's rank would do: a custom role or the organisation took it away
         raise Forbidden(f"your role '{name}'{where} cannot do this: it needs the permission '{needed}'")
     raise Forbidden(f"your role '{name}'{where} cannot do this; it needs '{level}' or above ('{needed}')")
+
+
+# what a token confined to some projects (SEC-5) may do where a request names none of them: read (the project list
+# and the organisation's pages show it only what it may see) and use the apps shared with it, never change anything
+CONFINED_OUTSIDE = frozenset({"workspace.read", "apps.use"})
+
+
+def may_release_to(user: CurrentUser, environment: str) -> None:
+    """A token confined to some environments (SEC-5) publishes, promotes, rolls back and takes down only there."""
+    if user.token_environments is not None and environment not in user.token_environments:
+        allowed = ", ".join(sorted(user.token_environments)) or "none"
+        raise Forbidden(f"this API token may release to {allowed} only, not '{environment}'")
 
 
 def refuse_token(user: CurrentUser, what: str) -> None:

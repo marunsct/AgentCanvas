@@ -268,6 +268,8 @@ PUBLIC = {
     # logout needs the session's CSRF value, and the provider's back-channel logout carries its signed logout token
     ("GET", "/v1/auth/login"), ("GET", "/v1/auth/callback"), ("POST", "/v1/auth/logout"),
     ("POST", "/v1/auth/backchannel-logout"),
+    # SEC-5: a workload trades its platform's signed identity token for a service account's (untrusted: 401)
+    ("POST", "/v1/auth/token-exchange"),
 }  # fmt: skip
 OWN_CREDENTIALS = (
     "/v1/deployments/{dep_id}/runs/", "/v1/deployments/{dep_id}/threads/", "/v1/hooks/",

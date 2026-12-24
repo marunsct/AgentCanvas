@@ -193,6 +193,7 @@ CHILD_PARAMS = {
     "checkpoint_id": "a checkpoint read from {thread_id}'s own saved state",
     "member_id": "a project member looked up within {project_id} (E-10)",
     "role_key": "a custom role looked up within the caller's organisation (SEC-4)",
+    "sa_id": "ServiceAccountService.get compares the service account's organisation with the caller's (SEC-5)",
     "hold_id": "run_hold.release compares the hold's organisation with the caller's (SEC-10)",
     "hook_id": "org_webhooks._hook compares the webhook's organisation with the caller's (DEV-4)",
     "delivery_id": "a delivery looked up within {hook_id}, which is checked first (DEV-4)",

@@ -37,7 +37,19 @@ TARGETS = ("req_id", "interrupt_id", "run_id", "thread_id", "trigger_id", "dep_i
 
 
 # the credentials whose first characters are shown in the app to tell them apart (and are safe to log)
-CREDENTIALS = {"act_": "personal token", "scim_": "SCIM token", "ac_": "deployment key", "sh_": "share link token"}
+CREDENTIALS = {
+    "act_": "personal token", "acs_": "service account token", "scim_": "SCIM token", "ac_": "deployment key",
+    "sh_": "share link token",
+}  # fmt: skip
+
+
+def caller_of(user: Any) -> dict[str, str]:
+    """How the actor of an entry got in, when not with a sign-in: a person's API token, or a service account's."""
+    if not getattr(user, "token_id", None):
+        return {}
+    if getattr(user, "service_account_id", None):
+        return {"caller": f"service account {user.service_account_id} token {user.token_id}"}
+    return {"caller": f"personal token {user.token_id}"}
 
 
 def credential_hint(request: Request) -> str:
@@ -129,8 +141,8 @@ async def record(request: Request, response: Response) -> None:
     if user is None:
         who = getattr(request.state, "signed_in", None)  # a person signed in to a deployment with OAuth (E-11)
         detail.update({"caller": "oauth", "end_user": who.user_id} if who else {"caller": "deployment key"})
-    elif user.token_id:
-        detail["caller"] = f"personal token {user.token_id}"
+    else:
+        detail.update(caller_of(user))
     detail.update(extra)
     row = AuditLog(
         org_id=org_id,
@@ -158,7 +170,7 @@ async def record_read(request: Request, action: str, target: str, **detail: Any)
     row = AuditLog(
         org_id=user.org_id, actor_id=user.id, action=action, target=target,
         detail={"method": request.method, "path": request.url.path, **detail,
-                **({"caller": f"personal token {user.token_id}"} if user.token_id else {})},
+                **caller_of(user)},
         ip=request.client.host if request.client else None,
     )  # fmt: skip
     async with request.app.state.db.sessionmaker() as s:

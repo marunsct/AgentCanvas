@@ -19,7 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note, payload_hash
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, may_release_to
 from agentcanvas.api.urls import api_url
 from agentcanvas.api.v1.files import FileOut, file_out, file_service, read_upload
 from agentcanvas.api.v1.gitsync import GitSyncOut, sync_after_version
@@ -225,6 +225,7 @@ async def publish(
     key. When the environment's rule asks for approvals, the version is pinned and waits for them (202)."""
     view = await svc.get(wf_id)
     project_id = view.row.project_id
+    may_release_to(user, body.environment)  # a token confined to some environments (SEC-5)
     await check_environment(session, user.org_id, body.environment)
     rel = releases.ReleaseService(session)
     rule = await rel.require(user.org_id, wf_id, body.environment, "publish")  # before anything is checked or pinned
@@ -490,8 +491,12 @@ async def put_deployment_limits(
 
 
 @router.delete("/deployments/{dep_id}", status_code=204)
-async def unpublish(dep_id: str, session: AsyncSession = Depends(get_session)) -> Response:
-    await DeploymentService(session).unpublish(dep_id)
+async def unpublish(
+    dep_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+) -> Response:
+    svc = DeploymentService(session)
+    may_release_to(user, (await svc.require(dep_id)).environment)  # a token confined to some environments (SEC-5)
+    await svc.unpublish(dep_id)
     return Response(status_code=204)
 
 
