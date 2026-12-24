@@ -164,6 +164,10 @@ class DeepAgentTurn(CopilotTurn):
         return files
 
     async def run(self, text: str, mode: Mode) -> AsyncIterator[dict[str, Any]]:
+        if (refused := self.refused()) is not None:
+            for event in refused:
+                yield event
+            return
         allowed = list(TOOLS) if mode == "build" else READ_ONLY
         events: list[dict[str, Any]] = []
         system = (

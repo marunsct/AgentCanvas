@@ -198,6 +198,32 @@ def context_window(model: ResolvedModel, registry: Any) -> int:
     return model.context_tokens or DEFAULT_WINDOW
 
 
+SMALL_WINDOW = 16_000  # tokens: the instructions, the slim guide and the tools alone fill most of such a window
+
+
+def window_problem(window: int) -> str | None:
+    """Why the Copilot cannot work in a model's context window, said before any call (None: it fits). At 16k
+    tokens or less the fixed part of every turn leaves no room for the workflow, the conversation and the answer,
+    and a local server cuts what does not fit without saying so."""
+    if window > SMALL_WINDOW:
+        return None
+    return (
+        f"the Copilot's model has a context window of about {window:,} tokens, too small for the Copilot's "
+        "instructions and tools: choose a model with a larger window, or for a local model raise its context size "
+        "on the server and in Copilot settings (32,000 tokens or more)"
+    )
+
+
+def sized(model: ResolvedModel, registry: Any) -> ResolvedModel:
+    """The model with the context window the Copilot fits its requests into asked of an Ollama server (`num_ctx`):
+    Ollama otherwise serves its own default of a few thousand tokens and silently drops the start of a longer
+    request (the guide and the instructions). Other providers serve their whole window; a setting of the
+    model's own is kept."""
+    if model.model.partition(":")[0] != "ollama" or "num_ctx" in model.config:
+        return model
+    return model.model_copy(update={"config": {**model.config, "num_ctx": context_window(model, registry)}})
+
+
 @dataclass(frozen=True)
 class Budget:
     """How much of the model's context window each part of a turn may take, in characters. A 32k local model gets
@@ -277,6 +303,7 @@ class CopilotTurn:
         project_notes: str = "",
         saved: Any = None,
     ):
+        model = sized(model, ctx.registry)  # an Ollama server is asked for the window the turn is fitted to
         self.models, self.resources, self.model, self.pack, self.ctx = models, resources, model, pack, ctx
         self.history, self.proposals, self.usage = history, proposals, usage
         self.token_cap, self.base_version, self.project_notes = token_cap, base_version, project_notes
@@ -347,7 +374,22 @@ class CopilotTurn:
     def _over_cap(self) -> bool:
         return billed_tokens(self.usage) >= self.token_cap
 
+    def refused(self) -> list[dict[str, Any]] | None:
+        """The turn's events when the model's window cannot hold a turn: said at once, no model call made."""
+        problem = window_problem(self.budget.window)
+        if problem is None:
+            return None
+        return [
+            {"type": "start", "model": self.model.model, "origin": self.model.origin},
+            {"type": "error", "message": problem},
+            {"type": "done", "usage": dict(self.usage), "cap": self.token_cap},
+        ]
+
     async def run(self, text: str, mode: Mode) -> AsyncIterator[dict[str, Any]]:
+        if (events := self.refused()) is not None:
+            for event in events:
+                yield event
+            return
         allowed = list(TOOLS) if mode == "build" else READ_ONLY
         tools = [TOOLS[n].spec() for n in allowed]
         messages = self._messages(text, mode)

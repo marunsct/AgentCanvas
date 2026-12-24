@@ -37,7 +37,7 @@ from agentcanvas.copilot import settings as copilot_settings
 from agentcanvas.copilot.ask_runs import ask_runs
 from agentcanvas.copilot.pack import Pack, build_pack
 from agentcanvas.copilot.runs import RunAccess, RunFinder
-from agentcanvas.copilot.service import CopilotTurn, diff
+from agentcanvas.copilot.service import CopilotTurn, context_window, diff, sized, window_problem
 from agentcanvas.copilot.settings import CopilotSettings, ResolvedModel
 from agentcanvas.copilot.tools import ToolContext, carry_pending
 from agentcanvas.db.models import CopilotConversation, TestCase, WorkflowRow
@@ -220,12 +220,13 @@ async def get_conversation(
     project = await ProjectRepo(session).require(view.row.project_id)
     cs = copilot_settings.load(project.settings)
     conv = await _conversation(session, wf_id, user.id)
+    registry = svc.registry(view.row.project_id) or default_registry()
     try:
         m = await _model(svc, view, project.settings or {}, cs, override=conv.model if conv else None)
-        model = ModelInfoOut(model=m.model, origin=m.origin)
+        # a window too small for a turn is said before the person types (the turn refuses it too)
+        model = ModelInfoOut(model=m.model, origin=m.origin, problem=window_problem(context_window(m, registry)))
     except InvalidInput as exc:
         model = ModelInfoOut(problem=str(exc))
-    registry = svc.registry(view.row.project_id) or default_registry()
     return ConversationOut(
         id=conv.id if conv else None,
         enabled=cs.enabled,
@@ -1147,6 +1148,7 @@ async def code_help(
     caps = request.app.state.spend_caps
     await caps.refuse(view.row.project_id)
     model = await _model(svc, view, project.settings or {}, cs, "ask" if body.action == "explain" else "build")
+    model = sized(model, svc.registry(view.row.project_id) or default_registry())  # Ollama: the whole window
     overlay = await _pricing(request, svc, view.row.project_id, model.model)
     factory = getattr(request.app.state, "resources_factory", None)
     resources = (
@@ -1228,6 +1230,7 @@ async def ask_about_runs(
         raise InvalidInput(
             "the Copilot needs a model: finish first-run setup or choose one in the project's Copilot settings"
         ) from None
+    model = sized(model, registry)  # Ollama: the whole window
     overlay = await _pricing(request, svc, project_id, model.model)
     await session.commit()  # no transaction held open while the model answers
     factory = getattr(request.app.state, "resources_factory", None)
