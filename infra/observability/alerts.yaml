@@ -100,6 +100,18 @@ groups:
         annotations:
           summary: Runs wait more than 2 minutes for a slot in the run queue, or give up waiting
           runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasSandboxSaturated
+        # workspace code (AGENTCANVAS_SCRIPT_EXECUTION=remote) waits for a free sandbox: each replica runs one call at
+        # a time, and a call gives up after 60 s; too few replicas, sandbox.autoscaling at its maxReplicas, or scripts
+        # that run close to their time limit
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(agentcanvas_sandbox_wait_seconds_bucket[15m]))) > 10
+          or sum(increase(agentcanvas_sandbox_busy_total[15m])) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: Calls of workspace code wait more than 10 s for a free sandbox (p95), or give up waiting
+          runbook: docs/user-guide/operations.md#runbooks
       - alert: AgentCanvasRunStuck
         # a run still going more than a minute past its time limit plus the close timeout: the time limit stops runs
         # (their budget's, else AGENTCANVAS_MAX_RUN_SECONDS), so this one is stuck saving or in a framework call that
