@@ -54,6 +54,7 @@ OUTPUT_TAIL = 2000  # what of the installer's output an error message keeps
 DEPS_DIR = ".ac-deps"  # the service's cache, in its temporary folder (spared by the sweep, checked instead)
 KEEP = 4  # package sets the sandbox service keeps; the least recently used goes first
 
+_COMMENT = re.compile(r"(?:^|\s)#")  # where one starts; it runs to the end of the line
 _NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
 _VERSION = re.compile(r"^[0-9][A-Za-z0-9.+!_-]*$")
 _HASH = re.compile(r"^--hash[=:]sha256:([0-9a-fA-F]{64})$")
@@ -83,7 +84,8 @@ def _logical_lines(text: str) -> Iterable[tuple[int, str]]:
     """(first line number, text) with comments removed and `\\` continuations joined."""
     start, parts = 0, []
     for number, raw in enumerate(text.splitlines(), 1):
-        line = re.sub(r"(^|\s)#.*$", "", raw).rstrip()
+        comment = _COMMENT.search(raw)
+        line = (raw[: comment.start()] if comment else raw).rstrip()
         if not parts:
             start = number
         if line.endswith("\\"):
@@ -335,7 +337,8 @@ def remove(path: Path) -> None:
         return
     for dirpath, _dirs, _files in os.walk(path):  # top down: each folder writable before its entries go
         with contextlib.suppress(OSError):
-            os.chmod(dirpath, 0o700)
+            # the owner alone, and only until the folder is deleted (0644 would not let it be entered)
+            os.chmod(dirpath, 0o700)  # nosemgrep: insecure-file-permissions
     shutil.rmtree(path, ignore_errors=True)
 
 
