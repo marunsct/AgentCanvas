@@ -1,4 +1,5 @@
-/** The gallery (COMP-10): packs from the organisation's own gallery and the public one, and pack files (.acpack).
+/** The gallery (COMP-10): packs from the organisation's own gallery, the ones that come with the server or a public
+ * gallery's, and pack files (.acpack).
  * A pack is reviewed before it is imported: what it needs, what it adds, and the code it brings, which has to be
  * accepted first. Importing runs nothing; the project's own files are kept. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +8,7 @@ import { useNavigate } from "react-router";
 import { apiFetch } from "../api/client";
 import type { GalleryEntry, GalleryOut, PackImported, PackPreview } from "../api/generated";
 import { useCanOrg } from "../api/session";
+import { useT } from "../i18n";
 import { QueryStatus } from "../ui/QueryStatus";
 import { confirmDialog, toast } from "../ui/dialog";
 import { needsLines } from "./TemplatePreview";
@@ -30,6 +32,7 @@ export function filterEntries(items: GalleryEntry[], query: string): GalleryEntr
 
 export function PackGallery({ projectId }: { projectId: string }) {
   const admin = useCanOrg("admin");
+  const t = useT();
   const qc = useQueryClient();
   const gallery = useQuery({ queryKey: ["gallery"], queryFn: () => apiFetch<GalleryOut>("/gallery") });
   const [query, setQuery] = useState("");
@@ -46,11 +49,12 @@ export function PackGallery({ projectId }: { projectId: string }) {
   };
   const items = filterEntries(gallery.data?.items ?? [], query);
   const own = items.filter((i) => i.source === "organisation");
+  const included = items.filter((i) => i.source === "included");
   const shared = items.filter((i) => i.source === "public");
   const card = (i: GalleryEntry) => (
     <li key={i.id}>
       <div className="card" data-testid={`gallery-${i.id}`}>
-        <span className="card-kicker">{i.source === "organisation" ? "Your organisation" : "Public gallery"}{i.category ? ` · ${i.category}` : ""}</span>
+        <span className="card-kicker">{i.source === "organisation" ? "Your organisation" : i.source === "included" ? t("packs.included") : "Public gallery"}{i.category ? ` · ${i.category}` : ""}</span>
         <b>{i.name} <small className="muted">{i.version}</small></b>
         <span className="muted">{i.description}</span>
         {i.author && <small className="muted">by {i.author}{i.licence ? ` · ${i.licence}` : ""}</small>}
@@ -85,6 +89,13 @@ export function PackGallery({ projectId }: { projectId: string }) {
             : <p className="muted small" data-testid="gallery-own-empty">None yet. {admin
               ? "Add a workflow from its Publish drawer (Share as a pack)."
               : "Admins add workflows the organisation shares."}</p>}
+          {included.length > 0 && (
+            <>
+              <h4>{t("packs.included")}</h4>
+              <p className="muted small">{t("packs.includedHelp")}</p>
+              <ul className="cards gallery-cards" data-testid="gallery-included">{included.map(card)}</ul>
+            </>
+          )}
           {gallery.data.public && (
             <>
               <h4>Public gallery <small className="muted">{gallery.data.public}</small></h4>

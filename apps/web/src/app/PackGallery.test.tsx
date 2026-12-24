@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const NEEDS = { models: [], tools: [], connectors: [], knowledge: [], approvals: 0, secrets: ["CRM_KEY"], actions: [], connections: [], apps: [], setup: [] };
-const entry = (id: string, source: "organisation" | "public", extra: object = {}) => ({
+const entry = (id: string, source: "organisation" | "included" | "public", extra: object = {}) => ({
   id, source, name: id === "gal_1" ? "Lead scoring" : "Hello", version: "1.0.0", description: "", author: "Ada", licence: "MIT",
   category: "Sales", tags: ["crm"], needs: NEEDS, code: [], size: 10, sha256: "a".repeat(64), ...extra,
 });
@@ -49,6 +49,19 @@ describe("packs and the gallery (COMP-10)", () => {
     expect(screen.getByTestId("gallery-public:hello").textContent).toContain("Public gallery");
     expect(screen.getByText("Remove")).toBeTruthy(); // admins remove the organisation's own; never a public one
     expect(screen.getAllByText("Remove")).toHaveLength(1);
+  });
+
+  it("shows the packs that come with the server, and no public gallery when none is named", async () => {
+    const before = gallery;
+    gallery = { items: [entry("included:hello", "included")], public: null, public_error: null };
+    wrap(<PackGallery projectId="prj_1" />);
+    expect((await screen.findByTestId("gallery-included")).textContent).toContain("Comes with AgentCanvas");
+    expect(screen.getByTestId("gallery-own-empty")).toBeTruthy();
+    expect(screen.queryByText("Remove")).toBeNull();
+    expect(screen.queryByText(/Public gallery/)).toBeNull();
+    fireEvent.click(screen.getByTestId("gallery-open-included:hello"));
+    await waitFor(() => expect(calls.find(([p]) => p.endsWith("/packs/inspect"))?.[1]?.json).toEqual({ gallery_id: "included:hello" }));
+    gallery = before;
   });
 
   it("says why the public gallery is not shown, and keeps the organisation's", async () => {

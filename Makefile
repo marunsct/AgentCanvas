@@ -2,7 +2,7 @@
 .PHONY: help setup crewai framework mastra infra dev-api dev-fake dev-web docker-up docker-matura docker-matura-down \
   docker-matura-logs docker-matura-backup docker-matura-restore docker-down docker-logs docker-doctor backup restore \
   docker-support-bundle docker-dumps test test-api test-web e2e copilot-evals framework-versions framework-bump screenshots demo lint fmt \
-  schema clients migrate check ci ci-full hooks docs connector-check
+  schema clients gallery migrate check ci ci-full hooks docs connector-check
 
 help:       ## show targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -153,6 +153,9 @@ schema:     ## export IR JSON Schema + node manifests to packages/ir-schema, the
 
 clients:    ## the Python and TypeScript API clients (packages/client-python, packages/client-ts) from packages/ir-schema/openapi.json
 	cd apps/api && uv run python scripts/gen_clients.py
+
+gallery:    ## the packs and index that come with the server (registry/gallery), from the templates whose steps do real work
+	cd apps/api && uv run python scripts/build_gallery.py
 
 migrate:    ## apply database migrations (DATABASE_URL)
 	cd apps/api && uv run alembic upgrade head

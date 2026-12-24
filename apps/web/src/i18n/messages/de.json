@@ -182,6 +182,8 @@
  "nav.tables": "Tabellen",
  "nav.workflows": "Workflows",
  "nav.workspace": "Arbeitsbereich",
+ "packs.included": "Mit AgentCanvas geliefert",
+ "packs.includedHelp": "Workflows, die eine ganze Aufgabe erledigen: Sie senden, posten oder speichern das Ergebnis. Ein Test zeigt nur, was gesendet würde.",
  "result.copied": "Kopiert.",
  "result.copyFailed": "Kopieren fehlgeschlagen: Markieren Sie den Text und kopieren Sie ihn selbst.",
  "result.download": "{name} herunterladen",

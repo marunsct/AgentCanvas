@@ -200,7 +200,8 @@ class Settings(BaseSettings):
     # organisation may narrow it for itself, never widen it
     mcp_registry: Literal["off", "approved", "open"] = "open"
     # a public gallery of packs (a static agentcanvas.gallery index file, docs/developer/gallery-format.md) shown
-    # beside the organisation's own gallery in Workflows > New workflow > Gallery; empty: the organisation's own only.
+    # beside the organisation's own gallery in Workflows > New workflow > Gallery, in place of the packs that come with
+    # the server; empty: those.
     # The server fetches the index and its packs (each checked against the index's SHA-256), never the browser
     gallery_index_url: str = ""
     workspaces_dir: str = "./workspaces"  # one git repository per project

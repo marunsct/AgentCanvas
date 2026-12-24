@@ -45,7 +45,9 @@ current.
   and check its sources again. The counts there, in the README and in the guide (connectors, actions, app triggers, MCP
   servers, templates, frameworks) are typed by hand on purpose: `test_editions_docs` fails when one is wrong. Its
   "What is not proven yet" goes when the live checks below are done. [How AgentCanvas compares](../user-guide/compare.md)
-- [ ] Decide on a public gallery: a repository for its index and packs, and contribution terms.
+- [ ] Decide on a public gallery: a repository for its index and packs, and contribution terms. The server comes with
+  an index and packs of its own (`apps/api/agentcanvas/registry/gallery`, `make gallery`) that can be hosted as they
+  are. Say which licence those packs carry: they name none today.
   [Pack and gallery format](gallery-format.md)
 
 ## Trust and compliance

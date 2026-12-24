@@ -182,6 +182,8 @@
  "nav.tables": "Tables",
  "nav.workflows": "Workflows",
  "nav.workspace": "Workspace",
+ "packs.included": "Comes with AgentCanvas",
+ "packs.includedHelp": "Workflows that do a whole job: they send, post or save the result. A test only shows what they would send.",
  "result.copied": "Copied.",
  "result.copyFailed": "Could not copy: select the text and copy it yourself.",
  "result.download": "Download {name}",

@@ -42,6 +42,10 @@ def rezip(entries: dict[str, bytes], *, relist: bool = True, extra: dict[str, by
     return buf.getvalue()
 
 
+def ours(gallery: dict) -> list[str]:
+    return [i["name"] for i in gallery["items"] if i["source"] == "organisation"]
+
+
 def unzip(raw: bytes) -> dict[str, bytes]:
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         return {n: zf.read(n) for n in zf.namelist()}
@@ -334,7 +338,7 @@ async def test_the_organisations_gallery(app, api_client, org_b):  # noqa: F811
     act_as(app, "viewer")
     try:
         listed = (await api_client.get("/v1/gallery")).json()
-        assert [i["name"] for i in listed["items"]] == ["Greeter", "Other"] and listed["public"] is None
+        assert ours(listed) == ["Greeter", "Other"] and listed["public"] is None
         download = await api_client.get(f"/v1/gallery/{item['id']}/pack")
         assert download.status_code == 200 and hashlib.sha256(download.content).hexdigest() == item["sha256"]
         assert (await api_client.delete(f"/v1/org/gallery/{item['id']}")).status_code == 403
@@ -345,7 +349,7 @@ async def test_the_organisations_gallery(app, api_client, org_b):  # noqa: F811
 
     act_as_b(app)  # another organisation sees none of it
     try:
-        assert (await api_client.get("/v1/gallery")).json()["items"] == []
+        assert ours((await api_client.get("/v1/gallery")).json()) == []
         assert (await api_client.get(f"/v1/gallery/{item['id']}/pack")).status_code == 404
         assert (await api_client.post(f"/v1/projects/{PROJECT_B}/packs/import",
                                       json={"gallery_id": item["id"]})).status_code == 404  # fmt: skip
@@ -353,7 +357,7 @@ async def test_the_organisations_gallery(app, api_client, org_b):  # noqa: F811
     finally:
         app.dependency_overrides.pop(current_user, None)
     assert (await api_client.delete(f"/v1/org/gallery/{item['id']}")).status_code == 204
-    assert [i["name"] for i in (await api_client.get("/v1/gallery")).json()["items"]] == ["Other"]
+    assert ours((await api_client.get("/v1/gallery")).json()) == ["Other"]
 
 
 # ------------------------------------------------------------------------------------------ public gallery ----
