@@ -1,4 +1,8 @@
-"""A deployment's AI-system record as a document (Markdown or HTML) to hand an auditor or file in an AI inventory.
+"""A deployment's AI-system record as a document (Markdown or HTML) to hand an auditor or file in an AI inventory, and
+the two assessments a high-risk system needs drafted from it (AIQ-11): a fundamental rights impact assessment (FRIA,
+the AI Act's Art. 27) and a data protection impact assessment (DPIA, GDPR Art. 35). Each assessment follows the
+article's list point by point, fills in what the record and the server know, and marks what only people can say
+"To complete".
 
 Both formats come from one list of sections, so they always say the same. Everything people or connected servers
 wrote (names, purposes, tool names, addresses) is escaped: in Markdown no link, image, HTML or heading can come from
@@ -16,6 +20,8 @@ from typing import Any, Literal
 from agentcanvas.services.system_record import RISK_CLASSES, ExperimentEvidence, SystemRecordOut
 
 Format = Literal["markdown", "html"]
+Document = Literal["record", "fria", "dpia"]
+TODO = "To complete: "
 FINGERPRINT = 12  # characters of a pinned tool's fingerprint shown (the JSON record has all of it)
 
 
@@ -172,11 +178,34 @@ def sections(rec: SystemRecordOut) -> list[Section]:
         if rec.history else Block("text", [["No entry in the audit log."]])
     ]))  # fmt: skip
 
-    d = rec.data_handling
+    out.append(_incidents(rec))
+    out.append(Section("Retention and data handling", [Block("fields", _handling(rec))]))
+    return out
 
+
+def _incidents(rec: SystemRecordOut) -> Section:
+    return Section("AI incidents", [
+        Block("table", headers=["Occurred", "Title", "Status", "Severity", "Serious", "Raised by", "Report by"],
+              rows=[[_when(i.occurred_at), i.title, i.status, i.severity, "yes" if i.serious else "no",
+                     i.source.replace("_", " "), _when(i.report_due) or (f"reported {_when(i.reported_at)}"
+                                                                         if i.reported_at else "")]
+                    for i in rec.incidents])
+        if rec.incidents else Block("text", [["No incident is recorded (Settings > AI incidents)."]])
+    ])  # fmt: skip
+
+
+def _conversations(d: Any) -> str:
+    if not d.conversation_days:
+        return "kept until deleted"
+    days = max(d.conversation_days, d.minimum_days)
+    floor = f" (at least {d.minimum_days} days for a high-risk system)" if d.minimum_days else ""
+    return f"deleted {days} days after their last activity{floor}"
+
+
+def _handling(rec: SystemRecordOut) -> list[list[str]]:
+    d = rec.data_handling
     rows = [
-        ["Conversations", f"deleted {d.conversation_days} days after their last activity" if d.conversation_days
-         else "kept until deleted"],
+        ["Conversations", _conversations(d)],
         ["Audit log", f"kept {d.audit_days} days" if d.audit_days else "kept forever"],
         ["Long-term memories", f"deleted when not updated for {d.memory_days} days" if d.memory_days
          else "kept until deleted"],
@@ -188,12 +217,198 @@ def sections(rec: SystemRecordOut) -> list[Section]:
         ["AI notice", d.ai_notice], ["Share link", "on" if d.share_link else "off"],
         ["Answers marked as AI-generated", "yes (X-AI-Generated, generated_by)" if d.output_marked else "no"],
     ]  # fmt: skip
-    out.append(Section("Retention and data handling", [Block("fields", rows)]))
+    return rows
+
+
+# ------------------------------------------------------------------------------------------ the assessments ----
+def _or_todo(value: str, todo: str) -> str:
+    return value or TODO + todo
+
+
+def _about(rec: SystemRecordOut, what: str, article: str) -> Section:
+    r = rec.record
+    risk = RISK_CLASSES[r.risk_class].split(":")[0] if r.risk_class else ""
+    return Section("About this assessment", [
+        Block("fields", rows=[
+            ["AI system", f"{rec.workflow} ({rec.environment}), version v{rec.version.semver}, deployment "
+                          f"{rec.deployment_id}"],
+            ["Organisation", rec.organisation], ["Owner", r.owner_email or r.owner_id or TODO + "name the owner"],
+            ["Risk class", risk + (f": {r.risk_rationale}" if r.risk_rationale else "") or TODO + "set the risk class"],
+            ["Generated", _when(rec.generated_at)],
+        ]),
+        Block("text", [[f"A draft of the {what} ({article}), generated from the AI-system record and what the server "
+                        "keeps. Review every point, complete those marked \"To complete\", and keep the result with "
+                        "the record; generate it again after the system changes."]]),
+    ])  # fmt: skip
+
+
+def _evidence_rows(rec: SystemRecordOut) -> list[list[str]]:
+    ev = rec.evaluation
+    rows = [["Release gate", f"{ev.release_gate.dataset} before {rec.environment}" if ev.release_gate else "none"]]
+    for label, e in (("Latest experiment", ev.experiment), ("Latest red-team run", ev.red_team)):
+        if e is None:
+            rows.append([label, "none"])
+            continue
+        mine = next((t for t in e.targets if t.this_version), e.targets[0] if e.targets else None)
+        rows.append(
+            [
+                label,
+                f"{e.name} on {e.dataset}, {_when(e.ended_at)}"
+                + (f": pass rate {_pct(mine.pass_rate)}" if mine and mine.pass_rate is not None else ""),
+            ]
+        )
+    rows.append(["Online evaluators", "; ".join(
+        f"{o.evaluator}: {o.scored} runs scored, mean {_num(o.mean)}, {o.open_alerts} open alerts" for o in ev.online
+    ) or "none"])  # fmt: skip
+    return rows
+
+
+def _oversight(rec: SystemRecordOut, todo: str) -> list[Block]:
+    out = [
+        Block("table", headers=["Step", "Kind", "What a person does", "Who decides"],
+              rows=[[a.step, a.label, a.what, a.deciders] for a in rec.approvals])
+        if rec.approvals else Block("text", [[TODO + todo]])
+    ]  # fmt: skip
+    if rec.ungated:
+        out.append(Block("text", [["Steps that act outside (write, send, run code) without a person approving: "
+                                   + ", ".join(rec.ungated)]]))  # fmt: skip
     return out
 
 
-def title(rec: SystemRecordOut) -> str:
-    return f"AI-system record: {rec.workflow} ({rec.environment})"
+def _safeguards(rec: SystemRecordOut) -> list[Block]:
+    out = [
+        Block("table", title="Guardrails", headers=["Name", "Kind", "Detail"],
+              rows=[[g.name, g.label, g.detail] for g in rec.guardrails])
+        if rec.guardrails else Block("text", [["No safety step, agent add-on or budget."]], title="Guardrails")
+    ]  # fmt: skip
+    if rec.policies:
+        out.append(Block("table", title="Organisation policies in force", headers=["Policy", "Severity", "Says"],
+                         rows=[[p.name, p.severity, p.description] for p in rec.policies]))  # fmt: skip
+    return out
+
+
+def fria_sections(rec: SystemRecordOut) -> list[Section]:
+    """The AI Act's Art. 27(1), points (a) to (f)."""
+    r = rec.record
+    audience = {True: "the public (customers, visitors)", False: "only the organisation's own staff", None: ""}
+    # fmt: off
+    return [
+        _about(rec, "fundamental rights impact assessment", "AI Act, Art. 27"),
+        Section("(a) The process it is used in, and its purpose", [Block("fields", rows=[
+            ["Purpose", _or_todo(r.purpose, "the deployer's process in which the system is used, and what it must "
+                                            "not be used for")],
+            ["What it does", rec.description or ""],
+        ])]),
+        Section("(b) When and how often it is used", [Block("fields", rows=[
+            ["Period and frequency", _or_todo(r.use_period, "the period of time within which, and the frequency with "
+                                                            "which, it is used")],
+            ["Deployed since", _when(rec.published_at)],
+            ["Status", "published" if rec.active else "unpublished"],
+        ])]),
+        Section("(c) The people and groups it affects", [Block("fields", rows=[
+            ["Affected", _or_todo(r.affected_persons, "the categories of people and groups likely to be affected")],
+            ["Its end users", audience[r.end_user_facing] or TODO + "say whether its end users are the public"],
+            ["Data about them", ", ".join(r.data_categories) or TODO + "the kinds of data it handles"],
+        ])]),
+        Section("(d) Risks of harm to them", [
+            Block("fields", rows=[
+                ["Why this risk class", _or_todo(r.risk_rationale, "the specific risks of harm to the people above")],
+                *_evidence_rows(rec),
+                ["Incidents so far", f"{len(rec.incidents)} recorded" if rec.incidents else "none recorded"],
+            ]),
+            Block("text", [[TODO + "the specific risks to these people's fundamental rights (non-discrimination, "
+                                   "privacy, access to services, …), weighed with the provider's instructions for "
+                                   "use."]]),
+        ]),
+        Section("(e) Human oversight", _oversight(rec, "how people oversee its outputs, as the provider's "
+                                                       "instructions for use describe")),
+        Section("(f) If the risks materialise", [
+            *_safeguards(rec),
+            Block("fields", title="Governance and complaints", rows=[
+                ["Complaints", _or_todo(r.complaints, "how the people affected question a result or complain, and "
+                                                      "to whom")],
+                ["Incidents", "recorded in the organisation's AI incident register (Settings > AI incidents); the "
+                              "server drafts one when it is rolled back, an online evaluator's alert opens or its "
+                              "guards block far more than usual. A serious incident is reported to the authority "
+                              "within 15 days."],
+                ["Undoing a release", "a rollback points it back at a version it served before, in one call"],
+            ]),
+        ]),
+        _incidents(rec),
+    ]
+    # fmt: on
+
+
+def dpia_sections(rec: SystemRecordOut) -> list[Section]:
+    """GDPR Art. 35(7), points (a) to (d)."""
+    r = rec.record
+    special = [
+        c
+        for c in r.data_categories
+        if c in ("special-category personal data", "health data", "children's data", "financial data")
+    ]
+    # fmt: off
+    return [
+        _about(rec, "data protection impact assessment", "GDPR, Art. 35"),
+        Section("(a) The processing and its purposes", [
+            Block("fields", rows=[
+                ["Purpose", _or_todo(r.purpose, "the purposes of the processing")],
+                ["People whose data it processes", _or_todo(r.affected_persons, "the data subjects")],
+                ["Kinds of data", ", ".join(r.data_categories) or TODO + "the categories of personal data"],
+            ]),
+            Block("table", title="Models", headers=["Model", "Provider", "Address"],
+                  rows=[[m.model, m.provider_label, m.address or ""] for m in rec.models])
+            if rec.models else Block("text", [["The workflow calls no AI model."]], title="Models"),
+            Block("table", title="Recipients (subprocessors)", headers=["Kind", "Name", "Detail", "Where"],
+                  rows=[[x.kind, x.name, x.detail, "your own machines" if x.local else ""] for x in rec.subprocessors])
+            if rec.subprocessors else Block("text", [["Its runs send data to no outside service."]],
+                                            title="Recipients (subprocessors)"),
+            Block("fields", title="Storage periods", rows=_handling(rec)),
+        ]),
+        Section("(b) Necessity and proportionality", [Block("fields", rows=[
+            ["Legal basis", _or_todo(r.legal_basis, "the legal basis (GDPR Art. 6, and Art. 9 for special "
+                                                    "categories), and why the processing is needed for the purpose")],
+            ["Kept out of traces", ", ".join(rec.data_handling.trace_redact) or "nothing named"],
+            ["Data minimisation", TODO + "why each kind of data above is needed, and what is left out"],
+        ])]),
+        Section("(c) Risks to people's rights and freedoms", [
+            Block("fields", rows=[
+                ["Risk class", (RISK_CLASSES[r.risk_class].split(":")[0] if r.risk_class else "")
+                 + (f": {r.risk_rationale}" if r.risk_rationale else "") or TODO + "set the risk class"],
+                ["Sensitive data", ", ".join(special) or "none named"],
+                ["Acts without a person", ", ".join(rec.ungated) or "no step"],
+                ["Incidents so far", f"{len(rec.incidents)} recorded" if rec.incidents else "none recorded"],
+            ]),
+            Block("text", [[TODO + "the likelihood and severity of each risk to the people whose data it "
+                                   "processes."]]),
+        ]),
+        Section("(d) Measures that address the risks", [
+            *_safeguards(rec),
+            *_oversight(rec, "how a person checks its results before they affect someone"),
+            Block("fields", title="Transparency", rows=[
+                ["AI notice", rec.data_handling.ai_notice],
+                ["Answers marked as AI-generated", "yes" if rec.data_handling.output_marked else "no"],
+            ]),
+            Block("text", [[TODO + "the technical and organisational measures outside AgentCanvas (access to the "
+                                   "results, staff training, data subjects' requests)."]]),
+        ]),
+    ]
+    # fmt: on
+
+
+TITLES: dict[str, str] = {
+    "record": "AI-system record",
+    "fria": "Fundamental rights impact assessment",
+    "dpia": "Data protection impact assessment",
+}
+
+
+def title(rec: SystemRecordOut, doc: Document = "record") -> str:
+    return f"{TITLES[doc]}: {rec.workflow} ({rec.environment})"
+
+
+def _sections(rec: SystemRecordOut, doc: Document) -> list[Section]:
+    return {"record": sections, "fria": fria_sections, "dpia": dpia_sections}[doc](rec)
 
 
 def subtitle(rec: SystemRecordOut) -> str:
@@ -210,9 +425,9 @@ def md(text: str) -> str:
     return _MD_SPECIAL.sub(r"\\\1", " ".join(str(text).split()))
 
 
-def markdown(rec: SystemRecordOut) -> str:
-    out = [f"# {md(title(rec))}", "", md(subtitle(rec)), ""]
-    for s in sections(rec):
+def markdown(rec: SystemRecordOut, doc: Document = "record") -> str:
+    out = [f"# {md(title(rec, doc))}", "", md(subtitle(rec)), ""]
+    for s in _sections(rec, doc):
         out += [f"## {md(s.title)}", ""]
         for b in s.blocks:
             if b.title:
@@ -247,12 +462,12 @@ def _h(text: str) -> str:
     return html.escape(str(text), quote=True)
 
 
-def html_page(rec: SystemRecordOut) -> str:
+def html_page(rec: SystemRecordOut, doc: Document = "record") -> str:
     out = ["<!doctype html>", '<html lang="en"><head><meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width, initial-scale=1">',
-           f"<title>{_h(title(rec))}</title><style>{CSS}</style></head><body>",
-           f"<h1>{_h(title(rec))}</h1>", f'<p class="sub">{_h(subtitle(rec))}</p>']  # fmt: skip
-    for s in sections(rec):
+           f"<title>{_h(title(rec, doc))}</title><style>{CSS}</style></head><body>",
+           f"<h1>{_h(title(rec, doc))}</h1>", f'<p class="sub">{_h(subtitle(rec))}</p>']  # fmt: skip
+    for s in _sections(rec, doc):
         out.append(f"<h2>{_h(s.title)}</h2>")
         for b in s.blocks:
             if b.title:
@@ -273,9 +488,10 @@ def html_page(rec: SystemRecordOut) -> str:
     return "\n".join(out)
 
 
-def render(rec: SystemRecordOut, fmt: Format) -> tuple[str, str, str]:
-    """(body, media type, file name) of the record in `fmt`."""
+def render(rec: SystemRecordOut, fmt: Format, doc: Document = "record") -> tuple[str, str, str]:
+    """(body, media type, file name) of the record, or an assessment drafted from it, in `fmt`."""
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{rec.workflow}-{rec.environment}-v{rec.version.semver}").strip("-")
+    name = {"record": "system-record", "fria": "fria", "dpia": "dpia"}[doc]
     if fmt == "html":
-        return html_page(rec), "text/html; charset=utf-8", f"{slug}-system-record.html"
-    return markdown(rec), "text/markdown; charset=utf-8", f"{slug}-system-record.md"
+        return html_page(rec, doc), "text/html; charset=utf-8", f"{slug}-{name}.html"
+    return markdown(rec, doc), "text/markdown; charset=utf-8", f"{slug}-{name}.md"

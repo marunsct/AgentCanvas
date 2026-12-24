@@ -53,7 +53,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.runner import COST_KEY, price, usage_cost
-from agentcanvas.services import outbound
+from agentcanvas.services import incidents, outbound
 from agentcanvas.services.outbox import DELIVERIES, OutboxJob, Outcome
 
 log = get_logger(__name__)
@@ -689,6 +689,11 @@ class OnlineScorer:
                 data = {"alert_id": alert.id, "deployment_id": online.deployment_id, "evaluator": evaluator,
                         "kind": kind, "value": alert.value, "baseline": alert.baseline}  # fmt: skip
                 await outbound.emit_for_workflow(s, workflow_id, "eval.alert", data)
+                await incidents.draft(  # a high-risk system's alert is an AI incident until someone says not (AIQ-11)
+                    s, online.deployment_id, "eval_alert", f"eval_alert:{alert.id}", message,
+                    f"The online evaluator {evaluator} broke its rule: {message}. Its scores are on the workflow's "
+                    "Production tab.",
+                )  # fmt: skip
             elif not broken and current is not None:
                 current.resolved_at = now
                 log.info("online.alert_resolved", deployment_id=online.deployment_id, evaluator=evaluator, kind=kind)

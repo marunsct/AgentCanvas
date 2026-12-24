@@ -63,6 +63,7 @@ from agentcanvas.services.digest import DigestJob
 from agentcanvas.services.events import EventService
 from agentcanvas.services.experiments import ExperimentJob
 from agentcanvas.services.files import FileStore
+from agentcanvas.services.incidents import IncidentJob
 from agentcanvas.services.knowledge import CrawlJob, Searcher, knowledge_embedder
 from agentcanvas.services.knowledge_sync import SyncJob
 from agentcanvas.services.mail_in import MailPoller
@@ -382,6 +383,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # tests check drift after every score; servers at most every few seconds per evaluator
             app.state.online = OnlineScorer(db, runner, drift_every_s=0 if settings.env == "test" else 10.0)
             runner.finish_hooks.append(app.state.online.on_run_finished)
+            app.state.incidents = IncidentJob(db)  # AIQ-11: guard spikes of high-risk systems, drafted as incidents
             # G-10: finished runs are embedded for "find conversations where …" (the project's embedding model)
             app.state.run_search = RunSearchService(
                 db, knowledge_embedder(adapter), lambda project_id: app.state.projects.secrets.get(project_id, {})
@@ -465,6 +467,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.timers.start()
                     app.state.handover.start()
                     app.state.online.start()
+                    app.state.incidents.start()
                 if app.state.dispatch is not None:
                     app.state.dispatch.start()
                 app.state.retention.start()
@@ -510,6 +513,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.mail.stop()
                 await app.state.timers.stop()
                 await app.state.retention.stop()
+                await app.state.incidents.stop()
                 await app.state.notifier.stop()
                 await app.state.digests.stop()
                 await app.state.offboarding.stop()

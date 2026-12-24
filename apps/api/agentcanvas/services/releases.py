@@ -63,7 +63,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.contract import breaking_changes, contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.services import outbound, system_record
+from agentcanvas.services import incidents, outbound, system_record
 from agentcanvas.services.deployments import Check, DeploymentService
 from agentcanvas.services.system_record import ExperimentEvidence
 from agentcanvas.services.triggers import sign
@@ -483,8 +483,20 @@ class ReleaseService:
         if row is None:
             raise NotFound(f"workflow '{dep.workflow_id}' not found")
         text = message or f"rolled back to v{version.semver}"
+        was = dep.version_id
         dep, _ = await self.release(row, dep.environment, version, by, action="rollback", message=text)
-        return dep, (await self.history(dep.id, limit=1))[0]
+        release = (await self.history(dep.id, limit=1))[0]
+        # a high-risk system's rollback is an AI incident until someone says it is not (AIQ-11)
+        before = await self.s.get(WorkflowVersion, was) if was else None
+        undone = f"v{before.semver}" if before else "the version it served"
+        drafted = await incidents.draft(
+            self.s, dep, "rollback", f"rollback:{release.id}", f"{dep.environment} rolled back from {undone}",
+            f"{dep.environment} was rolled back from {undone} to v{version.semver}"
+            + (f": {message}" if message else "") + ". Say what went wrong, or dismiss this draft if nothing did.",
+        )  # fmt: skip
+        if drafted is not None:
+            await self.s.commit()
+        return dep, release
 
     # ------------------------------------------------------------------------------------------- requests ----
     async def expire(self, now: datetime | None = None) -> int:

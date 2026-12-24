@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.connectors import blocks
 from agentcanvas.db.models import (
+    AiIncident,
     AppUser,
     AuditLog,
     Dataset,
@@ -56,6 +57,7 @@ from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.diff import diff_workflows
 from agentcanvas.ir.models import Node, Resource, Workflow
 from agentcanvas.registry import Registry, default_registry
+from agentcanvas.services import incidents as incidents_svc
 from agentcanvas.services import model_defaults, org_settings, trace_export
 from agentcanvas.services.approvers import Approvers
 from agentcanvas.services.experiments import ExperimentService
@@ -74,6 +76,7 @@ DATA_CATEGORIES = (
 )  # fmt: skip
 ONLINE_WINDOW = timedelta(days=30)  # how far back online evaluators' scores are summed up
 HISTORY = 50  # audit entries listed
+INCIDENTS = 20  # incidents listed
 HISTORY_ACTIONS = ("publish", "promote", "rollback", "unpublish", "update_system_record")
 GUARDRAIL_ADDONS = ("mw.pii", "mw.rubric", "mw.model_call_limit", "mw.tool_call_limit")
 APPROVAL_STEPS = ("core.approval", "core.human_input")
@@ -103,8 +106,19 @@ class RecordFields(BaseModel):
         "the internal wording of its AI notice",
     )
     review_date: date | None = Field(default=None, description="when the record is next reviewed")
+    # what a fundamental rights impact assessment (AI Act Art. 27) and a DPIA (GDPR Art. 35) ask besides (AIQ-11)
+    affected_persons: str = Field(
+        default="", max_length=2000, description="the people and groups its outputs affect (applicants, patients, …)"
+    )
+    use_period: str = Field(default="", max_length=2000, description="when and how often it is used")
+    complaints: str = Field(
+        default="", max_length=2000, description="how the people affected question a result or complain, and to whom"
+    )
+    legal_basis: str = Field(
+        default="", max_length=2000, description="the legal basis of processing personal data, and why it is needed"
+    )
 
-    @field_validator("purpose", "risk_rationale")
+    @field_validator("purpose", "risk_rationale", "affected_persons", "use_period", "complaints", "legal_basis")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
@@ -258,9 +272,26 @@ class HistoryEntry(BaseModel):
     detail: str = ""
 
 
+class IncidentBrief(BaseModel):
+    id: str
+    title: str
+    status: str
+    severity: str
+    serious: bool
+    source: str
+    occurred_at: datetime
+    reported_at: datetime | None
+    report_due: datetime | None
+
+
 class DataHandling(BaseModel):
     conversation_days: int = Field(description="conversations are deleted this many days after their last activity "
                                                "(0: kept)")  # fmt: skip
+    minimum_days: int = Field(
+        default=0,
+        description="a high-risk system's conversations are kept at least this many days, whatever the "
+        "organisation's retention (0: no floor)",
+    )
     audit_days: int = Field(description="audit entries are kept this many days (0: forever)")
     memory_days: int = Field(description="long-term memories not updated for this long are deleted (0: kept)")
     approval_expiry_days: int
@@ -296,6 +327,7 @@ class SystemRecordOut(BaseModel):
     evaluation: Evaluation
     history: list[HistoryEntry]
     data_handling: DataHandling
+    incidents: list[IncidentBrief] = Field(default_factory=list, description="its AI incidents, newest first")
     notes: list[str] = Field(description="reminders, not errors: what an auditor would ask about")
 
 
@@ -692,6 +724,11 @@ def notes_for(fields: RecordFields, evaluation: Evaluation, approvals: list[Appr
             )
         if fields.owner_id is None:
             out.append("Marked high risk without an owner: name the member who answers for it.")
+        if not (fields.affected_persons and fields.complaints):
+            out.append(
+                "Marked high risk: say who its outputs affect and how they complain, for the fundamental rights "
+                "impact assessment (Download > FRIA)."
+            )
     if fields.owner_id is not None and not owner_member:
         out.append("Its owner is no longer a member of the organisation: name a new owner.")
     if fields.review_date is not None and fields.review_date < today:
@@ -794,7 +831,17 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
     from agentcanvas.services.share import ai_notice
 
     org_days = org.retention_days if org is not None else None
+    found = (await session.scalars(
+        select(AiIncident).where(AiIncident.org_id == org_id, AiIncident.deployment_id == dep.id)
+        .order_by(AiIncident.id.desc()).limit(INCIDENTS)
+    )).all()  # fmt: skip
+    briefs = [
+        IncidentBrief(id=i.id, title=i.title, status=i.status, severity=i.severity, serious=i.serious, source=i.source,
+                      occurred_at=i.occurred_at, reported_at=i.reported_at, report_due=incidents_svc.report_due(i))
+        for i in found
+    ]  # fmt: skip
     handling = DataHandling(
+        minimum_days=incidents_svc.HIGH_RISK_DAYS if fields.risk_class == "high" else 0,
         conversation_days=org_days if org_days is not None else settings.retention_days,
         audit_days=settings.audit_retention_days, memory_days=settings.memory_retention_days,
         approval_expiry_days=settings.approval_expiry_days, trace_redact=list(wf.settings.trace_redact),
@@ -811,6 +858,6 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
         changes=_changes(version, previous), models=models, subprocessors=list(recipients.values()), tools=tools,
         guardrails=guardrails_of(wf, registry), policies=policies, approvals=approvals,
         ungated=ungated_of(wf, registry), evaluation=evaluation, history=await _history(session, org_id, dep),
-        data_handling=handling,
+        data_handling=handling, incidents=briefs,
         notes=notes_for(fields, evaluation, approvals, owner_member, now.date(), dep.environment),
     )  # fmt: skip

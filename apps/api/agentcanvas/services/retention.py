@@ -19,6 +19,11 @@ retention is deleted. So does the event log, which holds what other systems sent
 an event handler's dedup values go after `AGENTCANVAS_EVENT_DEDUP_DAYS` (30), never later than the event log. Web
 sessions (cookie sessions) that ended go after 30 days, and SAML assertions once their time limits passed.
 
+**High-risk systems (AIQ-11).** The conversations and guard decisions of a deployment whose AI-system record says
+`risk_class: high` are kept at least `HIGH_RISK_DAYS` (183, the AI Act's six months for a high-risk system's logs,
+Art. 19 and 26(6)), whatever shorter retention the organisation set. A longer retention still applies; erasing a
+person's data on request (services/data_subjects.py) is not held back.
+
 Every API replica runs the job. Each conversation is claimed before it is deleted (its row locked, skipping one
 another replica holds, on Postgres) and the age and status are checked again under that lock, so replicas share the
 work and a conversation that came back to life since the scan is kept. A tick goes through every expired
@@ -33,7 +38,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from prometheus_client import Counter
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, or_, select, text, true, update
 
 from agentcanvas import observability
 from agentcanvas.adapters.spi import MemoryAbility, supports
@@ -59,6 +64,7 @@ from agentcanvas.runtime.types import CLIENT_TOOL
 from agentcanvas.services import org_settings
 from agentcanvas.services.approvers import Approvers
 from agentcanvas.services.files import expire_files, forget_deleted_blobs
+from agentcanvas.services.incidents import HIGH_RISK_DAYS, high_risk_deployments
 from agentcanvas.services.notifier import escalate, smtp_ready
 from agentcanvas.settings import Settings
 
@@ -70,6 +76,18 @@ APPROVALS_EXPIRED = Counter("agentcanvas_approvals_expired_total", "Inbox items 
 BATCH = 500
 BUDGET_S = 300.0  # the most a tick spends deleting conversations; the rest is the next tick's
 BLOB_SWEEP_EVERY = timedelta(hours=24)  # how often each server deletes blobs no row names
+
+
+# a high-risk floor: the organisation's high-risk deployments, and the time before which theirs may go too
+Floor = tuple[set[str], datetime]
+
+
+def _outside(deployment: Any, at: Any, kept: Floor) -> Any:
+    """Rows a high-risk floor does not hold back: of no high-risk deployment, or older than the floor."""
+    deps, floor = kept
+    if not deps:
+        return true()  # nothing held back
+    return or_(deployment.is_(None), deployment.not_in(deps), at < floor)
 
 
 def _expired(cutoff: datetime) -> tuple[Any, ...]:
@@ -112,8 +130,10 @@ class RetentionJob:
                 log.exception("retention.tick_failed")
             await asyncio.sleep(self.interval_s)
 
-    async def _expired(self, org_id: str, cutoff: datetime, after: str) -> list[str]:
-        """The next batch of an organisation's expired conversations, by id after `after`."""
+    async def _expired(self, org_id: str, cutoff: datetime, after: str, kept: Floor | None = None) -> list[str]:
+        """The next batch of an organisation's expired conversations, by id after `after` (those of high-risk
+        deployments only once they are older than the floor, `kept`)."""
+        floor = () if kept is None else (_outside(Thread.deployment_id, Thread.updated_at, kept),)
         async with self.db.sessionmaker() as s:
             return list(
                 (
@@ -121,14 +141,23 @@ class RetentionJob:
                         select(Thread.id)
                         .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
                         .join(Project, Project.id == WorkflowRow.project_id)
-                        .where(Project.org_id == org_id, Thread.id > after, *_expired(cutoff))
+                        .where(Project.org_id == org_id, Thread.id > after, *_expired(cutoff), *floor)
                         .order_by(Thread.id)
                         .limit(BATCH)
                     )
                 ).all()
             )
 
-    async def _delete(self, thread_id: str, cutoff: datetime) -> bool:
+    async def floors(self, now: datetime) -> dict[str, Floor]:
+        """Each organisation's high-risk deployments, kept at least HIGH_RISK_DAYS (AIQ-11)."""
+        async with self.db.sessionmaker() as s:
+            found = await high_risk_deployments(s)
+        out: dict[str, Floor] = {}
+        for dep, org_id in found:
+            out.setdefault(org_id, (set(), now - timedelta(days=HIGH_RISK_DAYS)))[0].add(dep.id)
+        return out
+
+    async def _delete(self, thread_id: str, cutoff: datetime, kept: Floor | None = None) -> bool:
         """Delete one conversation if it is still expired, holding its row so no run starts on it meanwhile and no
         other replica deletes it too (one that holds it is skipped). False when it was kept."""
         if thread_id in self.runner.active_by_thread:  # started since the scan
@@ -136,8 +165,11 @@ class RetentionJob:
         async with self.db.sessionmaker() as s:
 
             async def rows() -> bool:
+                floor = () if kept is None else (_outside(Thread.deployment_id, Thread.updated_at, kept),)
                 claimed = await s.scalar(
-                    select(Thread.id).where(Thread.id == thread_id, *_expired(cutoff)).with_for_update(skip_locked=True)
+                    select(Thread.id)
+                    .where(Thread.id == thread_id, *_expired(cutoff), *floor)
+                    .with_for_update(skip_locked=True)
                 )
                 if claimed is None:  # touched since the scan, gone, or another replica's
                     return False
@@ -160,17 +192,19 @@ class RetentionJob:
         until = time.monotonic() + BUDGET_S
         async with self.db.sessionmaker() as s:
             orgs = (await s.execute(select(Organization.id, Organization.retention_days))).all()
+        floors = await self.floors(now)
         for org_id, own in orgs:
             days = self.default_days if own is None else own
             if days <= 0:
                 continue
             cutoff, after, gone = now - timedelta(days=days), "", 0
+            kept = floors.get(org_id) if days < HIGH_RISK_DAYS else None
             while time.monotonic() < until:
-                batch = await self._expired(org_id, cutoff, after)
+                batch = await self._expired(org_id, cutoff, after, kept)
                 for thread_id in batch:
                     if time.monotonic() >= until:
                         break
-                    if await self._delete(thread_id, cutoff):
+                    if await self._delete(thread_id, cutoff, kept):
                         deleted.append(thread_id)
                         gone += 1
                 if len(batch) < BATCH:
@@ -187,7 +221,7 @@ class RetentionJob:
         DELETED.inc(len(deleted))
         kept = [(org_id, self.default_days if own is None else own) for org_id, own in orgs]
         await self.expire_events(now, kept)
-        await self.expire_guard_events(now, kept)
+        await self.expire_guard_events(now, kept, floors)
         await self.expire_audit(now)
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
         await self.expire_trigger_samples(now)
@@ -394,16 +428,20 @@ class RetentionJob:
         EVENTS_DELETED.inc(n)
         return n
 
-    async def expire_guard_events(self, now: datetime, orgs: list[tuple[str, int]]) -> int:
+    async def expire_guard_events(
+        self, now: datetime, orgs: list[tuple[str, int]], floors: dict[str, Floor] | None = None
+    ) -> int:
         """Each organisation's guard decisions older than its conversation retention (AIQ-02: they hold no text,
-        but say which runs were checked). Returns the rows deleted."""
+        but say which runs were checked), a high-risk system's not before the floor. Returns the rows deleted."""
         until, n = time.monotonic() + BUDGET_S, 0
         for org_id, days in orgs:
             if days <= 0:
                 continue
             cutoff = now - timedelta(days=days)
+            kept = (floors or {}).get(org_id) if days < HIGH_RISK_DAYS else None
+            floor = () if kept is None else (_outside(GuardEvent.deployment_id, GuardEvent.created_at, kept),)
             while time.monotonic() < until:
-                batch = select(GuardEvent.id).where(GuardEvent.org_id == org_id, GuardEvent.created_at < cutoff)
+                batch = select(GuardEvent.id).where(GuardEvent.org_id == org_id, GuardEvent.created_at < cutoff, *floor)
                 async with self.db.sessionmaker() as s:
                     res = await s.execute(delete(GuardEvent).where(GuardEvent.id.in_(batch.limit(BATCH))))
                     await s.commit()

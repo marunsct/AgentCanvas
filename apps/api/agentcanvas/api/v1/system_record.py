@@ -58,13 +58,19 @@ async def export_system_record(
     dep_id: str,
     request: Request,
     format: system_record_doc.Format = Query("markdown", description="markdown or html (prints as a PDF)"),
+    document: system_record_doc.Document = Query(
+        "record", description="record; or an assessment drafted from it: fria (AI Act Art. 27), dpia (GDPR Art. 35)"
+    ),
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> Response:
     """The record as a document to hand an auditor or file in your AI inventory: Markdown, or an HTML page that
-    prints as a PDF. Each download is in the audit log (`export_system_record`)."""
+    prints as a PDF. `document` picks a fundamental rights impact assessment (fria) or a data protection impact
+    assessment (dpia) instead, drafted from the record: what only people can say is marked "To complete". Each
+    download is in the audit log (`export_system_record`)."""
     dep = await DeploymentService(session).require(dep_id)
     rec = await system_record.build(session, request.app.state.settings, dep, user.org_id)
-    body, media, filename = system_record_doc.render(rec, format)
-    await record_read(request, "export_system_record", f"dep_id={dep_id}", format=format, version=rec.version.semver)
+    body, media, filename = system_record_doc.render(rec, format, document)
+    await record_read(request, "export_system_record", f"dep_id={dep_id}", format=format, version=rec.version.semver,
+                      document=document)  # fmt: skip
     return Response(body, media_type=media, headers={**attachment(filename), **EXPORT_HEADERS})

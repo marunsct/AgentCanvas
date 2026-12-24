@@ -36,6 +36,7 @@ from agentcanvas.api.v1 import (
     gates,
     gitsync,
     guide,
+    incidents,
     knowledge,
     live,
     matura,
@@ -87,6 +88,7 @@ signed_in.include_router(org_webhooks.router)
 signed_in.include_router(org_encryption.router)
 signed_in.include_router(org_guards.router)
 signed_in.include_router(org_models.router)
+signed_in.include_router(incidents.router)
 signed_in.include_router(org.org_router)
 signed_in.include_router(connections.router)
 signed_in.include_router(connectors.router)
