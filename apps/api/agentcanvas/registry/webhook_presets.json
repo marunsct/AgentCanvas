@@ -118,7 +118,7 @@
       "dedup_window_s": 86400,
       "secret": "vendor",
       "secret_label": "HTTP webhook signing key",
-      "setup": "Paste the URL as a webhook (Sending › Webhooks) or as a route's forward() address, and paste the HTTP webhook signing key from Settings › API Security. Routes that forward attachments send multipart forms, which are not accepted yet.",
+      "setup": "Paste the URL as a webhook (Sending › Webhooks) or as a route's forward() address, and paste the HTTP webhook signing key from Settings › API Security.",
       "docs": "https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/securing-webhooks"
     },
     "sendgrid": {
