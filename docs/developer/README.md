@@ -35,6 +35,7 @@ run it for a team, read the [user guide](../user-guide/index.md) instead.
 | Move a framework to a new version | [build-guide/16-framework-upgrades.md](build-guide/16-framework-upgrades.md) |
 | Measure the Copilot with a real model | [build-guide/14-copilot-evaluation.md](build-guide/14-copilot-evaluation.md) |
 | Change a security boundary (sandbox, network, secrets, tenants) | [spec/19-threat-model.md](spec/19-threat-model.md) and a [decisions.md](decisions.md) entry |
+| Show text in the web app, its e-mails or public pages (in every language) | [i18n.md](i18n.md) |
 | Fix a known build or library problem | [build-guide/11-troubleshooting-faq.md](build-guide/11-troubleshooting-faq.md) |
 
 ## Keeping the docs current

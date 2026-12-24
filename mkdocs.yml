@@ -93,6 +93,7 @@ nav:
       - Status and roadmap (hardening.md): developer/hardening.md
       - Decisions log: developer/decisions.md
       - Pack and gallery format: developer/gallery-format.md
+      - Languages (i18n): developer/i18n.md
       - Build guide:
           - Overview: developer/build-guide/README.md
           - Concepts primer: developer/build-guide/00-concepts-primer.md
