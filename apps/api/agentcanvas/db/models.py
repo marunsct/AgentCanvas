@@ -314,9 +314,7 @@ class DeploymentRelease(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True)  # rel_<ulid>
     deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
     # the version it now serves; NULL once that version is deleted (`semver` still says which it was)
-    version_id: Mapped[str | None] = mapped_column(
-        ForeignKey("workflow_version.id", ondelete="SET NULL"), index=True
-    )
+    version_id: Mapped[str | None] = mapped_column(ForeignKey("workflow_version.id", ondelete="SET NULL"), index=True)
     semver: Mapped[str] = mapped_column(Text)
     previous_version_id: Mapped[str | None] = mapped_column(Text)  # what it served before (NULL: nothing, or off)
     action: Mapped[str] = mapped_column(Text)
