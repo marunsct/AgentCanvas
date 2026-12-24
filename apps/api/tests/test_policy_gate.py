@@ -4,9 +4,9 @@ policy, warn lets it go on with an `ac.policy` event, off leaves it to the edito
 
 from __future__ import annotations
 
-import asyncio
 import json
 
+from owner import migrate, owner_url
 from test_publish import bearer, make_greeter
 from test_runs_v1 import events
 from test_triggers import at, signed
@@ -213,30 +213,30 @@ async def test_existing_policies_warn_after_the_upgrade(settings):
     from sqlalchemy import inspect, text
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    from agentcanvas.db.session import async_url, run_alembic
+    from agentcanvas.db.session import async_url
 
     async def columns(table: str) -> set[str]:
         async with engine.connect() as c:
             return await c.run_sync(lambda sync: {col["name"] for col in inspect(sync).get_columns(table)})
 
     before = "4f2b8c1d9e07"
-    await asyncio.to_thread(run_alembic, settings.database_url, "upgrade", "head")
-    await asyncio.to_thread(run_alembic, settings.database_url, "downgrade", before)
-    engine = create_async_engine(async_url(settings.database_url))
+    await migrate(settings, "upgrade", "head")
+    await migrate(settings, "downgrade", before)
+    engine = create_async_engine(async_url(owner_url(settings)))
     try:
         async with engine.begin() as c:
             await c.execute(text("INSERT INTO organization (id, name) VALUES ('org_m', 'M')"))
             await c.execute(text("INSERT INTO org_policy (id, org_id, name, scope, \"require\") "
                                  "VALUES ('pol_old', 'org_m', 'old', 'workflow', 'true')"))  # fmt: skip
-        await asyncio.to_thread(run_alembic, settings.database_url, "upgrade", "head")
+        await migrate(settings, "upgrade", "head")
         async with engine.begin() as c:
             await c.execute(text("INSERT INTO org_policy (id, org_id, name, scope, \"require\") "
                                  "VALUES ('pol_new', 'org_m', 'new', 'workflow', 'true')"))  # fmt: skip
             rows = dict((await c.execute(text("SELECT id, runtime FROM org_policy WHERE org_id = 'org_m'"))).all())
         assert rows == {"pol_new": "block", "pol_old": "warn"}
         assert "limits" in await columns("deployment") and "until" in await columns("run_hold")
-        await asyncio.to_thread(run_alembic, settings.database_url, "downgrade", before)
+        await migrate(settings, "downgrade", before)
         assert "runtime" not in await columns("org_policy") and "limits" not in await columns("deployment")
     finally:
         await engine.dispose()
-        await asyncio.to_thread(run_alembic, settings.database_url, "upgrade", "head")
+        await migrate(settings, "upgrade", "head")

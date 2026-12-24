@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fake_s3 import ACCESS_KEY, SECRET_KEY, FakeS3
+from owner import owner_session
 from sqlalchemy import delete, select, update
 
 from agentcanvas import audit as audit_cli
@@ -122,7 +123,7 @@ async def test_a_chain_rewritten_from_an_entry_on_passes_alone_but_not_against_i
     await job.tick(datetime.now(UTC))
     # someone with the database's owner role edits an entry and recomputes every hash after it
     rows = await entries(app)
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(app.state.settings) as s:
         prev = rows[0].row_hash
         for r in rows[1:]:
             target = "name=innocent" if r.id == rows[1].id else r.target
@@ -142,7 +143,7 @@ async def test_entries_cut_off_the_end_are_found(app, api_client, job):
     await changes(api_client, 4)
     await job.tick(datetime.now(UTC))
     rows = await entries(app)
-    async with app.state.db.sessionmaker() as s:  # the newest two go: the rest still links up
+    async with owner_session(app.state.settings) as s:  # the newest two go: the rest still links up
         await s.execute(delete(AuditLog).where(AuditLog.id.in_([rows[-1].id, rows[-2].id])))
         await s.commit()
     async with app.state.db.sessionmaker() as s:
@@ -182,7 +183,7 @@ async def test_retention_deleting_the_entries_a_checkpoint_ends_at_is_no_problem
     await changes(api_client, 2)
     now = datetime.now(UTC)
     await job.tick(now)
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(app.state.settings) as s:
         await s.execute(update(AuditLog).values(created_at=datetime.now(UTC) - timedelta(days=401)))
         await s.commit()
     await changes(api_client, 1, prefix="kept")
