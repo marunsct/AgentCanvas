@@ -8683,7 +8683,7 @@ export type Blocked5 = string[];
  */
 export type Connectors3 = string[];
 /**
- * the connector gallery's and the business connectors' ids, to pick from
+ * the ids to pick from: the connector gallery's, the business connectors' and the organisation's own
  */
 export type Gallery = string[];
 export type Mode15 = "warn" | "block";

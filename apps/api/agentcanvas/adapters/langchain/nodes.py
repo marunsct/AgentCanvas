@@ -646,6 +646,7 @@ class Resources:
         self.client_context: list[dict[str, str]] = []
         # hosted edition: tools and agents reach public addresses only, whatever allow_private_network says
         self.public_only = False
+        self.reading = False  # only builds a graph to read saved state: a connector that is gone has no tools
         # set by the server in its other editions: models and MCP servers at any address but a metadata one (M2)
         self.guard_metadata = False
         # a `SandboxRunner` when local (stdio) app connectors start in the sandbox (`sandbox_mcp`), not on this server
@@ -798,7 +799,7 @@ class Resources:
         if name in self._overrides:
             return self._overrides[name]
         if type_ == "connector.app":
-            return connector_tools(name=name, config=config)
+            return connector_tools(name=name, config=config, missing_ok=self.reading)
         if type_ == "tool.http":
             if self.public_only:
                 config = {**config, "allow_private_network": False}
@@ -1420,14 +1421,17 @@ def http_tool(
 # ---------------------------------------------------- tools: business connectors ----
 # (the connector framework lives on the server: imported when a block is built, never by an exported project, whose
 # export turns these blocks into web API tools first)
-def connector_tools(*, name: str, config: dict[str, Any]) -> list[BaseTool]:
+def connector_tools(*, name: str, config: dict[str, Any], missing_ok: bool = False) -> list[BaseTool]:
     """A `connector.app` block's actions as tools, one per action (`<block>_<action>`). A failure (no connection,
-    the app refused) comes back to the model as a tool error, as for web API tools."""
-    from agentcanvas.connectors import blocks
+    the app refused) comes back to the model as a tool error, as for web API tools. `missing_ok`: no tools, not an
+    error, when the connector does not resolve (a graph that only reads a conversation's state)."""
+    from agentcanvas.connectors import blocks, own
 
     manifest = blocks.manifest_of(config.get("connector"))
     if manifest is None:
-        raise RuntimeError(f"'{name}': this server has no business app '{config.get('connector')}'")
+        if missing_ok:
+            return []
+        raise RuntimeError(f"'{name}': {own.why_not(config.get('connector'))}")
 
     def make(spec: Any) -> BaseTool:
         async def call(**args: Any) -> str:
@@ -1456,14 +1460,17 @@ def connector_action_node(
     provider `connector` (actions.py): a test run previews it ({ok, status: "preview", summary, fields}), a retried run
     does not repeat it ({ok, status: "duplicate", summary}), and it counts, stops and is audited like Send email."""
     from agentcanvas.adapters.langchain import actions as acts
-    from agentcanvas.connectors import blocks
+    from agentcanvas.connectors import blocks, own
 
     manifest = blocks.manifest_of(connector)
+    missing = own.why_not(connector) if manifest is None else ""
     act = manifest.action(action) if manifest else None
     templates = {k: v for k, v in (arguments or {}).items() if isinstance(v, str)}
 
     async def run(state: Any) -> dict:
-        if manifest is None or act is None:
+        if manifest is None:
+            raise RuntimeError(f"'{name}': {missing}")
+        if act is None:
             raise RuntimeError(f"'{name}': this server has no business app action '{connector}.{action}'")
         args = blocks.coerce(act.input_schema, {k: render_template(v, state) for k, v in templates.items()})
         dry = getattr(resources, "dry_run", None) is not None

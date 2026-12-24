@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.connectors import blocks
+from agentcanvas.connectors import blocks, own
 from agentcanvas.db.models import (
     AiIncident,
     AppUser,
@@ -756,8 +756,9 @@ async def notes_at_publish(session: AsyncSession, dep: Deployment, wf: Workflow,
     fields = stored(dep)
     evaluation, _ = await _evaluation(session, dep, datetime.now(UTC))
     _, member = await _owner(session, org_id, fields)
-    found = notes_for(fields, evaluation, approvals_of(wf, default_registry()), member, datetime.now(UTC).date(),
-                      dep.environment)  # fmt: skip
+    with own.using(await own.load(session, org_id, wf)):
+        approvals = approvals_of(wf, default_registry())
+    found = notes_for(fields, evaluation, approvals, member, datetime.now(UTC).date(), dep.environment)
     return [n for n in found if not n.startswith("No purpose")]
 
 
@@ -791,9 +792,9 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
 
     settings = await org_settings.of_project(session, server, row.project_id)
     models = models_of(wf, project.settings if project else None, registry)
-    tools = tools_of(wf, dep, registry)
+    with own.using(await own.load(session, org_id, wf)):  # its own connectors' hosts, actions and approvals
+        tools, approvals, ungated = tools_of(wf, dep, registry), approvals_of(wf, registry), ungated_of(wf, registry)
     evaluation, judges = await _evaluation(session, dep, now)
-    approvals = approvals_of(wf, registry)
     policies = [
         PolicyInForce(name=p.name, severity=p.severity, description=p.description)
         for p in (await session.scalars(
@@ -857,7 +858,7 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
                             created_by=emails.get(version.created_by or "") or version.created_by),
         changes=_changes(version, previous), models=models, subprocessors=list(recipients.values()), tools=tools,
         guardrails=guardrails_of(wf, registry), policies=policies, approvals=approvals,
-        ungated=ungated_of(wf, registry), evaluation=evaluation, history=await _history(session, org_id, dep),
+        ungated=ungated, evaluation=evaluation, history=await _history(session, org_id, dep),
         data_handling=handling, incidents=briefs,
         notes=notes_for(fields, evaluation, approvals, owner_member, now.date(), dep.environment),
     )  # fmt: skip

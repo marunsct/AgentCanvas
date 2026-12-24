@@ -32,6 +32,7 @@ from agentcanvas.api.deps import (
     get_settings_dep,
     project_access,
 )
+from agentcanvas.connectors import own
 from agentcanvas.db.models import (
     Deployment,
     InterruptTask,
@@ -692,7 +693,8 @@ async def get_thread(
     res = r.resources(thread_id, wf)
     adapter = r.adapter_for(wf)
     if supports(adapter, "thread_state"):
-        state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, res)
+        with own.using(await own.of_workflow(session, wf)):
+            state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, res)
     else:  # S20: a framework without saved state still shows the conversation, without its values
         state = ThreadState(values={}, next=[], interrupts=[], checkpoint_id=None)
     return hide_secrets({
@@ -732,7 +734,8 @@ async def thread_history(
     t = await _thread(session, thread_id)
     wf, _ = await _thread_target(session, settings, t, runnable=False)
     res = r.resources(thread_id, wf)
-    items = await _travel(r, wf).history(wf, thread_id, res, limit, include_values)
+    with own.using(await own.of_workflow(session, wf)):
+        items = await _travel(r, wf).history(wf, thread_id, res, limit, include_values)
     out = [{k: v for k, v in c.__dict__.items() if include_values or k != "values"} for c in items]
     return hide_secrets(out, _secrets(res))
 
@@ -749,7 +752,8 @@ async def thread_checkpoint(
     t = await _thread(session, thread_id)
     wf, _ = await _thread_target(session, settings, t, runnable=False)
     res = r.resources(thread_id, wf)
-    state = await _travel(r, wf).get_state(wf, thread_id, res, checkpoint_id)
+    with own.using(await own.of_workflow(session, wf)):
+        state = await _travel(r, wf).get_state(wf, thread_id, res, checkpoint_id)
     if state.checkpoint_id != checkpoint_id:
         raise NotFound(f"checkpoint '{checkpoint_id}' not found in thread '{thread_id}'")
     out = {"checkpoint_id": state.checkpoint_id, "step": state.step, "next": state.next, "values": state.values}
@@ -768,7 +772,8 @@ async def explain_thread(
     t = await _thread(session, thread_id)
     wf, _ = await _thread_target(session, settings, t, runnable=False)
     res = r.resources(thread_id, wf)
-    history = await _travel(r, wf).history(wf, thread_id, res, limit, include_values=True)
+    with own.using(await own.of_workflow(session, wf)):
+        history = await _travel(r, wf).history(wf, thread_id, res, limit, include_values=True)
     return hide_secrets(explain(wf, history), _secrets(res))
 
 
@@ -876,9 +881,10 @@ async def edit_state(
     t = await _thread(session, thread_id)
     wf, _ = await _thread_target(session, settings, t, runnable=False)
     _idle(r, thread_id)
-    cid = await require(r.adapter_for(wf), "thread_state", ThreadStateAbility).update_state(
-        wf, thread_id, r.resources(thread_id, wf), body.values, body.as_node, body.checkpoint_id
-    )
+    with own.using(await own.of_workflow(session, wf)):
+        cid = await require(r.adapter_for(wf), "thread_state", ThreadStateAbility).update_state(
+            wf, thread_id, r.resources(thread_id, wf), body.values, body.as_node, body.checkpoint_id
+        )
     withdrawn = await r.withdraw_moved_past(wf, thread_id)
     if withdrawn:
         note(request, withdrawn=withdrawn)
@@ -914,13 +920,15 @@ async def fork_thread(
             )
         )
         await session.commit()
-        checkpoint = await _travel(r, wf).copy_thread(
-            wf, thread_id, target, r.resources(target, wf), body.checkpoint_id
-        )
+        with own.using(await own.of_workflow(session, wf)):
+            checkpoint = await _travel(r, wf).copy_thread(
+                wf, thread_id, target, r.resources(target, wf), body.checkpoint_id
+            )
     if body.values is not None:
-        checkpoint = await _travel(r, wf).update_state(
-            wf, target, r.resources(target, wf), body.values, body.as_node, checkpoint
-        )
+        with own.using(await own.of_workflow(session, wf)):
+            checkpoint = await _travel(r, wf).update_state(
+                wf, target, r.resources(target, wf), body.values, body.as_node, checkpoint
+            )
     h = await r.start(
         wf,
         thread_id=target,

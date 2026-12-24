@@ -275,6 +275,9 @@ and a **Do something in an app** step becomes a step that calls one such tool. W
 the canvas. Each app takes one secret, `CONNECTOR_<APP>_AUTHORIZATION` (for example
 `CONNECTOR_GITHUB_AUTHORIZATION`), holding the whole sign-in header value, such as `Bearer <token>`; `.env.example`
 lists it. Your organisation's settings for the app (a subdomain, for example) are filled into the addresses.
+Your organisation's [own connectors](agents-and-connectors.md#your-own-connector-from-an-openapi-document) travel the
+same way: the export holds the requests as they are now, and `GAPS.md` says that a connector imported again later needs
+a new export. One that is switched off or removed is left out, with the reason.
 
 What does not travel is listed in `GAPS.md`: the export never renews a token and always acts as the account whose
 token you give (never as the person who started the run), reads only the first page of a list, returns the app's whole

@@ -275,6 +275,20 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - Alerts AgentCanvasRunStuck and AgentCanvasOnlineScoringBehind; gauges `agentcanvas_online_scoring_backlog` and
   `agentcanvas_online_scoring_oldest_seconds`; counters `agentcanvas_guard_checks_total` and
   `agentcanvas_outbound_deliveries_total`.
+- Terraform reference architectures for AWS (EKS, RDS, S3, KMS), Google Cloud (GKE, Cloud SQL, GCS, Cloud KMS) and
+  Azure (AKS, PostgreSQL Flexible Server, Key Vault, Azure Files) in `infra/terraform`, sharing one Helm release
+  module; CI checks them offline with mocked providers. A Reference architectures guide covers Compose on one server,
+  high availability in one region, a warm standby in a second region and air-gapped installs. Helm adds
+  `api.serviceAccount.podLabels` (AKS Workload Identity).
+- Data growth, each off by default: old runs' events and recordings move to the blob store
+  (`AGENTCANVAS_RUN_ARCHIVE_DAYS`) and are read back wherever a run is opened; quiet conversations keep only their
+  latest checkpoint (`AGENTCANVAS_CHECKPOINT_PRUNE_DAYS`, Postgres); lists and reports can read a replica
+  (`AGENTCANVAS_DATABASE_READ_URL`). Counters `agentcanvas_runs_archived_total` and
+  `agentcanvas_checkpoints_pruned_total`.
+- Service level objectives (availability, run success, time to first event, queue wait) with burn-rate alerts
+  (`infra/observability/slo-rules.yaml`; Helm `observability.prometheusRule.slo`, on by default when the chart makes
+  alert rules), a Grafana row and a guide; new metric `agentcanvas_run_first_event_seconds`. A sizing guide with figures
+  measured on one machine, and load, queue, soak and chaos tooling in `infra/load`.
 
 #### Evaluation and AI quality
 - Organisation guards (Settings › Safety): safety checks on input, output, tool results and knowledge that every run
@@ -363,6 +377,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   and schedules. Importing shows the code first, runs nothing, keeps your own files and leaves schedules off; secret
   values never go in a pack. A Gallery tab beside Templates lists the organisation's packs and, with
   `AGENTCANVAS_GALLERY_INDEX_URL`, a public gallery whose packs must match their SHA-256.
+- An organisation's own connectors (made from an OpenAPI document) are canvas blocks: Business app and "Do something in
+  an app", in runs, triggers, policies, exports and packs. The approved-connectors list offers them too. A run whose
+  workflow uses one that is switched off or removed is refused at the start, with the reason (E060).
 
 #### Developer platform
 - Environments: secrets and project connections can have their own value per environment; Settings › Variables holds
@@ -476,7 +493,7 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   warning is now W030.
 
 #### Upgrading
-- The new migrations run at start-up, in one chain ending at `d9f4b2a6c8e1` (the organisation library); take a backup
+- The new migrations run at start-up, in one chain ending at `e7d2b9f4a6c3` (the run archive); take a backup
   first (`python -m agentcanvas.ops.backup`, or `migrations.preDump` in Helm).
 - New Python dependency `signxml` 5.4.0 (SAML); the API image gains the `uv` binary (sandbox packages).
 - `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation

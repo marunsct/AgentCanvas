@@ -303,6 +303,386 @@
           "legendFormat": "{{route}}"
         }
       ]
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "Service level objectives (30 days; infra/observability/slo-rules.yaml)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Availability: met (30d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 3
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - agentcanvas:slo_availability:error_ratio_rate30d",
+          "legendFormat": "met"
+        },
+        {
+          "refId": "B",
+          "expr": "agentcanvas:slo_objective:availability",
+          "legendFormat": "objective"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Run success: met (30d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 29,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 3
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - agentcanvas:slo_run_success:error_ratio_rate30d",
+          "legendFormat": "met"
+        },
+        {
+          "refId": "B",
+          "expr": "agentcanvas:slo_objective:run_success",
+          "legendFormat": "objective"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "First event ≤ 2.5 s: met (30d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 29,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 3
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - agentcanvas:slo_first_event:error_ratio_rate30d",
+          "legendFormat": "met"
+        },
+        {
+          "refId": "B",
+          "expr": "agentcanvas:slo_objective:first_event",
+          "legendFormat": "objective"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Queue wait ≤ 30 s: met (30d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 29,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 3
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - agentcanvas:slo_queue_wait:error_ratio_rate30d",
+          "legendFormat": "met"
+        },
+        {
+          "refId": "B",
+          "expr": "agentcanvas:slo_objective:queue_wait",
+          "legendFormat": "objective"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "gauge",
+      "title": "Availability: error budget left (30d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min(1 - agentcanvas:slo_availability:error_ratio_rate30d / (1 - agentcanvas:slo_objective:availability), 0)",
+          "legendFormat": "left"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "gauge",
+      "title": "Run success: error budget left (30d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 33,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min(1 - agentcanvas:slo_run_success:error_ratio_rate30d / (1 - agentcanvas:slo_objective:run_success), 0)",
+          "legendFormat": "left"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "gauge",
+      "title": "First event ≤ 2.5 s: error budget left (30d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 33,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min(1 - agentcanvas:slo_first_event:error_ratio_rate30d / (1 - agentcanvas:slo_objective:first_event), 0)",
+          "legendFormat": "left"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "gauge",
+      "title": "Queue wait ≤ 30 s: error budget left (30d)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 33,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clamp_min(1 - agentcanvas:slo_queue_wait:error_ratio_rate30d / (1 - agentcanvas:slo_objective:queue_wait), 0)",
+          "legendFormat": "left"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Burn rate (1 h): 1 uses the budget in exactly 30 days; 14.4 pages",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "agentcanvas:slo_availability:error_ratio_rate1h / (1 - agentcanvas:slo_objective:availability)",
+          "legendFormat": "Availability"
+        },
+        {
+          "refId": "B",
+          "expr": "agentcanvas:slo_run_success:error_ratio_rate1h / (1 - agentcanvas:slo_objective:run_success)",
+          "legendFormat": "Run success"
+        },
+        {
+          "refId": "C",
+          "expr": "agentcanvas:slo_first_event:error_ratio_rate1h / (1 - agentcanvas:slo_objective:first_event)",
+          "legendFormat": "First event ≤ 2.5 s"
+        },
+        {
+          "refId": "D",
+          "expr": "agentcanvas:slo_queue_wait:error_ratio_rate1h / (1 - agentcanvas:slo_objective:queue_wait)",
+          "legendFormat": "Queue wait ≤ 30 s"
+        }
+      ]
     }
   ]
 }

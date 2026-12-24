@@ -1,6 +1,7 @@
 {{- /* Prometheus Operator objects (kube-prometheus-stack): a ServiceMonitor for the API's /metrics and a PrometheusRule
-with the alerts of infra/observability/alerts.yaml (files/alerts.yaml is a copy a test keeps equal). Both off by
-default: they need the operator's CRDs. */}}
+with the alerts of infra/observability/alerts.yaml (files/alerts.yaml is a copy a test keeps equal), plus one with the
+service level objectives of infra/observability/slo-rules.yaml (files/slo-rules.yaml, likewise). Off by default: they
+need the operator's CRDs. */}}
 {{- $name := include "agentcanvas.fullname" . }}
 {{- with .Values.observability.serviceMonitor }}
 {{- if .enabled }}
@@ -35,5 +36,17 @@ metadata:
     {{- with .labels }}{{ toYaml . | nindent 4 }}{{- end }}
 spec:
   {{- toYaml (fromYaml ($.Files.Get "files/alerts.yaml")) | nindent 2 }}
+{{- if .slo }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}-slo
+  labels:
+    {{- include "agentcanvas.labels" $ | nindent 4 }}
+    {{- with .labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  {{- toYaml (fromYaml ($.Files.Get "files/slo-rules.yaml")) | nindent 2 }}
+{{- end }}
 {{- end }}
 {{- end }}

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agentcanvas.adapters.langchain import actions as acts
+from agentcanvas.connectors import own
 from agentcanvas.connectors.manifest import Action, Manifest, builtin
 
 APP = "connector.app"
@@ -29,9 +30,11 @@ IDENTITIES = ("starter", "service")
 
 
 def manifest_of(connector_id: Any) -> Manifest | None:
-    """The built-in manifest of a block's connector (None: no such connector, or an organisation's own, which only
-    the running server knows)."""
-    return builtin().get(connector_id) if isinstance(connector_id, str) else None
+    """The manifest of a block's connector: a built-in one, or one of its own that the organisation being worked for
+    has switched on (named with `own.using`). None: no such connector here; `own.why_not` says why."""
+    if not isinstance(connector_id, str):
+        return None
+    return builtin().get(connector_id) or own.find(connector_id)
 
 
 def tool_name(block: str, action: str) -> str:
@@ -170,7 +173,9 @@ class ConnectorAction(acts.ActionProvider):
     def prepare(self, config: dict[str, Any], state: Any, ctx: acts.ActionContext) -> acts.Prepared:
         m = manifest_of(config.get("connector"))
         act = m.action(str(config.get("action"))) if m else None
-        if m is None or act is None:
+        if m is None:
+            raise acts.ActionError(f"'{ctx.name}': {own.why_not(config.get('connector'))}")
+        if act is None:
             raise acts.ActionError(f"'{ctx.name}': this server has no app action '{config.get('connector')}."
                                    f"{config.get('action')}'")  # fmt: skip
         args = dict(config.get("args") or {})

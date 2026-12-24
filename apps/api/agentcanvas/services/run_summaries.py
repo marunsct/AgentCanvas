@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n
 from agentcanvas.adapters.spi import ThreadStateAbility, require
+from agentcanvas.connectors import own
 from agentcanvas.db.models import (
     AppUser,
     DeploymentApp,
@@ -227,9 +228,10 @@ async def _state_output(s: AsyncSession, runner: Any, wf: Workflow, run: Run) ->
         return None
     try:
         res = runner.resources(run.thread_id, wf)
-        state = await require(runner.adapter_for(wf), "time_travel", ThreadStateAbility).get_state(
-            wf, run.thread_id, res
-        )
+        with own.using(await own.of_workflow(s, wf)):
+            state = await require(runner.adapter_for(wf), "time_travel", ThreadStateAbility).get_state(
+                wf, run.thread_id, res
+            )
     except DomainError:
         return None
     values = state.values or {}

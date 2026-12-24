@@ -27855,7 +27855,7 @@
             "type": "array"
           },
           "gallery": {
-            "description": "the connector gallery's and the business connectors' ids, to pick from",
+            "description": "the ids to pick from: the connector gallery's, the business connectors' and the organisation's own",
             "items": {
               "type": "string"
             },

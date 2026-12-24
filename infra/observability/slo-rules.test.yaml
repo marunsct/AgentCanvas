@@ -1,0 +1,132 @@
+# promtool unit tests for slo-rules.yaml (scripts/slo-check.sh; CI `images`): each SLO's share of bad events is
+# what it should be, a fast burn pages, and a share within the budget stays quiet.
+rule_files:
+  - slo-rules.yaml
+evaluation_interval: 1m
+fuzzy_compare: true  # shares such as 0.1 are not exact in floating point
+tests:
+  - name: availability counts server errors, leaves probes out, and pages on a fast burn
+    interval: 1m
+    input_series:
+      - series: 'agentcanvas_http_requests_total{method="GET", route="/v1/projects", status="200"}'
+        values: '0+90x90'
+      - series: 'agentcanvas_http_requests_total{method="POST", route="/v1/workflows/{wf_id}/runs/stream", status="500"}'
+        values: '0+10x90'
+      - series: 'agentcanvas_http_requests_total{method="GET", route="/readyz", status="503"}'
+        values: '0+1000x90'
+    promql_expr_test:
+      - expr: agentcanvas:slo_availability:error_ratio_rate5m
+        eval_time: 80m
+        exp_samples:
+          - labels: 'agentcanvas:slo_availability:error_ratio_rate5m'
+            value: 0.1
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: AgentCanvasAvailabilityBudgetBurnFast
+        exp_alerts:
+          - exp_labels: { severity: page, slo: availability }
+            exp_annotations:
+              summary: API server errors are using up the month's availability budget 14 times too fast (2 % in an hour)
+              runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+
+  - name: run success within its budget raises nothing
+    interval: 1m
+    input_series:
+      - series: 'agentcanvas_runs_finished_total{origin="user", status="success"}'
+        values: '0+99.5x400'
+      - series: 'agentcanvas_runs_finished_total{origin="user", status="error"}'
+        values: '0+0.5x400'
+      - series: 'agentcanvas_runs_finished_total{origin="user", status="interrupted"}'
+        values: '0+0x400'
+    promql_expr_test:
+      - expr: agentcanvas:slo_run_success:error_ratio_rate1h
+        eval_time: 6h
+        exp_samples:
+          - labels: 'agentcanvas:slo_run_success:error_ratio_rate1h'
+            value: 0.005
+    alert_rule_test:
+      - eval_time: 6h
+        alertname: AgentCanvasRunSuccessBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 6h
+        alertname: AgentCanvasRunSuccessBudgetBurn
+        exp_alerts: []
+
+  - name: run success pages when a fifth of runs fail
+    interval: 1m
+    input_series:
+      - series: 'agentcanvas_runs_finished_total{origin="user", status="success"}'
+        values: '0+8x90'
+      - series: 'agentcanvas_runs_finished_total{origin="deployment", status="error"}'
+        values: '0+2x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: AgentCanvasRunSuccessBudgetBurnFast
+        exp_alerts:
+          - exp_labels: { severity: page, slo: run_success }
+            exp_annotations:
+              summary: Failing runs are using up the month's run success budget 14 times too fast (2 % in an hour)
+              runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+
+  - name: time to first event counts runs over 2.5 s
+    interval: 1m
+    input_series:
+      - series: 'agentcanvas_run_first_event_seconds_bucket{le="2.5"}'
+        values: '0+5x90'
+      - series: 'agentcanvas_run_first_event_seconds_bucket{le="+Inf"}'
+        values: '0+10x90'
+      - series: 'agentcanvas_run_first_event_seconds_count'
+        values: '0+10x90'
+    promql_expr_test:
+      - expr: agentcanvas:slo_first_event:error_ratio_rate30m
+        eval_time: 80m
+        exp_samples:
+          - labels: 'agentcanvas:slo_first_event:error_ratio_rate30m'
+            value: 0.5
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: AgentCanvasFirstEventBudgetBurnFast
+        exp_alerts:
+          - exp_labels: { severity: page, slo: first_event }
+            exp_annotations:
+              summary: Runs take over 2.5 s to send their first event often enough to use 2 % of the month's budget in an hour
+              runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+
+  - name: queue wait counts long waits and runs that gave up, out of every run started
+    interval: 1m
+    input_series:
+      - series: 'agentcanvas_runs_started_total{origin="user"}'
+        values: '0+10x90'
+      - series: 'agentcanvas_run_queue_wait_seconds_count'
+        values: '0+3x90'
+      - series: 'agentcanvas_run_queue_wait_seconds_bucket{le="30.0"}'
+        values: '0+2x90'
+      - series: 'agentcanvas_run_queue_timeouts_total'
+        values: '0+1x90'
+    promql_expr_test:
+      - expr: agentcanvas:slo_queue_wait:error_ratio_rate5m
+        eval_time: 80m
+        exp_samples:
+          - labels: 'agentcanvas:slo_queue_wait:error_ratio_rate5m'
+            value: 0.2
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: AgentCanvasQueueWaitBudgetBurnFast
+        exp_alerts:
+          - exp_labels: { severity: page, slo: queue_wait }
+            exp_annotations:
+              summary: Runs wait over 30 s for a slot (or give up) often enough to use 2 % of the month's budget in an hour
+              runbook: docs/user-guide/slo.md#when-an-slo-alert-fires
+
+  - name: no traffic is no alert (an empty share is not a failure)
+    interval: 1m
+    input_series:
+      - series: 'agentcanvas_runs_active'
+        values: '0x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: AgentCanvasAvailabilityBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: AgentCanvasQueueWaitBudgetBurnFast
+        exp_alerts: []

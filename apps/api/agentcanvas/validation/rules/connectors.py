@@ -1,7 +1,8 @@
 """Business app blocks (`connector.app`, `connector.action`): the app and actions they name exist, a step fills in what
 its action needs, and an app block is plugged into something that uses it.
 
-* E060 error — the block names an app this server does not have.
+* E060 error — the block names an app this server does not have, or a connector of the organisation's own that is
+  switched off, removed or unreadable (`connectors/own.py`).
 * E061 error — it names an action the app does not have (or a step names none).
 * E062 error — a step leaves out a field its action requires, or fills in one the action does not take.
 * W061 warning — a Business app block is not plugged into any agent, so nothing can use its actions.
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from agentcanvas.connectors import blocks
+from agentcanvas.connectors import blocks, own
 from agentcanvas.validation.engine import Diagnostic, ValidationContext, error, rule, warning
 
 
@@ -31,7 +32,7 @@ def connector_blocks(ctx: ValidationContext) -> Iterator[Diagnostic]:
         if m is None:
             if connector:
                 yield error(
-                    "E060", f"'{el.name}': this server has no business app '{connector}'", node_id=el.id,
+                    "E060", f"'{el.name}': {own.why_not(connector)}", node_id=el.id,
                     path="config.connector", hint="pick an app from the list (Settings > Connectors shows them all)",
                 )  # fmt: skip
             continue

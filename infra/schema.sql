@@ -2155,6 +2155,7 @@ CREATE TABLE public.run_notify_rule (
 );
 
 ALTER TABLE ONLY public.run_notify_rule FORCE ROW LEVEL SECURITY;
+
 --
 -- Name: run_score; Type: TABLE; Schema: public; Owner: -
 --

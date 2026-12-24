@@ -23,7 +23,7 @@ vi.mock("../api/session", () => ({ can: () => true, useCanOrg: () => false, ME: 
 vi.mock("../api/client", () => ({
   ApiError: class extends Error {},
   apiFetch: vi.fn(async (path: string) => {
-    if (path === "/connectors") return { enabled: true, connectors: [slack, { ...slack, id: "github", title: "GitHub", org: { enabled: false } }] };
+    if (path === "/connectors") return { enabled: true, connectors: [slack, { ...slack, id: "github", title: "GitHub", org: { enabled: false } }, { ...slack, id: "pets", title: "Petstore", custom: true }] };
     if (path === "/connectors/slack") return slack;
     if (path === "/connectors/slack/test") return { ok: true, detail: "signed in as alice" };
     return new Promise(() => undefined);
@@ -58,6 +58,14 @@ describe("business app blocks in the Inspector (COMP-3)", () => {
     expect(lastPatch(dispatch)).toMatchObject({ arguments: { text: "{{ state.ticket }}" } });
     await act(async () => { fireEvent.change(screen.getByLabelText("Channel *"), { target: { value: "" } }); });
     expect(lastPatch(dispatch)).toMatchObject({ arguments: { channel: null } });
+  });
+
+  it("lists the organisation's own connectors by name, and says when a block's connector is gone", async () => {
+    useEditor.setState({ wf: triage(), dispatch: vi.fn() });
+    const step = { id: "s", type: "connector.action", name: "add", config: { connector: "removed-one" } } as never;
+    render(wrap(<ConfigForm element={step} manifest={manifest("connector.action")} isResource={false} />));
+    expect(await screen.findByRole("option", { name: "Petstore (your organisation's own)" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "removed-one (not a connector of this server or your organisation)" })).toBeTruthy();
   });
 
   it("ticks the actions an agent may take; none ticked means all", async () => {

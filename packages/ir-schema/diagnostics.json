@@ -1,8 +1,8 @@
 {
   "diagnostics": {
     "E060": {
-      "what": "A Business app block or step names an app this server does not have.",
-      "fix": "Select the block and pick an app from the list. Settings › Connectors shows every app the server offers."
+      "what": "A Business app block or step names an app this server does not have, or a connector of your organisation’s own that is switched off or was removed.",
+      "fix": "Select the block and pick an app from the list. Settings › Connectors shows every app the server offers and your organisation’s own; an admin switches one on there."
     },
     "E061": {
       "what": "A Business app block or step names an action its app does not have, or a step has no action yet.",

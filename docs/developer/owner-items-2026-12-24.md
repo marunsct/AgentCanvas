@@ -19,7 +19,7 @@ current.
   [Releases](../user-guide/releases.md)
 - [ ] Fill the support policy's **OWNER:** placeholders: minor-release cadence, the LTS line and its length, source
   escrow, commercial support contacts and hours. [Support policy](../user-guide/support-policy.md)
-- [ ] Confirm the API's versioning and deprecation commitments: new enum values count as additive; a `Sunset` date is
+- [x] Confirmed by the owner on 2026-12-24: the API's versioning and deprecation commitments: new enum values count as additive; a `Sunset` date is
   no earlier than the release after the one that deprecates; a deprecated item stops working only in a new major
   release. [API › Versioning and deprecation](../user-guide/api.md#versioning-and-deprecation)
 - [ ] Decide whether to publish the client libraries to PyPI and npm (they ship only inside the release for now; the
@@ -102,6 +102,12 @@ scopes per action; these are all of them.
 
 ## Live checks (built against fakes)
 
+- [ ] Apply each Terraform reference architecture once in a test account (AWS, Google Cloud, Azure) and run
+  `helm test`; it has only been checked offline. On Google Cloud, `kms_location` must match the bucket's location.
+  [Reference architectures](../user-guide/reference-architectures.md)
+- [ ] If the run archive is turned on, include the bucket's `runs/` objects in backups (turn on bucket versioning).
+- [ ] Load on real hardware: the medium and large sizing tiers (estimates today), a 24-hour soak, chaos on Kubernetes
+  and the read replica under load. [Sizing](../user-guide/sizing.md)
 - [ ] A smoke test of each of the 22 connectors on a real account: connect, Check the connection, one read, one write
   in a test space, and each trigger. `make connector-check` runs the offline part.
   [Connectors](../user-guide/connectors/index.md), [Writing a business connector](connector-authoring.md)
@@ -138,7 +144,7 @@ scopes per action; these are all of them.
   has it only with `WITH_MASTRA=true`), the runtime and seccomp settings.
   [Workspace](../user-guide/workspace.md), [Server settings](../user-guide/server-settings.md)
 - [ ] The deploy kit of each export framework on Cloud Run, ECS and Container Apps (only the OpenAI Agents service ran
-  under its real SDK here; CI builds the others). There is no Terraform in the repository.
+  under its real SDK here; CI builds the others).
   [Export](../user-guide/export.md)
 - [ ] The browser specs written but not run here: `operator.spec.ts`, `apps.spec.ts`, the Publish-in-viewport check
   in `fit.spec.ts`, the HELP-9/10 spec changes and `settings.spec.ts` (it mocks the old stop answer).
@@ -212,8 +218,8 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   set it); the Deep Agents engine lacks the broken-JSON retry and the empty-reply nudge.
 
 ### Connectors and knowledge
-- Canvas blocks list built-in connectors only, not the organisation's own; organisation-made manifests cannot be
-  used on the canvas; Confluence browsing lists spaces only.
+- An organisation's own connectors work as canvas blocks (FIX-4), but an OpenAPI import never declares triggers or
+  knowledge sources, and the Copilot does not suggest them. Confluence browsing lists spaces only.
 - Triggers: "Read now" runs inside the request; items that tie at the `max_items` boundary or share a timestamp can
   be missed; Zendesk bursts over 100 tickets lose the oldest; no true incremental delta; list actions read one page.
 - One OAuth client per provider per server (Google's is shared by four connectors).
@@ -240,8 +246,7 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
 - The Git round trip with the GitHub App lets any builder in an allowed organisation connect any repository the App
   is installed on; concurrent branches can conflict on a shared CI root file.
 - The organisation library: pinning has no review step; a library version's `requirements.txt` is not installed
-  automatically. The canvas's blocks list only built-in connectors, not the organisation's own (it needs a
-  per-organisation manifest cache).
+  automatically.
 - Exported services: CI time grows by two image builds. The API reference's search index is about 3.2 MB.
 - Webhook triggers: test vectors from vendors' documents exist only for Stripe, Shopify, Zendesk, Typeform and
   Mailgun; nginx's error log shows a secret webhook path.

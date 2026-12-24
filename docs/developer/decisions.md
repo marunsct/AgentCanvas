@@ -100,6 +100,27 @@ is no row-bound AAD. Exempt, with reasons in `security/run_content.py`: datasets
 files, exports, the memory store and the Copilot. `run_event.payload` (OPS-2b) is sealed too. Reverse:
 `AGENTCANVAS_ENCRYPT_RUN_CONTENT=false`.
 
+### OPS-11, OPS-12: one release module for every cloud; archives are per run and never read as empty
+The three clouds' Terraform shares one Helm release module. Secrets are generated into Terraform state unless
+`create_secrets = false`; Azure keeps workspaces on Azure Files (NFS) and files in the database, and Google Cloud Storage
+is reached through an HMAC key for its S3 API. Terraform and tflint run from pinned images, and an offline layout check
+stands in when the binary is missing. A run's archive is one gzipped JSON-lines object under
+`runs/<org>/<yyyy>/<mm>/`; an object that cannot be read answers 503, never an empty run. Checkpoint pruning uses
+LangGraph's `aprune`, so it is Postgres-only. Reverse: set the three settings back to 0 or empty.
+
+### OPS-10: SLO targets are defaults from one machine; chaos runs on Compose
+The published targets come from runs on one developer machine with demo models, and say so; each lives in one rule the
+alerts read. Time to first event counts from the run's slot, and queue wait is an objective of its own. Chaos tests run on
+Compose, because the chart refuses dev sign-in and demo models. A small Python driver sits beside k6 so a measurement needs
+nothing installed. Reverse: edit the `agentcanvas:slo_objective:*` rules; add a load mode to the chart.
+
+### FIX-4: an organisation's own connectors are looked up per request, never kept for the whole server
+Own connectors resolve only inside a scope opened for one organisation (`connectors/own.py`), read from the database at
+each request or run start, so no server-wide cache can hand one organisation's connector to another and a change counts on
+every replica at once. One that is off or removed is an error and refuses the run; a built-in connector wins over an own
+one with the same id. Published versions do not pin the connector's definition: replacing it changes them from their next
+run, which is why an import switches it off for an admin to review. Reverse: pin the definition in the version.
+
 ### HELP-12: our own small message format, and English stays byte-identical
 No i18n library: each side owns a small ICU-subset formatter (values, plurals, selects) and uses `Intl` for dates,
 numbers and currency. In English no locale is passed to `Intl`, so what people see is unchanged. With the organisation
@@ -361,6 +382,9 @@ files only, one copy; demo replies never come from test cases; flow-service pack
 is generated into `docs/user-guide/api-reference/` and committed (no third-party script, searchable, drift-checked,
 outside the Copilot's knowledge); each endpoint's sign-in comes from `permissions.required()`, and routes without a
 bearer token must be in `OWN_SIGN_IN`. Reverse: `adapters/deploykit.py`; `scripts/gen_api_reference.py`.
+The API's deprecation policy (`docs/user-guide/api.md`) was drafted here and **confirmed by the owner on 2026-12-24**: new
+enum values are additive, a `Sunset` date is no earlier than the release after the deprecating one, and a deprecated
+item stops working only in a new major release.
 
 ### HELP-1a, HELP-1b: actions send at most once; the webhook address is the secret
 A live action's send-once key is conversation, step and LangGraph task id; when its fate is unknown it is not retried
