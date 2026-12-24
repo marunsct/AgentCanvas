@@ -64,6 +64,9 @@ PREFIXES = {
     "rhd",  # a hold on new runs (SEC-10)
     "tbl",  # a project's table, which Add row steps fill (HELP-1b)
     "trw",  # a row of a project's table (HELP-1b)
+    "gcn",  # a guard connection: an outside safety-checking service the organisation uses (AIQ-02)
+    "ogd",  # an organisation guard: a safety check on every run it covers (AIQ-02)
+    "gev",  # one guard decision, without the text it checked (AIQ-02)
 }
 
 

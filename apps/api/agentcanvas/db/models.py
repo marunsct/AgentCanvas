@@ -1514,6 +1514,98 @@ class RunHold(Base):
     released_by: Mapped[str | None] = mapped_column(Text)
 
 
+class GuardConnection(Base):
+    """Where an outside guard provider is (AIQ-02a, guards/): a Presidio analyzer, an Amazon Bedrock guardrail, an
+    Azure AI Content Safety resource or a webhook. The organisation's, used by its guards (`OrgGuard`) and by
+    External safety check blocks by name. `config` may be shown; the key is in `secret_enc`, encrypted with the
+    organisation's data key, and never read back."""
+
+    __tablename__ = "guard_connection"
+    __table_args__ = (
+        UniqueConstraint("org_id", "name"),
+        CheckConstraint("provider IN ('presidio','bedrock','azure','webhook')", name="guard_connection_provider"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # gcn_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(Text)
+    config: Mapped[dict[str, Any]] = mapped_column(Json)
+    secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary)  # encrypted JSON {field: value}
+    # untested | ok | failed: how its last test went (`status_detail` says why it failed)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'untested'"), default="untested")
+    status_detail: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class OrgGuard(Base):
+    """A guard the organisation puts on runs (AIQ-02b, services/org_guards.py), which no workflow can leave out: at
+    its `stage` (what people send in, what the AI sends out, what tools give an agent, what knowledge searches
+    find) its `provider` checks the text, and the guard blocks it, hides what was found (`redact`) or notes it
+    (`flag`). It applies to runs in its `environments` ([]: everywhere, drafts included; "draft" names drafts) and
+    `projects` ([]: all)."""
+
+    __tablename__ = "org_guard"
+    __table_args__ = (
+        UniqueConstraint("org_id", "name"),
+        CheckConstraint("stage IN ('input','output','tool_result','retrieval')", name="org_guard_stage"),
+        CheckConstraint(
+            "provider IN ('pii','injection','moderation','presidio','bedrock','azure','webhook')",
+            name="org_guard_provider",
+        ),
+        CheckConstraint("action IN ('block','redact','flag')", name="org_guard_action"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # ogd_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    stage: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(Text)
+    # an outside provider's connection; a connection in use cannot be deleted (the API refuses)
+    connection_id: Mapped[str | None] = mapped_column(ForeignKey("guard_connection.id", ondelete="RESTRICT"))
+    settings: Mapped[dict[str, Any]] = mapped_column(Json, server_default=text("'{}'"), default=dict)
+    action: Mapped[str] = mapped_column(Text)
+    environments: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    projects: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    fail_open: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class GuardEvent(Base):
+    """One guard decision (AIQ-02b): an organisation guard's (`source` "org") or a safety block's ("block"), at a
+    stage of a run, and what came of it. Never the text checked: only what kinds of problem were found. Kept as long
+    as the organisation keeps conversations (services/retention.py)."""
+
+    __tablename__ = "guard_event"
+    __table_args__ = (
+        Index("guard_event_org_idx", "org_id", "created_at"),
+        CheckConstraint("outcome IN ('pass','flagged','redacted','blocked','error')", name="guard_event_outcome"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # gev_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    project_id: Mapped[str | None] = mapped_column(Text)
+    workflow_id: Mapped[str | None] = mapped_column(Text)
+    deployment_id: Mapped[str | None] = mapped_column(Text)
+    run_id: Mapped[str | None] = mapped_column(Text)
+    guard_id: Mapped[str | None] = mapped_column(Text)  # the organisation guard; NULL for a safety block
+    guard: Mapped[str] = mapped_column(Text)  # its name, or the block's
+    source: Mapped[str] = mapped_column(Text)  # org | block
+    stage: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(Text)
+    categories: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _now()
+
+
 class EventLog(Base):
     """Events delivered to a project's handlers (FR-X-22): what came in, what the handlers asked for."""
 
