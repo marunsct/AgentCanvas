@@ -27,9 +27,10 @@ from langchain_core.outputs import LLMResult
 from langchain_core.tools import StructuredTool
 from langgraph.errors import GraphRecursionError
 
-from agentcanvas.copilot.service import MAX_ERROR, MAX_STEPS, ROLE, CopilotTurn, Mode, _now
+from agentcanvas.copilot.service import MAX_STEPS, ROLE, CopilotTurn, Mode, _now
 from agentcanvas.copilot.skillbook import skills
 from agentcanvas.copilot.tools import MAX_CALLS_PER_REPLY, READ_ONLY, TOOLS, compact_workflow, result_text, run_tool
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.registry import token_counts
 from agentcanvas.runtime.runner import add_call
 
@@ -244,8 +245,8 @@ class DeepAgentTurn(CopilotTurn):
             raise
         except GraphRecursionError:
             yield {"type": "error", "message": "the Copilot stopped after too many steps; ask it to continue"}
-        except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a readable message
-            yield {"type": "error", "message": f"the model call failed: {type(exc).__name__}: {exc}"[:MAX_ERROR]}
+        except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a plain message (the log has it)
+            yield {"type": "error", "message": safe_failure(exc, where="copilot", model=self.model.model)}
         finally:
             await stream.aclose()
             self._count(meter, counted)

@@ -14,10 +14,10 @@ from typing import Any
 from agentcanvas.copilot.runs import RunFinder
 from agentcanvas.copilot.settings import ResolvedModel
 from agentcanvas.copilot.tools import MAX_CALLS_PER_REPLY, TOO_MANY_CALLS, TOOLS, result_text
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.registry import billed_tokens
 
 MAX_STEPS = 4  # model calls per question: a search, maybe a narrower one, and the answer
-MAX_ERROR = 300
 
 ROLE = """You answer one question about the runs of an AgentCanvas project (a run is one execution of a workflow; \
 a conversation can have several). Turn the question into filters for `search_runs` and call it; call it again with \
@@ -81,8 +81,8 @@ async def ask_runs(
         else:
             if not said:
                 error = "the Copilot stopped after too many searches; ask a narrower question"
-    except Exception as exc:  # noqa: BLE001 - a provider error is the answer's error, in plain words
-        error = f"the model call failed: {type(exc).__name__}: {exc}"[:MAX_ERROR]
+    except Exception as exc:  # noqa: BLE001 - a provider error is the answer's error, in plain words (the log has it)
+        error = safe_failure(exc, where="runs_ask", model=model.model)
     answer = said[-1] if said else ""
     if not answer and finder.found and error is None:
         answer = f"Found {len(finder.found)} run{'s' if len(finder.found) != 1 else ''}; they are listed below."

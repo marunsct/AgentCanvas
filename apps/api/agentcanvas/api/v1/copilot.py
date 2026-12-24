@@ -47,6 +47,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import CommandError, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.observability import counted_stream
 from agentcanvas.registry import ModelOverlay, Registry, billed_tokens, default_registry, use_models
 from agentcanvas.runtime.runner import tokens_of, usage_cost
@@ -516,7 +517,7 @@ async def _start_turn(
         except Exception as exc:  # the stream still ends with `error` and `done`, never just stops
             if done:
                 raise
-            failed = {"type": "error", "message": f"the Copilot failed: {type(exc).__name__}: {exc}"[:300]}
+            failed = {"type": "error", "message": safe_failure(exc, where="copilot", prefix="the Copilot failed")}
             yield f"data: {json.dumps(failed)}\n\n"
             yield f"data: {json.dumps({'type': 'done', 'usage': dict(turn.usage), 'cap': turn.token_cap})}\n\n"
         finally:
@@ -1134,7 +1135,7 @@ async def code_help(
                 resources, model.model, code_prompt(body), [], usage=usage, config=model.config
             )
     except Exception as exc:
-        raise InvalidInput(f"the model call failed: {type(exc).__name__}: {exc}"[:500]) from exc
+        raise InvalidInput(safe_failure(exc, where="code_help", model=model.model)) from exc
     finally:  # a failed call may have used tokens too
         if usage:
             cost = usage_cost(model.model, usage, overlay)

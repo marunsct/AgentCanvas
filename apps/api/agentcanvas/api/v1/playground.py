@@ -22,6 +22,7 @@ from agentcanvas.api.v1.workflows import WorkflowOut, _out, service
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ids import new_id
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.observability import counted_stream
 from agentcanvas.runtime.runner import tokens_of
 from agentcanvas.sampling import without_sampling
@@ -157,7 +158,9 @@ def _hide(text: str, secrets: dict[str, str]) -> str:
 
 
 def _failure(exc: Exception, secrets: dict[str, str]) -> str:
-    return _hide(f"the model call failed: {type(exc).__name__}: {exc}", secrets)[:500]
+    """A plain message for a failed model call: never the provider's own text (its internals, a fragment of a key,
+    a private server's address); the server log has the whole error under the message's reference."""
+    return _hide(safe_failure(exc, where="playground"), secrets)
 
 
 @router.post("/chat", response_model=ChatOut)

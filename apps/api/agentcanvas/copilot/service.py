@@ -35,6 +35,7 @@ from agentcanvas.copilot.tools import (
 )
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
+from agentcanvas.model_errors import safe_failure
 from agentcanvas.registry import adapters as adapter_manifests
 from agentcanvas.registry import billed_tokens
 
@@ -469,8 +470,8 @@ class CopilotTurn:
             }
         except CallTimeout as exc:
             yield {"type": "error", "message": str(exc)}
-        except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a readable message
-            yield {"type": "error", "message": f"the model call failed: {type(exc).__name__}: {exc}"[:MAX_ERROR]}
+        except Exception as exc:  # noqa: BLE001 - a provider error ends the turn with a plain message (the log has it)
+            yield {"type": "error", "message": safe_failure(exc, where="copilot", model=self.model.model)}
 
     async def _streamed(self, call: Awaitable[dict[str, Any]]) -> AsyncIterator[str | dict[str, Any]]:
         """The text of a model call as it is written (str pieces), then its reply (a dict). Stopped (the person
