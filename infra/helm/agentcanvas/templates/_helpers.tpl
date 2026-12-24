@@ -96,6 +96,10 @@ emptyDir: {{ if eq (include "agentcanvas.workspaceStorage" .) "object" }}{ sizeL
 {{- define "agentcanvas.apiEnv" -}}
 - name: AGENTCANVAS_ENV
   value: {{ .Values.config.env | quote }}
+{{- with .Values.config.profile }}
+- name: AGENTCANVAS_PROFILE
+  value: {{ . | quote }}
+{{- end }}
 - name: AGENTCANVAS_EDITION
   value: {{ required "config.edition is required (dev or hosted)" .Values.config.edition | quote }}
 - name: AGENTCANVAS_AUTO_MIGRATE

@@ -114,6 +114,13 @@
             "prod"
           ]
         },
+        "profile": {
+          "type": "string",
+          "enum": [
+            "",
+            "enterprise"
+          ]
+        },
         "edition": {
           "type": "string",
           "enum": [

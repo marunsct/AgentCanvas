@@ -241,6 +241,30 @@ def test_with_the_worker_tier_the_api_pods_need_not_be_told_to_share():
 
 
 @needs_helm
+def test_the_enterprise_profile_reaches_the_api_and_the_workers_and_its_values_file_is_complete(monkeypatch, tmp_path):
+    """Both tiers run the same image and command, so both refuse to start; with the keys the values file names in the
+    Secret, neither does."""
+    from agentcanvas.security import profile
+    from agentcanvas.settings import Settings
+
+    assert "AGENTCANVAS_PROFILE" not in _env(find(docs_of(CI_VALUES), "Deployment", "-api"))
+    docs = docs_of(CI_VALUES, CHART / "ci" / "enterprise-values.yaml")
+    monkeypatch.chdir(tmp_path)  # no .env beside the tests
+    secret = {
+        "DATABASE_URL": "postgresql://agentcanvas_app:x@db:5432/agentcanvas", "AGENTCANVAS_SECRET_KEY": "k" * 64,
+        "AGENTCANVAS_SANDBOX_TOKEN": "t" * 32, "AGENTCANVAS_KMS_KEY": "aws:arn:aws:kms:eu-west-1:1:key/a",
+        "AGENTCANVAS_OIDC_CLIENT_SECRET": "s" * 32,
+    }  # fmt: skip
+    for component in ("-api", "-worker"):
+        for name, value in {**_env(find(docs, "Deployment", component)), **secret}.items():
+            if name.startswith("AGENTCANVAS_") or name == "DATABASE_URL":
+                monkeypatch.setenv(name, value or "")
+        assert Settings().profile == "enterprise" and profile.problems(Settings()) == [], component
+        monkeypatch.delenv("AGENTCANVAS_KMS_KEY")
+        assert [p.setting for p in profile.problems(Settings())] == ["kms_key"], component
+
+
+@needs_helm
 def test_the_worker_tier_runs_the_runs_the_api_pods_start():
     docs = docs_of(CI_VALUES, CHART / "ci" / "worker-values.yaml")
     api, worker = find(docs, "Deployment", "-api"), find(docs, "Deployment", "-worker")
