@@ -29,6 +29,8 @@ SMALL = {
     ("data_table", "created_by"),
     ("event_subscription", "created_by"),
     ("run_notify_rule", "created_by"),
+    ("guard_connection", "created_by"),
+    ("org_guard", "created_by"),
 }
 
 
