@@ -221,7 +221,7 @@ async def export_zip(
     svc: WorkflowService = Depends(service),
 ) -> Response:
     """The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-    deploy kit for `target` when it is a LangGraph service (M6-T2/T3, S16)."""
+    deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11)."""
     _, name, data = await _export(request, session, svc, wf_id, version, target, framework)
     return Response(data, media_type="application/zip", headers=attachment(name))
 
