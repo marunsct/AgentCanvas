@@ -46,10 +46,13 @@ async def rich_project(api) -> tuple[str, str]:
     await ok(await api.put(f"{P}/variables/CRM_URL", json={"value": "https://crm.example.com"}))
     await ok(await api.put(f"{P}/variables/CRM_URL?environment=prod", json={"value": "https://crm.prod.example.com"}))
     await ok(await api.put(f"{P}/secrets/API_TOKEN", json={"value": SECRET}), 204)
-    ds = await ok(await api.post(f"/v1/workflows/{wf}/datasets", json={"name": "Smoke tests", "description": "two"}), 201)
+    dataset = {"name": "Smoke tests", "description": "two"}
+    ds = await ok(await api.post(f"/v1/workflows/{wf}/datasets", json=dataset), 201)
     await ok(await api.post(f"/v1/datasets/{ds['id']}/examples", json={"examples": EXAMPLES}))
-    await ok(await api.post(f"/v1/workflows/{wf}/evaluators", json={"name": "exact", "kind": "exact", "config": {}}), 201)
-    await ok(await api.put(f"/v1/workflows/{wf}/gates/prod", json={"dataset_id": ds["id"], "min_scores": {"exact": 0.9}}))
+    evaluator = {"name": "exact", "kind": "exact", "config": {}}
+    await ok(await api.post(f"/v1/workflows/{wf}/evaluators", json=evaluator), 201)
+    gate = {"dataset_id": ds["id"], "min_scores": {"exact": 0.9}}
+    await ok(await api.put(f"/v1/workflows/{wf}/gates/prod", json=gate))
     test = {"name": "hello", "input": {"who": "Ada"}, "expect": {"channels": {"out": "Hello Ada"}}}
     await ok(await api.post(f"/v1/workflows/{wf}/test-cases", json=test), 201)
     again = {"name": "another", "input": {"who": "Bob"}, "expect": {"channels": {"out": "Hello Bob"}}}
@@ -162,7 +165,7 @@ async def test_apply_refuses_a_stale_plan(api_client):
     await ok(await api_client.put(f"{P}/variables/CRM_URL", json={"value": "https://someone-else.example.com"}))
     stale = await api_client.post(f"{P}/manifest/apply", json={"files": files, "plan_hash": p["plan_hash"]})
     assert stale.status_code == 409 and "plan again" in stale.text
-    vars_ = (await ok(await api_client.get(f"{P}/variables")))
+    vars_ = await ok(await api_client.get(f"{P}/variables"))
     assert {v["value"] for v in vars_ if v["environment"] is None} == {"https://someone-else.example.com"}
     done = await apply(api_client, files)
     assert [(i["kind"], i["name"]) for i in done["applied"]] == [("variable", "CRM_URL")]
@@ -178,11 +181,14 @@ async def test_apply_deletes_only_with_prune(api_client):
     assert {i["name"] for i in deletes} == {"greeter/another", "greeter/hello", "greeter/cron", "greeter/webhook"}
     assert all(i["skipped"] == "kept: apply with prune to delete it" for i in deletes)
     assert (await apply(api_client, files))["applied"] == []
-    assert len((await ok(await api_client.get(f"/v1/workflows/{wf}/test-cases")))) == 2
+    assert len(await ok(await api_client.get(f"/v1/workflows/{wf}/test-cases"))) == 2
 
     pruned = await apply(api_client, files, prune=True)
     assert sorted(i["name"] for i in pruned["applied"]) == [
-        "greeter/another", "greeter/cron", "greeter/hello", "greeter/webhook"
+        "greeter/another",
+        "greeter/cron",
+        "greeter/hello",
+        "greeter/webhook",
     ]
     assert (await ok(await api_client.get(f"/v1/workflows/{wf}/test-cases"))) == []
     assert (await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))) == []
@@ -194,8 +200,8 @@ async def test_apply_deletes_only_with_prune(api_client):
     assert secret["action"] == "delete" and "never deleted" in secret["skipped"]
     assert not [i for i in p["items"] if i["kind"] == "policy"]
     await apply(api_client, files, prune=True)
-    assert len((await ok(await api_client.get(f"{P}/secrets")))) == 1
-    assert len((await ok(await api_client.get("/v1/org/policies")))) == 1
+    assert len(await ok(await api_client.get(f"{P}/secrets"))) == 1
+    assert len(await ok(await api_client.get("/v1/org/policies"))) == 1
 
 
 async def test_apply_changes_what_the_files_say(api_client):
