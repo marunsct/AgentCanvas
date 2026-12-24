@@ -568,6 +568,16 @@ class Runner:
             if supports(a, "thread_state"):
                 await cast(ThreadStateAbility, a).delete_thread(thread_id)
 
+    async def prune_threads(self, thread_ids: list[str]) -> set[str]:
+        """Keep only the latest saved state of each conversation in every framework that can (OPS-12): it continues
+        from there, and its earlier states (history, replay from a step) are gone. The conversations pruned."""
+        pruned: set[str] = set()
+        for a in self.adapters.values():
+            prune = getattr(a, "prune_threads", None) if supports(a, "thread_state") else None
+            if prune is not None:
+                pruned.update(await prune(thread_ids))
+        return pruned
+
     async def forget_threads(self, thread_ids: list[str], wait_s: float = 10.0) -> None:
         """Delete conversations' saved state, stopping first the runs this instance has on them: a run writes its
         last checkpoint as it stops, which must not land after the delete. A run that has just ended is let finish

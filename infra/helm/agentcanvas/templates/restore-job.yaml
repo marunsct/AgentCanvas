@@ -26,6 +26,7 @@ spec:
       labels:
         {{- include "agentcanvas.labels" . | nindent 8 }}
         app.kubernetes.io/component: restore
+        {{- with include "agentcanvas.identityLabels" . }}{{ . | nindent 8 }}{{- end }}
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false

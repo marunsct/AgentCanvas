@@ -24,7 +24,14 @@ from sqlalchemy.orm import defer
 
 from agentcanvas.adapters.spi import ThreadStateAbility, require, supports
 from agentcanvas.api.audit import note, payload_hash
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, project_access
+from agentcanvas.api.deps import (
+    CurrentUser,
+    current_user,
+    get_read_session,
+    get_session,
+    get_settings_dep,
+    project_access,
+)
 from agentcanvas.db.models import (
     Deployment,
     InterruptTask,
@@ -45,9 +52,10 @@ from agentcanvas.runtime.runner import CANCELLED_BY_USER, RunHandle, Runner
 from agentcanvas.runtime.tracing import web_url
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import ResumeSpec, ThreadState, is_tool_recording
-from agentcanvas.services import approvers, dispatch, legal_holds, org_settings, timers
+from agentcanvas.services import approvers, dispatch, legal_holds, org_settings, run_archive, timers
 from agentcanvas.services.environments import require_environment
 from agentcanvas.services.explain import explain
+from agentcanvas.services.files import forget_deleted_blobs
 from agentcanvas.services.redeploy import thread_version
 from agentcanvas.services.releases import ReleaseService
 from agentcanvas.services.run_search import RunSearchResult, RunSearchService
@@ -579,10 +587,11 @@ async def list_threads(
     limit: int = Query(50, ge=1, le=200),
     cursor: str | None = None,
     session: AsyncSession = Depends(get_session),
+    reader: AsyncSession = Depends(get_read_session),
     user: CurrentUser = Depends(current_user),
 ) -> ThreadPage:
     """Conversations (threads) newest first, each with its workflow's name and a summary of its runs: of the projects
-    the caller sees."""
+    the caller sees. Read from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL)."""
     seen = (await project_access(request, session, user)).project_filter()
     q = (
         select(Thread, WorkflowRow.name)
@@ -603,7 +612,7 @@ async def list_threads(
     if cursor:
         # ordered by when each began, not by id: a caller may name its own threads ("support-42"), which sort anywhere
         # a thread of another organisation is as unknown as a missing one, so cursors cannot probe ids
-        known = await session.scalar(
+        known = await reader.scalar(
             select(Thread.id)
             .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
             .join(Project, Project.id == WorkflowRow.project_id)
@@ -615,14 +624,14 @@ async def list_threads(
         after = select(Thread.created_at).where(Thread.id == cursor).scalar_subquery()
         q = q.where(or_(Thread.created_at < after, and_(Thread.created_at == after, Thread.id < cursor)))
     order = (Thread.created_at.desc(), Thread.id.desc())
-    rows = list((await session.execute(q.order_by(*order).limit(limit + 1))).all())
+    rows = list((await reader.execute(q.order_by(*order).limit(limit + 1))).all())
     page = rows[:limit]
     ids = [t.id for t, _ in page]
     totals: dict[str, tuple[int, int, float]] = {}
     last: dict[str, Any] = {}
     first: dict[str, Any] = {}
     if page:  # added up in SQL: a conversation with thousands of runs does not load them
-        found = await session.execute(
+        found = await reader.execute(
             select(Run.thread_id, func.count(), func.sum(Run.tokens_in + Run.tokens_out), func.sum(Run.cost_usd))
             .where(Run.thread_id.in_(ids))
             .group_by(Run.thread_id)
@@ -634,14 +643,14 @@ async def list_threads(
             .where(Run.thread_id.in_(ids))
             .subquery()
         )
-        last = {r.thread_id: r for r in (await session.execute(select(ranked).where(ranked.c.n == 1))).all()}
+        last = {r.thread_id: r for r in (await reader.execute(select(ranked).where(ranked.c.n == 1))).all()}
         # where it came from: its first run's (a run resumed from the Inbox or a Wait step is the editor's or a timer's)
         oldest = func.row_number().over(partition_by=Run.thread_id, order_by=(Run.started_at.asc(), Run.id.asc()))
         ranked_first = (
             select(Run.thread_id, Run.origin, Run.labels, oldest.label("n")).where(Run.thread_id.in_(ids)).subquery()
         )
         first = {
-            r.thread_id: r for r in (await session.execute(select(ranked_first).where(ranked_first.c.n == 1))).all()
+            r.thread_id: r for r in (await reader.execute(select(ranked_first).where(ranked_first.c.n == 1))).all()
         }
     items = []
     for t, wf_name in page:
@@ -787,6 +796,7 @@ async def thread_trajectory(
         wf = None
     q = select(Run).options(defer(Run.recording), defer(Run.context)).where(Run.thread_id == thread_id)
     runs = (await session.scalars(q.order_by(Run.started_at, Run.id))).all()
+    await run_archive.hydrate(runs)  # OPS-12: an old run's steps from the blob store
     out = []
     for i, run in enumerate(runs, 1):
         events = run.events
@@ -949,6 +959,7 @@ async def delete_thread(
         await session.commit()
 
     await retrying(session, rows, what="conversation delete")
+    await forget_deleted_blobs(session)  # its archived runs (OPS-12), now that the rows are gone
     return Response(status_code=204)
 
 

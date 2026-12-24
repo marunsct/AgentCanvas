@@ -53,7 +53,7 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import MemberRepo, ScopeRepo, delete_thread_rows
 from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Conflict, NotFound
-from agentcanvas.services import legal_holds
+from agentcanvas.services import legal_holds, run_archive
 from agentcanvas.services.files import delete_files, forget_deleted_blobs
 from agentcanvas.services.offboarding import erase_profile
 
@@ -273,9 +273,10 @@ async def end_user_files(session: AsyncSession, org_id: str, thread_ids: list[st
     ids: set[str] = set()
     for i in range(0, len(thread_ids), 500):
         rows = await session.execute(
-            select(Run.recording, Run.pending).where(Run.thread_id.in_(thread_ids[i : i + 500]))
+            select(Run.recording, Run.pending, Run.archive_key).where(Run.thread_id.in_(thread_ids[i : i + 500]))
         )
-        for recording, pending in rows.all():
+        for kept, pending, archive_key in rows.all():
+            _, recording = await run_archive.content(archive_key, None, kept)  # OPS-12
             ids |= set(FILE_ID.findall(json.dumps([recording, pending], default=str)))
     if not ids:
         return []
@@ -333,7 +334,9 @@ async def conversations_of(session: AsyncSession, thread_ids: list[str]) -> list
         page = thread_ids[i : i + 200]
         threads = (await session.scalars(select(Thread).where(Thread.id.in_(page)).order_by(Thread.created_at))).all()
         runs: dict[str, list[dict[str, Any]]] = {}
-        for r in (await session.scalars(select(Run).where(Run.thread_id.in_(page)).order_by(Run.started_at))).all():
+        found = (await session.scalars(select(Run).where(Run.thread_id.in_(page)).order_by(Run.started_at))).all()
+        await run_archive.hydrate(found)  # OPS-12: archived runs' content is the person's too
+        for r in found:
             recording = r.recording or {}
             runs.setdefault(r.thread_id, []).append({
                 "id": r.id, "status": r.status, "started_at": _at(r.started_at), "ended_at": _at(r.ended_at),

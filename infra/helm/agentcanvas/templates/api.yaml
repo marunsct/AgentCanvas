@@ -22,6 +22,7 @@ spec:
       labels:
         {{- include "agentcanvas.labels" . | nindent 8 }}
         app.kubernetes.io/component: api
+        {{- with include "agentcanvas.identityLabels" . }}{{ . | nindent 8 }}{{- end }}
       {{- $scrape := and .Values.observability.metrics.enabled .Values.observability.metrics.podAnnotations }}
       {{- if or .Values.api.podAnnotations $scrape }}
       annotations:

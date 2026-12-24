@@ -33,6 +33,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.types import REPLAYABLE
+from agentcanvas.services import run_archive
 
 MAX_EXAMPLES = 10_000
 
@@ -416,6 +417,7 @@ class DatasetService:
             .where(Run.id.in_(run_ids), Thread.workflow_id == ds.workflow_id)
         )
         runs = {r.id: r for r in (await self.s.scalars(q)).all()}
+        await run_archive.hydrate(runs.values())  # OPS-12
         examples = []
         for rid in run_ids:
             run = runs.get(rid)

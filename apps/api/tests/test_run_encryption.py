@@ -412,6 +412,7 @@ RUN_TEXT = {
     "run.id": IDS, "run.thread_id": IDS, "run.ir_hash": IDS, "run.mode": IDS, "run.status": IDS,
     "run.trace_url": IDS, "run.stop_reason": IDS, "run.queue_key": IDS, "run.origin": IDS, "run.trigger_id": IDS,
     "run.workflow_version_id": IDS,
+    "run.archive_key": "where its archived events are (OPS-12): ids and a month; the object seals what the row did",
     "run.error": "the engine's error message (secrets masked): what support reads in the run list",
     "thread.id": IDS, "thread.workflow_id": IDS, "thread.deployment_id": IDS, "thread.status": IDS,
     "thread.created_by": IDS, "thread.end_user": "the end user's id: data-subject requests find conversations by it",

@@ -246,3 +246,11 @@ capabilities: { drop: [ALL] }
 {{- $sa := .Values.api.serviceAccount | default dict -}}
 {{- if $sa.name -}}{{ $sa.name }}{{- else if $sa.create -}}{{ include "agentcanvas.fullname" . }}-api{{- end -}}
 {{- end -}}
+
+{{/* api.serviceAccount.podLabels on every pod that runs as the API's service account (AKS Workload Identity's
+azure.workload.identity/use), as more lines of a labels block; nothing when the pods have no such account. */}}
+{{- define "agentcanvas.identityLabels" -}}
+{{- if include "agentcanvas.apiServiceAccount" . -}}
+{{- with (.Values.api.serviceAccount | default dict).podLabels -}}{{ toYaml . }}{{- end -}}
+{{- end -}}
+{{- end -}}

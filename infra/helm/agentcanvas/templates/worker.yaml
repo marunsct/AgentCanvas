@@ -26,6 +26,7 @@ spec:
       labels:
         {{- include "agentcanvas.labels" . | nindent 8 }}
         app.kubernetes.io/component: worker
+        {{- with include "agentcanvas.identityLabels" . }}{{ . | nindent 8 }}{{- end }}
       {{- $scrape := and .Values.observability.metrics.enabled .Values.observability.metrics.podAnnotations }}
       {{- if or .Values.worker.podAnnotations $scrape }}
       annotations:

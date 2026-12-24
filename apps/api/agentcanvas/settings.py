@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     licence_contact_url: str = ""
     # SQLAlchemy URL of the control DB. postgresql://… (production) or sqlite+aiosqlite:///… (local edition).
     database_url: str = Field(default="sqlite+aiosqlite:///./agentcanvas.db", validation_alias="DATABASE_URL")
+    # a read-only copy of the database (a streaming replica's Postgres URL) for reads that may lag a little behind:
+    # the run and conversation lists, the run search, the spending report and the operator's usage. "" (default) =
+    # the database itself. Writes and everything else always use DATABASE_URL
+    database_read_url: str = ""
     # LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only)
     persistence_url: str | None = None
     auto_migrate: bool = True  # run Alembic `upgrade head` at startup; off: refuse a database not at head
@@ -295,6 +299,15 @@ class Settings(BaseSettings):
     retention_days: int = 90
     audit_retention_days: int = 400  # audit-log rows older than this are deleted; 0 keeps them forever
     memory_retention_days: int = 0  # long-term memories not updated for this long are deleted; 0 (default): kept
+    # a finished run's events and recording (what the Run panel replays: every step, model reply and tool output) move
+    # from the database to the blob store (AGENTCANVAS_BLOB_STORE fs or s3) this many days after it ended, one gzipped
+    # file per run, encrypted as the run's content is (services/run_archive.py); opening the run reads them back. 0
+    # (default) keeps them in the database
+    run_archive_days: int = Field(default=0, ge=0)
+    # a conversation inactive for this many days, with no run going or waiting for a person, keeps only its latest
+    # checkpoint (LangGraph): it continues where it was, but its earlier states (the state history, replaying from a
+    # step) are gone. 0 (default) keeps every checkpoint
+    checkpoint_prune_days: int = Field(default=0, ge=0)
     # an event handler's dedup values (`@on(dedup_key=...)`) are kept this many days: the same value delivered again
     # later runs the handler again. Never longer than the organisation's conversation retention; 0 = only that
     event_dedup_days: int = Field(default=30, ge=0)
@@ -600,6 +613,14 @@ def setting_warnings(settings: Settings, environ: Mapping[str, str]) -> list[tup
                 "projects that list packages is refused until it names the index or mirror to install from"
             )
             out.append(("settings.dependencies_without_index", hint))
+    if settings.run_archive_days and settings.blob_store == "db":
+        hint = ("AGENTCANVAS_RUN_ARCHIVE_DAYS is set but AGENTCANVAS_BLOB_STORE is db: runs stay in the database until "
+                "a blob store (fs or s3) is set")  # fmt: skip
+        out.append(("settings.run_archive_without_store", hint))
+    if settings.checkpoint_prune_days and not settings.database_url.startswith("postgres"):
+        hint = ("AGENTCANVAS_CHECKPOINT_PRUNE_DAYS is set but the database is not Postgres: SQLite's checkpoint saver "
+                "cannot prune, so every checkpoint stays")  # fmt: skip
+        out.append(("settings.checkpoint_prune_needs_postgres", hint))
     return out
 
 

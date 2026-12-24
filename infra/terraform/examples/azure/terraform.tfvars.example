@@ -1,0 +1,10 @@
+subscription_id              = "00000000-0000-0000-0000-000000000000"
+resource_group_name          = "acme-prod"
+cluster_name                 = "acme-prod"
+database_subnet_id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/acme-prod/providers/Microsoft.Network/virtualNetworks/acme-prod/subnets/postgres"
+database_private_dns_zone_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/acme-prod/providers/Microsoft.Network/privateDnsZones/acme-prod.postgres.database.azure.com"
+chart_version                = "1.2.3"
+hostname                     = "agentcanvas.example.com"
+oidc_issuer                  = "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0"
+oidc_client_id               = "00000000-0000-0000-0000-000000000000"
+bootstrap_admin_emails       = ["admin@example.com"]

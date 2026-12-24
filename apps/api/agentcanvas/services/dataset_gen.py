@@ -39,6 +39,7 @@ from agentcanvas.errors import InvalidInput, NotFound, SpendingCapReached
 from agentcanvas.ir.contract import contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.services import run_archive
 from agentcanvas.services.datasets import Example, Synthetic, check
 
 log = get_logger(__name__)
@@ -189,6 +190,8 @@ async def run_seeds(s: Any, wf_id: str, ids: list[str] | None) -> list[Seed]:
     q = select(Run).options(*RECORDED_RUN).join(Thread, Thread.id == Run.thread_id).where(Thread.workflow_id == wf_id)
     if ids is not None:
         found = {r.id: r for r in (await s.scalars(q.where(Run.id.in_(ids)))).all()}
+        await run_archive.hydrate(found.values())  # OPS-12: a run named by id may be an old one
+        await run_archive.hydrate(found.values())  # OPS-12: a run named by id may be an old one
         if unknown := [i for i in ids if i not in found]:
             raise NotFound(f"run '{unknown[0]}' not found in this workflow")
         runs = [found[i] for i in ids]

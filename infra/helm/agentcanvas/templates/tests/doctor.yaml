@@ -11,6 +11,7 @@ metadata:
   labels:
     {{- include "agentcanvas.labels" . | nindent 4 }}
     app.kubernetes.io/component: doctor   # the sandbox's and egress proxy's NetworkPolicies let it in, as the API
+    {{- with include "agentcanvas.identityLabels" . }}{{ . | nindent 4 }}{{- end }}
   annotations:
     helm.sh/hook: test
     helm.sh/hook-delete-policy: before-hook-creation

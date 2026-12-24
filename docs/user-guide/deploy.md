@@ -88,6 +88,9 @@ API. The sandbox and egress containers do not read it (they get only their own t
 
 ## Option 2: Kubernetes with Helm
 
+On AWS, Google Cloud or Azure, the Terraform in `infra/terraform` builds the managed database, bucket, key and
+cloud identity and installs the chart for you: [Reference architectures](reference-architectures.md).
+
 The chart is in `infra/helm/agentcanvas`, and each tagged release publishes it to
 `oci://ghcr.io/marunsct/charts/agentcanvas` with its images (`ghcr.io/marunsct/agentcanvas-api` and `-web`, for
 linux/amd64 and linux/arm64), all signed, with build provenance and a bill of materials

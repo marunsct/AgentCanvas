@@ -711,6 +711,11 @@ async def delete_thread_rows(session: AsyncSession, thread_id: str) -> None:
     await session.execute(delete(ApprovalNotice).where(ApprovalNotice.interrupt_id.in_(asked)))
     await session.execute(delete(InterruptTask).where(InterruptTask.thread_id == thread_id))
     await session.execute(delete(RunSearch).where(RunSearch.thread_id == thread_id))
+    archived = select(Run.archive_key).where(Run.thread_id == thread_id, Run.archive_key.is_not(None))
+    if keys := [k for k in (await session.scalars(archived)).all() if k]:  # OPS-12: deleted after the commit
+        from agentcanvas.services.files import DELETED_BLOBS
+
+        session.info.setdefault(DELETED_BLOBS, []).extend(keys)
     await session.execute(delete(Run).where(Run.thread_id == thread_id))
     await session.execute(delete(Thread).where(Thread.id == thread_id))
 

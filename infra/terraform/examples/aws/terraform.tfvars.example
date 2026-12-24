@@ -1,0 +1,8 @@
+region                 = "eu-west-1"
+cluster_name           = "acme-prod"
+database_subnet_ids    = ["subnet-0aaaaaaaaaaaaaaaa", "subnet-0bbbbbbbbbbbbbbbb", "subnet-0cccccccccccccccc"]
+chart_version          = "1.2.3"
+hostname               = "agentcanvas.example.com"
+oidc_issuer            = "https://login.example.com/realms/acme"
+oidc_client_id         = "agentcanvas"
+bootstrap_admin_emails = ["admin@example.com"]
