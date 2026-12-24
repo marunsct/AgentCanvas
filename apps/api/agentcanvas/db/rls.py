@@ -318,24 +318,27 @@ async def bypasses_policies(engine: Any) -> bool:
         return bool(found.scalar())
 
 
-async def _tenant_tables(engine: Any, which: str) -> list[str]:
-    """The organisation-owned tables of the database for which the SQL condition `which` holds. [] outside Postgres."""
+_TABLES = text(
+    "SELECT c.relname, pg_has_role(current_user, c.relowner, 'MEMBER') AS owned, c.relrowsecurity AS protected"
+    " FROM pg_class c WHERE c.relnamespace = to_regnamespace(current_schema()) AND c.relkind IN ('r', 'p')"
+    " AND c.relname = ANY(:tables) ORDER BY c.relname"
+)
+
+
+async def _tenant_tables(engine: Any) -> list[Any]:
+    """The organisation-owned tables of the database, with what `_TABLES` says of each. [] outside Postgres."""
     if engine.dialect.name != "postgresql":
         return []
-    query = text(
-        "SELECT c.relname FROM pg_class c WHERE c.relnamespace = to_regnamespace(current_schema())"
-        f" AND c.relkind IN ('r', 'p') AND c.relname = ANY(:tables) AND ({which}) ORDER BY c.relname"
-    )
     async with engine.connect() as conn:
-        return list((await conn.execute(query, {"tables": sorted(TENANT_TABLES)})).scalars())
+        return list((await conn.execute(_TABLES, {"tables": sorted(TENANT_TABLES)})).all())
 
 
 async def owned_tables(engine: Any) -> list[str]:
     """The organisation-owned tables the API's database role owns, itself or as a member of the role that does: an
     owner is held by the policies (they are forced), but it may drop them or switch them off."""
-    return await _tenant_tables(engine, "pg_has_role(current_user, c.relowner, 'MEMBER')")
+    return [t.relname for t in await _tenant_tables(engine) if t.owned]
 
 
 async def unprotected_tables(engine: Any) -> list[str]:
     """The organisation-owned tables whose row-level security is switched off."""
-    return await _tenant_tables(engine, "NOT c.relrowsecurity")
+    return [t.relname for t in await _tenant_tables(engine) if not t.protected]
