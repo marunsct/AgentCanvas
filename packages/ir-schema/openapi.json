@@ -13426,6 +13426,22 @@
             "title": "Files Written",
             "type": "array"
           },
+          "prompts": {
+            "description": "saved prompts made in the project",
+            "items": {
+              "type": "string"
+            },
+            "title": "Prompts",
+            "type": "array"
+          },
+          "prompts_kept": {
+            "description": "the project's own: left as they were",
+            "items": {
+              "type": "string"
+            },
+            "title": "Prompts Kept",
+            "type": "array"
+          },
           "tests": {
             "default": 0,
             "title": "Tests",
@@ -16100,6 +16116,13 @@
                 "type": "null"
               }
             ]
+          },
+          "prompts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PromptRef"
+            },
+            "title": "Prompts",
+            "type": "object"
           },
           "type": {
             "title": "Type",
@@ -21273,6 +21296,510 @@
           "to_environment"
         ],
         "title": "PromoteIn",
+        "type": "object"
+      },
+      "PromptDetail": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "label -> the version it points at",
+            "title": "Labels",
+            "type": "object"
+          },
+          "latest": {
+            "description": "the newest version's number (what the label 'latest' points at)",
+            "title": "Latest",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "text": {
+            "description": "the newest version's text",
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "latest",
+          "labels",
+          "updated_at",
+          "text",
+          "created_at"
+        ],
+        "title": "PromptDetail",
+        "type": "object"
+      },
+      "PromptDiffOut": {
+        "properties": {
+          "a": {
+            "title": "A",
+            "type": "integer"
+          },
+          "b": {
+            "title": "B",
+            "type": "integer"
+          },
+          "lines": {
+            "description": "unified diff lines from version a to version b (empty: the same text)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "lines"
+        ],
+        "title": "PromptDiffOut",
+        "type": "object"
+      },
+      "PromptIn": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Description",
+            "type": "string"
+          },
+          "labels": {
+            "description": "labels that point at it",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Labels",
+            "type": "array"
+          },
+          "message": {
+            "default": "",
+            "description": "what this version is for",
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "description": "lower case letters, digits, '-' and '_'",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "text": {
+            "description": "version 1's text: a template, like a block's",
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ],
+        "title": "PromptIn",
+        "type": "object"
+      },
+      "PromptLabelIn": {
+        "properties": {
+          "version": {
+            "description": "the version the label points at from now on",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "PromptLabelIn",
+        "type": "object"
+      },
+      "PromptOut": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "label -> the version it points at",
+            "title": "Labels",
+            "type": "object"
+          },
+          "latest": {
+            "description": "the newest version's number (what the label 'latest' points at)",
+            "title": "Latest",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "latest",
+          "labels",
+          "updated_at"
+        ],
+        "title": "PromptOut",
+        "type": "object"
+      },
+      "PromptPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PromptPage",
+        "type": "object"
+      },
+      "PromptPatch": {
+        "properties": {
+          "description": {
+            "maxLength": 2000,
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "title": "PromptPatch",
+        "type": "object"
+      },
+      "PromptRef": {
+        "additionalProperties": false,
+        "description": "A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points\nat. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)\ncopies that text into the block's own setting and notes its `version`, so a published version never changes\nwhen the prompt does. The block's own text is also what runs when the prompt cannot be found.",
+        "properties": {
+          "label": {
+            "default": "latest",
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PromptRef",
+        "type": "object"
+      },
+      "PromptSyncOut": {
+        "properties": {
+          "changed": {
+            "description": "the blocks whose text was brought up to date (top-level block ids)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "version": {
+            "description": "the draft's version after it (If-Match)",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "version"
+        ],
+        "title": "PromptSyncOut",
+        "type": "object"
+      },
+      "PromptUsageOut": {
+        "properties": {
+          "deployments": {
+            "description": "deployments running a version published with its text",
+            "items": {
+              "$ref": "#/components/schemas/PromptUsedDeployment"
+            },
+            "title": "Deployments",
+            "type": "array"
+          },
+          "drafts": {
+            "description": "workflows whose draft names it: their test runs use it",
+            "items": {
+              "$ref": "#/components/schemas/PromptUsedDraft"
+            },
+            "title": "Drafts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "drafts",
+          "deployments"
+        ],
+        "title": "PromptUsageOut",
+        "type": "object"
+      },
+      "PromptUsedBlock": {
+        "properties": {
+          "block": {
+            "description": "the block's name (inside subflows: their names first, '/' between)",
+            "title": "Block",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "block",
+          "field",
+          "label"
+        ],
+        "title": "PromptUsedBlock",
+        "type": "object"
+      },
+      "PromptUsedDeployment": {
+        "properties": {
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "semver": {
+            "title": "Semver",
+            "type": "string"
+          },
+          "versions": {
+            "description": "the prompt's versions the published workflow version holds",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Versions",
+            "type": "array"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deployment_id",
+          "environment",
+          "workflow_id",
+          "workflow_name",
+          "semver",
+          "versions"
+        ],
+        "title": "PromptUsedDeployment",
+        "type": "object"
+      },
+      "PromptUsedDraft": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PromptUsedBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "workflow_name",
+          "blocks"
+        ],
+        "title": "PromptUsedDraft",
+        "type": "object"
+      },
+      "PromptVersionIn": {
+        "properties": {
+          "labels": {
+            "description": "labels to move to it",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Labels",
+            "type": "array"
+          },
+          "message": {
+            "default": "",
+            "description": "what changed",
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 100000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "PromptVersionIn",
+        "type": "object"
+      },
+      "PromptVersionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "labels": {
+            "description": "the labels that point at it now ('latest' included)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "text",
+          "message",
+          "labels",
+          "created_by",
+          "created_at"
+        ],
+        "title": "PromptVersionOut",
+        "type": "object"
+      },
+      "PromptVersionPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PromptVersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PromptVersionPage",
         "type": "object"
       },
       "ProposalDecision": {
@@ -66688,6 +67215,1173 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/prompts": {
+      "get": {
+        "description": "The project's saved prompts, by name.",
+        "operationId": "list_prompts_v1_projects__project_id__prompts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Prompts",
+        "tags": [
+          "prompts"
+        ]
+      },
+      "post": {
+        "description": "Save a new prompt with its first version.",
+        "operationId": "create_prompt_v1_projects__project_id__prompts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Prompt",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/prompts/{prompt_name}": {
+      "delete": {
+        "description": "Delete a prompt and all its versions; refused (409) while a workflow's draft names it. Published versions\nkeep their own copy of its text.",
+        "operationId": "delete_prompt_v1_projects__project_id__prompts__prompt_name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Prompt",
+        "tags": [
+          "prompts"
+        ]
+      },
+      "get": {
+        "description": "A prompt, with its newest version's text.",
+        "operationId": "get_prompt_v1_projects__project_id__prompts__prompt_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Prompt",
+        "tags": [
+          "prompts"
+        ]
+      },
+      "patch": {
+        "description": "Change a prompt's description (its text changes by saving a version).",
+        "operationId": "update_prompt_v1_projects__project_id__prompts__prompt_name__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Prompt",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/prompts/{prompt_name}/diff": {
+      "get": {
+        "description": "What changed from version a to version b.",
+        "operationId": "diff_prompt_versions_v1_projects__project_id__prompts__prompt_name__diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the older version",
+            "in": "query",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "description": "the older version",
+              "minimum": 1,
+              "title": "A",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "the newer version",
+            "in": "query",
+            "name": "b",
+            "required": true,
+            "schema": {
+              "description": "the newer version",
+              "minimum": 1,
+              "title": "B",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptDiffOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Diff Prompt Versions",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}": {
+      "delete": {
+        "description": "Remove a label. Blocks that name it fall back to their own text (W133) until it is set again.",
+        "operationId": "delete_prompt_label_v1_projects__project_id__prompts__prompt_name__labels__label__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "a label, e.g. production ('latest' is not one: it moves alone)",
+            "in": "path",
+            "name": "label",
+            "required": true,
+            "schema": {
+              "description": "a label, e.g. production ('latest' is not one: it moves alone)",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$",
+              "title": "Label",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Prompt Label",
+        "tags": [
+          "prompts"
+        ]
+      },
+      "put": {
+        "description": "Point a label at a version (a new label, or one moved: a rollback is moving it back).",
+        "operationId": "set_prompt_label_v1_projects__project_id__prompts__prompt_name__labels__label__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "a label, e.g. production ('latest' is not one: it moves alone)",
+            "in": "path",
+            "name": "label",
+            "required": true,
+            "schema": {
+              "description": "a label, e.g. production ('latest' is not one: it moves alone)",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$",
+              "title": "Label",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptLabelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Prompt Label",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/prompts/{prompt_name}/usage": {
+      "get": {
+        "description": "Where the prompt is used: workflows' drafts that name it, and live deployments published with its text.",
+        "operationId": "prompt_usage_v1_projects__project_id__prompts__prompt_name__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptUsageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Prompt Usage",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/prompts/{prompt_name}/versions": {
+      "get": {
+        "description": "A prompt's versions, newest first, with their text.",
+        "operationId": "list_prompt_versions_v1_projects__project_id__prompts__prompt_name__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptVersionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Prompt Versions",
+        "tags": [
+          "prompts"
+        ]
+      },
+      "post": {
+        "description": "Save the prompt's next version (409 when its text is the newest version's), moving `labels` to it. Drafts\nwhose blocks follow 'latest' or a moved label use it in their next test run; published versions do not change.",
+        "operationId": "add_prompt_version_v1_projects__project_id__prompts__prompt_name__versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptVersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptVersionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Prompt Version",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/prompts/{prompt_name}/versions/{version}": {
+      "get": {
+        "operationId": "get_prompt_version_v1_projects__project_id__prompts__prompt_name__versions__version__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the prompt's name, e.g. support-triage",
+            "in": "path",
+            "name": "prompt_name",
+            "required": true,
+            "schema": {
+              "description": "the prompt's name, e.g. support-triage",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Prompt Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptVersionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Prompt Version",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/recipes/{recipe_key}/apply": {
       "post": {
         "description": "Make what the wizard's answers describe: a workflow, its trigger (switched off: the Go-live checklist turns it\non), who hears when it fails, who gets its results, and a saved test with a sample. All of it or nothing.",
@@ -79969,6 +81663,82 @@
         ]
       }
     },
+    "/v1/workflows/{wf_id}/prompts/sync": {
+      "post": {
+        "description": "Copy into the draft's blocks the text their saved prompts' labels point at now, and note those versions: what\nsaving a version or publishing does first. An edit of the draft like any other.",
+        "operationId": "sync_prompts_v1_workflows__wf_id__prompts_sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptSyncOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sync Prompts",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
     "/v1/workflows/{wf_id}/publish": {
       "post": {
         "description": "Pre-publish checklist (validation, policies, secrets, test cases), then pin the draft as a version behind a\nkey. When the environment's rule asks for approvals, the version is pinned and waits for them (202).",
@@ -81803,7 +83573,7 @@
         ]
       },
       "post": {
-        "description": "Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed).",
+        "description": "Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that\ntake a saved prompt get the text its label points at now first (AIQ-10), so the version holds it.",
         "operationId": "create_version_v1_workflows__wf_id__versions_post",
         "parameters": [
           {

@@ -104,6 +104,16 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/deployments/{dep_id}/online-evaluators", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
   }
 
+  /**
+   * Add Prompt Version (`POST /v1/projects/{project_id}/prompts/{prompt_name}/versions`).
+   *
+   * Save the prompt's next version (409 when its text is the newest version's), moving `labels` to it. Drafts
+   * whose blocks follow 'latest' or a moved label use it in their next test run; published versions do not change.
+   */
+  addPromptVersion(projectId: string, promptName: string, body: S.PromptVersionIn, options: CallOptions = {}): Promise<S.PromptVersionOut> {
+    return this.request("POST", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", { ...options, path: { project_id: projectId, prompt_name: promptName }, body, bodyKind: "json" });
+  }
+
   /** Add Runs (`POST /v1/datasets/{ds_id}/examples/from-runs`). */
   addRuns(dsId: string, body: S.FromRunsIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
     return this.request("POST", "/v1/datasets/{ds_id}/examples/from-runs", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
@@ -851,6 +861,15 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/projects", { ...options, body, bodyKind: "json" });
   }
 
+  /**
+   * Create Prompt (`POST /v1/projects/{project_id}/prompts`).
+   *
+   * Save a new prompt with its first version.
+   */
+  createPrompt(projectId: string, body: S.PromptIn, options: CallOptions = {}): Promise<S.PromptDetail> {
+    return this.request("POST", "/v1/projects/{project_id}/prompts", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  }
+
   /** Create Queue (`POST /v1/workflows/{wf_id}/annotation-queues`). */
   createQueue(wfId: string, body: S.QueueIn, options: CallOptions = {}): Promise<S.QueueOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
@@ -952,7 +971,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Create Version (`POST /v1/workflows/{wf_id}/versions`).
    *
-   * Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed).
+   * Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
+   * take a saved prompt get the text its label points at now first (AIQ-10), so the version holds it.
    */
   createVersion(wfId: string, body: S.VersionIn, options: CallOptions = {}): Promise<S.VersionOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/versions", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
@@ -1201,6 +1221,25 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("DELETE", "/v1/projects/{project_id}/members/{member_id}", { ...options, path: { project_id: projectId, member_id: memberId } });
   }
 
+  /**
+   * Delete Prompt (`DELETE /v1/projects/{project_id}/prompts/{prompt_name}`).
+   *
+   * Delete a prompt and all its versions; refused (409) while a workflow's draft names it. Published versions
+   * keep their own copy of its text.
+   */
+  deletePrompt(projectId: string, promptName: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/projects/{project_id}/prompts/{prompt_name}", { ...options, path: { project_id: projectId, prompt_name: promptName } });
+  }
+
+  /**
+   * Delete Prompt Label (`DELETE /v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}`).
+   *
+   * Remove a label. Blocks that name it fall back to their own text (W133) until it is set again.
+   */
+  deletePromptLabel(projectId: string, promptName: string, label: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}", { ...options, path: { project_id: projectId, prompt_name: promptName, label: label } });
+  }
+
   /** Delete Queue (`DELETE /v1/annotation-queues/{aq_id}`). */
   deleteQueue(aqId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/annotation-queues/{aq_id}", { ...options, path: { aq_id: aqId } });
@@ -1352,6 +1391,15 @@ export class AgentCanvasClient extends BaseClient {
    */
   deleteWorkflow(wfId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/workflows/{wf_id}", { ...options, path: { wf_id: wfId } });
+  }
+
+  /**
+   * Diff Prompt Versions (`GET /v1/projects/{project_id}/prompts/{prompt_name}/diff`).
+   *
+   * What changed from version a to version b.
+   */
+  diffPromptVersions(projectId: string, promptName: string, options: CallOptions & { query: { a: number; b: number } }): Promise<S.PromptDiffOut> {
+    return this.request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/diff", { ...options, path: { project_id: projectId, prompt_name: promptName } });
   }
 
   /**
@@ -1984,6 +2032,20 @@ export class AgentCanvasClient extends BaseClient {
    */
   getProjectRunLimit(projectId: string, options: CallOptions = {}): Promise<S.RunLimit> {
     return this.request("GET", "/v1/projects/{project_id}/run-limit", { ...options, path: { project_id: projectId } });
+  }
+
+  /**
+   * Get Prompt (`GET /v1/projects/{project_id}/prompts/{prompt_name}`).
+   *
+   * A prompt, with its newest version's text.
+   */
+  getPrompt(projectId: string, promptName: string, options: CallOptions = {}): Promise<S.PromptDetail> {
+    return this.request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}", { ...options, path: { project_id: projectId, prompt_name: promptName } });
+  }
+
+  /** Get Prompt Version (`GET /v1/projects/{project_id}/prompts/{prompt_name}/versions/{version}`). */
+  getPromptVersion(projectId: string, promptName: string, version: number, options: CallOptions = {}): Promise<S.PromptVersionOut> {
+    return this.request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/versions/{version}", { ...options, path: { project_id: projectId, prompt_name: promptName, version: version } });
   }
 
   /** Get Queue (`GET /v1/annotation-queues/{aq_id}`). */
@@ -2730,6 +2792,34 @@ export class AgentCanvasClient extends BaseClient {
     return this.paginate("GET", "/v1/projects", { ...options }, false);
   }
 
+  /**
+   * List Prompt Versions (`GET /v1/projects/{project_id}/prompts/{prompt_name}/versions`).
+   *
+   * A prompt's versions, newest first, with their text.
+   */
+  listPromptVersions(projectId: string, promptName: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.PromptVersionPage> {
+    return this.request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", { ...options, path: { project_id: projectId, prompt_name: promptName } });
+  }
+
+  /** Every item of `listPromptVersions`, a page (`limit` items) at a time. */
+  iterListPromptVersions(projectId: string, promptName: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.PromptVersionOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", { ...options, path: { project_id: projectId, prompt_name: promptName } }, true);
+  }
+
+  /**
+   * List Prompts (`GET /v1/projects/{project_id}/prompts`).
+   *
+   * The project's saved prompts, by name.
+   */
+  listPrompts(projectId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.PromptPage> {
+    return this.request("GET", "/v1/projects/{project_id}/prompts", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listPrompts`, a page (`limit` items) at a time. */
+  iterListPrompts(projectId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.PromptOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/prompts", { ...options, path: { project_id: projectId } }, true);
+  }
+
   /** List Queues (`GET /v1/workflows/{wf_id}/annotation-queues`). */
   listQueues(wfId: string, options: CallOptions = {}): Promise<S.QueueOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId } });
@@ -3427,6 +3517,15 @@ export class AgentCanvasClient extends BaseClient {
    */
   promote(wfId: string, body: S.PromoteIn, options: KeyedOptions = {}): Promise<S.PublishOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/promote", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
+  }
+
+  /**
+   * Prompt Usage (`GET /v1/projects/{project_id}/prompts/{prompt_name}/usage`).
+   *
+   * Where the prompt is used: workflows' drafts that name it, and live deployments published with its text.
+   */
+  promptUsage(projectId: string, promptName: string, options: CallOptions = {}): Promise<S.PromptUsageOut> {
+    return this.request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/usage", { ...options, path: { project_id: projectId, prompt_name: promptName } });
   }
 
   /**
@@ -4350,6 +4449,15 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Set Prompt Label (`PUT /v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}`).
+   *
+   * Point a label at a version (a new label, or one moved: a rollback is moving it back).
+   */
+  setPromptLabel(projectId: string, promptName: string, label: string, body: S.PromptLabelIn, options: CallOptions = {}): Promise<S.PromptOut> {
+    return this.request("PUT", "/v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}", { ...options, path: { project_id: projectId, prompt_name: promptName, label: label }, body, bodyKind: "json" });
+  }
+
+  /**
    * Set Recrawl (`PUT /v1/knowledge/{kb_id}/recrawl`).
    *
    * Fetch the knowledge base's web pages and sitemaps again every `every_hours` hours (null: never).
@@ -4595,6 +4703,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   syncKnowledgeSource(kbId: string, sourceId: string, options: CallOptions = {}): Promise<S.SyncResult> {
     return this.request("POST", "/v1/knowledge/{kb_id}/sources/{source_id}/sync", { ...options, path: { kb_id: kbId, source_id: sourceId } });
+  }
+
+  /**
+   * Sync Prompts (`POST /v1/workflows/{wf_id}/prompts/sync`).
+   *
+   * Copy into the draft's blocks the text their saved prompts' labels point at now, and note those versions: what
+   * saving a version or publishing does first. An edit of the draft like any other.
+   */
+  syncPrompts(wfId: string, options: CallOptions = {}): Promise<S.PromptSyncOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/prompts/sync", { ...options, path: { wf_id: wfId } });
   }
 
   /**
@@ -4871,6 +4989,15 @@ export class AgentCanvasClient extends BaseClient {
   /** Update Online (`PATCH /v1/online-evaluators/{oev_id}`). */
   updateOnline(oevId: string, body: S.OnlinePatch, options: CallOptions = {}): Promise<S.OnlineOut> {
     return this.request("PATCH", "/v1/online-evaluators/{oev_id}", { ...options, path: { oev_id: oevId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Update Prompt (`PATCH /v1/projects/{project_id}/prompts/{prompt_name}`).
+   *
+   * Change a prompt's description (its text changes by saving a version).
+   */
+  updatePrompt(projectId: string, promptName: string, body: S.PromptPatch, options: CallOptions = {}): Promise<S.PromptOut> {
+    return this.request("PATCH", "/v1/projects/{project_id}/prompts/{prompt_name}", { ...options, path: { project_id: projectId, prompt_name: promptName }, body, bodyKind: "json" });
   }
 
   /**

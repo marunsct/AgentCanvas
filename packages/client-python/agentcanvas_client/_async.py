@@ -94,6 +94,14 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/deployments/{dep_id}/online-evaluators", path={"dep_id": dep_id}, json=body)
 
+    async def add_prompt_version(self, project_id: str, prompt_name: str, body: m.PromptVersionIn) -> m.PromptVersionOut:
+        r"""Add Prompt Version (`POST /v1/projects/{project_id}/prompts/{prompt_name}/versions`).
+
+        Save the prompt's next version (409 when its text is the newest version's), moving `labels` to it. Drafts
+        whose blocks follow 'latest' or a moved label use it in their next test run; published versions do not change.
+        """
+        return await self._request("POST", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", path={"project_id": project_id, "prompt_name": prompt_name}, json=body)
+
     async def add_runs(self, ds_id: str, body: m.FromRunsIn) -> m.DatasetDetail:
         r"""Add Runs (`POST /v1/datasets/{ds_id}/examples/from-runs`)."""
         return await self._request("POST", "/v1/datasets/{ds_id}/examples/from-runs", path={"ds_id": ds_id}, json=body)
@@ -695,6 +703,13 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("POST", "/v1/projects", json=body)
 
+    async def create_prompt(self, project_id: str, body: m.PromptIn) -> m.PromptDetail:
+        r"""Create Prompt (`POST /v1/projects/{project_id}/prompts`).
+
+        Save a new prompt with its first version.
+        """
+        return await self._request("POST", "/v1/projects/{project_id}/prompts", path={"project_id": project_id}, json=body)
+
     async def create_queue(self, wf_id: str, body: m.QueueIn) -> m.QueueOut:
         r"""Create Queue (`POST /v1/workflows/{wf_id}/annotation-queues`)."""
         return await self._request("POST", "/v1/workflows/{wf_id}/annotation-queues", path={"wf_id": wf_id}, json=body)
@@ -776,7 +791,8 @@ class AsyncOperations(AsyncBase):
     async def create_version(self, wf_id: str, body: m.VersionIn) -> m.VersionOut:
         r"""Create Version (`POST /v1/workflows/{wf_id}/versions`).
 
-        Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed).
+        Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
+        take a saved prompt get the text its label points at now first (AIQ-10), so the version holds it.
         """
         return await self._request("POST", "/v1/workflows/{wf_id}/versions", path={"wf_id": wf_id}, json=body)
 
@@ -973,6 +989,21 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("DELETE", "/v1/projects/{project_id}/members/{member_id}", path={"project_id": project_id, "member_id": member_id})
 
+    async def delete_prompt(self, project_id: str, prompt_name: str) -> None:
+        r"""Delete Prompt (`DELETE /v1/projects/{project_id}/prompts/{prompt_name}`).
+
+        Delete a prompt and all its versions; refused (409) while a workflow's draft names it. Published versions
+        keep their own copy of its text.
+        """
+        return await self._request("DELETE", "/v1/projects/{project_id}/prompts/{prompt_name}", path={"project_id": project_id, "prompt_name": prompt_name})
+
+    async def delete_prompt_label(self, project_id: str, prompt_name: str, label: str) -> None:
+        r"""Delete Prompt Label (`DELETE /v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}`).
+
+        Remove a label. Blocks that name it fall back to their own text (W133) until it is set again.
+        """
+        return await self._request("DELETE", "/v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}", path={"project_id": project_id, "prompt_name": prompt_name, "label": label})
+
     async def delete_queue(self, aq_id: str) -> None:
         r"""Delete Queue (`DELETE /v1/annotation-queues/{aq_id}`)."""
         return await self._request("DELETE", "/v1/annotation-queues/{aq_id}", path={"aq_id": aq_id})
@@ -1093,6 +1124,13 @@ class AsyncOperations(AsyncBase):
         one a legal hold keeps (409).
         """
         return await self._request("DELETE", "/v1/workflows/{wf_id}", path={"wf_id": wf_id})
+
+    async def diff_prompt_versions(self, project_id: str, prompt_name: str, *, a: int, b: int) -> m.PromptDiffOut:
+        r"""Diff Prompt Versions (`GET /v1/projects/{project_id}/prompts/{prompt_name}/diff`).
+
+        What changed from version a to version b.
+        """
+        return await self._request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/diff", path={"project_id": project_id, "prompt_name": prompt_name}, query={"a": a, "b": b})
 
     async def diff_versions(self, wf_id: str, a: str, b: str) -> m.DiffOut:
         r"""Diff Versions (`GET /v1/workflows/{wf_id}/versions/{a}/diff/{b}`).
@@ -1592,6 +1630,17 @@ class AsyncOperations(AsyncBase):
         The project's own runs-at-once limit (null: none).
         """
         return await self._request("GET", "/v1/projects/{project_id}/run-limit", path={"project_id": project_id})
+
+    async def get_prompt(self, project_id: str, prompt_name: str) -> m.PromptDetail:
+        r"""Get Prompt (`GET /v1/projects/{project_id}/prompts/{prompt_name}`).
+
+        A prompt, with its newest version's text.
+        """
+        return await self._request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}", path={"project_id": project_id, "prompt_name": prompt_name})
+
+    async def get_prompt_version(self, project_id: str, prompt_name: str, version: int) -> m.PromptVersionOut:
+        r"""Get Prompt Version (`GET /v1/projects/{project_id}/prompts/{prompt_name}/versions/{version}`)."""
+        return await self._request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/versions/{version}", path={"project_id": project_id, "prompt_name": prompt_name, "version": version})
 
     async def get_queue(self, aq_id: str) -> m.QueueOut:
         r"""Get Queue (`GET /v1/annotation-queues/{aq_id}`)."""
@@ -2182,6 +2231,28 @@ class AsyncOperations(AsyncBase):
         r"""Every item of `list_projects`, a page (`limit` items) at a time."""
         return self._paginate("GET", "/v1/projects", query={"workspace_id": workspace_id, "limit": limit}, envelope=False)
 
+    async def list_prompt_versions(self, project_id: str, prompt_name: str, *, limit: int | None = None, cursor: str | None = None) -> m.PromptVersionPage:
+        r"""List Prompt Versions (`GET /v1/projects/{project_id}/prompts/{prompt_name}/versions`).
+
+        A prompt's versions, newest first, with their text.
+        """
+        return await self._request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", path={"project_id": project_id, "prompt_name": prompt_name}, query={"limit": limit, "cursor": cursor})
+
+    def iter_list_prompt_versions(self, project_id: str, prompt_name: str, *, limit: int | None = None) -> AsyncIterator[m.PromptVersionOut]:
+        r"""Every item of `list_prompt_versions`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/versions", path={"project_id": project_id, "prompt_name": prompt_name}, query={"limit": limit}, envelope=True)
+
+    async def list_prompts(self, project_id: str, *, limit: int | None = None, cursor: str | None = None) -> m.PromptPage:
+        r"""List Prompts (`GET /v1/projects/{project_id}/prompts`).
+
+        The project's saved prompts, by name.
+        """
+        return await self._request("GET", "/v1/projects/{project_id}/prompts", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor})
+
+    def iter_list_prompts(self, project_id: str, *, limit: int | None = None) -> AsyncIterator[m.PromptOut]:
+        r"""Every item of `list_prompts`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/prompts", path={"project_id": project_id}, query={"limit": limit}, envelope=True)
+
     async def list_queues(self, wf_id: str) -> list[m.QueueOut]:
         r"""List Queues (`GET /v1/workflows/{wf_id}/annotation-queues`)."""
         return await self._request("GET", "/v1/workflows/{wf_id}/annotation-queues", path={"wf_id": wf_id})
@@ -2736,6 +2807,13 @@ class AsyncOperations(AsyncBase):
         the target's rule asks for approvals it waits for them (202).
         """
         return await self._request("POST", "/v1/workflows/{wf_id}/promote", path={"wf_id": wf_id}, json=body, keyed=True, idempotency_key=idempotency_key)
+
+    async def prompt_usage(self, project_id: str, prompt_name: str) -> m.PromptUsageOut:
+        r"""Prompt Usage (`GET /v1/projects/{project_id}/prompts/{prompt_name}/usage`).
+
+        Where the prompt is used: workflows' drafts that name it, and live deployments published with its text.
+        """
+        return await self._request("GET", "/v1/projects/{project_id}/prompts/{prompt_name}/usage", path={"project_id": project_id, "prompt_name": prompt_name})
 
     async def publish(self, wf_id: str, body: m.PublishIn, *, idempotency_key: str | None = None) -> m.PublishOut:
         r"""Publish (`POST /v1/workflows/{wf_id}/publish`).
@@ -3471,6 +3549,13 @@ class AsyncOperations(AsyncBase):
         """
         return await self._request("PUT", "/v1/projects/{project_id}/workspace", path={"project_id": project_id}, json=body)
 
+    async def set_prompt_label(self, project_id: str, prompt_name: str, label: str, body: m.PromptLabelIn) -> m.PromptOut:
+        r"""Set Prompt Label (`PUT /v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}`).
+
+        Point a label at a version (a new label, or one moved: a rollback is moving it back).
+        """
+        return await self._request("PUT", "/v1/projects/{project_id}/prompts/{prompt_name}/labels/{label}", path={"project_id": project_id, "prompt_name": prompt_name, "label": label}, json=body)
+
     async def set_recrawl(self, kb_id: str, body: m.RecrawlIn) -> m.KnowledgeBaseOut:
         r"""Set Recrawl (`PUT /v1/knowledge/{kb_id}/recrawl`).
 
@@ -3670,6 +3755,14 @@ class AsyncOperations(AsyncBase):
         another sync of the source runs.
         """
         return await self._request("POST", "/v1/knowledge/{kb_id}/sources/{source_id}/sync", path={"kb_id": kb_id, "source_id": source_id})
+
+    async def sync_prompts(self, wf_id: str) -> m.PromptSyncOut:
+        r"""Sync Prompts (`POST /v1/workflows/{wf_id}/prompts/sync`).
+
+        Copy into the draft's blocks the text their saved prompts' labels point at now, and note those versions: what
+        saving a version or publishing does first. An edit of the draft like any other.
+        """
+        return await self._request("POST", "/v1/workflows/{wf_id}/prompts/sync", path={"wf_id": wf_id})
 
     async def teams_messages(self, binding_id: str) -> Any:
         r"""Teams Messages (`POST /v1/channels/teams/{binding_id}/messages`).
@@ -3889,6 +3982,13 @@ class AsyncOperations(AsyncBase):
     async def update_online(self, oev_id: str, body: m.OnlinePatch) -> m.OnlineOut:
         r"""Update Online (`PATCH /v1/online-evaluators/{oev_id}`)."""
         return await self._request("PATCH", "/v1/online-evaluators/{oev_id}", path={"oev_id": oev_id}, json=body)
+
+    async def update_prompt(self, project_id: str, prompt_name: str, body: m.PromptPatch) -> m.PromptOut:
+        r"""Update Prompt (`PATCH /v1/projects/{project_id}/prompts/{prompt_name}`).
+
+        Change a prompt's description (its text changes by saving a version).
+        """
+        return await self._request("PATCH", "/v1/projects/{project_id}/prompts/{prompt_name}", path={"project_id": project_id, "prompt_name": prompt_name}, json=body)
 
     async def update_queue(self, aq_id: str, body: m.QueuePatch) -> m.QueueOut:
         r"""Update Queue (`PATCH /v1/annotation-queues/{aq_id}`).
