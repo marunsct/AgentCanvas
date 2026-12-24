@@ -269,6 +269,8 @@ def test_the_sandbox_containers_pid_1_ends_a_forking_chain(tmp_path):
     unshare = shutil.which("unshare")
     namespace = [unshare, "-rpf", "--mount-proc"] if unshare else []
     if not namespace or subprocess.run([*namespace, "true"], capture_output=True, check=False).returncode:
+        if os.environ.get("SANDBOX_TESTS_NEED_NAMESPACES"):  # CI: the PID 1 behaviour must be tested, not skipped
+            pytest.fail("no unprivileged PID namespaces here (kernel.apparmor_restrict_unprivileged_userns?)")
         pytest.skip("no unprivileged PID namespaces here")
     probe = subprocess.run([*namespace, sys.executable, "-c", FORK_RUNNER, str(tmp_path)],
                            capture_output=True, text=True, timeout=60, check=False)  # fmt: skip
