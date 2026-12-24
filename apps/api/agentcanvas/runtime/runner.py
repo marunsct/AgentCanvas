@@ -50,7 +50,7 @@ from agentcanvas.runtime.types import CLIENT_TOOL, REPLAYABLE, ResumeSpec, RunMo
 from agentcanvas.services import offboarding, outbound
 from agentcanvas.services.approvers import answered, escalate_at, node_approvers, still_waits, withdraw
 from agentcanvas.services.files import DEFAULT_MAX_BYTES, FileService
-from agentcanvas.services.secrets import sizing_masker
+from agentcanvas.services.secrets import sizing_masker, to_hide
 from agentcanvas.services.spend_caps import SpendCaps, SpendCapStop, periods
 
 log = get_logger(__name__)
@@ -108,6 +108,7 @@ class RunHandle:
     deployment_id: str | None = None  # a run of a published deployment (online evaluators score these, S13)
     version_id: str | None = None
     trigger_id: str | None = None  # the schedule or webhook that started it (its result messages, HELP-2)
+    environment: str | None = None  # whose secrets, variables and connections it uses (DEV-2)
     labels: dict[str, str] = field(default_factory=dict)  # what the deployment API caller tagged it with
     trace_redact: list[str] = field(default_factory=list)  # the workflow's fields that never reach a trace
     held: list[dict[str, Any]] = field(default_factory=list)  # last events, published once the run is saved (see _pump)
@@ -447,6 +448,8 @@ class Runner:
         self.adapters: dict[str, FrameworkAdapter] = {adapter.id: adapter, **(adapters or {})}  # S20: by framework
         self._models = models
         self.resources_factory: ResourcesFactory = resources_factory or (lambda _t, _w: adapter.default_resources())
+        # (thread id, workflow, environment) -> the resolver of a run in that environment (DEV-2); set by the server
+        self.environment_resources: Callable[[str, Workflow | None, str], Any] | None = None
         self.handles: OrderedDict[str, RunHandle] = OrderedDict()
         self.active_by_thread: dict[str, str] = {}
         self._keep = keep_finished
@@ -549,7 +552,11 @@ class Runner:
                 return done
             after = page[-1]
 
-    def resources(self, thread_id: str, wf: Workflow | None) -> Any:
+    def resources(self, thread_id: str, wf: Workflow | None, environment: str | None = None) -> Any:
+        """The run's resolver; with `environment` (DEV-2), the one with that environment's secrets, variables and
+        connections, when the server has `environment_resources` (a bare Runner, or a test's factory: the same)."""
+        if environment and self.environment_resources is not None:
+            return self.environment_resources(thread_id, wf, environment)
         return self.resources_factory(thread_id, wf)
 
     # --------------------------------------------------------------- start ----
@@ -605,6 +612,7 @@ class Runner:
         client_tools: list[dict[str, Any]] | None = None,
         client_context: list[dict[str, str]] | None = None,
         trigger_id: str | None = None,
+        environment: str | None = None,
     ) -> RunHandle:
         """Start a run. `context=None` reuses the context of the last run on `context_from` (default: this thread).
         A deployment's run takes only files given to that deployment (`visitor_hash`: a share link's visitor, whose
@@ -616,7 +624,9 @@ class Runner:
         `caller_run_id`: the run of the organisation that called this deployment run (it takes no place in the
         queue while that run holds a slot: runtime/nesting.py). `end_user`: the deployment API's end user a new
         conversation belongs to (kept for erasure and export requests). `client_tools` and `client_context`: the
-        tools the caller's application runs itself and what it tells the agents (AG-UI, `RunSpec`)."""
+        tools the caller's application runs itself and what it tells the agents (AG-UI, `RunSpec`). `environment`:
+        whose secrets, variables and connections a draft run uses (DEV-2); a deployment's run always uses its
+        deployment's environment, whatever is given."""
         if self.draining:
             raise Unavailable("this server is restarting; retry the request", retry_after=5)
         adapter = self.adapter_for(wf)
@@ -674,6 +684,8 @@ class Runner:
                 if context is None:
                     context = await self._last_context(s, context_from or thread_id)
                 org_id = await ScopeRepo(s).org_of("workflow", wf.id)  # None for workflows outside the database
+                if deployment_id is not None:  # its environment's values, also for its triggers and hand-overs
+                    environment = await s.scalar(select(Deployment.environment).where(Deployment.id == deployment_id))
                 await offboarding.refuse_if_closed(s, org_id)  # E-7: whatever starts it (schedules, events, hand-over)
                 if self.router is not None and project_id is not None:
                     try:
@@ -758,6 +770,7 @@ class Runner:
             pin_tools=deployment_id is not None or origin == "trigger",
             client_tools=list(client_tools or []),
             client_context=list(client_context or []),
+            environment=environment or None,
             labels={
                 k: v
                 for k, v in {"origin": origin, "deployment_id": deployment_id, "version_id": version_id}.items()
@@ -777,6 +790,7 @@ class Runner:
         handle.fresh = fresh
         handle.caller_run_id = caller_run_id
         handle.trigger_id = trigger_id
+        handle.environment = environment or None
         handle.decided = decided  # an error before the answer is applied puts them back in the Inbox (R-4)
         handle.requested_by = requested_by
         handle.approvers = node_approvers(wf)
@@ -986,8 +1000,8 @@ class Runner:
             before = await self._spent(h, budget) if budget else Spent()
             check_budget(budget, h.usage, before)  # a conversation that is already over budget does not start
             await self._spend_caps(h, saved=True)  # nor one whose organisation reached a cap while it waited
-            resources = self.resources(spec.thread_id, spec.workflow)
-            hide = sizing_masker(list((getattr(resources, "_secrets", None) or {}).values()))
+            resources = self.resources(spec.thread_id, spec.workflow, spec.environment)
+            hide = sizing_masker(list(to_hide(resources).values()))
             adapter = self.adapter_for(spec.workflow)
             h.holds_pauses = supports(adapter, "thread_state")
             h.time_limit_s = await self._time_limit(h, budget)

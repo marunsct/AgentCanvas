@@ -57,6 +57,9 @@ class RunSpec:
     # parameters}] and [{description, value}]; offered to the workflow's agents, a call pauses the run for its result
     client_tools: list[dict[str, Any]] = field(default_factory=list)
     client_context: list[dict[str, str]] = field(default_factory=list)
+    # DEV-2: the environment whose secrets, variables and connections the run uses (a deployment's, or the one a
+    # builder ran the draft as); None: every environment's values only
+    environment: str | None = None
 
 
 @dataclass

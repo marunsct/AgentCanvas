@@ -366,16 +366,27 @@ class ActionService:
         self.org_settings = org_settings  # services.org_settings.OrgSettingsCache: the organisation's own limits
         self.transport: Any = None  # tests answer HTTP from a mock transport
 
-    def for_project(self, project_id: str) -> ServerActions:
-        return ServerActions(self, project_id)
+    def for_project(self, project_id: str, environment: str | None = None) -> ServerActions:
+        """The project's gateway; with `environment`, a connection that environment has of its own replaces the one
+        of every environment with that name (DEV-2)."""
+        return ServerActions(self, project_id, environment)
+
+
+async def find_connection(s: AsyncSession, project_id: str, name: str, environment: str | None) -> ConnectionRow | None:
+    """The connection a step names, as a run in `environment` sees it: the environment's own, else every
+    environment's. None: every environment's only."""
+    q = select(ConnectionRow).where(ConnectionRow.project_id == project_id, ConnectionRow.name == name)
+    rows = list((await s.scalars(q)).all())
+    own = next((r for r in rows if environment and r.environment == environment), None)
+    return own or next((r for r in rows if r.environment is None), None)
 
 
 class ServerActions(ActionGateway):
     """A project's action gateway (see the module's docstring)."""
 
-    def __init__(self, service: ActionService, project_id: str):
+    def __init__(self, service: ActionService, project_id: str, environment: str | None = None):
         super().__init__()
-        self.service, self.project_id = service, project_id
+        self.service, self.project_id, self.environment = service, project_id, environment
         self.public_only = service.settings.edition == "hosted"
         self._org: str | None = None
 
@@ -396,9 +407,7 @@ class ServerActions(ActionGateway):
 
     async def connection(self, name: str) -> Connection | None:
         async with self.service.db.sessionmaker() as s:
-            row = await s.scalar(
-                select(ConnectionRow).where(ConnectionRow.project_id == self.project_id, ConnectionRow.name == name)
-            )
+            row = await find_connection(s, self.project_id, name, self.environment)
             if row is None or row.kind not in KINDS:
                 return None
             org_id = await self._org_id(s)

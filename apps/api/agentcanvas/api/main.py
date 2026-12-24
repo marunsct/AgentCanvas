@@ -235,7 +235,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )  # fmt: skip
             nesting.install(settings.secret_key)  # runs' A2A and MCP calls name the run (one org's nested runs)
             # decrypted at startup, reloaded when another instance changed them (each project's secrets_version)
-            app.state.secrets = SecretCache(db, lambda: app.state.keyring, app.state.projects.secrets)
+            projects_ = app.state.projects
+            app.state.secrets = SecretCache(
+                db, lambda: app.state.keyring, projects_.secrets, environments=projects_.environment_secrets,
+                variables=projects_.variables, on_change=projects_.values_changed,
+            )  # fmt: skip
             masking.provider = app.state.secrets.masked  # traces: each secret and its encoded forms (S-9)
             masking.install_langsmith()
             await app.state.secrets.sync()
@@ -259,6 +263,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 models=app.state.models,
             )
             app.state.runner = runner
+            runner.environment_resources = lambda thread_id, wf, env: _resources(app, thread_id, wf, env)
             # runs report app connector tools changed since publishing (E-4) like any security-relevant entry
             runner.router = lambda session, wf, project_id: routing.route_run(app, session, wf, project_id)
             runner.max_file_bytes = int(settings.max_upload_mb * 1024 * 1024)
@@ -579,11 +584,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-def _resources(app: FastAPI, thread_id: str, wf):
-    """Model/tool/script resolver for a thread: the workflow's project context. Tests may install
-    `app.state.resources_factory`; the key-less dev server sets `app.state.resources_class`."""
+def _resources(app: FastAPI, thread_id: str, wf, environment: str | None = None):
+    """Model/tool/script resolver for a thread: the workflow's project context (with `environment`, that
+    environment's secrets, variables and connections: DEV-2). Tests may install `app.state.resources_factory`; the
+    key-less dev server sets `app.state.resources_class`."""
     factory = getattr(app.state, "resources_factory", None)
-    return factory(thread_id, wf) if factory else app.state.projects.for_workflow(wf)
+    return factory(thread_id, wf) if factory else app.state.projects.for_workflow(wf, environment)
 
 
 app = create_app()

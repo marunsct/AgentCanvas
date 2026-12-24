@@ -34,7 +34,7 @@ from agentcanvas.runtime import masking
 from agentcanvas.runtime.tracing import trace_id
 from agentcanvas.runtime.types import CheckpointInfo, InterruptInfo, RunSpec, ThreadState, interrupt_kind
 from agentcanvas.sdk import _SECRETS
-from agentcanvas.services.secrets import hide_values
+from agentcanvas.services.secrets import hide_values, to_hide
 from agentcanvas.settings import get_settings
 from agentcanvas.validation.blast import dry_run_tools
 
@@ -275,8 +275,8 @@ class LangChainAdapter:
     async def execute(self, spec: RunSpec, resources: ac.Resources) -> AsyncIterator[dict[str, Any]]:
         """The run's events, each with the project's secret values masked: one place, so no event kind (usage
         records carry a backup model's error text) can skip it (RT-13)."""
-        secrets = getattr(resources, "_secrets", None) or {}
-        hidden = sorted((v for v in secrets.values() if len(v) >= 6), key=len, reverse=True)
+        secrets = to_hide(resources)  # the run's own values, and every other environment's of the project
+        hidden = sorted({v for v in secrets.values() if len(v) >= 6}, key=len, reverse=True)
         events = self._events(spec, resources, hidden)
         try:
             async for ev in events:
