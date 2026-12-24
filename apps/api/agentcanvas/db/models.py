@@ -1825,6 +1825,31 @@ class RunHold(Base):
     released_by: Mapped[str | None] = mapped_column(Text)
 
 
+class LegalHold(Base):
+    """Data kept while a legal matter is open (SEC-6a, services/legal_holds.py): the organisation's, or one project's,
+    workflow's, deployment's, member's (`user`) or deployment end user's (`end_user`, the id its caller names).
+    Retention, data-subject erasure and deletions leave what it covers alone until it is released. Never deleted."""
+
+    __tablename__ = "legal_hold"
+    __table_args__ = (
+        CheckConstraint(
+            "scope IN ('org','project','workflow','deployment','user','end_user')", name="legal_hold_scope"
+        ),
+        CheckConstraint("(scope = 'org') = (target_id IS NULL)", name="legal_hold_target"),
+        Index("legal_hold_org_idx", "org_id", "released_at"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # lgh_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    scope: Mapped[str] = mapped_column(Text)
+    target_id: Mapped[str | None] = mapped_column(Text)  # NULL for the organisation
+    reason: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now()
+    released_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    released_by: Mapped[str | None] = mapped_column(Text)
+    release_reason: Mapped[str | None] = mapped_column(Text)
+
+
 class GuardConnection(Base):
     """Where an outside guard provider is (AIQ-02a, guards/): a Presidio analyzer, an Amazon Bedrock guardrail, an
     Azure AI Content Safety resource or a webhook. The organisation's, used by its guards (`OrgGuard`) and by

@@ -41,7 +41,7 @@ from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Conflict, InvalidInput
 from agentcanvas.registry import default_registry
 from agentcanvas.security.permissions import RoleDef
-from agentcanvas.services import matura, model_defaults, org_settings, roles, spend_caps
+from agentcanvas.services import legal_holds, matura, model_defaults, org_settings, roles, spend_caps
 from agentcanvas.services.spend_caps import ProjectCaps
 from agentcanvas.settings import Settings
 from agentcanvas.workspace import remote
@@ -188,8 +188,9 @@ async def delete_project(
 ) -> Response:
     """Delete a project with everything in it: workflows and their versions, deployments (their endpoints stop
     answering), runs, datasets, knowledge, secrets and the workspace's code. An organisation keeps at least one
-    project (409 for the last one). Admins only."""
+    project (409 for the last one), and none a legal hold keeps (409). Admins only."""
     await ProjectRepo(session).require(project_id)
+    (await legal_holds.held(session, user.org_id)).refuse_project("this project cannot be deleted", project_id)
     if await session.scalar(select(func.count()).select_from(Project).where(Project.org_id == user.org_id)) == 1:
         raise Conflict("this is the organisation's only project: create another one before deleting it")
     # its conversations' saved state first: their rows are the only index of it, and go with the project

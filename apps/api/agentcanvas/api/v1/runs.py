@@ -45,7 +45,7 @@ from agentcanvas.runtime.runner import CANCELLED_BY_USER, RunHandle, Runner
 from agentcanvas.runtime.tracing import web_url
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import ResumeSpec, ThreadState, is_tool_recording
-from agentcanvas.services import approvers, dispatch, org_settings, timers
+from agentcanvas.services import approvers, dispatch, legal_holds, org_settings, timers
 from agentcanvas.services.environments import require_environment
 from agentcanvas.services.explain import explain
 from agentcanvas.services.redeploy import thread_version
@@ -919,14 +919,18 @@ async def fork_thread(
 @router.delete("/threads/{thread_id}", status_code=204)
 async def delete_thread(
     thread_id: str,
+    user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
     r: Runner = Depends(runner),
     settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     """Delete a conversation. Its run, if one is going, is stopped first: it writes its last checkpoint and status as
     it stops, and deleting under it would leave that state behind. A run on another replica is asked to stop through
-    its row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop."""
+    its row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop. A
+    conversation a legal hold keeps is not deleted (409)."""
     await _thread(session, thread_id)
+    held = await legal_holds.held(session, user.org_id)
+    held.refuse("this conversation cannot be deleted", await held.covering_thread(session, thread_id))
     if r.handles.get(r.active_by_thread.get(thread_id, "")) is None:  # running elsewhere, or not at all
         await _stop_elsewhere(session, thread_id, settings.handover_interval_s + STOP_MARGIN_S)
     # a run here is stopped first (it writes its last checkpoint as it stops) and one that just ended finishes its

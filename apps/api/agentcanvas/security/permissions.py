@@ -133,6 +133,12 @@ PERMISSIONS: dict[str, Permission] = dict(
             "the organisation's settings, security, groups, notifications, event webhooks and connectors",
         ),
         _p("org.delete", "admin", "Delete the organisation", "delete the organisation, or take its deletion back"),
+        _p(
+            "legal.hold",
+            "admin",
+            "Legal holds",
+            "place and release legal holds: what they cover is kept from retention, erasure and deletion",
+        ),
     ]
 )
 # never granted below admin: they change everyone's access at once
@@ -249,6 +255,7 @@ _AREAS: tuple[tuple[str, str], ...] = (
     ("/org/webhooks", "org.settings"),
     ("/org/deletion", "org.delete"),
     ("/org/export", "data.export"),
+    ("/org/legal-holds", "legal.hold"),  # what is kept for a legal matter, and why (SEC-6a)
     ("/org/end-users/", "data.export"),
     ("/server/", "org.settings"),
 )

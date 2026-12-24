@@ -1064,6 +1064,27 @@ CREATE TABLE public.knowledge_source (
 ALTER TABLE ONLY public.knowledge_source FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: legal_hold; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.legal_hold (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    scope text NOT NULL,
+    target_id text,
+    reason text NOT NULL,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    released_at timestamp with time zone,
+    released_by text,
+    release_reason text,
+    CONSTRAINT legal_hold_scope CHECK ((scope = ANY (ARRAY['org'::text, 'project'::text, 'workflow'::text, 'deployment'::text, 'user'::text, 'end_user'::text]))),
+    CONSTRAINT legal_hold_target CHECK (((scope = 'org'::text) = (target_id IS NULL)))
+);
+
+ALTER TABLE ONLY public.legal_hold FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: matura_app_role; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2652,6 +2673,13 @@ ALTER TABLE ONLY public.knowledge_source
     ADD CONSTRAINT knowledge_source_pkey PRIMARY KEY (id);
 
 --
+-- Name: legal_hold legal_hold_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legal_hold
+    ADD CONSTRAINT legal_hold_pkey PRIMARY KEY (id);
+
+--
 -- Name: matura_app_role matura_app_role_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3720,6 +3748,12 @@ CREATE INDEX knowledge_miss_kb ON public.knowledge_miss USING btree (kb_id, crea
 CREATE INDEX knowledge_source_kb ON public.knowledge_source USING btree (kb_id);
 
 --
+-- Name: legal_hold_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX legal_hold_org_idx ON public.legal_hold USING btree (org_id, released_at);
+
+--
 -- Name: matura_role_grant_subject; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4558,6 +4592,13 @@ ALTER TABLE ONLY public.knowledge_source
     ADD CONSTRAINT knowledge_source_kb_id_fkey FOREIGN KEY (kb_id) REFERENCES public.knowledge_base(id) ON DELETE CASCADE;
 
 --
+-- Name: legal_hold legal_hold_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.legal_hold
+    ADD CONSTRAINT legal_hold_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
 -- Name: matura_membership matura_membership_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4570,6 +4611,7 @@ ALTER TABLE ONLY public.matura_membership
 
 ALTER TABLE ONLY public.matura_membership
     ADD CONSTRAINT matura_membership_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.matura_user(id);
+
 --
 -- Name: matura_role_grant matura_role_grant_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
@@ -5528,6 +5570,12 @@ CREATE POLICY agentcanvas_tenant ON public.knowledge_source USING (((current_set
   WHERE ((p.id)::text = (knowledge_source.kb_id)::text)))));
 
 --
+-- Name: legal_hold agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.legal_hold USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: model_spend agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6092,6 +6140,12 @@ ALTER TABLE public.knowledge_miss ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.knowledge_source ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: legal_hold; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.legal_hold ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: model_spend; Type: ROW SECURITY; Schema: public; Owner: -

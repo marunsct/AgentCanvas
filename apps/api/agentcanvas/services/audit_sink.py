@@ -107,6 +107,7 @@ SECURITY_ACTIONS = frozenset({
     "put_deployment_limits",  # what each end user of a deployment may call and spend
     "mcp_tool_drift",  # an app connector's server changed tools a deployment pinned (runs leave them out)
     "delete_organization", "cancel_organization_deletion", "purge_organization",  # offboarding (E-7)
+    "create_legal_hold", "release_legal_hold",  # what is kept from retention, erasure and deletion (SEC-6a)
     "erase_member", "erase_end_user", "api_erase_end_user",  # data-subject erasure (E-7)
     "export_member", "export_end_user", "api_export_end_user",  # and access (E-7)
     "create_org_export", "create_org_export_link", "download_org_export",  # the organisation's data leaving

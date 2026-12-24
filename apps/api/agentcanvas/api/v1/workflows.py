@@ -23,7 +23,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.commands import Command
 from agentcanvas.registry.adapters import portability
 from agentcanvas.runtime.runner import periods
-from agentcanvas.services import template_kit
+from agentcanvas.services import legal_holds, template_kit
 from agentcanvas.services.workflows import WorkflowService, WorkflowView, list_templates
 from agentcanvas.settings import Settings
 from agentcanvas.validation import Diagnostic
@@ -219,9 +219,14 @@ async def duplicate_workflow(
 
 
 @router.delete("/workflows/{wf_id}", status_code=204)
-async def delete_workflow(wf_id: str, request: Request, svc: WorkflowService = Depends(service)) -> Response:
-    """Delete a workflow with its versions, deployments and conversations, the conversations' saved state too."""
-    await svc.repo.require(wf_id)
+async def delete_workflow(
+    wf_id: str, request: Request, svc: WorkflowService = Depends(service), user: CurrentUser = Depends(current_user)
+) -> Response:
+    """Delete a workflow with its versions, deployments and conversations, the conversations' saved state too; not
+    one a legal hold keeps (409)."""
+    row = await svc.repo.require(wf_id)
+    held = await legal_holds.held(svc.repo.s, user.org_id)
+    held.refuse_workflow("this workflow cannot be deleted", wf_id, row.project_id)
     await request.app.state.runner.forget_conversations(svc.repo.s, Thread.workflow_id == wf_id)
     await retrying(svc.repo.s, lambda: svc.delete(wf_id), what="workflow delete")  # runs ending write under it
     return Response(status_code=204)

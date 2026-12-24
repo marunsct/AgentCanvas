@@ -65,7 +65,7 @@ async def test_erasing_a_member_removes_what_they_left_and_pseudonymises_them(ap
     assert r.status_code == 200, r.text
     assert r.json() == {
         "tokens": 1, "connections": 1, "memories": 1, "copilot_conversations": 1, "conversations": 1, "files": 1,
-        "account_erased": True,
+        "held": 0, "account_erased": True,
     }  # fmt: skip
     async with app.state.db.sessionmaker() as s:
         ana = await s.get(AppUser, ANA)
@@ -186,7 +186,7 @@ async def test_a_deployment_erases_its_end_user_by_the_user_id_it_sent(app, api_
     assert (await api_client.post(erase, json={"user_id": "bob"})).status_code == 401  # the key is required
     r = await api_client.post(erase, json={"user_id": "bob"}, headers=bearer(key))
     assert r.status_code == 200, r.text
-    assert r.json() == {"conversations": 3, "memories": 1, "files": 1}
+    assert r.json() == {"conversations": 3, "memories": 1, "files": 1, "held": 0}
     async with app.state.db.sessionmaker() as s:
         for t in bob:
             assert await s.get(Thread, t) is None
@@ -198,7 +198,7 @@ async def test_a_deployment_erases_its_end_user_by_the_user_id_it_sent(app, api_
     assert await store.aget((f"org:{ORG}", "prefs", "user", f"api:{dep}:bob"), "likes") is None
     assert await store.aget((f"org:{ORG}", "prefs", "user", f"api:{dep}:carol"), "likes") is not None
     again = await api_client.post(erase, json={"user_id": "bob"}, headers=bearer(key))
-    assert again.json() == {"conversations": 0, "memories": 0, "files": 0}
+    assert again.json() == {"conversations": 0, "memories": 0, "files": 0, "held": 0}
 
 
 async def test_an_admin_erases_an_end_user_across_every_deployment(app, api_client, org_b):  # noqa: F811

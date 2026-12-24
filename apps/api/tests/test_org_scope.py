@@ -202,6 +202,7 @@ CHILD_PARAMS = {
     "role_key": "a custom role looked up within the caller's organisation (SEC-4)",
     "sa_id": "ServiceAccountService.get compares the service account's organisation with the caller's (SEC-5)",
     "hold_id": "run_hold.release compares the hold's organisation with the caller's (SEC-10)",
+    "legal_hold_id": "legal_holds.release compares the hold's organisation with the caller's (SEC-6a)",
     "hook_id": "org_webhooks._hook compares the webhook's organisation with the caller's (DEV-4)",
     "delivery_id": "a delivery looked up within {hook_id}, which is checked first (DEV-4)",
     "connector_id": "a gallery manifest, or the OrgConnector row keyed by the caller's organisation (COMP-1)",

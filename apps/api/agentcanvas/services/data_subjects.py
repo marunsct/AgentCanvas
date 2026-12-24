@@ -9,6 +9,10 @@ theirs.
 Erasing keeps ids, never content: audit entries and decisions keep the member's id, which no longer leads to a name
 or an email once the account is pseudonymised. A member who still belongs to another organisation keeps their
 account; only what they left in this organisation goes.
+
+A legal hold comes first (`services/legal_holds.py`, GDPR Art. 17(3)(e)): erasing a held member or end user, or
+anyone in a held organisation, is refused (409); conversations and files a project, workflow or deployment hold keeps
+stay, and the answer counts them (`held`).
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import Text, delete, func, select
+from sqlalchemy import Text, and_, delete, func, select
 from sqlalchemy import cast as sa_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,6 +49,7 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import MemberRepo, ScopeRepo, delete_thread_rows
 from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Conflict, NotFound
+from agentcanvas.services import legal_holds
 from agentcanvas.services.files import delete_files, forget_deleted_blobs
 from agentcanvas.services.offboarding import erase_profile
 
@@ -113,6 +118,8 @@ async def erase_member(
     Returns counts. Commits."""
     if not await is_or_was_member(session, org_id, user_id):
         raise NotFound(f"user '{user_id}' is not a member")
+    held = await legal_holds.held(session, org_id)
+    held.refuse_member("this member's data cannot be erased", user_id)
     counts: dict[str, Any] = {}
     for name, table, where in (
         ("tokens", PersonalToken, (PersonalToken.org_id == org_id, PersonalToken.user_id == user_id)),
@@ -130,10 +137,16 @@ async def erase_member(
                 )
             ).all()
         )
-        counts["conversations"] = await delete_conversations(session, runner, ids)
-        counts["files"] = await delete_files(
-            session, StoredFile.created_by == user_id, StoredFile.project_id.in_(org_projects(org_id))
-        )
+        kept = await held.held_threads(session, ids)
+        counts["conversations"] = await delete_conversations(session, runner, [i for i in ids if i not in kept])
+        mine = (StoredFile.created_by == user_id, StoredFile.project_id.in_(org_projects(org_id)))
+        free = held.free_files(StoredFile, whose_known=True)
+        if free:
+            held_files = select(func.count()).select_from(StoredFile).where(*mine, ~and_(*free))
+            counts["held"] = len(kept) + (await session.scalar(held_files) or 0)
+        elif kept:
+            counts["held"] = len(kept)
+        counts["files"] = await delete_files(session, *mine, *free)
     await session.commit()  # no write held while the run store (maybe the same SQLite file) is written
     await forget_deleted_blobs(session)  # erased now, not at the next sweep
     counts["memories"] = await erase_memories(runner, org_id, user_id)
@@ -256,10 +269,20 @@ async def erase_end_user(
     """Delete a deployment end user's conversations, long-term memories and the files their runs used: of one
     deployment, or of every deployment of the organisation. Returns counts. Commits."""
     deployments = await scope_deployment(session, org_id, deployment_id)
-    threads = await end_user_threads(session, org_id, user_id, deployments)
+    held = await legal_holds.held(session, org_id)
+    held.refuse_end_user("this end user's data cannot be erased", user_id)
+    found = await end_user_threads(session, org_id, user_id, deployments)
+    kept = await held.held_threads(session, found)
+    threads = [t for t in found if t not in kept]
     files = await end_user_files(session, org_id, threads)
+    free = held.free_files(StoredFile, whose_known=True)
     counts = {"conversations": await delete_conversations(session, runner, threads)}
-    counts["files"] = await delete_files(session, StoredFile.id.in_(files))
+    if free:
+        held_files = select(func.count()).select_from(StoredFile).where(StoredFile.id.in_(files), ~and_(*free))
+        counts["held"] = len(kept) + (await session.scalar(held_files) or 0)
+    elif kept:
+        counts["held"] = len(kept)
+    counts["files"] = await delete_files(session, StoredFile.id.in_(files), *free)
     await session.commit()
     await forget_deleted_blobs(session)
     namespaces = await end_user_namespaces(runner, org_id, user_id, deployments)
