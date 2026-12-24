@@ -1,7 +1,7 @@
 # Google Drive
 
 Search Google Drive, read Docs and text files as text, upload files, start a workflow when a file is
-added to a folder, and keep a [knowledge base](../knowledge.md#keep-a-google-drive-folder-or-an-s3-bucket-in-step) in
+added to a folder, and keep a [knowledge base](../knowledge.md#keep-a-google-drive-folder-a-sharepoint-library-or-an-s3-bucket-in-step) in
 step with a folder.
 
 ## What it can do

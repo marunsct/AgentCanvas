@@ -1,0 +1,299 @@
+{
+ "connector": "sharepoint",
+ "params": {
+  "tenant": "contoso.onmicrosoft.com"
+ },
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me",
+      "query": {
+       "$select": "id,displayName,mail,userPrincipalName"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "@odata.context": "x",
+       "id": "u1",
+       "displayName": "Ana Silva",
+       "mail": "ana@contoso.com",
+       "userPrincipalName": "ana@contoso.com"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "displayName": "Ana Silva",
+    "mail": "ana@contoso.com"
+   }
+  },
+  {
+   "name": "find sites",
+   "action": "search_sites",
+   "args": {
+    "query": "HR"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/sites",
+      "query": {
+       "search": "HR",
+       "$select": "id,displayName,name,webUrl"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "contoso.sharepoint.com,2c712604-1370-44e7-a1f5-426573fda80a,2d2244c3-251a-49ea-93a8-39e1c3a060fe",
+         "displayName": "Human Resources",
+         "name": "hr"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "contoso.sharepoint.com,2c712604-1370-44e7-a1f5-426573fda80a,2d2244c3-251a-49ea-93a8-39e1c3a060fe",
+      "displayName": "Human Resources"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a site's libraries; its id keeps its commas",
+   "action": "list_libraries",
+   "args": {
+    "site_id": "contoso.sharepoint.com,2c712604-1370-44e7-a1f5-426573fda80a,2d2244c3-251a-49ea-93a8-39e1c3a060fe"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/sites/contoso.sharepoint.com,2c712604-1370-44e7-a1f5-426573fda80a,2d2244c3-251a-49ea-93a8-39e1c3a060fe/drives",
+      "query": {
+       "$select": "id,name,webUrl,driveType"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "b!lib",
+         "name": "Documents",
+         "driveType": "documentLibrary"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "b!lib",
+      "name": "Documents"
+     }
+    ]
+   }
+  },
+  {
+   "name": "your own OneDrive's top folder",
+   "action": "list_folder",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/drive/items/root/children",
+      "query": {
+       "$top": 200,
+       "$select": "id,name,size,webUrl,file,folder,parentReference,lastModifiedDateTime"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "01F",
+         "name": "Policies",
+         "folder": {
+          "childCount": 2
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "01F",
+      "name": "Policies"
+     }
+    ]
+   }
+  },
+  {
+   "name": "search a library",
+   "action": "search_files",
+   "args": {
+    "query": "leave policy",
+    "drive_id": "b!lib"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/root/search(q='leave policy')",
+      "query": {
+       "$top": 50,
+       "$select": "id,name,size,webUrl,file,folder,parentReference,lastModifiedDateTime"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "01D",
+         "name": "Leave policy.docx"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "01D",
+      "name": "Leave policy.docx"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a file's details",
+   "action": "get_file",
+   "args": {
+    "drive_id": "b!lib",
+    "item_id": "01D"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/01D",
+      "query": {
+       "$select": "id,name,size,webUrl,file,folder,parentReference,lastModifiedDateTime,createdDateTime,lastModifiedBy"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "id": "01D",
+       "name": "Leave policy.docx",
+       "size": 2048
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "01D",
+    "size": 2048
+   }
+  },
+  {
+   "name": "upload a text file into a folder",
+   "action": "upload_file",
+   "args": {
+    "drive_id": "b!lib",
+    "folder_id": "01F",
+    "name": "Q4 notes.md",
+    "content": "# Notes\n\nShip it.",
+    "mime_type": "text/markdown"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PUT",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/01F:/Q4 notes.md:/content",
+      "content_has": [
+       "# Notes\n\nShip it."
+      ],
+      "headers": {
+       "content-type": "text/markdown"
+      },
+      "query": {
+       "@microsoft.graph.conflictBehavior": "rename"
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "01N",
+       "name": "Q4 notes.md",
+       "size": 17,
+       "webUrl": "https://contoso.sharepoint.com/x",
+       "eTag": "x"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "01N",
+    "name": "Q4 notes.md"
+   }
+  },
+  {
+   "name": "make a folder",
+   "action": "create_folder",
+   "args": {
+    "drive_id": "b!lib",
+    "name": "Q4"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/root/children",
+      "json": {
+       "name": "Q4",
+       "folder": {},
+       "@microsoft.graph.conflictBehavior": "rename"
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "01Q",
+       "name": "Q4",
+       "webUrl": "x"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "01Q",
+    "name": "Q4"
+   }
+  }
+ ]
+}

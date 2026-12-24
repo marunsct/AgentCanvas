@@ -59,16 +59,16 @@ removed. A page that cannot be fetched keeps its document and is listed as faile
 setting. A page you removed by hand is not added back while the sitemap still lists it. The same refusal of private
 and internal addresses applies to every fetch, redirects and sitemaps included.
 
-### Keep a Google Drive folder or an S3 bucket in step
+### Keep a Google Drive folder, a SharePoint library or an S3 bucket in step
 
-Under **Sources**, a knowledge base can follow a **Google Drive folder** (and the folders inside it) or an **S3
-bucket** (AWS S3, or an S3-compatible service such as MinIO, Cloudflare R2 or Ceph) and a key prefix. Each **sync**
+Under **Sources**, a knowledge base can follow a **Google Drive folder** (and the folders inside it), a
+**SharePoint or OneDrive document library** (or a folder in it), or an **S3 bucket** (AWS S3, or an S3-compatible service such as MinIO, Cloudflare R2 or Ceph) and a key prefix. Each **sync**
 compares what the source holds now with what it added before:
 
 - a new file is fetched, read like an upload and added;
 - a changed file is fetched again and its document replaced (a new revision with the same text, say a rename, only
   notes the revision: nothing is embedded again);
-- a deleted file (or one moved out, or in Drive's bin) has its document removed;
+- a deleted file (or one moved out, or in the bin) has its document removed;
 - a file of a type the knowledge base cannot read (a video, a picture without OCR) is skipped, and one larger than
   `AGENTCANVAS_KNOWLEDGE_SYNC_MAX_MB` (20 MB by default) is not fetched and is listed as failed.
 
@@ -85,6 +85,11 @@ what it added, and the next sync carries on.
   (browse the service connection's folders, or paste a folder id). Anyone who can change the knowledge base can then
   sync it or change its schedule. Google Docs are read as Markdown (their headings are kept), Sheets as CSV and
   Slides as text; PDF, Word, text, Markdown, CSV and HTML files as they are.
+- **SharePoint or OneDrive**: the same, with the [SharePoint and OneDrive connector](connectors/sharepoint.md) and
+  its **service** connection. An admin picks a site, then one of its document libraries, and optionally a folder in
+  it (or pastes the ids). A whole library is listed in one pass with Microsoft Graph's delta query, every file at any
+  depth; a folder is listed with the folders inside it. PDF, Word, text, Markdown, CSV, HTML and JSON files are read.
+  Each file is downloaded from SharePoint's own short-lived address, which needs (and gets) no token.
 - **S3 bucket**: give the bucket, its region and a prefix (optional), and pick two of the project's secrets: the
   access key id and the secret access key (add them under **Settings › Secrets** first; the source names them and
   never holds the keys). For another S3-compatible service give its address as the endpoint, and tick path-style

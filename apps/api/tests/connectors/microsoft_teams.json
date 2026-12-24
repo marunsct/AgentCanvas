@@ -1,0 +1,289 @@
+{
+ "connector": "microsoft_teams",
+ "params": {
+  "tenant": "contoso.onmicrosoft.com"
+ },
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me",
+      "query": {
+       "$select": "id,displayName,mail,userPrincipalName"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "@odata.context": "x",
+       "id": "u1",
+       "displayName": "Ana Silva",
+       "mail": "ana@contoso.com",
+       "userPrincipalName": "ana@contoso.com"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "displayName": "Ana Silva",
+    "mail": "ana@contoso.com"
+   }
+  },
+  {
+   "name": "list my teams",
+   "action": "list_teams",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/joinedTeams",
+      "query": {
+       "$select": "id,displayName,description"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5",
+         "displayName": "Support",
+         "description": "x",
+         "isArchived": false
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5",
+      "displayName": "Support",
+      "description": "x"
+     }
+    ]
+   }
+  },
+  {
+   "name": "list a team's channels",
+   "action": "list_channels",
+   "args": {
+    "team_id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/teams/8b081ef6-4792-4def-b2c9-c363a1bf41d5/channels",
+      "query": {
+       "$select": "id,displayName,description,membershipType"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "19:abc123@thread.tacv2",
+         "displayName": "General",
+         "membershipType": "standard"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "19:abc123@thread.tacv2",
+      "displayName": "General"
+     }
+    ]
+   }
+  },
+  {
+   "name": "post a message; the channel id stays in its segment",
+   "action": "post_message",
+   "args": {
+    "team_id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5",
+    "channel_id": "19:abc123@thread.tacv2",
+    "text": "Deploy done"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://graph.microsoft.com/v1.0/teams/8b081ef6-4792-4def-b2c9-c363a1bf41d5/channels/19:abc123@thread.tacv2/messages",
+      "json": {
+       "body": {
+        "contentType": "text",
+        "content": "Deploy done"
+       }
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "1734000000000",
+       "createdDateTime": "2026-12-24T09:00:00Z",
+       "webUrl": "https://teams.microsoft.com/l/message/x"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "1734000000000"
+   }
+  },
+  {
+   "name": "post html with a subject",
+   "action": "post_message",
+   "args": {
+    "team_id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5",
+    "channel_id": "19:abc123@thread.tacv2",
+    "text": "<b>Deploy</b> done",
+    "format": "html",
+    "subject": "Release 4.2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://graph.microsoft.com/v1.0/teams/8b081ef6-4792-4def-b2c9-c363a1bf41d5/channels/19:abc123@thread.tacv2/messages",
+      "json": {
+       "subject": "Release 4.2",
+       "body": {
+        "contentType": "html",
+        "content": "<b>Deploy</b> done"
+       }
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "1734000000001"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "1734000000001"
+   }
+  },
+  {
+   "name": "reply in a thread",
+   "action": "reply_to_message",
+   "args": {
+    "team_id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5",
+    "channel_id": "19:abc123@thread.tacv2",
+    "message_id": "1734000000000",
+    "text": "Thanks"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://graph.microsoft.com/v1.0/teams/8b081ef6-4792-4def-b2c9-c363a1bf41d5/channels/19:abc123@thread.tacv2/messages/1734000000000/replies",
+      "json": {
+       "body": {
+        "contentType": "text",
+        "content": "Thanks"
+       }
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "id": "1734000000002"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "id": "1734000000002"
+   }
+  },
+  {
+   "name": "read a channel's messages",
+   "action": "read_messages",
+   "args": {
+    "team_id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5",
+    "channel_id": "19:abc123@thread.tacv2",
+    "top": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/teams/8b081ef6-4792-4def-b2c9-c363a1bf41d5/channels/19:abc123@thread.tacv2/messages",
+      "query": {
+       "$top": 2
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "1",
+         "body": {
+          "content": "hi"
+         },
+         "etag": "x"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "1",
+      "body": {
+       "content": "hi"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "a missing permission says so",
+   "action": "read_messages",
+   "args": {
+    "team_id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5",
+    "channel_id": "19:abc123@thread.tacv2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/teams/8b081ef6-4792-4def-b2c9-c363a1bf41d5/channels/19:abc123@thread.tacv2/messages",
+      "query": {
+       "$top": 20
+      }
+     },
+     "response": {
+      "status": 403,
+      "json": {
+       "error": {
+        "code": "Forbidden",
+        "message": "Missing role permissions on the request."
+       }
+      }
+     }
+    }
+   ],
+   "error": "Missing role permissions"
+  }
+ ]
+}

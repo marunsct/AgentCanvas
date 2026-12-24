@@ -1,0 +1,413 @@
+{
+ "connector": "excel",
+ "params": {
+  "tenant": "contoso.onmicrosoft.com"
+ },
+ "actions": [
+  {
+   "name": "who am I",
+   "action": "who_am_i",
+   "args": {},
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me",
+      "query": {
+       "$select": "id,displayName,mail,userPrincipalName"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "@odata.context": "x",
+       "id": "u1",
+       "displayName": "Ana Silva",
+       "mail": "ana@contoso.com",
+       "userPrincipalName": "ana@contoso.com"
+      }
+     }
+    }
+   ],
+   "expect": {
+    "displayName": "Ana Silva",
+    "mail": "ana@contoso.com"
+   }
+  },
+  {
+   "name": "find workbooks in your OneDrive",
+   "action": "find_workbooks",
+   "args": {
+    "query": "budget"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/drive/root/search(q='budget')",
+      "query": {
+       "$top": 25,
+       "$select": "id,name,webUrl,file,parentReference,lastModifiedDateTime"
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "01ABC",
+         "name": "Budget.xlsx"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "01ABC",
+      "name": "Budget.xlsx"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a workbook in your OneDrive by default",
+   "action": "list_worksheets",
+   "args": {
+    "item_id": "01ABC"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/me/drive/items/01ABC/workbook/worksheets",
+      "query": {}
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "{0001}",
+         "name": "Sheet1",
+         "position": 0,
+         "visibility": "Visible",
+         "@odata.id": "x"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "{0001}",
+      "name": "Sheet1",
+      "position": 0,
+      "visibility": "Visible"
+     }
+    ]
+   }
+  },
+  {
+   "name": "read a range of a sheet whose name has a space",
+   "action": "read_range",
+   "args": {
+    "drive_id": "b!lib",
+    "item_id": "01ABC",
+    "worksheet": "Q4 Sales",
+    "address": "A1:B2"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/01ABC/workbook/worksheets/Q4 Sales/range(address='A1:B2')",
+      "query": {}
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "address": "'Q4 Sales'!A1:B2",
+       "values": [
+        [
+         "Name",
+         "Total"
+        ],
+        [
+         "Ana",
+         42
+        ]
+       ],
+       "rowCount": 2,
+       "columnCount": 2,
+       "formulas": [
+        [
+         "x"
+        ]
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "address": "'Q4 Sales'!A1:B2",
+    "values": [
+     [
+      "Name",
+      "Total"
+     ],
+     [
+      "Ana",
+      42
+     ]
+    ]
+   }
+  },
+  {
+   "name": "without a range, the used cells",
+   "action": "read_range",
+   "args": {
+    "drive_id": "b!lib",
+    "item_id": "01ABC",
+    "worksheet": "Sheet1"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/01ABC/workbook/worksheets/Sheet1/usedRange(valuesOnly=true)",
+      "query": {}
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "address": "Sheet1!A1:A1",
+       "values": [
+        [
+         "x"
+        ]
+       ],
+       "rowCount": 1,
+       "columnCount": 1
+      }
+     }
+    }
+   ],
+   "expect": {
+    "values": [
+     [
+      "x"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "list tables",
+   "action": "list_tables",
+   "args": {
+    "drive_id": "b!lib",
+    "item_id": "01ABC"
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/01ABC/workbook/tables",
+      "query": {}
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "id": "{T1}",
+         "name": "Orders",
+         "showHeaders": true,
+         "style": "x"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "id": "{T1}",
+      "name": "Orders",
+      "showHeaders": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "read rows of a table",
+   "action": "read_table_rows",
+   "args": {
+    "drive_id": "b!lib",
+    "item_id": "01ABC",
+    "table": "Orders",
+    "top": 2
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "GET",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/01ABC/workbook/tables/Orders/rows",
+      "query": {
+       "$top": 2,
+       "$skip": 0
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "value": [
+        {
+         "index": 0,
+         "values": [
+          [
+           "1042",
+           "Ana",
+           42
+          ]
+         ],
+         "@odata.id": "x"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "items": [
+     {
+      "index": 0,
+      "values": [
+       [
+        "1042",
+        "Ana",
+        42
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "add rows to a table",
+   "action": "add_table_rows",
+   "args": {
+    "drive_id": "b!lib",
+    "item_id": "01ABC",
+    "table": "Orders",
+    "rows": [
+     [
+      "1043",
+      "Bo",
+      7.5
+     ],
+     [
+      "1044",
+      null,
+      true
+     ]
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/01ABC/workbook/tables/Orders/rows",
+      "json": {
+       "values": [
+        [
+         "1043",
+         "Bo",
+         7.5
+        ],
+        [
+         "1044",
+         null,
+         true
+        ]
+       ]
+      }
+     },
+     "response": {
+      "status": 201,
+      "json": {
+       "index": 5,
+       "values": [
+        [
+         "1043",
+         "Bo",
+         7.5
+        ],
+        [
+         "1044",
+         "",
+         true
+        ]
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "index": 5
+   }
+  },
+  {
+   "name": "update a range",
+   "action": "update_range",
+   "args": {
+    "drive_id": "b!lib",
+    "item_id": "01ABC",
+    "worksheet": "Sheet1",
+    "address": "B2:C2",
+    "values": [
+     [
+      1,
+      2
+     ]
+    ]
+   },
+   "exchanges": [
+    {
+     "request": {
+      "method": "PATCH",
+      "url": "https://graph.microsoft.com/v1.0/drives/b!lib/items/01ABC/workbook/worksheets/Sheet1/range(address='B2:C2')",
+      "json": {
+       "values": [
+        [
+         1,
+         2
+        ]
+       ]
+      }
+     },
+     "response": {
+      "status": 200,
+      "json": {
+       "address": "Sheet1!B2:C2",
+       "values": [
+        [
+         1,
+         2
+        ]
+       ]
+      }
+     }
+    }
+   ],
+   "expect": {
+    "address": "Sheet1!B2:C2"
+   }
+  }
+ ]
+}
