@@ -28,6 +28,19 @@ function renderIt() {
 }
 
 describe("Settings › Organisation › Limits", () => {
+  it("narrows the MCP registry browser up to the server's choice, never past it", async () => {
+    apiFetch.mockImplementationOnce(async () => ({
+      limits: { own: none, server: { ...server, mcp_registry: "approved" }, effective: { ...server, mcp_registry: "approved" } },
+    }));
+    renderIt();
+    const pick = await screen.findByLabelText("MCP registry browser") as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.value)).toEqual(["", "off", "approved"]); // not "open": the server's is narrower
+    expect(screen.getByTestId("applies-mcp_registry").textContent).toBe("approved connectors only");
+    fireEvent.change(pick, { target: { value: "off" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { mcp_registry: "off" } } });
+  });
+
   it("sends only what changed, and shows what applies afterwards", async () => {
     renderIt();
     const project = await screen.findByLabelText("Runs per project") as HTMLInputElement;

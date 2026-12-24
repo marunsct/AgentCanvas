@@ -7,11 +7,11 @@ import type { OrgSettingsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { toast } from "../ui/dialog";
 
-type Value = number | boolean | string[] | null;
+type Value = number | boolean | string | string[] | null;
 type Own = Record<string, Value>;
 
 /** `kind`: how the server's value limits the organisation's. */
-const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "lower" | "longer" | "any" | "within" }[] = [
+const ROWS: { key: string; label: string; env: string; unit?: string; kind: "switch" | "lower" | "longer" | "any" | "within" | "level" }[] = [
   { key: "allow_local_mcp", label: "Local MCP servers", env: "AGENTCANVAS_ALLOW_LOCAL_MCP", kind: "switch" },
   { key: "approve_own_runs", label: "Approving your own runs", env: "AGENTCANVAS_APPROVE_OWN_RUNS", kind: "switch" },
   { key: "rate_limit_per_deployment", label: "Calls per deployment", env: "AGENTCANVAS_RATE_LIMIT_PER_DEPLOYMENT", unit: "a minute", kind: "lower" },
@@ -27,10 +27,21 @@ const ROWS: { key: string; label: string; env: string; unit?: string; kind: "swi
   { key: "memory_retention_days", label: "Long-term memories kept", env: "AGENTCANVAS_MEMORY_RETENTION_DAYS", unit: "days (0: forever)", kind: "any" },
   { key: "max_actions_per_run", label: "Actions per run", env: "AGENTCANVAS_MAX_ACTIONS_PER_RUN", unit: "e-mails or requests a run may send (0: no limit)", kind: "lower" },
   { key: "action_email_domains", label: "Send email only to", env: "AGENTCANVAS_ACTION_EMAIL_DOMAINS", unit: "domains, e.g. example.com (empty: any)", kind: "within" },
+  { key: "mcp_registry", label: "MCP registry browser", env: "AGENTCANVAS_MCP_REGISTRY", kind: "level" },
 ];
 
+/** A choice from the narrowest: the organisation may pick one up to the server's (COMP-2). */
+const LEVELS: Record<string, { value: string; label: string }[]> = {
+  mcp_registry: [
+    { value: "off", label: "off" },
+    { value: "approved", label: "approved connectors only" },
+    { value: "open", label: "every remote server" },
+  ],
+};
+
 const shown = (key: string, v: Value | undefined) =>
-  Array.isArray(v) ? (v.length ? v.join(", ") : "any domain")
+  typeof v === "string" ? (LEVELS[key]?.find((l) => l.value === v)?.label ?? v)
+    : Array.isArray(v) ? (v.length ? v.join(", ") : "any domain")
     : typeof v === "boolean" ? (v ? "allowed" : "not allowed")
     : key.endsWith("_days") ? (v === 0 ? (key === "max_token_days" ? "no limit" : "forever") : `${v} days`)
     : v === 0 ? "no limit" : key === "max_concurrent_runs" ? `${v} at once`
@@ -65,7 +76,8 @@ export function OrgLimits() {
         The server's value (set by its operator) applies unless this organisation sets its own. An organisation can
         switch local MCP servers or approving your own runs off but not on, lower a rate limit, the longest API
         token lifetime, how long a sign-in lasts or the actions a run may make but not raise them, keep its audit log
-        longer but not shorter than the server does, and send e-mail to some of the server's domains only.
+        longer but not shorter than the server does, send e-mail to some of the server's domains only, and narrow the
+        MCP registry browser (to approved connectors, or off) but not widen it.
       </p>
       <table className="table org-limits">
         <thead><tr><th>Setting</th><th>Server</th><th>This organisation</th><th>Applies now</th></tr></thead>
@@ -83,6 +95,14 @@ export function OrgLimits() {
                       <DomainsInput label={label} value={draft[key]} disabled={!admin} onChange={(v) => set(key, v)} />
                       <span className="muted small">{unit}</span>
                     </span>
+                  ) : kind === "level" ? (
+                    <select aria-label={label} value={typeof draft[key] === "string" ? (draft[key] as string) : ""} disabled={!admin}
+                      onChange={(e) => set(key, e.target.value || null)}>
+                      <option value="">Like the server</option>
+                      {LEVELS[key].slice(0, LEVELS[key].findIndex((l) => l.value === server[key]) + 1).map((l) => (
+                        <option key={l.value} value={l.value}>{l.label}</option>
+                      ))}
+                    </select>
                   ) : kind === "switch" ? (
                     <select aria-label={label} value={draft[key] === false ? "off" : ""} disabled={!admin || forbidden}
                       onChange={(e) => set(key, e.target.value === "off" ? false : null)}>

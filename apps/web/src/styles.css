@@ -1371,6 +1371,10 @@ ul.plain.files { max-height: none; }
 .model-gate p { margin: 0 0 8px; }
 .run-models { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 2px; }
 .dialog.template-preview { width: min(580px, 100%); max-height: 78vh; overflow: auto; }
+.dialog.registry-browser { width: min(640px, 100%); max-height: 78vh; overflow: auto; }
+.registry-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.registry-item { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.registry-item p { margin: 0; overflow-wrap: anywhere; }
 .template-preview h3 { margin: 6px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
 .tpl-steps { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
 .tpl-steps li { padding: 3px 0 3px 14px; border-left: 2px solid var(--border); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
