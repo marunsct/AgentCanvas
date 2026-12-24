@@ -70,12 +70,13 @@ async def test_a_workspace_lock_nobody_holds_is_dropped(tmp_path):
     assert str(ws.root) not in locks._LOCAL
 
 
-async def test_a_workspace_held_too_long_is_reported_busy(tmp_path, monkeypatch):
+async def test_a_workspace_held_too_long_is_reported_busy(app, tmp_path, monkeypatch):
     from agentcanvas.errors import Unavailable
 
     monkeypatch.setattr(locks, "WAIT_S", 0.2)
     ws = Workspace(tmp_path / "prj_busy").ensure()
-    async with locks.across_replicas(ws.root):
-        with pytest.raises(Unavailable, match="busy"):
-            async with locks.across_replicas(ws.root):
-                pass
+    for db in (None, app.state.db):  # the file lock, and on Postgres the advisory lock with its time limit
+        async with asyncio.timeout(10), locks.across_replicas(ws.root, db):
+            with pytest.raises(Unavailable, match="busy"):
+                async with locks.across_replicas(ws.root, db):
+                    pass
