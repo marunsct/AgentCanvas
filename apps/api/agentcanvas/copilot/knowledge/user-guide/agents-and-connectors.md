@@ -450,6 +450,10 @@ curl -X POST https://canvas.example.com/api/v1/org/connectors/from-openapi \
   default the first that needs no input). Importing again with `"replace": true` replaces it, switched off again.
 - Nothing in the document runs: references to other documents are not followed, and its text is never read as a
   template. Its requests go through the same pinned client as AgentCanvas's own connectors, to its one host.
+- On a self-hosted server that host may be on your private network, so an admin can connect an internal service. An
+  operator whose organisations should not reach it sets `AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE=false`: business
+  connectors, their sign-ins and the document's address then reach public addresses only
+  ([Server settings](server-settings.md)). The hosted edition always does.
 - **Remove** on its page (`DELETE /v1/org/connectors/{id}`) removes it with every connection to it. Its page is
   marked *your own*.
 

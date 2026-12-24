@@ -777,7 +777,7 @@ class AsyncOperations(AsyncBase):
 
         A link to the run's summary page: its input, result, steps in words and approvals, without the fields you
         hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
-        project's deployments. The token is shown once.
+        project's deployments and an organisation that allows such links. The token is shown once.
         """
         return await self._request("POST", "/v1/runs/{run_id}/summary-links", path={"run_id": run_id}, json=body)
 
@@ -3191,7 +3191,8 @@ class AsyncOperations(AsyncBase):
         r"""Read Run Summary (`GET /v1/run-summaries/{token}`).
 
         A run's summary page, for a link for anyone (no sign-in). A link for the organisation answers 401: sign in
-        and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404.
+        and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404, and so does
+        every link for anyone where the organisation switched them off.
         """
         return await self._request("GET", "/v1/run-summaries/{token}", path={"token": token})
 
