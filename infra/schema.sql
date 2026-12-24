@@ -1890,6 +1890,7 @@ CREATE TABLE public.run (
     handover_attempts smallint DEFAULT 0 NOT NULL,
     output jsonb,
     interrupts jsonb,
+    trigger_id character varying,
     CONSTRAINT run_mode CHECK ((mode = ANY (ARRAY['normal'::text, 'debug'::text]))),
     CONSTRAINT run_status CHECK ((status = ANY (ARRAY['running'::text, 'success'::text, 'interrupted'::text, 'error'::text, 'cancelled'::text])))
 );
@@ -2292,6 +2293,8 @@ CREATE TABLE public.trigger (
     sample_enc text,
     sample_at timestamp with time zone,
     token_hash character varying(64),
+    state jsonb,
+    polled_at timestamp with time zone,
     CONSTRAINT trigger_kind CHECK ((kind = ANY (ARRAY['webhook'::text, 'cron'::text, 'email'::text, 'form'::text, 'channel'::text, 'app'::text])))
 );
 
