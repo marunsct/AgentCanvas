@@ -5,8 +5,9 @@ workflow or its generated code. From each, `import` and `from ... import` statem
 relative) to every module that is a file in the workspace, with the packages' `__init__.py` files. An import path
 with no Python file but a `.mjs` one is a JavaScript code step: its file comes, with the files it imports by relative
 path. The workflow's own folder also brings its data files (prompts, JSON, CSV ...), and `requirements.txt` at the
-workspace root or in the workflow's folder adds Python packages to the export. Pure functions over files: user code is
-read, never imported.
+workspace root or in the workflow's folder adds Python packages to the export. Code from the organisation library's
+copy (`org.`, DEV-9b) comes like the project's own, with `org/block.yaml` (the version it is) and the packages of
+`org/requirements.txt`. Pure functions over files: user code is read, never imported.
 """
 
 from __future__ import annotations
@@ -16,11 +17,11 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agentcanvas.workspace.store import HIDDEN, workflow_dir
+from agentcanvas.workspace.store import HIDDEN, LIBRARY_DIR, LIBRARY_FILE, workflow_dir
 
-ROOTS = ("scripts", "tools", "nodes", "events", "flows")
+ROOTS = ("scripts", "tools", "nodes", "events", "flows", "org")
 IMPORT_PATH = re.compile(
-    r"\b((?:scripts|tools|nodes|events|flows)(?:\.[A-Za-z_][A-Za-z0-9_]*)+):[A-Za-z_][A-Za-z0-9_]*"
+    r"\b((?:scripts|tools|nodes|events|flows|org)(?:\.[A-Za-z_][A-Za-z0-9_]*)+):[A-Za-z_][A-Za-z0-9_]*"
 )
 REQUIREMENT = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9._\-]*(\[[A-Za-z0-9_,\-]+\])?\s*([<>=!~]=?[^;#\s]+(,\s*[<>=!~]=?[^;#\s]+)*)?$"
@@ -151,9 +152,14 @@ def collect(root: Path, wf_id: str, *texts: str) -> Bundle:
             if p.is_file() and p.suffix != ".py" and not any(part in HIDDEN for part in rel.parts):
                 if p.resolve().is_relative_to(root):
                     files.add(p)
+    library = root / LIBRARY_DIR
+    uses_library = any(p.is_relative_to(library) for p in files)
+    if uses_library and (library / LIBRARY_FILE).is_file():  # which version of the library the code is
+        files.add(library / LIBRARY_FILE)
     bundle.files = sorted(p.relative_to(root).as_posix() for p in files)
     seen_req: set[str] = set()
-    for req in (*_requirements(root / "requirements.txt"), *_requirements(own / "requirements.txt")):
+    lib_req = _requirements(library / "requirements.txt") if uses_library else []
+    for req in (*_requirements(root / "requirements.txt"), *_requirements(own / "requirements.txt"), *lib_req):
         if req not in seen_req:
             seen_req.add(req)
             bundle.requirements.append(req)
