@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters.langchain.actions import ActionError, Connection
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import AppUser, Project
@@ -126,7 +127,10 @@ def _out(row: ConnectionRow, secret: dict[str, Any]) -> ActionConnectionOut:
 
 @router.get("", response_model=list[ActionConnectionOut])
 async def list_action_connections(
-    project_id: str, request: Request, session: AsyncSession = Depends(get_session)
+    project_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(),
 ) -> list[ActionConnectionOut]:
     """The project's action connections, by name (secrets are never returned: only which are set)."""
     org_id = await _org(session, project_id)
@@ -138,7 +142,7 @@ async def list_action_connections(
         )
     ).all()
     keyring = request.app.state.keyring
-    return [_out(r, await actions.decrypt(session, keyring, org_id, r)) for r in rows]
+    return [_out(r, await actions.decrypt(session, keyring, org_id, r)) for r in pages.window(rows, lambda r: r.id)]
 
 
 @router.post("", response_model=ActionConnectionOut, status_code=201)
@@ -176,6 +180,13 @@ async def create_action_connection(
     return _out(row, secret)
 
 
+def _hosts(kind: str, config: dict[str, Any]) -> set[str]:
+    """Where the connection's own settings send its secret (the other kinds' address is part of their secret)."""
+    if kind == "http_auth":
+        return {str(h).lower() for h in config.get("hosts") or []}
+    return {str(config["host"]).lower()} if kind in ("smtp", "imap") and config.get("host") else set()
+
+
 @router.patch("/{conn_id}", response_model=ActionConnectionOut)
 async def update_action_connection(
     project_id: str,
@@ -193,11 +204,12 @@ async def update_action_connection(
         secret = {**secret, **body.secret}
     config = body.config if body.config is not None else dict(row.config or {})
     config, secret = actions.check_connection(row.kind, config, secret)
-    if body.config is not None and row.kind == "http_auth":
-        old_hosts = set((row.config or {}).get("hosts") or [])
-        if not set(config["hosts"]) <= old_hosts and not (body.secret or {}):
-            # a key must not follow its connection to a host it was never entered for
+    kept = {k for k in secret if not (body.secret or {}).get(k)}
+    if kept and _hosts(row.kind, config) - _hosts(row.kind, row.config or {}):
+        # a key or a password must not follow its connection to a host it was never entered for
+        if row.kind == "http_auth":
             raise InvalidInput("to add a host, enter the key or password again: it is sent to every listed host")
+        raise InvalidInput("to change the mail server, enter the password again: it is sent to the new server")
     if body.name is not None:
         row.name = body.name.strip()
     row.config = config

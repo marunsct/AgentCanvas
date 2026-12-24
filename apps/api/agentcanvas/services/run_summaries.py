@@ -4,9 +4,10 @@ the workflow, in a page that prints well.
 
 Links are made for one run by a builder (Runs) or by the member who ran an app (their own run). A link names who may
 open it: `org`, any member of the run's organisation, signed in (the default, and the only choice for a member who ran
-an app); `anyone`, whoever has the link, which only those who manage the project's deployments may make. Each link
-ends: at its expiry (30 days unless its maker said otherwise, at most a year), when it is revoked, or with its run (a
-run deleted by the retention period takes its links with it). The token is kept as its SHA-256 only and shown once.
+an app); `anyone`, whoever has the link, which only those who manage the project's deployments may make, and nobody
+when the organisation (or the server) forbids it (`public_run_summaries`): those made before then stop opening. Each
+link ends: at its expiry (30 days unless its maker said otherwise, at most a year), when it is revoked, or with its run
+(a run deleted by the retention period takes its links with it). The token is kept as its SHA-256 only and shown once.
 
 What the page never shows: the fields its maker hid, any field the workflow keeps out of traces (Workflow settings),
 a project secret's value anywhere (masked as in the run's own views), who decided an approval (to anyone outside the
@@ -73,7 +74,9 @@ class SummaryLinkOut(BaseModel):
     created_at: datetime
     expires_at: datetime
     revoked_at: datetime | None = None
-    active: bool = Field(description="it still opens: not revoked and not expired")
+    active: bool = Field(
+        description="it still opens: not revoked, not expired, and not a link for anyone where those are forbidden"
+    )
 
 
 class SummaryLinkMade(SummaryLinkOut):
@@ -85,13 +88,14 @@ def _aware(at: datetime) -> datetime:
     return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
-def link_out(row: RunSummaryLink) -> SummaryLinkOut:
+def link_out(row: RunSummaryLink, public: bool = True) -> SummaryLinkOut:
+    """`public`: whether links for anyone may open (`public_run_summaries`)."""
     now = datetime.now(UTC)
     return SummaryLinkOut(
         id=row.id, run_id=row.run_id, audience=row.audience, hidden=list(row.hidden or []),  # type: ignore[arg-type]
         show_steps=bool(row.show_steps), created_by=row.created_by, created_at=row.created_at,
         expires_at=row.expires_at, revoked_at=row.revoked_at,
-        active=row.revoked_at is None and _aware(row.expires_at) > now,
+        active=row.revoked_at is None and _aware(row.expires_at) > now and (public or row.audience != "anyone"),
     )  # fmt: skip
 
 

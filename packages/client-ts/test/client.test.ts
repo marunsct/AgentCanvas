@@ -1,7 +1,7 @@
 // The generated TypeScript client against scripted answers (a fetch that records each request): the API's
 // conventions as the Python client's tests check them against the real API (apps/api/tests/test_client_python.py).
-import { describe, expect, test } from "vitest";
-import { AgentCanvasClient, ApiError, SseParser, type ServerEvent } from "../src/index.ts";
+import { describe, expect, test, vi } from "vitest";
+import { AgentCanvasClient, ApiError, SseParser, workloadToken, type ServerEvent } from "../src/index.ts";
 
 type Answer = Response | Error;
 
@@ -60,6 +60,33 @@ describe("requests", () => {
     expect(seen.map((r) => r.headers.get("authorization"))).toEqual(["Bearer acs_1", "Bearer acs_2"]);
   });
 
+  test("a workload's token is traded once, and again before it ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const subjects: string[] = [];
+      let down = false;
+      const exchange: typeof fetch = async (_, init) => {
+        expect(new Headers(init?.headers).get("authorization")).toBeNull();
+        if (down) return problem(400, "invalid");
+        subjects.push((JSON.parse(String(init?.body)) as { subject_token: string }).subject_token);
+        return json(200, { access_token: `acs_${subjects.length}`, expires_in: 3600 });
+      };
+      const identity = { service_account_id: "sa_1", subject_token: () => `jwt-${subjects.length + 1}` };
+      const token = workloadToken(identity, { baseUrl: "https://ac.example", fetch: exchange });
+      expect(await Promise.all([token(), token()])).toEqual(["acs_1", "acs_1"]);
+      vi.setSystemTime(Date.now() + 3_400_000);
+      expect(await token()).toBe("acs_2");
+      expect(subjects).toEqual(["jwt-1", "jwt-2"]);
+      down = true;
+      vi.setSystemTime(Date.now() + 3_400_000);
+      expect(await token()).toBe("acs_2"); // it still works
+      vi.setSystemTime(Date.now() + 300_000);
+      await expect(token()).rejects.toMatchObject({ status: 400 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("answers that are not JSON", async () => {
     const zip = new Response(new Uint8Array([80, 75, 3, 4]), { headers: { "content-type": "application/zip" } });
     const { client } = scripted([zip, new Response(null, { status: 204 }), new Response(null, { status: 307, headers: { location: "https://trace" } })]);
@@ -84,6 +111,45 @@ describe("retries", () => {
     expect([...keys][0]).toMatch(/^[0-9a-f-]{36}$/);
     expect(waits).toEqual([2000, 1000]);
     expect(client.rateLimit).toEqual({ limit: 60, remaining: 59, reset: 30 });
+  });
+
+  test("a run whose connection is lost waits for the first request's answer", async () => {
+    const inUse = () => problem(409, "idempotency-key-in-use", { "retry-after": "1" });
+    const { client, seen, waits } = scripted([
+      new TypeError("fetch failed"), // Node.js gave up on an answer that had not started
+      ...Array.from({ length: 8 }, inUse), // more looks than there are retries
+      json(200, { status: "success" }),
+    ]);
+    expect(await client.apiRunWait("dep_1", { input: {} })).toEqual({ status: "success" });
+    expect(new Set(seen.map((r) => r.headers.get("idempotency-key"))).size).toBe(1);
+    expect(waits.slice(1)).toEqual([1000, 1000, 2000, 4000, 5000, 5000, 5000, 5000]);
+
+    const s = scripted(Array.from({ length: 9 }, inUse), { retry: { maxInUseMs: 3000 } });
+    await expect(s.client.publish("wf", {})).rejects.toMatchObject({ status: 409, code: "idempotency-key-in-use" });
+    expect(s.seen.length).toBe(3); // 1 s, 1 s, and 2 s more would be too long
+    const never = scripted([inUse()], { retry: { attempts: 0 } });
+    await expect(never.client.publish("wf", {})).rejects.toMatchObject({ status: 409 });
+  });
+
+  test("a timeout is the call's own, or the client's stretched for what the server holds", async () => {
+    const slow = (ms: number): typeof fetch => (_, init) =>
+      new Promise((resolve, reject) => {
+        if (init?.signal?.aborted) return reject(init.signal.reason);
+        const timer = setTimeout(() => resolve(json(200, { status: "success" })), ms);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(init.signal?.reason);
+        });
+      });
+    const { client } = scripted([], { fetch: slow(60), timeoutMs: 10, retry: { attempts: 0 } });
+    expect(await client.apiRunWait("dep_1", { input: {} })).toEqual({ status: "success" }); // held: waited for
+    await expect(client.getWorkflow("wf")).rejects.toMatchObject({ name: "TimeoutError" });
+    await expect(client.apiRunWait("dep_1", { input: {} }, { timeoutMs: 10 })).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(await client.getWorkflow("wf", { timeoutMs: 1000 })).toEqual({ status: "success" });
+    const stop = new AbortController();
+    const waiting = client.getWorkflow("wf", { timeoutMs: 1000, signal: stop.signal });
+    stop.abort();
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
   });
 
   test("the caller's own key is sent", async () => {

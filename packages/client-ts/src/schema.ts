@@ -3267,7 +3267,7 @@ export interface ManifestImportOut {
 export interface ManifestItemOut {
   action: "create" | "update" | "delete" | "none";
   diff?: ManifestDiffOut[];
-  /** variable, secret, prompt, library, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy */
+  /** variable, secret, connection, prompt, library, knowledge_base, knowledge_source, workflow, code, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy */
   kind: string;
   /** its name: a workflow's folder, then the item's own (support-bot/exact-answer) */
   name: string;
@@ -4019,6 +4019,8 @@ export interface OrgLimits {
   mcp_registry?: "off" | "approved" | "open" | null;
   /** 0 = forever */
   memory_retention_days?: number | null;
+  /** false: no run summary links that open without a sign-in; those made before stop opening */
+  public_run_summaries?: boolean | null;
   /** calls a minute, each deployment */
   rate_limit_per_deployment?: number | null;
   /** runs a minute per project */
@@ -6573,7 +6575,7 @@ export interface SummaryLinkIn {
 }
 
 export interface SummaryLinkMade {
-  /** it still opens: not revoked and not expired */
+  /** it still opens: not revoked, not expired, and not a link for anyone where those are forbidden */
   active: boolean;
   audience: "org" | "anyone";
   created_at: string;
@@ -6591,7 +6593,7 @@ export interface SummaryLinkMade {
 }
 
 export interface SummaryLinkOut {
-  /** it still opens: not revoked and not expired */
+  /** it still opens: not revoked, not expired, and not a link for anyone where those are forbidden */
   active: boolean;
   audience: "org" | "anyone";
   created_at: string;

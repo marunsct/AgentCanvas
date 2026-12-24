@@ -181,15 +181,18 @@ ones of the file input; only a workflow that has one takes files.
 The deployment's API keys, newest first, with revoked and expired ones (builders).
 
 - **Sign-in:** permission `deployment.manage` (built-in roles from builder up)
-- **Clients:** Python `list_deployment_keys`, TypeScript `listDeploymentKeys`
+- **Clients:** Python `list_deployment_keys` (every page: `iter_list_deployment_keys`), TypeScript `listDeploymentKeys`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `dep_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`DeploymentKeyOut`](schemas.md#deploymentkeyout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`DeploymentKeyOut`](schemas.md#deploymentkeyout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/deployments/{dep_id}/keys` { #create_deployment_key }

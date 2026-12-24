@@ -52,25 +52,26 @@ say how. Settings are environment variables ([Server settings](../user-guide/ser
 | H19 | Local app connectors run in the sandbox, or not at all | `AGENTCANVAS_ALLOW_LOCAL_MCP` off, or with `AGENTCANVAS_SANDBOX_MCP=true` | `local connectors` |
 | H20 | The sandbox pods have a kernel of their own and a strict profile | Helm `sandbox.runtimeClassName` (gVisor, Kata), `sandbox.seccompProfile`, `sandbox.hostUsers` false; Docker mode: `AGENTCANVAS_SANDBOX_DOCKER_RUNTIME`, `AGENTCANVAS_SANDBOX_DOCKER_SECCOMP` ([Hardening the sandbox pods](../user-guide/deploy.md#hardening-the-sandbox-pods)) | none: your cluster |
 | H21 | Spending cannot run away | `AGENTCANVAS_MAX_COST_USD_DAY` or `AGENTCANVAS_MAX_COST_USD_MONTH`; organisations and projects may set less ([Spending caps](../user-guide/settings.md#spending-caps)) | `spending caps` |
+| H22 | Business connectors reach no private address | `AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE=false`: an organisation's admin chooses the address of its own connectors ([Your own connector](../user-guide/agents-and-connectors.md#your-own-connector-from-an-openapi-document)) | `connector addresses` |
 
 ## Audit and monitoring
 
 | # | Item | How | doctor |
 |---|---|---|---|
-| H22 | Security events reach your SIEM | one of `AGENTCANVAS_AUDIT_SYSLOG_ADDRESS`, `AGENTCANVAS_AUDIT_SENTINEL_ENDPOINT`, `AGENTCANVAS_AUDIT_DATADOG_API_KEY`, `AGENTCANVAS_AUDIT_S3_BUCKET`, `AGENTCANVAS_AUDIT_SPLUNK_HEC_URL`, `AGENTCANVAS_AUDIT_SINK_URL` ([Security events and audit forwarding](../user-guide/deploy.md#security-events-and-audit-forwarding)) | `audit forwarding` |
-| H23 | The audit chain is anchored outside the database | `AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET` under Object Lock, `AGENTCANVAS_AUDIT_CHECKPOINT_HMAC_KEY`, optionally `AGENTCANVAS_AUDIT_CHECKPOINT_ED25519_KEY`; a scheduled `python -m agentcanvas.audit verify --checkpoints` ([Tamper-evident checkpoints](../user-guide/deploy.md#tamper-evident-checkpoints)) | `audit checkpoints` |
-| H24 | Sensitive reads are recorded | `AGENTCANVAS_AUDIT_READS=sensitive` (or `all`) | `audit reads` |
-| H25 | The audit log is kept long enough | `AGENTCANVAS_AUDIT_RETENTION_DAYS` of 365 or more (400 by default), or 0 for ever | `audit retention` |
-| H26 | Someone is told when the server is unwell | metrics scraped (Helm `observability.metrics.enabled`) and the alerts of `infra/observability/alerts.yaml` routed to someone (Helm `observability.prometheusRule.enabled`), each with its runbook ([Observability](../user-guide/operations.md#observability)) | none: your monitoring |
+| H23 | Security events reach your SIEM | one of `AGENTCANVAS_AUDIT_SYSLOG_ADDRESS`, `AGENTCANVAS_AUDIT_SENTINEL_ENDPOINT`, `AGENTCANVAS_AUDIT_DATADOG_API_KEY`, `AGENTCANVAS_AUDIT_S3_BUCKET`, `AGENTCANVAS_AUDIT_SPLUNK_HEC_URL`, `AGENTCANVAS_AUDIT_SINK_URL` ([Security events and audit forwarding](../user-guide/deploy.md#security-events-and-audit-forwarding)) | `audit forwarding` |
+| H24 | The audit chain is anchored outside the database | `AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET` under Object Lock, `AGENTCANVAS_AUDIT_CHECKPOINT_HMAC_KEY`, optionally `AGENTCANVAS_AUDIT_CHECKPOINT_ED25519_KEY`; a scheduled `python -m agentcanvas.audit verify --checkpoints` ([Tamper-evident checkpoints](../user-guide/deploy.md#tamper-evident-checkpoints)) | `audit checkpoints` |
+| H25 | Sensitive reads are recorded | `AGENTCANVAS_AUDIT_READS=sensitive` (or `all`) | `audit reads` |
+| H26 | The audit log is kept long enough | `AGENTCANVAS_AUDIT_RETENTION_DAYS` of 365 or more (400 by default), or 0 for ever | `audit retention` |
+| H27 | Someone is told when the server is unwell | metrics scraped (Helm `observability.metrics.enabled`) and the alerts of `infra/observability/alerts.yaml` routed to someone (Helm `observability.prometheusRule.enabled`), each with its runbook ([Observability](../user-guide/operations.md#observability)) | none: your monitoring |
 
 ## Platform and releases
 
 | # | Item | How | doctor |
 |---|---|---|---|
-| H27 | You run a release you verified | `cosign verify` and the provenance attestation before installing ([Verify a release](../user-guide/releases.md#verify-a-release-before-you-install-it)) | none |
-| H28 | Backups run, and a restore was rehearsed | `python -m agentcanvas.ops.backup` on a schedule (Helm `backup.enabled`), keys stored apart; rehearse with `python -m agentcanvas.ops.restore check` ([Rehearse it](../user-guide/disaster-recovery.md#rehearse-it)) | none |
-| H29 | The server's secrets are in a Secret, not in values | Helm `secrets.existingSecret`, and `secrets.migrateExistingSecret` so the API pods never see the database owner's password | none |
-| H30 | Reports about your installation reach your security team | `SECURITY_CONTACT` and `SECURITY_POLICY` on the web container ([Reporting a vulnerability](../user-guide/security.md#reporting-a-vulnerability)) | none |
+| H28 | You run a release you verified | `cosign verify` and the provenance attestation before installing ([Verify a release](../user-guide/releases.md#verify-a-release-before-you-install-it)) | none |
+| H29 | Backups run, and a restore was rehearsed | `python -m agentcanvas.ops.backup` on a schedule (Helm `backup.enabled`), keys stored apart; rehearse with `python -m agentcanvas.ops.restore check` ([Rehearse it](../user-guide/disaster-recovery.md#rehearse-it)) | none |
+| H30 | The server's secrets are in a Secret, not in values | Helm `secrets.existingSecret`, and `secrets.migrateExistingSecret` so the API pods never see the database owner's password | none |
+| H31 | Reports about your installation reach your security team | `SECURITY_CONTACT` and `SECURITY_POLICY` on the web container ([Reporting a vulnerability](../user-guide/security.md#reporting-a-vulnerability)) | none |
 
 After a change of settings, run `python -m agentcanvas.doctor --security` again. `helm test` runs the ordinary
 preflight (`python -m agentcanvas.doctor`) after every install and upgrade (Helm `tests.doctor.enabled`).

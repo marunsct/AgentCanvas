@@ -26,6 +26,7 @@ from agentcanvas.guards.base import (
     BUILTIN,
     DEFAULT_TIMEOUT_S,
     EXTERNAL,
+    MAX_TEXT,
     PROVIDER_NAMES,
     PROVIDERS,
     STAGE_NAMES,
@@ -34,6 +35,7 @@ from agentcanvas.guards.base import (
     GuardProvider,
     GuardUnavailable,
     GuardVerdict,
+    check_all,
 )
 
 __all__ = [
@@ -151,9 +153,11 @@ async def decide(
     if isinstance(make, Exception):
         return Decision("error", text, not fail_open, error=str(make)[:300], latency_ms=0)
     limit = min(float(timeout_s or DEFAULT_TIMEOUT_S) * 2, MAX_TIMEOUT_S)  # a backstop above the HTTP timeout
+    if len(text) > min(MAX_TEXT, int(getattr(make, "max_chars", MAX_TEXT))):  # several calls (`check_all`)
+        limit = MAX_TIMEOUT_S
     try:
         async with asyncio.timeout(limit):
-            verdict = await make.check(text, stage)
+            verdict = await check_all(make, text, stage)
     except GuardUnavailable as exc:
         return Decision("error", text, not fail_open, error=str(exc)[:300], latency_ms=ms())
     except TimeoutError:

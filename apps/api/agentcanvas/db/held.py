@@ -48,11 +48,13 @@ on_nested: Callable[[list[Session], Session], None] | None = None
 
 _KEEPS = "agentcanvas_keeps"  # connection.info: its transaction wrote something or took a lock
 _HOLDER = "agentcanvas_holder"  # session.info: the entry of `_tasks` that lists it
-_READ = re.compile(r"\s*(?:SELECT|WITH)\b", re.I)
-# in a statement that starts like a read: a writing CTE, a row lock, an advisory lock, a notice sent at commit
+_READ = re.compile(r"(?:\s|\(|--[^\n]*(?:\n|$)|/\*(?:(?!\*/).)*\*/)*(?:SELECT|WITH)\b", re.I | re.S)
+# in a statement that starts like a read: a writing CTE, SELECT INTO, a row lock, an advisory lock, a notice sent at
+# commit, a sequence, and this schema's own functions that write (tests/test_held_statements.py finds a new one)
 _NOT_ONLY_READ = re.compile(
-    r"\b(?:INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM|FOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)"
-    r"|pg_(?:try_)?advisory\w*|pg_notify)\b",
+    r"\b(?:(?:INSERT|MERGE|SELECT\b[^()]*?)\s+INTO|UPDATE\s+(?:ONLY\s+)?\S+(?:\s+(?:AS\s+)?\S+)?\s+SET|DELETE\s+FROM"
+    r"|FOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)"
+    r"|pg_(?:try_)?advisory\w*|pg_notify|nextval|setval|audit_expire|audit_purge_org)\b",
     re.I,
 )
 _Holding = WeakKeyDictionary[Session, Connection]
@@ -75,11 +77,18 @@ class GivesBackFirst(AsyncAdaptedQueuePool):
         return super().connect()
 
 
+def only_reads(statement: str) -> bool:
+    """Whether ending the transaction after `statement` loses and publishes nothing. In doubt, no: the connection is
+    kept, which costs a connection and never a change. `set_config` counts as a read: the row-level security settings
+    are the only use, and every transaction of a session sets them again."""
+    return bool(_READ.match(statement)) and not _NOT_ONLY_READ.search(statement)
+
+
 def watch(engine: Engine) -> None:
     """Note on each connection of `engine` whether its transaction did more than read."""
 
     def executed(conn: Connection, _cursor: Any, statement: str, *_args: Any) -> None:
-        if not _READ.match(statement) or _NOT_ONLY_READ.search(statement):
+        if not only_reads(statement):
             conn.info[_KEEPS] = True
 
     def returned(_dbapi: Any, record: Any) -> None:  # every transaction of a session ends with this

@@ -93,6 +93,19 @@ def check(conn: HTTPConnection, org_id: str, org_settings: dict[str, Any] | None
     )
 
 
+async def check_project(conn: HTTPConnection, session: AsyncSession, project_id: str, what: str) -> None:
+    """The allow-list of the organisation a project belongs to (a form, whether it runs a deployment or the draft)."""
+    found = (
+        await session.execute(
+            select(Organization.id, Organization.settings)
+            .join(Project, Project.org_id == Organization.id)
+            .where(Project.id == project_id)
+        )
+    ).first()
+    if found is not None:
+        check(conn, found[0], found[1], what)
+
+
 async def check_deployment(conn: HTTPConnection, session: AsyncSession, dep_id: str, what: str) -> None:
     """The allow-list of the organisation a deployment belongs to (its keys and its share link). An unknown
     deployment passes: the credential check that follows refuses it."""

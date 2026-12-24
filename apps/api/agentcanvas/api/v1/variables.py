@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import AppUser
@@ -38,11 +39,16 @@ class VariableIn(BaseModel):
 
 
 @router.get("", response_model=list[VariableOut])
-async def list_variables(project_id: str, session: AsyncSession = Depends(get_session)) -> list[VariableOut]:
+async def list_variables(
+    project_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[VariableOut]:
     """The project's variables: each value for every environment and each environment's own, by name."""
     await ProjectRepo(session).require(project_id)
     rows = await VariableService(session).list(project_id)
-    return [VariableOut(name=r.name, environment=r.environment, value=r.value, updated_at=r.updated_at) for r in rows]
+    return [
+        VariableOut(name=r.name, environment=r.environment, value=r.value, updated_at=r.updated_at)
+        for r in pages.window(rows, lambda r: r.id)
+    ]
 
 
 @router.put("/{name}", response_model=VariableOut)

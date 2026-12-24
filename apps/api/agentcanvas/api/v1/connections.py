@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import OAuthConnection
@@ -76,14 +77,16 @@ def _connections(request: Request) -> oauth.Connections:
 
 @router.get("/connections", response_model=list[ConnectionOut])
 async def list_connections(
-    user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(),
 ) -> list[ConnectionOut]:
     """Your connections and the organisation's service connections (admins also see everyone's)."""
     q = select(OAuthConnection).where(OAuthConnection.org_id == user.org_id)
     if user.role != "admin":
         q = q.where(OAuthConnection.owner.in_([user.id, oauth.SERVICE]))
     rows = (await session.scalars(q.order_by(OAuthConnection.resource, OAuthConnection.owner))).all()
-    return [_out(c, user) for c in rows]
+    return [_out(c, user) for c in pages.window(rows, lambda c: c.id)]
 
 
 class ClientIn(BaseModel):

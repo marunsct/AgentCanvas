@@ -9,7 +9,7 @@ permissions:
   contents: read
 steps:
   - uses: actions/checkout@v4
-  - uses: <owner>/<repository>/.github/actions/agentcanvas@<release tag or commit>
+  - uses: <owner>/<repository>/.github/actions/agentcanvas@<commit>
     with:
       url: https://agentcanvas.example.com/api
       project: Support
@@ -21,4 +21,5 @@ Inputs, outputs and recipes for GitHub Actions, GitLab CI, Azure Pipelines and B
 [docs/user-guide/ci.md](../../../docs/user-guide/ci.md). The command line itself: [docs/user-guide/cli.md](../../../docs/user-guide/cli.md).
 
 The action installs the command line from its own copy of this repository, so the two always match: pin the action
-to the release your server runs. It is not on the GitHub Marketplace.
+to the full id of the commit your server was built from (Settings › You › About shows it). A release tag works too, once
+that release has one. It is not on the GitHub Marketplace.

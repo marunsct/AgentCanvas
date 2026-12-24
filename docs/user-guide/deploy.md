@@ -74,10 +74,11 @@ one with `--build-arg MODELS=aws`. Without its integration, a model block of tha
 account](models.md#models-in-your-own-cloud-account).
 
 **Database connections.** Each API replica opens up to `AGENTCANVAS_DB_POOL_SIZE` + `AGENTCANVAS_DB_MAX_OVERFLOW` +
-`AGENTCANVAS_PERSISTENCE_POOL_SIZE` connections (10 + 20 + 20 = 50 by default). Postgres's `max_connections` must be
-at least `API_REPLICAS × 50 + 10` (the 10 for migrations, `psql` and backups). The compose file starts Postgres with
+`AGENTCANVAS_PERSISTENCE_POOL_SIZE` connections (10 + 20 + 20 = 50 by default), and two that listen for notices. Postgres's `max_connections` must be
+at least `API_REPLICAS × 52 + 10` (the 10 for migrations, `psql` and backups). The compose file starts Postgres with
 `max_connections=200` (`POSTGRES_MAX_CONNECTIONS`), enough for three replicas; for more, raise it or lower the pools
-in `infra/.env.prod`. A managed Postgres or PgBouncer needs the same sum.
+in `infra/.env.prod`. A managed Postgres needs the same sum; for PgBouncer see
+[Sizing](sizing.md#a-connection-pooler).
 
 **Which file is read.** The API containers (and the migration) read every setting in `infra/.env.prod`, so any
 setting on this page (retention, model prices, provider keys, `AGENTCANVAS_PUBLIC_URL`, `OTEL_*`, `LANGSMITH_*`,
@@ -200,7 +201,7 @@ Every setting, with its default, is listed in [Server settings](server-settings.
 | `DATABASE_URL` | `postgresql://user:pass@host:5432/agentcanvas` |
 | `AGENTCANVAS_SECRET_KEY` | 64+ random characters. Production, and any server with sign-in (OpenID Connect or Matura), refuses the development default. |
 | `AGENTCANVAS_ENV` | `prod` (default in compose prod and Helm), `staging` or `dev` |
-| `AGENTCANVAS_EDITION` (Helm: `config.edition`) | `dev` (the default): one company's own server. Builders may let a step reach its private network (**Allow private network** on a web API tool or a remote agent, app connectors at internal addresses), from the API's own network; never a link-local or cloud metadata address. `hosted`: a server shared by organisations that do not trust each other. Every outbound connection (models, tools, remote agents, app connectors, knowledge, trace export) goes to public addresses only, whatever a step allows: the editor flags steps that run code in the server process (E041) or allow private networks (E043). Set `hosted` for any server whose organisations must be kept from your internal network. |
+| `AGENTCANVAS_EDITION` (Helm: `config.edition`) | `dev` (the default): one company's own server. Builders may let a step reach its private network (**Allow private network** on a web API tool or a remote agent, app connectors at internal addresses), from the API's own network; never a link-local or cloud metadata address. `hosted`: a server shared by organisations that do not trust each other. Every outbound connection (models, tools, remote agents, app connectors, knowledge, trace export) goes to public addresses only, whatever a step allows: the editor flags steps that run code in the server process (E041) or allow private networks (E043). Set `hosted` for any server whose organisations must be kept from your internal network; to keep only business connectors (an organisation's own among them) to public addresses, set `AGENTCANVAS_CONNECTOR_ALLOW_PRIVATE=false`. |
 | `LANGGRAPH_AES_KEY` | 16, 24 or 32 characters (32 for AES-256: `openssl rand -hex 16`): encrypts conversation checkpoints at rest |
 | `AGENTCANVAS_KMS_KEY` | Master key for project secrets: `file:<path>`, `aws:<key ARN>`, `gcp:<key name>`, `azure:https://<vault>.vault.azure.net/keys/<name>` or `vault:<transit mount>/<key>`. The API needs `kms:Encrypt` and `kms:Decrypt` on an AWS key (credentials from the environment: an instance or pod role), the Cloud KMS CryptoKey Encrypter/Decrypter role on a Google key (Application Default Credentials, such as Workload Identity), the Key Vault Crypto User role (wrap key, unwrap key) on an Azure key (see **Azure Key Vault and Vault Transit** below), or `update` on `<mount>/encrypt/<key>` and `<mount>/decrypt/<key>` in Vault |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`, `AZURE_OPENAI_API_KEY` | Model provider keys for the whole server; a project secret of the same name takes precedence ([Models and API keys](models.md)) |
@@ -699,7 +700,7 @@ and `COMPOSE` replaces the whole `docker compose ...` command for another stack.
 its own targets: `make backup` (into `backups/`; `BACKUP=backups/<name>.dump` to choose the name) and `make restore
 DUMP=backups/<name>.dump`, and `make docker-matura-backup` / `make docker-matura-restore DUMP=...` with Matura. The
 Docker app also takes a dump each time it starts on an existing database, before the API migrates it (the `predump`
-service; the newest three are kept in the `backups` volume, `PREMIGRATE_KEEP` changes that and
+service; the newest three, and the newest from before the last migration, are kept in the `backups` volume, `PREMIGRATE_KEEP` changes that and
 `PREMIGRATE_DUMP=false` in `infra/.env.local` turns it off): `make docker-dumps` copies them into `backups/`.
 
 **Keep the keys with the backup, stored apart from it.** A dump without them restores, but what they encrypted

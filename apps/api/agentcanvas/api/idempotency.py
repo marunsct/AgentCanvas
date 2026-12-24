@@ -15,8 +15,8 @@ Keys belong to the caller: a person or service account (`user:<id>`), a deployme
 end user of it (`deployment:<id>:<who>`), a webhook (`hook:<id>`). Another caller's key never matches. An answer that
 is not a success (4xx, 5xx) is not kept: nothing was done, so the retry runs again. An answer is kept encrypted with
 the organisation's data key (it can hold a run's output, or a new deployment key); one over `MAX_KEPT_BYTES` is not
-kept, and its retries answer 409. A request still marked as being done after `STALE` was lost with its server, and a
-retry takes it over.
+kept, and its retries answer 409. The server doing a request says so every `RENEW_EVERY` (a publish that runs test
+cases can take longer than `STALE`); one not heard of for `STALE` was lost with its server, and a retry takes it over.
 
 How it fits together: a route calls `begin` once it knows its caller (the `for_user` dependency does it for signed-in
 routes); `begin` claims the key or answers from what is kept. The `Idempotency` middleware then holds the route's
@@ -25,6 +25,8 @@ answer until it is kept, so a retry that comes as soon as the answer arrives fin
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import re
 from collections.abc import Awaitable, Callable
@@ -50,7 +52,8 @@ log = get_logger(__name__)
 HEADER = "Idempotency-Key"
 REPLAYED = "Idempotency-Replayed"
 KEEP_FOR = timedelta(hours=24)
-STALE = timedelta(minutes=10)  # longer than any request takes (a deployment's runs/wait answers within 5 minutes)
+STALE = timedelta(minutes=10)  # a request not renewed for this long was lost with its server
+RENEW_EVERY = timedelta(minutes=2)
 MAX_KEPT_BYTES = 1024 * 1024
 SWEEP_EVERY = timedelta(minutes=10)
 # the answer's own headers a replay sends again (not the request id, cookies, rate limits or lengths)
@@ -81,6 +84,14 @@ class Claim:
 @dataclass
 class _Served:
     claim: Claim | None = None
+    renewing: asyncio.Task[None] | None = None
+
+    async def stop(self) -> None:
+        if (task := self.renewing) is not None:
+            self.renewing = None
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
 
 # the request being served: the middleware gives each one its own (shared by reference with the route's tasks)
@@ -126,7 +137,9 @@ async def begin(
     if not org_id:
         return
     digest = await fingerprint(request, parts)
-    served.claim = await store_of(request.app).claim(org_id, scope, key, digest)
+    store = store_of(request.app)
+    served.claim = await store.claim(org_id, scope, key, digest)
+    served.renewing = asyncio.create_task(store.keep_claimed(served.claim))
 
 
 async def fingerprint(request: Request, parts: list[bytes] | None = None) -> str:
@@ -192,6 +205,24 @@ class IdempotencyStore:
                     return Claim(org_id, row.id)
                 s.expire_all()
             raise KeyInUse(f"a request with this {HEADER} is still being done: retry", retry_after=1)
+
+    async def keep_claimed(self, claim: Claim) -> None:
+        """Say every `RENEW_EVERY` that the request is still being done, until cancelled (it answered or failed)."""
+        while True:
+            await asyncio.sleep(RENEW_EVERY.total_seconds())
+            try:
+                await self.renew(claim)
+            except Exception as exc:  # noqa: BLE001 - the next one may do
+                log.warning("idempotency.renew_failed", error=type(exc).__name__)
+
+    async def renew(self, claim: Claim, now: datetime | None = None) -> None:
+        async with self.db.sessionmaker() as s:
+            await rls.scope(s, claim.org_id)
+            await s.execute(
+                update(IdempotencyKey).where(IdempotencyKey.id == claim.row_id, IdempotencyKey.state == "started")
+                .values(started_at=now or datetime.now(UTC))
+            )  # fmt: skip
+            await s.commit()
 
     async def _answer(self, s: Any, row: IdempotencyKey) -> Response:
         if row.body_enc is None:
@@ -293,6 +324,7 @@ class Idempotency:
                 await store_of(scope["app"]).release(served.claim)
         finally:
             _SERVED.reset(token)
+            await served.stop()
 
 
 async def _keep(

@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.conventions import RATE_LIMITED
 from agentcanvas.api.deps import get_session, get_settings_dep
+from agentcanvas.api.public import READS, admit
 from agentcanvas.api.urls import api_base, api_url
 from agentcanvas.api.v1 import mcp_input
 from agentcanvas.api.v1.deployments import (
@@ -56,6 +57,7 @@ from agentcanvas.api.v1.deployments import (
 from agentcanvas.api.v1.runs import stop_run
 from agentcanvas.db import held
 from agentcanvas.db.models import Deployment, InterruptTask, Run, Thread, WorkflowVersion
+from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import (
     Conflict,
     DomainError,
@@ -70,7 +72,7 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import nesting
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
-from agentcanvas.services import approvers, deployment_oauth, enduser_limits, networks
+from agentcanvas.services import approvers, deployment_oauth, enduser_limits
 from agentcanvas.services.disclosure import AI_HEADER
 from agentcanvas.services.run_results import ResultRepo
 from agentcanvas.settings import Settings
@@ -637,12 +639,11 @@ def _marking(method: str) -> dict[str, str] | None:
     return AI_HEADER if method in RUN_METHODS else None
 
 
-@router.get("/deployments/{dep_id}/mcp/server-card")
+@router.get("/deployments/{dep_id}/mcp/server-card", responses=RATE_LIMITED)
 async def mcp_server_card(dep_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> Response:
     """The deployment's MCP Server Card, at the place the MCP Server Card extension reserves for it
     (`<streamable-http-url>/server-card`). Public, like the A2A card: discovery happens before authentication."""
-    await networks.check_deployment(request, session, dep_id, "MCP server card")  # its organisation's networks (L5)
-    dep, wf, semver = await _deployment(session, dep_id)
+    dep, wf, semver = await _discovered(request, session, dep_id, "MCP server card")
     card = server_card(request, dep_id, wf, semver, oauth=dep.oauth is not None)
     return _card_response(request, card, SERVER_CARD_TYPE, cors=True)
 
@@ -828,6 +829,17 @@ async def _deployment(session: AsyncSession, dep_id: str) -> tuple[Deployment, W
     return dep, Workflow.model_validate(version.ir), version.semver
 
 
+async def _discovered(
+    request: Request, session: AsyncSession, dep_id: str, what: str
+) -> tuple[Deployment, Workflow, str]:
+    """A deployment whose public card is read: its organisation's networks (L5), a limit for each client, and the
+    database narrowed to that organisation, before anything of it is read."""
+    org_id = await ScopeRepo(session).org_of("deployment", dep_id)
+    if org_id:
+        await admit(request, session, org_id, what=what, key=f"card:{dep_id}", times=READS)
+    return await _deployment(session, dep_id)
+
+
 @dataclass(frozen=True)
 class CardSignIn:
     """What an agent card says about OAuth sign-in (E-11): where to get a token, and for what."""
@@ -913,14 +925,13 @@ def _card_v03(wf: Workflow, semver: str, url: str, oauth: CardSignIn | None = No
     }
 
 
-@router.get("/deployments/{dep_id}/a2a/.well-known/agent-card.json")
-@router.get("/deployments/{dep_id}/a2a/.well-known/agent.json")
+@router.get("/deployments/{dep_id}/a2a/.well-known/agent-card.json", responses=RATE_LIMITED)
+@router.get("/deployments/{dep_id}/a2a/.well-known/agent.json", responses=RATE_LIMITED)
 async def a2a_card(dep_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> Response:
     """The deployment's A2A agent card. Public, as A2A clients read it before they authenticate: it names the
     workflow and its input fields; running it needs the key. Cached as A2A 1.0 section 8.6 asks; its shape depends
     on `A2A-Version`, so caches keep one per version."""
-    await networks.check_deployment(request, session, dep_id, "agent card")  # its organisation's networks (L5)
-    dep, wf, semver = await _deployment(session, dep_id)
+    dep, wf, semver = await _discovered(request, session, dep_id, "agent card")
     url = api_url(request, "a2a_endpoint", dep_id=dep_id)  # as callers reach it, e.g. behind nginx's /api
     card = agent_card(wf, semver, url, request.headers.get("a2a-version"), _card_sign_in(request, dep, url))
     return _card_response(request, card, "application/json", vary="A2A-Version")
@@ -948,6 +959,9 @@ async def protected_resource(
     one, at the path of the endpoint's public address."""
     path = "/" + resource_path
     found = ENDPOINT_PATH.search(path)
+    org_id = await ScopeRepo(session).org_of("deployment", found[1]) if found else None
+    if found and org_id:
+        await admit(request, session, org_id, what="sign-in metadata", key=f"card:{found[1]}", times=READS)
     dep = await session.get(Deployment, found[1]) if found else None
     cfg = deployment_oauth.config(dep.oauth) if dep is not None and dep.active else None
     issuer = deployment_oauth.issuer_of(cfg, request.app.state.settings) if cfg else None

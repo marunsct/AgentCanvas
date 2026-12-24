@@ -292,7 +292,7 @@ class RunSearchService:
         within: Select[Any] | None = None,
     ) -> RunSearchResult:
         """`within`: a query of run ids; only those runs are ranked (a structured search's filters)."""
-        async with self.db.read_sessionmaker() as s:  # reads only: the replica when there is one (OPS-12)
+        async with self.db.read_session() as s:  # reads only: the replica when there is one (OPS-12)
             model, spec = await self._model(s, project_id)
             rows_q = select(RunSearch).where(RunSearch.project_id == project_id, RunSearch.model == model)
             if within is not None:
@@ -347,7 +347,7 @@ class RunSearchService:
         """The project's runs that pass every filter, newest first; with `text`, ranked by meaning among them (the
         best run of each conversation). Test and experiment runs are left out, as in `search`."""
         where = [WorkflowRow.project_id == project_id, PEOPLES]
-        async with self.db.read_sessionmaker() as s:
+        async with self.db.read_session() as s:
             if f.workflow:
                 wf_id = await s.scalar(
                     select(WorkflowRow.id)
@@ -387,7 +387,7 @@ class RunSearchService:
             ranked = {h.run_id: (h.score, h.snippet) for h in found_runs.hits}
             ids, stale = list(ranked), found_runs.stale
         secrets = self.secrets(project_id)
-        async with self.db.read_sessionmaker() as s:
+        async with self.db.read_session() as s:
             q = (
                 select(Run, Thread.workflow_id, WorkflowRow.name)
                 .join(Thread, Thread.id == Run.thread_id)

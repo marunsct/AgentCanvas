@@ -89,6 +89,19 @@
       },
       "additionalProperties": false
     },
+    "readReplica": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "secretKey": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
     "config": {
       "type": "object",
       "properties": {
@@ -950,6 +963,10 @@
           "type": "string"
         },
         "keep": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "keepPreUpgrade": {
           "type": "integer",
           "minimum": 1
         },

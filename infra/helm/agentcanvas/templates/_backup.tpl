@@ -112,7 +112,7 @@ containers:
   - name: backup
     image: {{ include "agentcanvas.image" (dict "root" $root "component" "api") }}
     imagePullPolicy: {{ $root.Values.image.api.pullPolicy }}
-    command: ["python", "-m", "agentcanvas.ops.backup", "--dump", "/work/db.dump"{{ with .label }}, "--label", {{ . | quote }}{{ end }}]
+    command: ["python", "-m", "agentcanvas.ops.backup", "--dump", "/work/db.dump"{{ with .label }}, "--label", {{ . | quote }}, "--keep", {{ $root.Values.backup.keepPreUpgrade | quote }}{{ end }}]
     env:
       {{- include "agentcanvas.apiEnv" $root | nindent 6 }}
       {{- include "agentcanvas.backupEnv" $root | nindent 6 }}

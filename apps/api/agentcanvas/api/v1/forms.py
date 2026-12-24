@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n
 from agentcanvas.api.deps import get_session
-from agentcanvas.api.v1.share import client_network
+from agentcanvas.api.public import client_network
 from agentcanvas.db.models import Trigger
 from agentcanvas.errors import Unavailable
 from agentcanvas.ir.models import Workflow
@@ -72,9 +72,9 @@ async def _open(
 ) -> tuple[TriggerService, Trigger, Workflow, dict[str, Any]]:
     s = TriggerService(session, request.app.state.keyring)
     trig = await s.open_form(token)
-    if trig.deployment_id:  # the organisation's network allow-list, as for its deployment's keys and share link
-        await networks.check_deployment(request, session, trig.deployment_id, "form")
     project = await s.project_of(trig)
+    # the organisation's network allow-list, as for its deployments' keys and share links; a form of the draft too
+    await networks.check_project(request, session, project, "form")
     org = await request.app.state.org_settings.for_project(request.app.state.settings, project)
     client = client_network(request)
     if sending:
@@ -111,7 +111,9 @@ async def submit_form(
     if body.website.strip():  # a robot filled in what people never see: answered, not run
         log.info("form.honeypot", trigger=trig.id)
         return FormSent(message=cfg.success_message)
-    payload = forms.submission(forms.fields(wf, trig.config), body.values)
+    asked = forms.fields(wf, trig.config)
+    names = {f["name"] for f in asked}
+    payload = forms.left_empty([c for c in wf.state.channels if c.name in names], forms.submission(asked, body.values))
     try:
         h = await request.app.state.runner.start(wf, input=payload, origin="trigger", trigger_id=trig.id, **kw)
     except RunsHeld as exc:  # an admin holds new runs: the visitor is told to come back (SEC-10)

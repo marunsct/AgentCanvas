@@ -257,10 +257,15 @@ def _member(b, u: AppUser | None, g: ScimGroup | None) -> ProjectMemberOut:
 
 
 @router.get("/projects/{project_id}/members", response_model=list[ProjectMemberOut])
-async def list_project_members(project_id: str, session: AsyncSession = Depends(get_session)) -> list[ProjectMemberOut]:
+async def list_project_members(
+    project_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[ProjectMemberOut]:
     """The people and SCIM groups bound to the project, with their role there. Organisation admins are admins of every
     project without being listed."""
-    return [_member(b, u, g) for b, u, g in await ProjectMemberRepo(session).list(project_id)]
+    return [
+        _member(b, u, g)
+        for b, u, g in pages.window(await ProjectMemberRepo(session).list(project_id), lambda m: m[0].id)
+    ]
 
 
 @router.put("/projects/{project_id}/members", response_model=ProjectMemberOut, dependencies=[Depends(members_here)])

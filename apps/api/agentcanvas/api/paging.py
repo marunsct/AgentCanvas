@@ -21,13 +21,17 @@ from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import Query, Request, Response
+from fastapi import Depends, Query, Request, Response
+from sqlalchemy import Select, and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.urls import api_base
 from agentcanvas.errors import InvalidInput
 
 NEXT_HEADER = "X-Next-Cursor"
 # the page parameters a cursor replaces: dropped from the next page's address
+# the furthest a cursor that counts goes: every page before it is read again
+MAX_START = 100_000
 REPLACED = ("cursor", "before", "offset")
 
 
@@ -79,6 +83,99 @@ def next_link(request: Request, response: Response, cursor: str | None) -> None:
     address = api_base(request) + request.url.path + "?" + urlencode(query)
     response.headers["Link"] = f'<{address}>; rel="next"'
     response.headers[NEXT_HEADER] = cursor
+
+
+class Pager:
+    """The page a bare-array list was asked for: a route takes `pages: paging.Pager = paging.pager()` and
+    answers what `window`, `offset` or `read` gives it; they set the next page's headers."""
+
+    def __init__(self, request: Request, response: Response, limit: int | None, cursor: str | None):
+        self.request, self.response, self.limit, self.cursor = request, response, limit, cursor
+
+    def window[T](self, items: Sequence[T], key: Callable[[T], str]) -> list[T]:
+        """The page of a list that is read whole (`window` above)."""
+        found, after = window(items, self.limit, self.cursor, key)
+        next_link(self.request, self.response, after)
+        return found
+
+    def page[T](self, rows: Sequence[T], key: Callable[[T], str]) -> list[T]:
+        """The page of `rows` that a source with a cursor of its own read, one more than `limit` of them."""
+        found, after = page(rows, self.limit, key)
+        next_link(self.request, self.response, after)
+        return found
+
+    @property
+    def start(self) -> int:
+        """How many items come before the page, when the cursor counts them (`offset`)."""
+        return int_cursor(self.cursor) or 0
+
+    @property
+    def reach(self) -> int:
+        """How many items to read for `offset` (a list with a default limit)."""
+        if self.start > MAX_START:
+            raise InvalidInput(f"unknown cursor '{self.cursor}': start again without one")
+        return self.start + (self.limit or MAX_START) + 1
+
+    def offset[T](self, rows: Sequence[T]) -> list[T]:
+        """The page of a list whose source has no other order to go by than its own: `rows` are its first items,
+        read up to one more than `start + limit`."""
+        rest = list(rows[self.start :])
+        if self.limit is None or len(rest) <= self.limit:
+            return rest
+        next_link(self.request, self.response, str(self.start + self.limit))
+        return rest[: self.limit]
+
+    async def read(
+        self, session: AsyncSession, q: Select[*tuple[Any, ...]], key: Any, by: Any, *, newest: bool = False,
+        known: Select[*tuple[Any, ...]] | None = None,
+    ) -> list[Any]:  # fmt: skip
+        """The page of `q`, read from the database and no further: in the order of the column `by`, then of the id
+        column `key`, `newest` first or last. The cursor is an id. `known` is the list the id must be in (`q` by
+        default): without the filters an item can leave between two pages (an answer that is given now), so that
+        the next page is found all the same."""
+        if self.cursor:
+            anchor = (q if known is None else known).with_only_columns(by).where(key == self.cursor).order_by(None)
+            if (await session.execute(anchor.limit(1))).first() is None:
+                raise InvalidInput(f"unknown cursor '{self.cursor}': start again without one")
+            # compared in SQL: SQLite keeps CURRENT_TIMESTAMP as text a bound datetime never equals
+            at = select(by).where(key == self.cursor).scalar_subquery()
+            q = q.where(
+                or_(by < at, and_(by == at, key < self.cursor))
+                if newest
+                else or_(by > at, and_(by == at, key > self.cursor))
+            )
+        q = q.add_columns(key.label("page_key")).order_by(*((by.desc(), key.desc()) if newest else (by, key)))
+        if self.limit is not None:
+            q = q.limit(self.limit + 1)
+        rows, after = page((await session.execute(q)).all(), self.limit, lambda r: r.page_key)
+        next_link(self.request, self.response, after)
+        return rows
+
+
+def pager(default: int | None = None, most: int = 500) -> Any:
+    """The dependency that reads `limit` and `cursor`. Without `limit` a caller gets `default` items, or every item:
+    for a list that was there before it was paged, what it always answered."""
+    if default is None:
+
+        def whole(
+            request: Request,
+            response: Response,
+            limit: int | None = Query(None, ge=1, le=most, description="at most this many (default: all of them)"),
+            cursor: str | None = cursor_query(),
+        ) -> Pager:
+            return Pager(request, response, limit, cursor)
+
+        return Depends(whole)
+
+    def some(
+        request: Request,
+        response: Response,
+        limit: int = Query(default, ge=1, le=most, description="at most this many"),
+        cursor: str | None = cursor_query(),
+    ) -> Pager:
+        return Pager(request, response, limit, cursor)
+
+    return Depends(some)
 
 
 # the headers a page of a bare-array list sends, as the OpenAPI document declares them (api/conventions.py)

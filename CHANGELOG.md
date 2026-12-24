@@ -520,6 +520,11 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   mail and notification targets): only the first was tried, so `host.docker.internal` failed on some Docker versions.
 - The web server passes its port on: without `AGENTCANVAS_PUBLIC_URL`, the addresses on the Live page, of webhooks and in
   agent cards led nowhere on a port other than 80 or 443.
+- A form field, an app's field or a bulk row's cell left empty no longer fails the run when a block reads it: it is sent
+  as empty. Before, the visitor was thanked for a form whose optional field was blank, and the run failed.
+- A data field's default is used: a new conversation on LangGraph starts from the defaults of the fields its input
+  leaves out, as the other frameworks' already did. Before, a block that read such a field failed. An exported LangGraph
+  graph still needs them in its input.
 - The Go-live list says "published" as soon as it is, and its titles no longer run into their explanations.
 
 ### Licence

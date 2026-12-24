@@ -1,12 +1,13 @@
 """Making a business connector's requests: render the manifest's templates, refuse any host the manifest does not
 list, sign the request with the connection of whoever the call acts for, and read the answer.
 
-Every request goes through the pinned HTTP client (`adapters/langchain/pinned.py`): the address checked is the
-address connected to, so DNS cannot swap in a private or cloud metadata address (public addresses only on the hosted
-edition; never a metadata address on the others). Redirects are not followed, but for a knowledge fetch that asks
-(`KnowledgeFetch.follow_redirect`): one, to the connector's own hosts, without the credential. An answer is read up
-to `MAX_BYTES`. A 401 renews the OAuth token once (across replicas, under the connection's row lock); 429 (and 503
-for reads) waits as `Retry-After` says, up to `MAX_WAIT_S`, at most `RETRIES` times.
+Every request goes through the pinned HTTP client (`adapters/langchain/pinned.py`): the address checked is the address
+connected to, so DNS cannot swap in a private or cloud metadata address (public addresses only on the hosted edition
+and where the operator says so, `connectors.public_only`; never a metadata address on the others). Redirects are not
+followed, but for a knowledge fetch that asks (`KnowledgeFetch.follow_redirect`): one, to the connector's own hosts,
+without the credential. An answer is read up to `MAX_BYTES`. A 401 renews the OAuth token once (across replicas, under
+the connection's row lock); 429 (and 503 for reads) waits as `Retry-After` says, up to `MAX_WAIT_S`, at most `RETRIES`
+times.
 """
 
 from __future__ import annotations

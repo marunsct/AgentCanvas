@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -48,7 +49,7 @@ def s3_settings(settings, fake: FakeS3):
 
 def args(command: str, **kw) -> argparse.Namespace:
     base = {"command": command, "name": "latest", "source": None, "into": "", "dir": "", "ignore_keys": False,
-            "wait_idle": 0.0, "yes": True}  # fmt: skip
+            "wait_idle": 0.0, "before": "", "yes": True}  # fmt: skip
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -105,6 +106,45 @@ async def test_the_oldest_backups_go_past_the_number_kept(settings, tmp_path):
     assert "agentcanvas-29990101T000000Z.dump" in left and "notes.txt" in left
     gone = ("agentcanvas-20240101", "agentcanvas-20240102", "agentcanvas-20240104")
     assert not [n for n in left if n.startswith(gone)]
+
+
+def _manifest(revision: str) -> str:
+    return archive.Manifest("x", "", "1", revision, "postgresql", "none").render()
+
+
+@pytest.mark.parametrize("where", ["folder", "bucket"])
+async def test_pre_upgrade_backups_never_push_out_nightly_ones_nor_the_one_before_the_migration(
+    settings, tmp_path, where
+):
+    """Every helm upgrade makes a pre-upgrade backup, one that only changes values too: seven in a day left no nightly
+    backup, and no backup from before the last migration."""
+    fake = FakeS3()
+    cfg = s3_settings(settings, fake) if where == "bucket" else settings
+    to = "s3" if where == "bucket" else f"fs:{tmp_path / 'backups'}"
+    target = archive.target_from(cfg, to, fake.transport())
+
+    async def made(name: str, revision: str = "new") -> None:
+        for suffix in (".dump", ".manifest.json"):
+            await target.store.put(f"agentcanvas-{name}{suffix}", _manifest(revision).encode())
+
+    nightly = [f"2026122{d}T031700Z" for d in range(1, 5)]
+    for n in nightly:
+        await made(n, "old")
+    await made("20261224T100000Z-pre-upgrade", "older")
+    await made("20261224T110000Z-pre-upgrade", "old")  # before the last migration
+    for minute in range(10, 17):  # values only
+        await made(f"20261224T12{minute}00Z-pre-upgrade")
+    assert await backup.prune(target, 2, "pre-upgrade", "new") == [
+        "agentcanvas-20261224T100000Z-pre-upgrade",
+        *[f"agentcanvas-20261224T12{m}00Z-pre-upgrade" for m in range(10, 15)],
+    ]
+    left = await target.names()
+    assert "agentcanvas-20261224T110000Z-pre-upgrade" in left
+    assert [n for n in left if not archive.label_of(n)] == [f"agentcanvas-{n}" for n in reversed(nightly)]
+    # and the nightly job counts only its own
+    assert await backup.prune(target, 3) == [f"agentcanvas-{nightly[0]}"]
+    assert sum(n.endswith("-pre-upgrade") for n in await target.names()) == 3
+    await target.aclose()
 
 
 async def test_a_restore_refuses_a_damaged_file_or_a_later_release_before_changing_anything(settings, tmp_path):
@@ -252,6 +292,33 @@ def test_the_command_line_lists_checks_and_says_why_it_refuses(settings, tmp_pat
     assert "AGENTCANVAS_BACKUP_S3_BUCKET" in capsys.readouterr().err
 
 
+async def test_latest_is_the_newest_backup_made_before_the_restore_began_and_says_so(settings, tmp_path, capsys):
+    """The Helm Job gives the time its upgrade began: a backup made meanwhile (a nightly one that was under way) is of
+    the data being replaced."""
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    old, good, during = "20261223T031700Z", "20261224T031700Z-pre-upgrade", "20261224T120500Z"
+    for name in (old, good, during):
+        (folder / f"agentcanvas-{name}.manifest.json").write_text('{"files": {}}')
+    target = archive.target_from(settings, f"fs:{folder}")
+    assert await restore.pick(target, "latest") == f"agentcanvas-{during}"
+    capsys.readouterr()
+    assert await restore.pick(target, "latest", "20261224T120000Z") == f"agentcanvas-{good}"
+    said = capsys.readouterr().err
+    assert (
+        said.startswith(f"latest is agentcanvas-{good};")
+        and f"left out, made since 20261224T120000Z: agentcanvas-{during}" in said
+    )
+    assert await restore.pick(target, f"agentcanvas-{during}", "20261224T120000Z") == f"agentcanvas-{during}"  # named
+    with pytest.raises(Refused, match="name the one to restore"):
+        await restore.pick(target, "latest", "20261223T000000Z")
+    assert (await restore.fetch(settings, target, "latest", tmp_path / "in")).name == f"agentcanvas-{during}"
+    # the Helm Job's Postgres image runs the script from beside the backup
+    assert (tmp_path / "in" / "restore-database.sh").read_text() == restore.SCRIPT.read_text()
+    with pytest.raises(SystemExit):
+        restore.main(["check", "--before", "yesterday"])
+
+
 def test_backup_names_and_key_checks():
     assert archive.NAME.match(archive.new_name("pre-upgrade"))
     with pytest.raises(archive.BackupError):
@@ -292,6 +359,28 @@ def test_a_workspaces_archive_cannot_write_outside_the_folder(tmp_path):
     assert not (tmp_path / "escape.txt").exists()
     archive.extract_folder(made("/abs/evil"), tmp_path / "root")  # an absolute name lands inside, made relative
     assert (tmp_path / "root" / "abs" / "evil").is_file() and not Path("/abs/evil").exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write anywhere")
+def test_the_workspaces_come_back_where_only_their_volume_can_be_written(tmp_path):
+    """The Helm Job's root file system is read-only: unpacking beside the volume failed, with the database already
+    restored. A disk's own lost+found, which only root may read, is neither backed up nor touched."""
+    root = tmp_path / "data" / "workspaces"
+    (root / "prj_a").mkdir(parents=True)
+    (root / "prj_a" / "kept.py").write_text("A = 1")
+    (root / "lost+found").mkdir(mode=0)
+    file = tmp_path / "ws.tar.gz"
+    assert archive.tar_folder(root, file) == 1
+    (root / "prj_a" / "kept.py").write_text("A = 2")
+    (root / "prj_b").mkdir()
+    (root / ".restore-cut-off").mkdir()
+    root.parent.chmod(0o500)
+    try:
+        restore._replace_folder(file, root)
+    finally:
+        root.parent.chmod(0o700)
+    assert (root / "prj_a" / "kept.py").read_text() == "A = 1"
+    assert sorted(p.name for p in root.iterdir()) == ["lost+found", "prj_a"]
 
 
 def test_the_manifest_reads_one_made_by_backup_sh():

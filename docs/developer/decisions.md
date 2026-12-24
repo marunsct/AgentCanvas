@@ -28,6 +28,11 @@ Reverse: `runtime/previews.py`.
 A check's own runs that stop at a person's step end there; a test a person starts still waits in the Inbox, since that is
 how the wizard's sample shows the approval. Reverse: `unattended` in `services/testcases.py`.
 
+### Live check: a field's default fills a new conversation's input, in the engine
+Only for fields the input may fill (`in`, `inout`) and only when the conversation has no state yet, so a later message
+never resets what a field became. Exported LangGraph graphs do not have it: the graph itself is what LangGraph's own
+server runs, and it has no place for them. Reverse: `_with_defaults` in the LangGraph adapter.
+
 ### Live check: outbound addresses are tried in turn, each checked
 Up to four addresses, two seconds each, and every one passes the private-address check before it is tried; a name with
 any refused address is still refused whole. Why: the first address alone is often an IPv6 one nothing listens on.

@@ -62,6 +62,18 @@ def fields(wf: Workflow, config: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def left_empty(channels: list[Channel], given: dict[str, Any]) -> dict[str, Any]:
+    """`given` with the fields a person left empty as an empty value of their kind (empty text, an empty list, else
+    none). Left out, `{{ state.amount }}` in a prompt failed the run after the person was thanked for their answers. A
+    field with a default keeps it; a file and a conversation's messages stay out."""
+    empty: dict[str, Any] = {"string": "", "array": []}
+    return given | {
+        c.name: empty.get(str((c.type or {}).get("type") or "string"))
+        for c in channels
+        if c.name not in given and c.default is None and c.reducer != "add_messages" and not is_file_schema(c.type)
+    }
+
+
 def _json_size(value: Any) -> int:
     return len(json.dumps(value, default=str))
 

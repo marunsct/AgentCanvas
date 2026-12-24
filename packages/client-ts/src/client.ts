@@ -33,9 +33,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The deployment as an A2A agent (JSON-RPC): A2A 1.0's methods (`SendMessage`, `GetTask`, …) and 0.3's
    * (`message/send`, `tasks/get`), told apart by name as the reference SDK does.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   a2aEndpoint(depId: string, options: CallOptions = {}): Promise<unknown> {
-    return this.request("POST", "/v1/deployments/{dep_id}/a2a", { ...options, path: { dep_id: depId } });
+    return this.request("POST", "/v1/deployments/{dep_id}/a2a", { ...options, path: { dep_id: depId }, holdMs: 330000 });
   }
 
   /**
@@ -124,9 +126,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Add every page of a sitemap (up to 500, on the sitemap's own host) and keep following it: a re-crawl adds
    * its new pages and removes the ones that left it. Private and internal addresses are refused.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   addSitemap(kbId: string, body: S.SitemapIn, options: CallOptions = {}): Promise<S.RecrawlResult> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/sitemap", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/sitemap", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -143,18 +147,24 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/datasets/{ds_id}/examples/from-test-cases", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
   }
 
-  /** Add Text (`POST /v1/knowledge/{kb_id}/documents/text`). */
+  /**
+   * Add Text (`POST /v1/knowledge/{kb_id}/documents/text`).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
+   */
   addText(kbId: string, body: S.TextIn, options: CallOptions = {}): Promise<S.DocumentOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/text", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/text", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
    * Add Url (`POST /v1/knowledge/{kb_id}/documents/url`).
    *
    * Add a public web page or document by its address (private and internal addresses are refused).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   addUrl(kbId: string, body: S.UrlIn, options: CallOptions = {}): Promise<S.DocumentOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/url", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/url", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -222,9 +232,11 @@ export class AgentCanvasClient extends BaseClient {
    * Erase one of your end users (GDPR Art. 17), by the `user_id` you sent with their runs: their conversations on
    * this deployment (with feedback), long-term memories and the files their runs used. Answers the counts; an
    * end user with nothing left answers zeros. A person signed in with OAuth erases their own.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   apiEraseEndUser(depId: string, body: S.ApiEndUserIn, options: CallOptions = {}): Promise<S.ErasedEndUserOut> {
-    return this.request("POST", "/v1/deployments/{dep_id}/end-users/erase", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/deployments/{dep_id}/end-users/erase", { ...options, path: { dep_id: depId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -233,9 +245,11 @@ export class AgentCanvasClient extends BaseClient {
    * One of your end users' data as JSON (GDPR Art. 15 and 20), by the `user_id` you sent with their runs: their
    * conversations on this deployment with each run's input, answer and steps, long-term memories and the files their
    * runs used (names and sizes). A person signed in with OAuth exports their own.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   apiExportEndUser(depId: string, body: S.ApiEndUserIn, options: CallOptions = {}): Promise<unknown> {
-    return this.request("POST", "/v1/deployments/{dep_id}/end-users/export", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/deployments/{dep_id}/end-users/export", { ...options, path: { dep_id: depId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -244,8 +258,8 @@ export class AgentCanvasClient extends BaseClient {
    * Your end user's thumbs up or down on a run's answer (a later rating replaces the earlier one). A thumbs-down
    * puts the run in the annotation queues that ask for them.
    */
-  apiFeedback(runId: string, depId: string, body: S.FeedbackIn, options: CallOptions = {}): Promise<null> {
-    return this.request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/feedback", { ...options, path: { run_id: runId, dep_id: depId }, body, bodyKind: "json" });
+  apiFeedback(depId: string, runId: string, body: S.FeedbackIn, options: CallOptions = {}): Promise<null> {
+    return this.request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/feedback", { ...options, path: { dep_id: depId, run_id: runId }, body, bodyKind: "json" });
   }
 
   /**
@@ -253,9 +267,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Answer a pending interrupt (approval, input) of a conversation this deployment started (signed in: one of
    * your own).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   apiResume(depId: string, threadId: string, body: S.ApiResumeIn, options: KeyedOptions = {}): Promise<S.ApiResult> {
-    return this.request("POST", "/v1/deployments/{dep_id}/threads/{thread_id}/resume", { ...options, path: { dep_id: depId, thread_id: threadId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/deployments/{dep_id}/threads/{thread_id}/resume", { ...options, path: { dep_id: depId, thread_id: threadId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -263,8 +279,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Stop a run of this deployment, wherever it runs. A run that already ended answers `cancelled: false`.
    */
-  apiRunCancel(runId: string, depId: string, options: CallOptions = {}): Promise<S.CancelOut> {
-    return this.request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/cancel", { ...options, path: { run_id: runId, dep_id: depId } });
+  apiRunCancel(depId: string, runId: string, options: CallOptions = {}): Promise<S.CancelOut> {
+    return this.request("POST", "/v1/deployments/{dep_id}/runs/{run_id}/cancel", { ...options, path: { dep_id: depId, run_id: runId } });
   }
 
   /**
@@ -274,8 +290,8 @@ export class AgentCanvasClient extends BaseClient {
    * waits for, or its error. Any server answers; a run another deployment made (or, signed in, another person) is not
    * found.
    */
-  apiRunGet(runId: string, depId: string, options: CallOptions = {}): Promise<S.ApiResult> {
-    return this.request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", { ...options, path: { run_id: runId, dep_id: depId } });
+  apiRunGet(depId: string, runId: string, options: CallOptions = {}): Promise<S.ApiResult> {
+    return this.request("GET", "/v1/deployments/{dep_id}/runs/{run_id}", { ...options, path: { dep_id: depId, run_id: runId } });
   }
 
   /**
@@ -306,9 +322,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Run the published version and return its final state (or its pending interrupts). After 5 minutes it answers
    * `status: running`; the result is then read with `GET .../runs/{run_id}`.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   apiRunWait(depId: string, body: S.ApiRunIn, options: KeyedOptions = {}): Promise<S.ApiResult> {
-    return this.request("POST", "/v1/deployments/{dep_id}/runs/wait", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/deployments/{dep_id}/runs/wait", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -368,9 +386,11 @@ export class AgentCanvasClient extends BaseClient {
    * Do what the plan with `plan_hash` said (409 when planning the same files now gives another plan: plan again
    * and review it). Each change needs its own permission (gates and policies an admin's, datasets and evaluators
    * evaluation's, …): 403 before anything changes. Stops at the first failure, saying what was already done.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   applyManifest(projectId: string, body: S.ManifestApplyIn, options: KeyedOptions = {}): Promise<S.ManifestApplyOut> {
-    return this.request("POST", "/v1/projects/{project_id}/manifest/apply", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/projects/{project_id}/manifest/apply", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true, holdMs: 900000 });
   }
 
   /**
@@ -378,9 +398,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Make what the wizard's answers describe: a workflow, its trigger (switched off: the Go-live checklist turns it
    * on), who hears when it fails, who gets its results, and a saved test with a sample. All of it or nothing.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   applyRecipe(projectId: string, recipeKey: string, body: S.ApplyIn, options: KeyedOptions = {}): Promise<S.RecipeApplied> {
-    return this.request("POST", "/v1/projects/{project_id}/recipes/{recipe_key}/apply", { ...options, path: { project_id: projectId, recipe_key: recipeKey }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/projects/{project_id}/recipes/{recipe_key}/apply", { ...options, path: { project_id: projectId, recipe_key: recipeKey }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -388,9 +410,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Approve a release (admins, or the roles the environment's rule names; not the requester unless the rule allows
    * it). The last approval needed releases the pinned version, after the quick checks run once more.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   approveRelease(reqId: string, body?: S.DecisionIn | null, options: CallOptions = {}): Promise<S.ApproveOut> {
-    return this.request("POST", "/v1/release-requests/{req_id}/approve", { ...options, path: { req_id: reqId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/release-requests/{req_id}/approve", { ...options, path: { req_id: reqId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -398,9 +422,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Ask the Copilot about the project's runs (the Runs page's Ask box): it searches them with `search_runs` only
    * and answers in a few sentences, with the runs it found. Nothing is kept. Counts against the spending caps.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   askAboutRuns(projectId: string, body: S.RunAskIn, options: CallOptions = {}): Promise<S.RunAskOut> {
-    return this.request("POST", "/v1/projects/{project_id}/runs/ask", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/runs/ask", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -540,9 +566,11 @@ export class AgentCanvasClient extends BaseClient {
    * or end users' thumbs) with the evaluator as it is saved, and compare the verdicts: agreement, Cohen's kappa, the
    * confusion counts and the runs they disagreed on most. The result is kept on the evaluator until its settings
    * change (then it is stale). Each run is one judge call, counted against the spending caps.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   calibrateEvaluator(evaluatorId: string, body: S.CalibrateIn, options: CallOptions = {}): Promise<S.EvaluatorOut> {
-    return this.request("POST", "/v1/evaluators/{evaluator_id}/calibrate", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/evaluators/{evaluator_id}/calibrate", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -604,9 +632,11 @@ export class AgentCanvasClient extends BaseClient {
    * Chat (`POST /v1/projects/{project_id}/playground/chat`).
    *
    * One answer from the model to the conversation so far (nothing is saved).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   chat(projectId: string, body: S.ChatIn, options: CallOptions = {}): Promise<S.ChatOut> {
-    return this.request("POST", "/v1/projects/{project_id}/playground/chat", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/playground/chat", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -680,9 +710,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Copilot help in the code editor: write code from a description, explain it, or fix it. The answer is a
    * proposal the editor shows as a diff; nothing is written to the workspace here.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   codeHelp(wfId: string, body: S.CodeHelpIn, options: CallOptions = {}): Promise<S.CodeHelpOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/copilot/code", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/copilot/code", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -952,7 +984,7 @@ export class AgentCanvasClient extends BaseClient {
    *
    * A link to the run's summary page: its input, result, steps in words and approvals, without the fields you
    * hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
-   * project's deployments. The token is shown once.
+   * project's deployments and an organisation that allows such links. The token is shown once.
    */
   createSummaryLink(runId: string, body: S.SummaryLinkIn, options: CallOptions = {}): Promise<S.SummaryLinkMade> {
     return this.request("POST", "/v1/runs/{run_id}/summary-links", { ...options, path: { run_id: runId }, body, bodyKind: "json" });
@@ -1126,8 +1158,8 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Delete File (`DELETE /v1/projects/{project_id}/files/{path}`). */
-  deleteFile(path: string, projectId: string, options: CallOptions = {}): Promise<null> {
-    return this.request("DELETE", "/v1/projects/{project_id}/files/{path}", { ...options, path: { path: path, project_id: projectId } });
+  deleteFile(projectId: string, path: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/projects/{project_id}/files/{path}", { ...options, path: { project_id: projectId, path: path } });
   }
 
   /**
@@ -1503,9 +1535,11 @@ export class AgentCanvasClient extends BaseClient {
    * Dry Run (`POST /v1/projects/{project_id}/events/dry-run`).
    *
    * Replay an event against the handlers and show what they *would* do — nothing is started or logged.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   dryRun(projectId: string, body: S.EventIn, options: CallOptions = {}): Promise<{ [key: string]: unknown }> {
-    return this.request("POST", "/v1/projects/{project_id}/events/dry-run", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/events/dry-run", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -1573,9 +1607,11 @@ export class AgentCanvasClient extends BaseClient {
    * sent: their conversations (with checkpoints, feedback and search index), long-term memories and the files their
    * runs used. Of one deployment, or of every one. Admins; a deployment's key can do the same for its own end users
    * (`POST /v1/deployments/{id}/end-users/erase`).
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   eraseEndUser(body: S.EndUserIn, options: CallOptions = {}): Promise<S.ErasedEndUserOut> {
-    return this.request("POST", "/v1/org/end-users/erase", { ...options, body, bodyKind: "json" });
+    return this.request("POST", "/v1/org/end-users/erase", { ...options, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -1585,9 +1621,11 @@ export class AgentCanvasClient extends BaseClient {
    * long-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they
    * started. Their account's email and name are removed when they belong to no other organisation; audit entries keep
    * their id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   eraseMember(userId: string, body: S.EraseMemberIn, options: CallOptions = {}): Promise<S.ErasedMemberOut> {
-    return this.request("POST", "/v1/org/members/{user_id}/erase", { ...options, path: { user_id: userId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/org/members/{user_id}/erase", { ...options, path: { user_id: userId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -1662,9 +1700,11 @@ export class AgentCanvasClient extends BaseClient {
    * An end user's data as JSON (GDPR Art. 15 and 20), by the `user_id` the deployment API was sent: their
    * conversations with each run's input, answer and steps, long-term memories and the files their runs used (names
    * and sizes). Admins; audited (the log names them by a hash).
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   exportEndUser(body: S.EndUserIn, options: CallOptions = {}): Promise<unknown> {
-    return this.request("POST", "/v1/org/end-users/export", { ...options, body, bodyKind: "json" });
+    return this.request("POST", "/v1/org/end-users/export", { ...options, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -1727,9 +1767,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
    * deploy kit for `target`, for every framework but the Echo demo engine.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   exportZip(wfId: string, options: CallOptions & { query?: { version?: string | null; target?: "local" | "server" | "kubernetes" | "cloudrun" | "aws" | "azure"; framework?: string | null } } = {}): Promise<null> {
-    return this.request("GET", "/v1/workflows/{wf_id}/export.zip", { ...options, path: { wf_id: wfId } });
+    return this.request("GET", "/v1/workflows/{wf_id}/export.zip", { ...options, path: { wf_id: wfId }, holdMs: 330000 });
   }
 
   /**
@@ -1781,9 +1823,11 @@ export class AgentCanvasClient extends BaseClient {
    * runs (personal data redacted), checked like any other and saved as a new version, marked synthetic and pending
    * review: experiments and release gates leave them out until approved (`…/examples/review`). At most 50 a request;
    * the calls are refused at a spending cap and counted against the caps (`model_spend` kind "dataset").
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   generateExamples(dsId: string, body: S.GenerateIn, options: CallOptions = {}): Promise<S.GeneratedOut> {
-    return this.request("POST", "/v1/datasets/{ds_id}/generate", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/datasets/{ds_id}/generate", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -2021,15 +2065,18 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Get Manifest (`GET /v1/projects/{project_id}/manifest`).
    *
-   * The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library
-   * version it pins), and per workflow its
-   * draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
-   * for those who manage them. Never a secret's value, a trigger's secret, token or address.
+   * The project as files: agentcanvas.yaml (variables, secret names, connections, deployment pins, the organisation
+   * library version it pins), per workflow its draft, layout, tests, triggers, gates, datasets, evaluators and online
+   * evaluators, its prompts, knowledge bases (settings and sources, not documents) and workspace code; the
+   * organisation's policies for those who manage them. Never a secret's value, a connection's or a trigger's secret,
+   * token or address.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   getManifest(projectId: string, options: CallOptions & { query?: { format?: "zip" | "json" } } = {}): Promise<{
       files: { [key: string]: string };
     } | Blob> {
-    return this.request("GET", "/v1/projects/{project_id}/manifest", { ...options, path: { project_id: projectId } });
+    return this.request("GET", "/v1/projects/{project_id}/manifest", { ...options, path: { project_id: projectId }, holdMs: 330000 });
   }
 
   /**
@@ -2338,9 +2385,13 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/projects/{project_id}/workflows/agent-spec", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
   }
 
-  /** Import Examples (`POST /v1/datasets/{ds_id}/import`). */
+  /**
+   * Import Examples (`POST /v1/datasets/{ds_id}/import`).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
+   */
   importExamples(dsId: string, body: S.ImportIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/datasets/{ds_id}/import", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/datasets/{ds_id}/import", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -2359,9 +2410,11 @@ export class AgentCanvasClient extends BaseClient {
    * A new workflow from a pack, with what it brings: its workspace files (a file the project has already is kept),
    * dataset, evaluators, saved tests and schedules (switched off). Nothing runs. A pack with code needs
    * `accept_code` (and the permission to change the project's code).
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   importPack(projectId: string, body: S.PackImportIn, options: CallOptions = {}): Promise<S.PackImported> {
-    return this.request("POST", "/v1/projects/{project_id}/packs/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/packs/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -2370,9 +2423,11 @@ export class AgentCanvasClient extends BaseClient {
    * A new project made from a manifest (409 when its name is taken). Everything apply would create is created;
    * what apply leaves (secrets' values, releases) is listed in `skipped`. When something fails, the new project is
    * deleted again and the error says what.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   importProject(body: S.ManifestImportIn, options: KeyedOptions = {}): Promise<S.ManifestImportOut> {
-    return this.request("POST", "/v1/projects/import", { ...options, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/projects/import", { ...options, body, bodyKind: "json", keyed: true, holdMs: 900000 });
   }
 
   /**
@@ -2381,8 +2436,13 @@ export class AgentCanvasClient extends BaseClient {
    * What waits for a person (or was decided, expired, or withdrawn because the conversation moved past it), of
    * the projects the caller sees, with whether they may decide each: by their role in its project.
    */
-  inbox(options: CallOptions & { query?: { status?: "pending" | "decided" | "expired" | "withdrawn"; workflow_id?: string | null; limit?: number } } = {}): Promise<S.InterruptOut[]> {
+  inbox(options: CallOptions & { query?: { status?: "pending" | "decided" | "expired" | "withdrawn"; workflow_id?: string | null; limit?: number; cursor?: string | null } } = {}): Promise<S.InterruptOut[]> {
     return this.request("GET", "/v1/inbox", { ...options });
+  }
+
+  /** Every item of `inbox`, a page (`limit` items) at a time. */
+  iterInbox(options: CallOptions & { query?: { status?: "pending" | "decided" | "expired" | "withdrawn"; workflow_id?: string | null; limit?: number } } = {}): AsyncGenerator<S.InterruptOut> {
+    return this.paginate("GET", "/v1/inbox", { ...options }, false);
   }
 
   /**
@@ -2390,9 +2450,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Index the project's runs that are not in the search index (from before it, or made with another embedding
    * model), newest first, at most 2000 a call.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   indexRuns(projectId: string, options: CallOptions = {}): Promise<{ [key: string]: number }> {
-    return this.request("POST", "/v1/projects/{project_id}/runs/search/index", { ...options, path: { project_id: projectId } });
+    return this.request("POST", "/v1/projects/{project_id}/runs/search/index", { ...options, path: { project_id: projectId }, holdMs: 900000 });
   }
 
   /**
@@ -2430,8 +2492,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Items (`GET /v1/memory/items`). */
-  items(options: CallOptions & { query: { namespace: string; q?: string | null; limit?: number } }): Promise<S.MemoryItem[]> {
+  items(options: CallOptions & { query: { namespace: string; q?: string | null; limit?: number; cursor?: string | null } }): Promise<S.MemoryItem[]> {
     return this.request("GET", "/v1/memory/items", { ...options });
+  }
+
+  /** Every item of `items`, a page (`limit` items) at a time. */
+  iterItems(options: CallOptions & { query: { namespace: string; q?: string | null; limit?: number } }): AsyncGenerator<S.MemoryItem> {
+    return this.paginate("GET", "/v1/memory/items", { ...options }, false);
   }
 
   /**
@@ -2448,8 +2515,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The project's action connections, by name (secrets are never returned: only which are set).
    */
-  listActionConnections(projectId: string, options: CallOptions = {}): Promise<S.ActionConnectionOut[]> {
+  listActionConnections(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ActionConnectionOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/action-connections", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listActionConnections`, a page (`limit` items) at a time. */
+  iterListActionConnections(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ActionConnectionOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/action-connections", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -2463,17 +2535,27 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Alerts (`GET /v1/workflows/{wf_id}/alerts`). */
-  listAlerts(wfId: string, options: CallOptions & { query?: { state?: "open" | "all" } } = {}): Promise<S.AlertOut[]> {
+  listAlerts(wfId: string, options: CallOptions & { query?: { state?: "open" | "all"; limit?: number; cursor?: string | null } } = {}): Promise<S.AlertOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/alerts", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listAlerts`, a page (`limit` items) at a time. */
+  iterListAlerts(wfId: string, options: CallOptions & { query?: { state?: "open" | "all"; limit?: number } } = {}): AsyncGenerator<S.AlertOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/alerts", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
    * List App Runs (`GET /v1/apps/{app_id}/runs`).
    *
-   * Your own runs of this app, newest first (the last 50): nobody else's.
+   * Your own runs of this app, newest first: nobody else's.
    */
-  listAppRuns(appId: string, options: CallOptions = {}): Promise<S.AppRunOut[]> {
+  listAppRuns(appId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.AppRunOut[]> {
     return this.request("GET", "/v1/apps/{app_id}/runs", { ...options, path: { app_id: appId } });
+  }
+
+  /** Every item of `listAppRuns`, a page (`limit` items) at a time. */
+  iterListAppRuns(appId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.AppRunOut> {
+    return this.paginate("GET", "/v1/apps/{app_id}/runs", { ...options, path: { app_id: appId } }, false);
   }
 
   /**
@@ -2490,8 +2572,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The apps shared with you: those of your organisation for everyone, and those of the projects you see.
    */
-  listApps(options: CallOptions = {}): Promise<S.AppCard[]> {
+  listApps(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.AppCard[]> {
     return this.request("GET", "/v1/apps", { ...options });
+  }
+
+  /** Every item of `listApps`, a page (`limit` items) at a time. */
+  iterListApps(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.AppCard> {
+    return this.paginate("GET", "/v1/apps", { ...options }, false);
   }
 
   /**
@@ -2535,10 +2622,15 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * List Chunks (`GET /v1/knowledge/{kb_id}/documents/{doc_id}/chunks`).
    *
-   * How the document was split (the first 200 chunks).
+   * How the document was split (200 chunks at a time).
    */
-  listChunks(kbId: string, docId: string, options: CallOptions = {}): Promise<S.ChunkOut[]> {
+  listChunks(kbId: string, docId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.ChunkOut[]> {
     return this.request("GET", "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks", { ...options, path: { kb_id: kbId, doc_id: docId } });
+  }
+
+  /** Every item of `listChunks`, a page (`limit` items) at a time. */
+  iterListChunks(kbId: string, docId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.ChunkOut> {
+    return this.paginate("GET", "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks", { ...options, path: { kb_id: kbId, doc_id: docId } }, false);
   }
 
   /**
@@ -2555,8 +2647,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Your connections and the organisation's service connections (admins also see everyone's).
    */
-  listConnections(options: CallOptions = {}): Promise<S.ConnectionOut[]> {
+  listConnections(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ConnectionOut[]> {
     return this.request("GET", "/v1/connections", { ...options });
+  }
+
+  /** Every item of `listConnections`, a page (`limit` items) at a time. */
+  iterListConnections(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ConnectionOut> {
+    return this.paginate("GET", "/v1/connections", { ...options }, false);
   }
 
   /**
@@ -2573,8 +2670,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The person's Copilot conversations about this workflow, newest first.
    */
-  listCopilotThreads(wfId: string, options: CallOptions = {}): Promise<S.CopilotThreadOut[]> {
+  listCopilotThreads(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.CopilotThreadOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/copilot/threads", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listCopilotThreads`, a page (`limit` items) at a time. */
+  iterListCopilotThreads(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.CopilotThreadOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/copilot/threads", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -2625,8 +2727,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The deployment's API keys, newest first, with revoked and expired ones (builders).
    */
-  listDeploymentKeys(depId: string, options: CallOptions = {}): Promise<S.DeploymentKeyOut[]> {
+  listDeploymentKeys(depId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.DeploymentKeyOut[]> {
     return this.request("GET", "/v1/deployments/{dep_id}/keys", { ...options, path: { dep_id: depId } });
+  }
+
+  /** Every item of `listDeploymentKeys`, a page (`limit` items) at a time. */
+  iterListDeploymentKeys(depId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.DeploymentKeyOut> {
+    return this.paginate("GET", "/v1/deployments/{dep_id}/keys", { ...options, path: { dep_id: depId } }, false);
   }
 
   /** List Deployments (`GET /v1/workflows/{wf_id}/deployments`). */
@@ -2640,18 +2747,33 @@ export class AgentCanvasClient extends BaseClient {
    * The project's weekly run digests, newest first. One is made each Monday for the week before, when the
    * project had runs in it.
    */
-  listDigests(projectId: string, options: CallOptions & { query?: { limit?: number } } = {}): Promise<S.RunDigestOut[]> {
+  listDigests(projectId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.RunDigestOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/run-digests", { ...options, path: { project_id: projectId } });
   }
 
+  /** Every item of `listDigests`, a page (`limit` items) at a time. */
+  iterListDigests(projectId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.RunDigestOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/run-digests", { ...options, path: { project_id: projectId } }, false);
+  }
+
   /** List Documents (`GET /v1/knowledge/{kb_id}/documents`). */
-  listDocuments(kbId: string, options: CallOptions = {}): Promise<S.DocumentOut[]> {
+  listDocuments(kbId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.DocumentOut[]> {
     return this.request("GET", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId } });
   }
 
+  /** Every item of `listDocuments`, a page (`limit` items) at a time. */
+  iterListDocuments(kbId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.DocumentOut> {
+    return this.paginate("GET", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId } }, false);
+  }
+
   /** List Evaluators (`GET /v1/workflows/{wf_id}/evaluators`). */
-  listEvaluators(wfId: string, options: CallOptions = {}): Promise<S.EvaluatorOut[]> {
+  listEvaluators(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.EvaluatorOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/evaluators", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listEvaluators`, a page (`limit` items) at a time. */
+  iterListEvaluators(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.EvaluatorOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/evaluators", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -2670,8 +2792,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Files (`GET /v1/projects/{project_id}/files`). */
-  listFiles(projectId: string, options: CallOptions = {}): Promise<S.WorkspaceFileOut[]> {
+  listFiles(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.WorkspaceFileOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/files", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listFiles`, a page (`limit` items) at a time. */
+  iterListFiles(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.WorkspaceFileOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/files", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -2699,8 +2826,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The organisation's guard connections, by name (keys are never returned: only which are set).
    */
-  listGuardConnections(options: CallOptions = {}): Promise<S.GuardConnectionOut[]> {
+  listGuardConnections(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.GuardConnectionOut[]> {
     return this.request("GET", "/v1/org/guard-connections", { ...options });
+  }
+
+  /** Every item of `listGuardConnections`, a page (`limit` items) at a time. */
+  iterListGuardConnections(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.GuardConnectionOut> {
+    return this.paginate("GET", "/v1/org/guard-connections", { ...options }, false);
   }
 
   /**
@@ -2731,13 +2863,23 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Oldest first, so reviewers work through the queue in order.
    */
-  listItems(aqId: string, options: CallOptions & { query?: { status?: "pending" | "done" | "all"; limit?: number } } = {}): Promise<S.ItemOut[]> {
+  listItems(aqId: string, options: CallOptions & { query?: { status?: "pending" | "done" | "all"; limit?: number; cursor?: string | null } } = {}): Promise<S.ItemOut[]> {
     return this.request("GET", "/v1/annotation-queues/{aq_id}/items", { ...options, path: { aq_id: aqId } });
   }
 
+  /** Every item of `listItems`, a page (`limit` items) at a time. */
+  iterListItems(aqId: string, options: CallOptions & { query?: { status?: "pending" | "done" | "all"; limit?: number } } = {}): AsyncGenerator<S.ItemOut> {
+    return this.paginate("GET", "/v1/annotation-queues/{aq_id}/items", { ...options, path: { aq_id: aqId } }, false);
+  }
+
   /** List Knowledge Bases (`GET /v1/projects/{project_id}/knowledge`). */
-  listKnowledgeBases(projectId: string, options: CallOptions = {}): Promise<S.KnowledgeBaseOut[]> {
+  listKnowledgeBases(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.KnowledgeBaseOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/knowledge", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listKnowledgeBases`, a page (`limit` items) at a time. */
+  iterListKnowledgeBases(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.KnowledgeBaseOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/knowledge", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -2745,8 +2887,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The folders and buckets the knowledge base keeps in step with.
    */
-  listKnowledgeSources(kbId: string, options: CallOptions = {}): Promise<S.SourceOut[]> {
+  listKnowledgeSources(kbId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.SourceOut[]> {
     return this.request("GET", "/v1/knowledge/{kb_id}/sources", { ...options, path: { kb_id: kbId } });
+  }
+
+  /** Every item of `listKnowledgeSources`, a page (`limit` items) at a time. */
+  iterListKnowledgeSources(kbId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.SourceOut> {
+    return this.paginate("GET", "/v1/knowledge/{kb_id}/sources", { ...options, path: { kb_id: kbId } }, false);
   }
 
   /**
@@ -2792,17 +2939,27 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Online (`GET /v1/deployments/{dep_id}/online-evaluators`). */
-  listOnline(depId: string, options: CallOptions = {}): Promise<S.OnlineOut[]> {
+  listOnline(depId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.OnlineOut[]> {
     return this.request("GET", "/v1/deployments/{dep_id}/online-evaluators", { ...options, path: { dep_id: depId } });
+  }
+
+  /** Every item of `listOnline`, a page (`limit` items) at a time. */
+  iterListOnline(depId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.OnlineOut> {
+    return this.paginate("GET", "/v1/deployments/{dep_id}/online-evaluators", { ...options, path: { dep_id: depId } }, false);
   }
 
   /**
    * List Org Exports (`GET /v1/org/export`).
    *
-   * The organisation's exports, newest first (the last 20).
+   * The organisation's exports, newest first.
    */
-  listOrgExports(options: CallOptions = {}): Promise<S.ExportOut[]> {
+  listOrgExports(options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.ExportOut[]> {
     return this.request("GET", "/v1/org/export", { ...options });
+  }
+
+  /** Every item of `listOrgExports`, a page (`limit` items) at a time. */
+  iterListOrgExports(options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.ExportOut> {
+    return this.paginate("GET", "/v1/org/export", { ...options }, false);
   }
 
   /**
@@ -2810,8 +2967,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The organisation's guards: checked on every run they cover, whatever the workflow says.
    */
-  listOrgGuards(options: CallOptions = {}): Promise<S.OrgGuardOut[]> {
+  listOrgGuards(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.OrgGuardOut[]> {
     return this.request("GET", "/v1/org/guards", { ...options });
+  }
+
+  /** Every item of `listOrgGuards`, a page (`limit` items) at a time. */
+  iterListOrgGuards(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.OrgGuardOut> {
+    return this.paginate("GET", "/v1/org/guards", { ...options }, false);
   }
 
   /**
@@ -2838,8 +3000,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The organisation's workflow policies, checked by the validator and when publishing.
    */
-  listPolicies(options: CallOptions = {}): Promise<S.PolicyOut[]> {
+  listPolicies(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.PolicyOut[]> {
     return this.request("GET", "/v1/org/policies", { ...options });
+  }
+
+  /** Every item of `listPolicies`, a page (`limit` items) at a time. */
+  iterListPolicies(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.PolicyOut> {
+    return this.paginate("GET", "/v1/org/policies", { ...options }, false);
   }
 
   /**
@@ -2862,8 +3029,13 @@ export class AgentCanvasClient extends BaseClient {
    * The people and SCIM groups bound to the project, with their role there. Organisation admins are admins of every
    * project without being listed.
    */
-  listProjectMembers(projectId: string, options: CallOptions = {}): Promise<S.ProjectMemberOut[]> {
+  listProjectMembers(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ProjectMemberOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/members", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listProjectMembers`, a page (`limit` items) at a time. */
+  iterListProjectMembers(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ProjectMemberOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/members", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -2910,8 +3082,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Queues (`GET /v1/workflows/{wf_id}/annotation-queues`). */
-  listQueues(wfId: string, options: CallOptions = {}): Promise<S.QueueOut[]> {
+  listQueues(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.QueueOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listQueues`, a page (`limit` items) at a time. */
+  iterListQueues(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.QueueOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -2924,8 +3101,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Red Team Schedules (`GET /v1/workflows/{wf_id}/red-team/schedules`). */
-  listRedTeamSchedules(wfId: string, options: CallOptions = {}): Promise<S.ScheduleOut[]> {
+  listRedTeamSchedules(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ScheduleOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/red-team/schedules", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listRedTeamSchedules`, a page (`limit` items) at a time. */
+  iterListRedTeamSchedules(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ScheduleOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/red-team/schedules", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -2992,8 +3174,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Secrets (`GET /v1/projects/{project_id}/secrets`). */
-  listSecrets(projectId: string, options: CallOptions = {}): Promise<S.SecretOut[]> {
+  listSecrets(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.SecretOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/secrets", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listSecrets`, a page (`limit` items) at a time. */
+  iterListSecrets(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.SecretOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/secrets", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -3001,8 +3188,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The account's tokens, newest first: revoked, expired and exchanged ones too.
    */
-  listServiceAccountTokens(saId: string, options: CallOptions = {}): Promise<S.ServiceAccountTokenOut[]> {
+  listServiceAccountTokens(saId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ServiceAccountTokenOut[]> {
     return this.request("GET", "/v1/org/service-accounts/{sa_id}/tokens", { ...options, path: { sa_id: saId } });
+  }
+
+  /** Every item of `listServiceAccountTokens`, a page (`limit` items) at a time. */
+  iterListServiceAccountTokens(saId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ServiceAccountTokenOut> {
+    return this.paginate("GET", "/v1/org/service-accounts/{sa_id}/tokens", { ...options, path: { sa_id: saId } }, false);
   }
 
   /**
@@ -3010,8 +3202,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The organisation's service accounts, by name (admins).
    */
-  listServiceAccounts(options: CallOptions = {}): Promise<S.ServiceAccountOut[]> {
+  listServiceAccounts(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ServiceAccountOut[]> {
     return this.request("GET", "/v1/org/service-accounts", { ...options });
+  }
+
+  /** Every item of `listServiceAccounts`, a page (`limit` items) at a time. */
+  iterListServiceAccounts(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ServiceAccountOut> {
+    return this.paginate("GET", "/v1/org/service-accounts", { ...options }, false);
   }
 
   /**
@@ -3037,8 +3234,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The project's tables, by name, with how many rows each has.
    */
-  listTables(projectId: string, options: CallOptions = {}): Promise<S.TableOut[]> {
+  listTables(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.TableOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/tables", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listTables`, a page (`limit` items) at a time. */
+  iterListTables(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.TableOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/tables", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -3071,8 +3273,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** List Triggers (`GET /v1/workflows/{wf_id}/triggers`). */
-  listTriggers(wfId: string, options: CallOptions = {}): Promise<S.TriggerOut[]> {
+  listTriggers(wfId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.TriggerOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/triggers", { ...options, path: { wf_id: wfId } });
+  }
+
+  /** Every item of `listTriggers`, a page (`limit` items) at a time. */
+  iterListTriggers(wfId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.TriggerOut> {
+    return this.paginate("GET", "/v1/workflows/{wf_id}/triggers", { ...options, path: { wf_id: wfId } }, false);
   }
 
   /**
@@ -3095,8 +3302,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The project's variables: each value for every environment and each environment's own, by name.
    */
-  listVariables(projectId: string, options: CallOptions = {}): Promise<S.VariableOut[]> {
+  listVariables(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.VariableOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/variables", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listVariables`, a page (`limit` items) at a time. */
+  iterListVariables(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.VariableOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/variables", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -3195,9 +3407,11 @@ export class AgentCanvasClient extends BaseClient {
    * Mcp Endpoint (`POST /v1/deployments/{dep_id}/mcp`).
    *
    * The deployment as a remote MCP server (Streamable HTTP; every response is a single JSON message).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   mcpEndpoint(depId: string, options: CallOptions = {}): Promise<unknown> {
-    return this.request("POST", "/v1/deployments/{dep_id}/mcp", { ...options, path: { dep_id: depId } });
+    return this.request("POST", "/v1/deployments/{dep_id}/mcp", { ...options, path: { dep_id: depId }, holdMs: 330000 });
   }
 
   /**
@@ -3267,8 +3481,13 @@ export class AgentCanvasClient extends BaseClient {
    * Your web sessions (cookie sessions): where and when you signed in and last used each, newest first, with
    * those that ended in the last 30 days. Empty when the web app keeps its tokens itself (token sessions).
    */
-  mySessions(options: CallOptions = {}): Promise<S.SessionOut[]> {
+  mySessions(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.SessionOut[]> {
     return this.request("GET", "/v1/me/sessions", { ...options });
+  }
+
+  /** Every item of `mySessions`, a page (`limit` items) at a time. */
+  iterMySessions(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.SessionOut> {
+    return this.paginate("GET", "/v1/me/sessions", { ...options }, false);
   }
 
   /**
@@ -3287,8 +3506,13 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /** Namespaces (`GET /v1/memory/namespaces`). */
-  namespaces(options: CallOptions & { query?: { prefix?: string } } = {}): Promise<S.NamespaceOut[]> {
+  namespaces(options: CallOptions & { query?: { prefix?: string; limit?: number; cursor?: string | null } } = {}): Promise<S.NamespaceOut[]> {
     return this.request("GET", "/v1/memory/namespaces", { ...options });
+  }
+
+  /** Every item of `namespaces`, a page (`limit` items) at a time. */
+  iterNamespaces(options: CallOptions & { query?: { prefix?: string; limit?: number } } = {}): AsyncGenerator<S.NamespaceOut> {
+    return this.paginate("GET", "/v1/memory/namespaces", { ...options }, false);
   }
 
   /**
@@ -3534,9 +3758,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * What applying these files would change, item by item, with what apply would leave and why. Changes nothing:
    * anyone who may read the project may plan.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   planManifest(projectId: string, body: S.ManifestPlanIn, options: CallOptions = {}): Promise<S.ManifestPlanOut> {
-    return this.request("POST", "/v1/projects/{project_id}/manifest/plan", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/manifest/plan", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -3586,8 +3812,13 @@ export class AgentCanvasClient extends BaseClient {
    * Every workflow of the project, newest change first, with its deployments (version, addresses, share link),
    * triggers (next and last run of a schedule, a webhook's address) and last run. Reads no workflow definitions.
    */
-  projectLive(projectId: string, options: CallOptions = {}): Promise<S.WorkflowLiveOut[]> {
+  projectLive(projectId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.WorkflowLiveOut[]> {
     return this.request("GET", "/v1/projects/{project_id}/live", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `projectLive`, a page (`limit` items) at a time. */
+  iterProjectLive(projectId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.WorkflowLiveOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/live", { ...options, path: { project_id: projectId } }, false);
   }
 
   /**
@@ -3616,9 +3847,11 @@ export class AgentCanvasClient extends BaseClient {
    * Release a version another environment serves (or a version by id or semver) to `to_environment`, unchanged:
    * the same version id, checked against the target (its policies, secrets, tests, contract and release gate). When
    * the target's rule asks for approvals it waits for them (202).
+   *
+   * The server may take up to 30 minutes to answer; the client waits as long.
    */
   promote(wfId: string, body: S.PromoteIn, options: KeyedOptions = {}): Promise<S.PublishOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/promote", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/workflows/{wf_id}/promote", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true, holdMs: 1800000 });
   }
 
   /**
@@ -3635,9 +3868,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Pre-publish checklist (validation, policies, secrets, test cases), then pin the draft as a version behind a
    * key. When the environment's rule asks for approvals, the version is pinned and waits for them (202).
+   *
+   * The server may take up to 30 minutes to answer; the client waits as long.
    */
   publish(wfId: string, body: S.PublishIn, options: KeyedOptions = {}): Promise<S.PublishOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/publish", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/workflows/{wf_id}/publish", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true, holdMs: 1800000 });
   }
 
   /**
@@ -3647,9 +3882,11 @@ export class AgentCanvasClient extends BaseClient {
    * the `files` given added or replaced and `remove` left out. Library code imports the library (`org.…`) or its
    * neighbours relatively, never a project's own code; a version is never changed after. Projects keep the version
    * they pin until someone pins this one there.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   publishLibraryVersion(projectId: string, body: S.LibraryPublishIn, options: CallOptions = {}): Promise<S.LibraryVersionOut> {
-    return this.request("POST", "/v1/projects/{project_id}/library/versions", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/library/versions", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -3657,18 +3894,22 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Import the workflow on the branch into the draft. Refused (409) when the draft and the branch both changed
    * since the last sync, unless `overwrite`; save a version first to keep the draft.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   pull(wfId: string, body: S.PullIn, options: CallOptions = {}): Promise<S.PullOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/git/pull", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/git/pull", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
    * Pull From Langsmith (`POST /v1/datasets/{ds_id}/langsmith/pull`).
    *
    * A new version holding the linked LangSmith dataset's current examples.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   pullFromLangsmith(dsId: string, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/datasets/{ds_id}/langsmith/pull", { ...options, path: { ds_id: dsId } });
+    return this.request("POST", "/v1/datasets/{ds_id}/langsmith/pull", { ...options, path: { ds_id: dsId }, holdMs: 900000 });
   }
 
   /**
@@ -3676,9 +3917,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Commit a version (or the draft) to the branch and open or update the pull request: its description is the
    * workflow's diff against the default branch, and a CI file runs the export's tests.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   push(wfId: string, body: S.GitsyncPushIn, options: CallOptions = {}): Promise<S.PushOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/git/push", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/git/push", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -3686,18 +3929,22 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Push the export (as `export.zip` would download it) to a Git repository as one commit: any Git host, GitHub
    * by default.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   pushToGithub(wfId: string, body: S.GitHubPushIn, options: CallOptions = {}): Promise<S.GitHubPushOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/github", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/github", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
    * Push To Langsmith (`POST /v1/datasets/{ds_id}/langsmith/push`).
    *
    * Make the linked LangSmith dataset (created on the first push) hold this version's examples.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   pushToLangsmith(dsId: string, body: S.DatasetsPushIn, options: CallOptions = {}): Promise<S.DatasetOut> {
-    return this.request("POST", "/v1/datasets/{ds_id}/langsmith/push", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/datasets/{ds_id}/langsmith/push", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -3995,7 +4242,8 @@ export class AgentCanvasClient extends BaseClient {
    * Read Run Summary (`GET /v1/run-summaries/{token}`).
    *
    * A run's summary page, for a link for anyone (no sign-in). A link for the organisation answers 401: sign in
-   * and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404.
+   * and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404, and so does
+   * every link for anyone where the organisation switched them off.
    */
   readRunSummary(token: string, options: CallOptions = {}): Promise<S.RunSummaryOut> {
     return this.request("GET", "/v1/run-summaries/{token}", { ...options, path: { token: token } });
@@ -4007,7 +4255,8 @@ export class AgentCanvasClient extends BaseClient {
    * Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the
    * workspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) and the blob store
    * (AGENTCANVAS_BLOB_STORE fs or s3) are checked too but do not make the server unready: everything but
-   * workspace code (or attached files and exports) still works, and taking every replica out of the load
+   * workspace code (or attached files and exports) still works, and the lists read the database while its
+   * read-only copy (AGENTCANVAS_DATABASE_READ_URL) does not answer; taking every replica out of the load
    * balancer for it would stop all of that as well; they are listed in `degraded`. `?verbose=1` lists each
    * check's result.
    */
@@ -4019,9 +4268,11 @@ export class AgentCanvasClient extends BaseClient {
    * Recrawl Now (`POST /v1/knowledge/{kb_id}/recrawl`).
    *
    * Fetch the web pages and sitemaps now: changed pages are replaced, new sitemap pages added, gone ones removed.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   recrawlNow(kbId: string, options: CallOptions = {}): Promise<S.RecrawlResult> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/recrawl", { ...options, path: { kb_id: kbId } });
+    return this.request("POST", "/v1/knowledge/{kb_id}/recrawl", { ...options, path: { kb_id: kbId }, holdMs: 900000 });
   }
 
   /**
@@ -4066,9 +4317,11 @@ export class AgentCanvasClient extends BaseClient {
    * Reindex Knowledge Base (`POST /v1/knowledge/{kb_id}/reindex`).
    *
    * Chunk and embed every document again with the knowledge base's current settings.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   reindexKnowledgeBase(kbId: string, options: CallOptions = {}): Promise<S.KnowledgeBaseOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/reindex", { ...options, path: { kb_id: kbId } });
+    return this.request("POST", "/v1/knowledge/{kb_id}/reindex", { ...options, path: { kb_id: kbId }, holdMs: 900000 });
   }
 
   /**
@@ -4286,9 +4539,11 @@ export class AgentCanvasClient extends BaseClient {
    * Point the deployment back at a version it served before (by default the release before this one), in one
    * call: its keys, share link and endpoints stay. No new approval (the version was released here before); the quick
    * checks run (validation, policies, secrets).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   rollback(depId: string, body?: S.RollbackIn | null, options: KeyedOptions = {}): Promise<S.RollbackOut> {
-    return this.request("POST", "/v1/deployments/{dep_id}/rollback", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/deployments/{dep_id}/rollback", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -4335,17 +4590,24 @@ export class AgentCanvasClient extends BaseClient {
    * The holds on new runs in force now: while one is on, the runs it covers are refused when they start (409
    * `runs-held`), and schedules and webhooks skip.
    */
-  runHolds(options: CallOptions = {}): Promise<S.RunHoldOut[]> {
+  runHolds(options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.RunHoldOut[]> {
     return this.request("GET", "/v1/org/runs/holds", { ...options });
+  }
+
+  /** Every item of `runHolds`, a page (`limit` items) at a time. */
+  iterRunHolds(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.RunHoldOut> {
+    return this.paginate("GET", "/v1/org/runs/holds", { ...options }, false);
   }
 
   /**
    * Run Test Cases (`POST /v1/workflows/{wf_id}/test-cases/run`).
    *
    * Run the saved cases against the draft (or a version) and report pass/fail per case.
+   *
+   * The server may take up to 30 minutes to answer; the client waits as long.
    */
   runTestCases(wfId: string, body: S.TestRunIn, options: CallOptions = {}): Promise<S.TestRunOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/test-cases/run", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/test-cases/run", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 1800000 });
   }
 
   /**
@@ -4468,9 +4730,11 @@ export class AgentCanvasClient extends BaseClient {
    * Send Event (`POST /v1/projects/{project_id}/events`).
    *
    * Deliver an event: matching handlers run and the actions they record are performed.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   sendEvent(projectId: string, body: S.EventIn, options: KeyedOptions = {}): Promise<{ [key: string]: unknown }> {
-    return this.request("POST", "/v1/projects/{project_id}/events", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/projects/{project_id}/events", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -4826,9 +5090,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Sync now: new and changed files are fetched and indexed (up to 100 at a time), deleted ones removed. 409 while
    * another sync of the source runs.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   syncKnowledgeSource(kbId: string, sourceId: string, options: CallOptions = {}): Promise<S.SyncResult> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/sources/{source_id}/sync", { ...options, path: { kb_id: kbId, source_id: sourceId } });
+    return this.request("POST", "/v1/knowledge/{kb_id}/sources/{source_id}/sync", { ...options, path: { kb_id: kbId, source_id: sourceId }, holdMs: 900000 });
   }
 
   /**
@@ -4907,9 +5173,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Send one short message to the model with these settings (nothing is saved). Errors say the error's class,
    * the HTTP status and a hint, never the server's answer.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   testModel(projectId: string, body: S.SetupIn, options: CallOptions = {}): Promise<S.SetupTestOut> {
-    return this.request("POST", "/v1/projects/{project_id}/setup/test", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/setup/test", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -4918,9 +5186,11 @@ export class AgentCanvasClient extends BaseClient {
    * Test connection on a model block: one short message with the block's model, address and key (a project
    * secret it names), as a run would send it. Nothing is saved. A slow answer from a busy local server is reported
    * as such, not as a failure.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   testModelBlock(projectId: string, body: S.ModelTestIn, options: CallOptions = {}): Promise<S.SetupTestOut> {
-    return this.request("POST", "/v1/projects/{project_id}/model-health/test", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/model-health/test", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -4968,14 +5238,28 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("GET", "/v1/threads/{thread_id}/checkpoints/{checkpoint_id}", { ...options, path: { thread_id: threadId, checkpoint_id: checkpointId } });
   }
 
-  /** Thread History (`GET /v1/threads/{thread_id}/history`). */
-  threadHistory(threadId: string, options: CallOptions & { query?: { limit?: number; include_values?: boolean } } = {}): Promise<{ [key: string]: unknown }[]> {
+  /**
+   * Thread History (`GET /v1/threads/{thread_id}/history`).
+   *
+   * The states the conversation went through, newest first. The cursor is a checkpoint's id.
+   */
+  threadHistory(threadId: string, options: CallOptions & { query?: { include_values?: boolean; limit?: number; cursor?: string | null } } = {}): Promise<{ [key: string]: unknown }[]> {
     return this.request("GET", "/v1/threads/{thread_id}/history", { ...options, path: { thread_id: threadId } });
   }
 
+  /** Every item of `threadHistory`, a page (`limit` items) at a time. */
+  iterThreadHistory(threadId: string, options: CallOptions & { query?: { include_values?: boolean; limit?: number } } = {}): AsyncGenerator<{ [key: string]: unknown }> {
+    return this.paginate("GET", "/v1/threads/{thread_id}/history", { ...options, path: { thread_id: threadId } }, false);
+  }
+
   /** Thread Runs (`GET /v1/threads/{thread_id}/runs`). */
-  threadRuns(threadId: string, options: CallOptions = {}): Promise<S.RunOut[]> {
+  threadRuns(threadId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.RunOut[]> {
     return this.request("GET", "/v1/threads/{thread_id}/runs", { ...options, path: { thread_id: threadId } });
+  }
+
+  /** Every item of `threadRuns`, a page (`limit` items) at a time. */
+  iterThreadRuns(threadId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.RunOut> {
+    return this.paginate("GET", "/v1/threads/{thread_id}/runs", { ...options, path: { thread_id: threadId } }, false);
   }
 
   /**
@@ -4983,8 +5267,13 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Every score given to the thread's runs (online evaluators, feedback, reviewers), oldest first.
    */
-  threadScores(threadId: string, options: CallOptions = {}): Promise<S.ScoreOut[]> {
+  threadScores(threadId: string, options: CallOptions & { query?: { limit?: number | null; cursor?: string | null } } = {}): Promise<S.ScoreOut[]> {
     return this.request("GET", "/v1/threads/{thread_id}/scores", { ...options, path: { thread_id: threadId } });
+  }
+
+  /** Every item of `threadScores`, a page (`limit` items) at a time. */
+  iterThreadScores(threadId: string, options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ScoreOut> {
+    return this.paginate("GET", "/v1/threads/{thread_id}/scores", { ...options, path: { thread_id: threadId } }, false);
   }
 
   /**
@@ -5031,18 +5320,22 @@ export class AgentCanvasClient extends BaseClient {
    * Try Evaluator (`POST /v1/evaluators/{evaluator_id}/try`).
    *
    * Score a hand-written observation (input, output, reference, trajectory) without running anything.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   tryEvaluator(evaluatorId: string, body: S.Observation, options: CallOptions = {}): Promise<S.Score> {
-    return this.request("POST", "/v1/evaluators/{evaluator_id}/try", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/evaluators/{evaluator_id}/try", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
    * Try Org Guard (`POST /v1/org/guards/{guard_id}/try`).
    *
    * Check a sample text with a guard, as it would at its stage (admins): nothing is kept or counted.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   tryOrgGuard(guardId: string, body: S.GuardTryIn, options: CallOptions = {}): Promise<S.GuardTryOut> {
-    return this.request("POST", "/v1/org/guards/{guard_id}/try", { ...options, path: { guard_id: guardId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/org/guards/{guard_id}/try", { ...options, path: { guard_id: guardId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /** Unpublish (`DELETE /v1/deployments/{dep_id}`). */
@@ -5098,9 +5391,11 @@ export class AgentCanvasClient extends BaseClient {
    * Update Knowledge Base (`PATCH /v1/knowledge/{kb_id}`).
    *
    * A new embedding model or chunking marks the knowledge base stale until it is reindexed.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   updateKnowledgeBase(kbId: string, body: S.KnowledgeBasePatch, options: CallOptions = {}): Promise<S.KnowledgeBaseOut> {
-    return this.request("PATCH", "/v1/knowledge/{kb_id}", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+    return this.request("PATCH", "/v1/knowledge/{kb_id}", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -5202,9 +5497,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Upload files (multipart field `files`, up to 20 at a time, 20 MB each), in one transaction: a file that
    * cannot be read or added (unreadable, the same text twice, too many chunks) adds none of them.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   uploadDocuments(kbId: string, body: FormData, options: CallOptions = {}): Promise<S.DocumentOut[]> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId }, body, bodyKind: "multipart" });
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId }, body, bodyKind: "multipart", holdMs: 900000 });
   }
 
   /**

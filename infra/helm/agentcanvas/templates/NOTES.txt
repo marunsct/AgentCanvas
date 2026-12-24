@@ -26,3 +26,10 @@ enforces it. Check it once: this must FAIL (time out or be refused):
 If it connects, your cluster ignores NetworkPolicy: install one that enforces it before running untrusted workflows.
 {{- end }}
 {{- end }}
+{{- with .Values.worker }}
+{{- if and .enabled .autoscaling.enabled (not .keda.enabled) (gt (int .maxRunsPerServer) 0) (ge (int .autoscaling.runsPerWorker) (int .maxRunsPerServer)) }}
+
+WARNING: worker.autoscaling.runsPerWorker ({{ .autoscaling.runsPerWorker }}) is not below worker.maxRunsPerServer ({{ .maxRunsPerServer }}): full workers look
+as they should be, and runs wait instead of getting another worker. Set it to about half to two thirds of the limit.
+{{- end }}
+{{- end }}

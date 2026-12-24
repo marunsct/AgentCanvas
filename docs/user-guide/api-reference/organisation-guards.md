@@ -24,11 +24,17 @@ The 12 endpoints of this area, as the server of this release describes them. Wha
 The organisation's guard connections, by name (keys are never returned: only which are set).
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_guard_connections`, TypeScript `listGuardConnections`
+- **Clients:** Python `list_guard_connections` (every page: `iter_list_guard_connections`), TypeScript `listGuardConnections`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`GuardConnectionOut`](schemas.md#guardconnectionout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`GuardConnectionOut`](schemas.md#guardconnectionout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/guard-connections` { #create_guard_connection }
@@ -115,11 +121,17 @@ Send the service a harmless test sentence and check that it answers (admins).
 The organisation's guards: checked on every run they cover, whatever the workflow says.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_org_guards`, TypeScript `listOrgGuards`
+- **Clients:** Python `list_org_guards` (every page: `iter_list_org_guards`), TypeScript `listOrgGuards`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`OrgGuardOut`](schemas.md#orgguardout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`OrgGuardOut`](schemas.md#orgguardout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/guards` { #create_org_guard }

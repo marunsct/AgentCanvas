@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import get_session
 from agentcanvas.db.repositories import ProjectRepo, WorkflowRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
@@ -118,9 +119,17 @@ async def _own_folder(session: AsyncSession, project_id: str, ws: Workspace, wf_
     return await _off_loop(ws, lambda: ws.ensure_workflow(wf_id))  # a first use commits the new folder
 
 
+def _path_key(path: str) -> str:
+    """A file's place in the listing as a cursor: a path can be longer than one."""
+    return hashlib.sha256(path.encode()).hexdigest()[:32]
+
+
 @router.get("/files", response_model=list[FileOut])
-async def list_files(ws: Workspace = Depends(workspace)) -> list[FileOut]:
-    return [FileOut(path=f.path, size=f.size, modified=f.modified) for f in ws.list()]
+async def list_files(ws: Workspace = Depends(workspace), pages: paging.Pager = paging.pager()) -> list[FileOut]:
+    return [
+        FileOut(path=f.path, size=f.size, modified=f.modified)
+        for f in pages.window(ws.list(), lambda f: _path_key(f.path))
+    ]
 
 
 @router.get("/workflow-files/{wf_id}", response_model=FilesOut)

@@ -354,13 +354,16 @@ async def create_org_export(
 
 @router.get("/export", response_model=list[ExportOut])
 async def list_org_exports(
-    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(20, 100),
 ) -> list[ExportOut]:
-    """The organisation's exports, newest first (the last 20)."""
+    """The organisation's exports, newest first."""
     from agentcanvas.db.models import OrgExport
 
-    q = select(OrgExport).where(OrgExport.org_id == user.org_id).order_by(OrgExport.created_at.desc()).limit(20)
-    return [_export(e) for e in (await session.scalars(q)).all()]
+    q = select(OrgExport).where(OrgExport.org_id == user.org_id)
+    rows = await pages.read(session, q, OrgExport.id, OrgExport.created_at, newest=True)
+    return [_export(e) for e, _ in rows]
 
 
 @router.get("/export/{export_id}", response_model=ExportOut)
@@ -530,13 +533,15 @@ async def stop_all_runs(
 
 @router.get("/runs/holds", response_model=list[RunHoldOut])
 async def run_holds(
-    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(),
 ) -> list[RunHoldOut]:
     """The holds on new runs in force now: while one is on, the runs it covers are refused when they start (409
     `runs-held`), and schedules and webhooks skip."""
     from agentcanvas.services import run_hold
 
-    return [_hold_out(r) for r in await run_hold.active(session, user.org_id)]
+    return [_hold_out(r) for r in pages.window(await run_hold.active(session, user.org_id), lambda r: r.id)]
 
 
 @router.post("/runs/holds", response_model=RunHoldOut, status_code=201)
@@ -1079,10 +1084,12 @@ async def delete_scim_token(
 
 @router.get("/policies", response_model=list[PolicyOut])
 async def list_policies(
-    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(),
 ) -> list[PolicyOut]:
     """The organisation's workflow policies, checked by the validator and when publishing."""
-    return [_policy(p) for p in await PolicyRepo(session).list(user.org_id)]
+    return [_policy(p) for p in pages.window(await PolicyRepo(session).list(user.org_id), lambda p: p.id)]
 
 
 @router.post("/policies", response_model=PolicyOut, status_code=201)

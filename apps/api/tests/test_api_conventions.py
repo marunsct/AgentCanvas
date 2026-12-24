@@ -3,7 +3,7 @@ api/idempotency.py, api/conventions.py, docs/user-guide/api.md)."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -14,7 +14,8 @@ from agentcanvas.api.conventions import ConventionHeaders, deprecate
 
 P = "/v1/projects/prj_default"
 
-# lists that may answer whole: short by nature (a catalogue, a parent's few children, a capped list), and why
+# the lists that have no pages, and why: a catalogue, one per something fixed, a number the server caps, a report. A
+# list that people or runs add to does not belong here, however short it is today
 SHORT: dict[str, str] = {
     "/v1/agent-frameworks": "the catalogue of export frameworks",
     "/v1/frameworks": "the catalogue of export frameworks",
@@ -30,64 +31,26 @@ SHORT: dict[str, str] = {
     "/v1/server/settings": "the server's settings",
     "/v1/org/permissions": "the permission catalogue",
     "/v1/connectors/{connector_id}/browse": "one folder of a connector's source, capped by the manifest (COMP-6)",
-    "/v1/knowledge/{kb_id}/sources": "a knowledge base's few sources (COMP-6)",
-    "/v1/apps": "the apps gallery: one per deployment the caller may use (HELP-6)",
-    "/v1/apps/{app_id}/runs": "the caller's own last 50 runs of one app (HELP-6)",
     "/v1/knowledge/{kb_id}/unanswered": "a report: the most asked questions first, capped by its limit (AIQ-07)",
     "/v1/workflows/{wf_id}/red-team/categories": "the catalogue of attack categories (AIQ-05)",
-    "/v1/workflows/{wf_id}/red-team/schedules": "a workflow's few red-team schedules (AIQ-05)",
     "/v1/runs/{run_id}/summary-links": "one run's few summary links (HELP-7)",
     "/v1/apps/{app_id}/runs/{app_run_id}/summary-links": "one run's few summary links (HELP-7)",
-    "/v1/org/roles": "the organisation's roles: the built-in five and its few custom ones",
-    "/v1/org/policies": "the organisation's policies, a handful",
+    "/v1/org/roles": "the built-in roles and at most 50 of its own (MAX_ROLES)",
     "/v1/org/webhook-event-types": "the catalogue of event types",
-    "/v1/org/webhooks": "the organisation's event webhooks, a handful",
-    "/v1/org/guards": "the organisation's guards, a handful",
-    "/v1/org/guard-connections": "the organisation's guard services, a handful",
+    "/v1/org/webhooks": "at most 20 (MAX_WEBHOOKS)",
     "/v1/org/environment-rules": "one per environment",
-    "/v1/org/export": "the organisation's exports, kept a few days",
-    "/v1/org/runs/holds": "runs held for a decision right now",
-    "/v1/org/service-accounts": "the organisation's service accounts, a handful",
-    "/v1/org/service-accounts/{sa_id}/tokens": "one account's tokens",
-    "/v1/me/invitations": "a person's open invitations",
-    "/v1/me/sessions": "a person's web sign-ins",
-    "/v1/connections": "a person's app connections",
-    "/v1/workspaces": "the Matura workspaces a person sees",
-    "/v1/projects/{project_id}/members": "a project's members (a private project's few)",
-    "/v1/projects/{project_id}/live": "who is editing right now",
+    "/v1/me/invitations": "the organisations that invited one person and wait for an answer",
+    "/v1/workspaces": "the organisation's Matura workspaces, made in Matura (empty in every other mode)",
     "/v1/projects/{project_id}/chat-models": "the model menu",
     "/v1/projects/{project_id}/embedding-models": "the model menu",
-    "/v1/projects/{project_id}/secrets": "a project's secrets, a handful",
-    "/v1/projects/{project_id}/variables": "a project's variables, a handful",
-    "/v1/projects/{project_id}/action-connections": "a project's app connections, a handful",
-    "/v1/projects/{project_id}/tables": "a project's tables, a handful",
-    "/v1/projects/{project_id}/files": "the workspace's folder listing (one folder at a time)",
-    "/v1/projects/{project_id}/knowledge": "a project's knowledge bases, a handful",
-    "/v1/knowledge/{kb_id}/documents": "a knowledge base's documents: to page in COMP-6's knowledge work",
-    "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks": "one document's chunks",
-    "/v1/projects/{project_id}/run-digests": "weekly digests, capped by `limit`",
     "/v1/workflows/{wf_id}/portability": "one row per export framework",
-    "/v1/workflows/{wf_id}/copilot/threads": "a person's Copilot conversations on one workflow",
     "/v1/workflows/{wf_id}/copilot/models": "the model menu",
-    "/v1/workflows/{wf_id}/evaluators": "a workflow's evaluators, a handful",
-    "/v1/workflows/{wf_id}/gates": "a workflow's release gates, a handful",
-    "/v1/workflows/{wf_id}/alerts": "a workflow's open alerts",
-    "/v1/workflows/{wf_id}/annotation-queues": "a workflow's annotation queues, a handful",
+    "/v1/workflows/{wf_id}/gates": "one per environment",
     "/v1/workflows/{wf_id}/deployments": "one per environment",
-    "/v1/workflows/{wf_id}/triggers": "a workflow's triggers, a handful",
     "/v1/workflows/{wf_id}/versions/{a}/contract-diff/{b}": "a diff, not a list",
-    "/v1/deployments/{dep_id}/keys": "a deployment's keys, a handful",
-    "/v1/deployments/{dep_id}/online-evaluators": "a deployment's online evaluators, a handful",
-    "/v1/deployments/{dep_id}/scores": "one point per bucket of a chart",
-    "/v1/deployments/{dep_id}/scored-runs": "the newest, capped by `limit` (a sample, not a list to walk)",
-    "/v1/annotation-queues/{aq_id}/items": "the next items to annotate, capped by `limit`",
-    "/v1/threads/{thread_id}/runs": "one conversation's runs",
-    "/v1/threads/{thread_id}/scores": "one conversation's scores",
-    "/v1/threads/{thread_id}/history": "one conversation's checkpoints, capped by `limit`",
-    "/v1/threads/{thread_id}/explain": "one run's steps, capped by `limit`",
-    "/v1/inbox": "the pauses waiting for a person, capped by `limit`",
-    "/v1/memory/namespaces": "the memory store's namespaces",
-    "/v1/memory/items": "a search of the memory store, capped by `limit`",
+    "/v1/deployments/{dep_id}/scores": "a chart: one point per hour or day, 30 days at most",
+    "/v1/deployments/{dep_id}/scored-runs": "the newest, capped by `limit`: a sample (each thread's /scores has all)",
+    "/v1/threads/{thread_id}/explain": "a reading of the newest steps, capped by `limit` (/history has all)",
 }
 # the lists that answered a bare array before the convention: they keep it, so clients keep working. A new list
 # answers an envelope ({"items", "next_cursor"}); this set never grows.
@@ -108,6 +71,44 @@ BARE_ARRAYS = set(SHORT) | {
     "/v1/projects",
     "/v1/deployments/{dep_id}/releases",
     "/v1/release-requests",
+    "/v1/org/runs/holds",
+    "/v1/workflows/{wf_id}/red-team/schedules",
+    "/v1/knowledge/{kb_id}/sources",
+    "/v1/apps",
+    "/v1/apps/{app_id}/runs",
+    "/v1/org/policies",
+    "/v1/org/guards",
+    "/v1/org/guard-connections",
+    "/v1/org/export",
+    "/v1/org/service-accounts",
+    "/v1/org/service-accounts/{sa_id}/tokens",
+    "/v1/me/sessions",
+    "/v1/connections",
+    "/v1/projects/{project_id}/members",
+    "/v1/projects/{project_id}/live",
+    "/v1/projects/{project_id}/secrets",
+    "/v1/projects/{project_id}/variables",
+    "/v1/projects/{project_id}/action-connections",
+    "/v1/projects/{project_id}/tables",
+    "/v1/projects/{project_id}/files",
+    "/v1/projects/{project_id}/knowledge",
+    "/v1/knowledge/{kb_id}/documents",
+    "/v1/knowledge/{kb_id}/documents/{doc_id}/chunks",
+    "/v1/projects/{project_id}/run-digests",
+    "/v1/workflows/{wf_id}/copilot/threads",
+    "/v1/workflows/{wf_id}/evaluators",
+    "/v1/workflows/{wf_id}/alerts",
+    "/v1/workflows/{wf_id}/annotation-queues",
+    "/v1/workflows/{wf_id}/triggers",
+    "/v1/deployments/{dep_id}/keys",
+    "/v1/deployments/{dep_id}/online-evaluators",
+    "/v1/annotation-queues/{aq_id}/items",
+    "/v1/threads/{thread_id}/runs",
+    "/v1/threads/{thread_id}/scores",
+    "/v1/threads/{thread_id}/history",
+    "/v1/inbox",
+    "/v1/memory/namespaces",
+    "/v1/memory/items",
 }
 # the requests that start or release something take an Idempotency-Key
 KEYED = {
@@ -182,7 +183,9 @@ def test_every_list_is_read_a_page_at_a_time(doc):
     assert not unpaged, f"lists without limit and cursor (page them, or say in SHORT why not): {unpaged}"
     assert not new_arrays, f"a new list answers an envelope (items, next_cursor), not a bare array: {new_arrays}"
     assert not headless, f"paged bare arrays that do not declare Link and X-Next-Cursor: {headless}"
-    assert not set(SHORT) - {p for m, p, _ in _ops(doc) if m == "get"}, "SHORT names a list that is gone"
+    ops = {p: op for m, p, op in _ops(doc) if m == "get"}
+    assert not set(SHORT) - set(ops), "SHORT names a list that is gone"
+    assert not [p for p in SHORT if "cursor" in _query(ops[p])], "SHORT names a list that is paged now"
 
 
 def test_older_page_parameters_are_deprecated_not_gone(doc):
@@ -262,6 +265,89 @@ async def test_a_list_read_whole_pages_too(api_client):
         f"/v1/workflows/{wf}/test-cases", params={"limit": 2, "cursor": first.headers["x-next-cursor"]}
     )
     assert first.json() + second.json() == whole and "x-next-cursor" not in second.headers
+
+
+def _joined(pages: list[list[dict]]) -> list[dict]:
+    return [item for page in pages for item in page]
+
+
+async def _walk(client: httpx.AsyncClient, url: str, **params) -> list[list[dict]]:
+    """Every page of a list, following `Link` as docs/user-guide/api.md says."""
+    pages, r = [], await client.get(url, params=params)
+    while True:
+        assert r.status_code == 200, r.text
+        pages.append(r.json())
+        if "next" not in r.links:
+            assert "x-next-cursor" not in r.headers
+            return pages
+        r = await client.get(r.links["next"]["url"])
+
+
+async def test_documents_and_chunks_page_in_order_even_when_made_in_the_same_second(app, api_client):
+    from agentcanvas.db.models import KnowledgeChunk, KnowledgeDocument
+
+    kb = (await api_client.post(f"{P}/knowledge", json={"name": "handbook"})).json()["id"]
+    now = datetime.now(UTC)
+    async with app.state.db.sessionmaker() as s:
+        for n in range(5):
+            s.add(
+                KnowledgeDocument(
+                    id=f"kdoc_{n}", kb_id=kb, name=f"{n}.md", source="file", status="ready", created_at=now
+                )
+            )
+        await s.flush()
+        for n in range(250):
+            s.add(KnowledgeChunk(id=f"kch_{n}", kb_id=kb, doc_id="kdoc_0", ordinal=n, text=str(n)))
+        await s.commit()
+    url = f"/v1/knowledge/{kb}/documents"
+    whole = await api_client.get(url)
+    assert len(whole.json()) == 5 and "link" not in whole.headers  # no limit: every document, as before
+    pages = await _walk(api_client, url, limit=2)
+    assert [len(p) for p in pages] == [2, 2, 1] and _joined(pages) == whole.json()
+    assert (await api_client.get(url, params={"cursor": "kdoc_9"})).status_code == 422
+    # the chunks answered their first 200 and nothing said there were more
+    chunks = await _walk(api_client, f"{url}/kdoc_0/chunks")
+    assert [len(p) for p in chunks] == [200, 50] and [c["ordinal"] for c in _joined(chunks)] == list(range(250))
+
+
+async def test_a_page_of_the_inbox_is_found_after_its_last_item_was_decided(app, api_client):
+    from agentcanvas.db.models import InterruptTask, Run, Thread
+
+    wf = await make_greeter(api_client)
+    start = datetime.now(UTC) - timedelta(hours=1)
+    async with app.state.db.sessionmaker() as s:
+        for n in range(4):
+            s.add(Thread(id=f"thr_{n}", workflow_id=wf))
+            await s.flush()
+            s.add(Run(id=f"run_{n}", thread_id=f"thr_{n}", ir_hash="h", status="interrupted"))
+            await s.flush()
+            s.add(InterruptTask(id=f"int_{n}", thread_id=f"thr_{n}", run_id=f"run_{n}", payload={}, canvas_node_id="n",
+                                kind="input", created_at=start + timedelta(minutes=n)))  # fmt: skip
+        await s.commit()
+    first = await api_client.get("/v1/inbox", params={"limit": 2})
+    assert [i["id"] for i in first.json()] == ["int_3", "int_2"]  # newest first, as before
+    async with app.state.db.sessionmaker() as s:
+        (await s.get(InterruptTask, "int_2")).status = "decided"
+        await s.commit()
+    second = await api_client.get("/v1/inbox", params={"limit": 2, "cursor": first.headers["x-next-cursor"]})
+    assert [i["id"] for i in second.json()] == ["int_1", "int_0"] and "link" not in second.headers
+
+
+async def test_short_lists_and_the_history_of_a_conversation_page_too(api_client):
+    for n in range(3):
+        r = await api_client.put(f"{P}/variables/NAME_{n}", json={"value": str(n)})
+        assert r.status_code < 300, r.text
+    whole = (await api_client.get(f"{P}/variables")).json()
+    assert _joined(await _walk(api_client, f"{P}/variables", limit=1)) == whole and len(whole) == 3
+    files = (await api_client.get(f"{P}/files")).json()
+    assert _joined(await _walk(api_client, f"{P}/files", limit=2)) == files and len(files) > 2
+
+    wf = await make_greeter(api_client)
+    run = {"input": {"who": "Ada"}, "thread_id": "th_pages"}
+    assert (await api_client.post(f"/v1/workflows/{wf}/runs/stream", json=run)).status_code == 200
+    url = "/v1/threads/th_pages/history"
+    whole = (await api_client.get(url)).json()
+    assert len(whole) > 1 and _joined(await _walk(api_client, url, limit=1)) == whole
 
 
 async def test_deployment_calls_say_where_they_stand_against_the_rate_limit(app, api_client):

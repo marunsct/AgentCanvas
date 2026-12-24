@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n
+from agentcanvas.api import paging
 from agentcanvas.api.deps import (
     CurrentUser,
     _authenticator,
@@ -457,6 +458,7 @@ async def my_sessions(
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
+    pages: paging.Pager = paging.pager(),
 ) -> list[SessionOut]:
     """Your web sessions (cookie sessions): where and when you signed in and last used each, newest first, with
     those that ended in the last 30 days. Empty when the web app keeps its tokens itself (token sessions)."""
@@ -474,7 +476,7 @@ async def my_sessions(
             state=sessions.state_of(settings, r),  # type: ignore[arg-type]
             current=r.id == user.session_id,
         )
-        for r in rows
+        for r in pages.window(rows, lambda r: r.id)
     ]
 
 

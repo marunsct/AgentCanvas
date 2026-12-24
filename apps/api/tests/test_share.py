@@ -198,7 +198,7 @@ def test_a_share_links_client_is_its_ipv4_address_or_its_ipv6_64():
     """M5: an IPv6 subscriber holds a whole /64; counted per address, each of its 2^64 addresses had a budget."""
     from starlette.requests import Request
 
-    from agentcanvas.api.v1.share import client_network
+    from agentcanvas.api.public import client_network
 
     def of(host: str) -> str:
         return client_network(Request({"type": "http", "client": (host, 1234), "headers": []}))

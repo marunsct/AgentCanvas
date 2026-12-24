@@ -25,7 +25,8 @@ class Settings(BaseSettings):
     database_url: str = Field(default="sqlite+aiosqlite:///./agentcanvas.db", validation_alias="DATABASE_URL")
     # a read-only copy of the database (a streaming replica's Postgres URL) for reads that may lag a little behind:
     # the run and conversation lists, the run search, the spending report and the operator's usage. "" (default) =
-    # the database itself. Writes and everything else always use DATABASE_URL
+    # the database itself. Writes and everything else always use DATABASE_URL. While it does not answer, those reads go
+    # to the database
     database_read_url: str = ""
     # LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only)
     persistence_url: str | None = None
@@ -280,6 +281,11 @@ class Settings(BaseSettings):
     # connector call on this server; each organisation's admin still switches on each connector it uses
     connectors_enabled: bool = True
     connector_http_timeout_s: float = Field(default=20, gt=0, le=300)  # one request to a connector's provider
+    # false: business connectors reach public addresses only: every request of one, its sign-in's token calls, and the
+    # OpenAPI document an organisation makes its own connector from. Set it on a server with several organisations: an
+    # organisation's admin chooses the address of its own connectors. Link-local and cloud metadata addresses never;
+    # the hosted edition is always public only
+    connector_allow_private: bool = True
     # app triggers (a new e-mail, row, issue or deal in a connected app): how often each is polled, in seconds (at least
     # 30: one replica polls it each round); 0 = app triggers are not polled
     app_trigger_interval_s: float = Field(default=60, ge=0)
@@ -357,7 +363,9 @@ class Settings(BaseSettings):
     rate_limit_per_project: int = 600
     rate_limit_by_environment: dict[str, int] = {}
     # share links: requests per minute from one client address to one link, on top of the deployment's and
-    # project's limits, so one anonymous visitor cannot use up a deployment's whole budget
+    # project's limits, so one anonymous visitor cannot use up a deployment's whole budget. The other pages that need
+    # no sign-in (a run's summary, an approval link) take as many each; reads that start nothing (opening a chat page,
+    # a deployment's MCP and A2A cards) ten times as many
     rate_limit_per_share_client: int = 30
     # form triggers: answers a minute from one client address to one form, on top of the form's own limit (the
     # webhook one) and the project's, so one visitor cannot fill a form in a loop
@@ -389,6 +397,10 @@ class Settings(BaseSettings):
     # false: nobody may approve or answer an Inbox item raised by a run they started (four-eyes approvals). An
     # organisation may switch it off for itself, never on when the server has it off.
     approve_own_runs: bool = True
+    # false: nobody makes a link to a run's summary page that opens without a sign-in, and those made before stop
+    # opening (links for the organisation's own members stay). An organisation may switch it off for itself, never on
+    # when the server has it off.
+    public_run_summaries: bool = True
     # the mail server approval notifications are sent through: its host (none: e-mail is not offered), port, how the
     # connection is secured ("starttls", port 587; "tls", port 465; "none", only for a relay on a private network) and
     # its sign-in. An organisation's admin switches e-mail on under Settings > Organisation > Notifications
@@ -478,7 +490,8 @@ class Settings(BaseSettings):
     backup_dir: str = "./backups"
     backup_s3_bucket: str = ""
     backup_s3_prefix: str = "backups"
-    backup_keep: int = Field(default=7, ge=1)  # the newest backups kept; older ones are deleted after each backup
+    # the newest backups kept of each label (the nightly ones have none); older ones are deleted after each backup
+    backup_keep: int = Field(default=7, ge=1)
     # safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep
     # 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs
     # to continue

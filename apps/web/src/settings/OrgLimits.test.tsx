@@ -8,10 +8,10 @@ const apiFetch = vi.hoisted(() => vi.fn());
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch }));
 vi.mock("../api/session", () => ({ can: () => admin.is, canOrg: () => admin.is, useCan: () => admin.is, useCanOrg: () => admin.is, ME: { role: "admin" } }));
 
-const none = { allow_local_mcp: null, approve_own_runs: null, rate_limit_per_deployment: null, rate_limit_per_webhook: null, rate_limit_per_project: null,
+const none = { allow_local_mcp: null, approve_own_runs: null, public_run_summaries: null, rate_limit_per_deployment: null, rate_limit_per_webhook: null, rate_limit_per_project: null,
   rate_limit_per_share_client: null, max_concurrent_runs: null, max_run_seconds: null, max_token_days: null, audit_retention_days: null, memory_retention_days: null,
   max_actions_per_run: null, action_email_domains: null };
-const server = { allow_local_mcp: true, approve_own_runs: true, rate_limit_per_deployment: 120, rate_limit_per_webhook: 120, rate_limit_per_project: 600,
+const server = { allow_local_mcp: true, approve_own_runs: true, public_run_summaries: true, rate_limit_per_deployment: 120, rate_limit_per_webhook: 120, rate_limit_per_project: 600,
   rate_limit_per_share_client: 30, max_concurrent_runs: 0, max_run_seconds: 21600, max_token_days: 0, audit_retention_days: 400, memory_retention_days: 0,
   max_actions_per_run: 50, action_email_domains: [] as string[] };
 apiFetch.mockImplementation(async (_path: string, init?: { method?: string; json?: { limits: Record<string, unknown> } }) => {
@@ -129,6 +129,15 @@ describe("Settings › Organisation › Limits", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
     expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { approve_own_runs: false } } });
     await waitFor(() => expect(screen.getByTestId("applies-approve_own_runs").textContent).toBe("not allowed"));
+  });
+
+  it("can forbid run summary links that open without a sign-in", async () => {
+    renderIt();
+    expect((await screen.findByTestId("applies-public_run_summaries")).textContent).toBe("allowed");
+    fireEvent.change(screen.getByLabelText("Run summary links for anyone"), { target: { value: "off" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save limits" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/settings", { method: "PUT", json: { limits: { public_run_summaries: false } } });
+    await waitFor(() => expect(screen.getByTestId("applies-public_run_summaries").textContent).toBe("not allowed"));
   });
 
   it("caps how long API tokens live", async () => {

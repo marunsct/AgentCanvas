@@ -6,12 +6,13 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.online import ScoreOut, score_out
 from agentcanvas.db.models import (
@@ -184,12 +185,15 @@ async def _out(s: AsyncSession, q: AnnotationQueue, progress: Progress, with_agr
 
 
 @router.get("/workflows/{wf_id}/annotation-queues", response_model=list[QueueOut])
-async def list_queues(wf_id: str, s: AsyncSession = Depends(get_session)) -> list[QueueOut]:
+async def list_queues(
+    wf_id: str, s: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[QueueOut]:
     queues = (
         await s.scalars(
             select(AnnotationQueue).where(AnnotationQueue.workflow_id == wf_id).order_by(AnnotationQueue.name)
         )
     ).all()
+    queues = pages.window(queues, lambda q: q.id)
     progress = await _progress(s, [q.id for q in queues])
     return [await _out(s, q, progress[q.id]) for q in queues]
 
@@ -257,17 +261,18 @@ def _item_out(i: AnnotationItem, reviewers: list[str], me: str) -> ItemOut:
 async def list_items(
     aq_id: str,
     status: Literal["pending", "done", "all"] = "pending",
-    limit: int = Query(default=100, ge=1, le=500),
     s: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(100),
 ) -> list[ItemOut]:
     """Oldest first, so reviewers work through the queue in order."""
     await _queue(s, aq_id)
-    q = select(AnnotationItem).where(AnnotationItem.queue_id == aq_id)
+    q = every = select(AnnotationItem).where(AnnotationItem.queue_id == aq_id)
     if status != "all":
         q = q.where(AnnotationItem.status == status)
-    items = (await s.scalars(q.order_by(AnnotationItem.created_at, AnnotationItem.id).limit(limit))).all()
-    return await _items_out(s, items, user.id)
+    # an item judged since the last page is still a place in the queue: `known` is the queue whatever the status
+    rows = await pages.read(s, q, AnnotationItem.id, AnnotationItem.created_at, known=every)
+    return await _items_out(s, [r[0] for r in rows], user.id)
 
 
 async def _items_out(s: AsyncSession, items: Sequence[AnnotationItem], me: str) -> list[ItemOut]:

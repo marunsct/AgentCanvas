@@ -93,8 +93,9 @@ What a chat page shows before the first message. 404 when the link is off or the
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | [`ShareInfo`](schemas.md#shareinfo) |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | [`ShareInfo`](schemas.md#shareinfo) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/share/{token}/conversation` { #share_conversation }
 
@@ -111,8 +112,9 @@ chat page shows it again and carries on in the same thread. Kept as long as conv
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | [`SavedConversation`](schemas.md#savedconversation) |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | [`SavedConversation`](schemas.md#savedconversation) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/share/{token}/conversation` { #share_close_conversation }
 
@@ -128,8 +130,9 @@ chat page shows it again and carries on in the same thread. Kept as long as conv
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `204` | Successful Response |  |
+| `204` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. |  |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/share/{token}/files` { #share_upload }
 
@@ -152,8 +155,9 @@ this visitor on this link, and only for the workflow's file input (its media typ
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `201` | Successful Response | [`FilesFileOut`](schemas.md#filesfileout) |
+| `201` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | [`FilesFileOut`](schemas.md#filesfileout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/share/{token}/runs/stream` { #share_run_stream }
 
@@ -180,8 +184,9 @@ continues one of theirs, streaming the answer (SSE).
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | server-sent events |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | server-sent events |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/share/{token}/runs/{run_id}/feedback` { #share_feedback }
 
@@ -206,8 +211,9 @@ earlier one). A thumbs-down puts the run in the annotation queues that ask for t
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `204` | Successful Response |  |
+| `204` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. |  |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/share/{token}/threads/{thread_id}/resume` { #share_resume }
 
@@ -234,5 +240,6 @@ given here: anyone with the link could approve, so they wait for the builders on
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | server-sent events |
+| `200` | Successful Response Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. | server-sent events |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+| `429` | Too many requests: wait `Retry-After` seconds (a problem document) Headers: `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, `Retry-After`. | [`Problem`](schemas.md#problem) (`application/problem+json`) |

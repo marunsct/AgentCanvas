@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -142,6 +143,42 @@ async def test_a_request_still_being_done_answers_409_until_it_is_stale(store):
     # its server stopped: after STALE a retry takes the request over
     taken = await store.claim("org_default", "user:u", "k", "h1", now=now + idempotency.STALE + timedelta(seconds=1))
     assert taken.row_id == claim.row_id
+
+
+async def test_a_long_request_keeps_its_key_while_it_is_being_done(app, api_client, monkeypatch):
+    """A publish whose test cases take longer than STALE: its server renews the claim, so no retry does it twice."""
+    from agentcanvas.api.v1 import deployments
+
+    dep, key = await published(api_client)
+    store = idempotency.store_of(app)
+    monkeypatch.setattr(idempotency, "RENEW_EVERY", timedelta(milliseconds=20))
+    real, seen = deployments._result, []
+
+    async def claimed_at():
+        async with app.state.db.sessionmaker() as s:
+            return await s.scalar(select(IdempotencyKey.started_at))
+
+    async def slow(h):
+        seen.append(await claimed_at())
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if await claimed_at() > seen[0]:
+                break
+        seen.append(await claimed_at())
+        return await real(h)
+
+    monkeypatch.setattr(deployments, "_result", slow)
+    r = await api_client.post(f"/v1/deployments/{dep}/runs/wait", json={"input": {"who": "Ada"}},
+                              headers={**key, "Idempotency-Key": "long"})  # fmt: skip
+    assert r.status_code == 200 and seen[1] > seen[0]
+    # renewed at minute 9, it is not taken over at minute 11
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    claim = await store.claim("org_default", "user:u", "k", "h1", now=now)
+    await store.renew(claim, now + timedelta(minutes=9))
+    with pytest.raises(idempotency.KeyInUse):
+        await store.claim("org_default", "user:u", "k", "h1", now=now + timedelta(minutes=11))
+    # answered requests leave nothing running
+    assert not [t for t in asyncio.all_tasks() if "keep_claimed" in repr(t)]
 
 
 async def test_a_kept_answer_expires_after_a_day(store):

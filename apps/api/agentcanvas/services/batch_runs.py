@@ -50,8 +50,9 @@ from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.security import run_content
 from agentcanvas.services import rollout
-from agentcanvas.services.apps import end_user, form_shape, pinned, result_of
+from agentcanvas.services.apps import end_user, form_shape, pinned, read_from_input, result_of
 from agentcanvas.services.experiments import context_for
+from agentcanvas.services.forms import left_empty
 from agentcanvas.services.run_hold import RunsHeld
 
 log = get_logger(__name__)
@@ -142,9 +143,9 @@ def _coerce(cell: str, schema: dict[str, Any]) -> Any:
 
 
 def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str, Any]]:
-    """Each row's run input: the mapped cells (an empty cell fills nothing), each as its field's type, checked against
-    the workflow's input contract. 422 listing the first problems, by row (the file's first row after its header is
-    row 1)."""
+    """Each row's run input: the mapped cells, each as its field's type, checked against the workflow's input
+    contract. An empty cell is an empty value where a block reads the field, else it fills nothing. 422 listing the
+    first problems, by row (the file's first row after its header is row 1)."""
     fields = {f.name for f in form_shape(wf).fields}
     if bad := sorted(set(mapping) - fields):
         names = ", ".join(repr(b) for b in bad)
@@ -176,7 +177,8 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
             break
     if problems:
         raise InvalidInput("; ".join(problems[:MAX_PROBLEMS]), problems=problems[:MAX_PROBLEMS])
-    return out
+    needed = read_from_input(wf) & set(mapping)
+    return [left_empty([c for c in wf.state.channels if c.name in needed], given) for given in out]
 
 
 class BatchPreview(BaseModel):

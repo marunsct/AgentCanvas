@@ -22,7 +22,8 @@ services:
     restart: unless-stopped
 
   # Before the API starts (and migrates the database to its release): a pg_dump of the database into the `backups`
-  # volume, the newest PREMIGRATE_KEEP (3) kept; nothing on a first start. PREMIGRATE_DUMP=false turns it off.
+  # volume, the newest PREMIGRATE_KEEP (3) kept, and the newest from before the last migration, which
+  # restarts must not push out; nothing on a first start. PREMIGRATE_DUMP=false turns it off.
   # `make docker-dumps` lists them and copies them to backups/; `make restore DUMP=backups/<file>.dump` restores one.
   predump:
     image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16@sha256:0dd3149a06e4579a0d70d8fef9945636cd514005e7237deb27f9b67886f8dc4f}
@@ -44,7 +45,9 @@ services:
         pg_dump --format=custom -f "$$f.part" \
           || { echo "pre-migration dump failed, so the API does not start (PREMIGRATE_DUMP=false: without one)"; exit 1; }
         mv "$$f.part" "$$f"
-        ls -1t /backups/pre-migrate-*.dump | tail -n +$$((PREMIGRATE_KEEP + 1)) | xargs -r rm -f --
+        before=$$(ls -1t /backups/pre-migrate-*.dump | grep -v -- "-$$rev.dump" | head -n 1 || true)
+        ls -1t /backups/pre-migrate-*.dump | tail -n +$$((PREMIGRATE_KEEP + 1)) | grep -vxF -- "$${before:-none}" \
+          | xargs -r rm -f --
         echo "pre-migration dump: $$f ($$(wc -c < "$$f") bytes)"
     volumes: ["backups:/backups"]
     depends_on:

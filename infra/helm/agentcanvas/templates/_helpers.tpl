@@ -29,6 +29,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- $keys := list "DATABASE_URL" "AGENTCANVAS_SECRET_KEY" "LANGGRAPH_AES_KEY" -}}
 {{- if .Values.sandbox.enabled }}{{ $keys = append $keys "AGENTCANVAS_SANDBOX_TOKEN" }}{{ end -}}
 {{- if and .Values.sandbox.enabled .Values.sandbox.egress.enabled }}{{ $keys = append $keys "AGENTCANVAS_EGRESS_SECRET" }}{{ end -}}
+{{- with .Values.readReplica }}{{ if .enabled }}{{ $keys = append $keys .secretKey }}{{ end }}{{ end -}}
 {{ join " " $keys }}
 {{- end -}}
 
@@ -179,6 +180,15 @@ emptyDir: {{ if eq (include "agentcanvas.workspaceStorage" .) "object" }}{ sizeL
   value: {{ . | quote }}
 - name: OTEL_SERVICE_NAME
   value: agentcanvas-api
+{{- end }}
+{{- with .Values.readReplica }}
+{{- if .enabled }}
+- name: AGENTCANVAS_DATABASE_READ_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "agentcanvas.secret" $ }}
+      key: {{ .secretKey }}
+{{- end }}
 {{- end }}
 {{- range $name, $value := .Values.config.extraEnv }}
 - name: {{ $name }}

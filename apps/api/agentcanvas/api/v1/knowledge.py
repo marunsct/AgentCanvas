@@ -7,11 +7,13 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
-from agentcanvas.db.models import KnowledgeBase, KnowledgeDocument
+from agentcanvas.db.models import KnowledgeBase, KnowledgeChunk, KnowledgeDocument
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import Forbidden, InvalidInput
 from agentcanvas.services import knowledge_acl, model_defaults
@@ -212,8 +214,10 @@ def _doc(d: KnowledgeDocument) -> DocumentOut:
 
 
 @router.get("/projects/{project_id}/knowledge", response_model=list[KnowledgeBaseOut])
-async def list_knowledge_bases(project_id: str, s: KnowledgeService = Depends(svc)) -> list[KnowledgeBaseOut]:
-    return [_out(kb, n, c) for kb, n, c in await s.list(project_id)]
+async def list_knowledge_bases(
+    project_id: str, s: KnowledgeService = Depends(svc), pages: paging.Pager = paging.pager()
+) -> list[KnowledgeBaseOut]:
+    return [_out(kb, n, c) for kb, n, c in pages.window(await s.list(project_id), lambda x: x[0].id)]
 
 
 async def _project_settings(s: KnowledgeService, project_id: str) -> dict:
@@ -307,8 +311,12 @@ async def reindex_knowledge_base(kb_id: str, s: KnowledgeService = Depends(svc))
 
 
 @router.get("/knowledge/{kb_id}/documents", response_model=list[DocumentOut])
-async def list_documents(kb_id: str, s: KnowledgeService = Depends(svc)) -> list[DocumentOut]:
-    return [_doc(d) for d in await s.documents(kb_id)]
+async def list_documents(
+    kb_id: str, s: KnowledgeService = Depends(svc), pages: paging.Pager = paging.pager()
+) -> list[DocumentOut]:
+    await s.get(kb_id)
+    q = select(KnowledgeDocument).where(KnowledgeDocument.kb_id == kb_id)
+    return [_doc(d) for d, _ in await pages.read(s.s, q, KnowledgeDocument.id, KnowledgeDocument.created_at)]
 
 
 @router.post("/knowledge/{kb_id}/documents", response_model=list[DocumentOut], status_code=201)
@@ -428,11 +436,15 @@ async def clear_unanswered(kb_id: str, request: Request, s: KnowledgeService = D
 
 
 @router.get("/knowledge/{kb_id}/documents/{doc_id}/chunks", response_model=list[ChunkOut])
-async def list_chunks(kb_id: str, doc_id: str, s: KnowledgeService = Depends(svc)) -> list[ChunkOut]:
-    """How the document was split (the first 200 chunks)."""
+async def list_chunks(
+    kb_id: str, doc_id: str, s: KnowledgeService = Depends(svc), pages: paging.Pager = paging.pager(200)
+) -> list[ChunkOut]:
+    """How the document was split (200 chunks at a time)."""
+    await s.document(kb_id, doc_id)
+    q = select(KnowledgeChunk).where(KnowledgeChunk.doc_id == doc_id)
     return [
         ChunkOut(id=c.id, ordinal=c.ordinal, text=c.text, page=c.page, heading=c.heading)
-        for c in await s.chunks(kb_id, doc_id)
+        for c, _ in await pages.read(s.s, q, KnowledgeChunk.id, KnowledgeChunk.ordinal)
     ]
 
 
@@ -552,9 +564,11 @@ def _may_follow(user: CurrentUser, connector: str) -> None:
 
 
 @router.get("/knowledge/{kb_id}/sources", response_model=list[SourceOut])
-async def list_knowledge_sources(kb_id: str, sync: KnowledgeSync = Depends(sync_svc)) -> list[SourceOut]:
+async def list_knowledge_sources(
+    kb_id: str, sync: KnowledgeSync = Depends(sync_svc), pages: paging.Pager = paging.pager()
+) -> list[SourceOut]:
     """The folders and buckets the knowledge base keeps in step with."""
-    return [_source(src, n) for src, n in await sync.sources(kb_id)]
+    return [_source(src, n) for src, n in pages.window(await sync.sources(kb_id), lambda x: x[0].id)]
 
 
 @router.post("/knowledge/{kb_id}/sources", response_model=SourceOut, status_code=201)

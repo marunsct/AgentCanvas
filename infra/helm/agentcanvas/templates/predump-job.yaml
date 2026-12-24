@@ -1,8 +1,8 @@
 {{- /* migrations.preDump (OPS-6): before every upgrade's migrations (migrate-job.yaml, hook weight 0), a backup labelled
 pre-upgrade, as the nightly one (backup-cronjob.yaml) makes it: an upgrade whose migration goes wrong is undone with
-restore.enabled and restore.from naming it. A failed backup stops the upgrade before anything changed. With
+restore.enabled and restore.from naming it (that upgrade takes none: it would back up the damaged data). A failed backup stops the upgrade before anything changed. With
 backup.target pvc the claim must exist already (backup.enabled in an earlier release, or backup.persistence.existingClaim). */}}
-{{- if and .Values.migrations.enabled .Values.migrations.preDump }}
+{{- if and .Values.migrations.enabled .Values.migrations.preDump (not .Values.restore.enabled) }}
 apiVersion: batch/v1
 kind: Job
 metadata:

@@ -88,7 +88,23 @@ The caller of a run started on an API server waits on it and streams it as befor
 
 **Per-server limit.** `AGENTCANVAS_MAX_RUNS_PER_SERVER` (0, no limit) is the most runs one server begins at once, across every organisation, on top of each organisation's runs-at-once limit. Past it a run waits in the run queue (its run panel says "this server runs N at once"); a worker takes no more runs while full, and the hand-over continues none there. A run that only its server's limit holds back for five rounds of `AGENTCANVAS_DISPATCH_POLL_S` moves on: it ends there like a drained run (code `redeploy`, "moved to another server") and a server with room continues it. Runs a run calls (A2A, MCP) work within their caller's slot and do not count.
 
-**Scaling.** `agentcanvas_run_queue_depth` (every worker reports the same figure: runs waiting for a worker or for a slot) is what to scale workers on; `agentcanvas_run_room` is what a pod may still take on (-1: no limit). Workers drain like API pods on SIGTERM: their runs get the drain grace, then the rest are handed over to the other workers, so scale down slowly (the chart's autoscalers remove one worker every 2 minutes at most).
+**Scaling.** Scale workers on the runs waiting, `agentcanvas_run_queue_depth` (every worker reports the same figure: runs waiting for a worker or for a slot), **and** the runs going, `agentcanvas_runs_active`: workers full of runs that wait for a model use little CPU and leave no queue, and an autoscaler that saw only those two would remove them. `worker.autoscaling.runsPerWorker` is how many of either one worker should have; keep it below `worker.maxRunsPerServer` (the defaults are 4 and 8). `agentcanvas_run_room` is what a pod may still take on (-1: no limit). Workers drain like API pods on SIGTERM: their runs get the drain grace, then the rest are handed over to the other workers, so scale down slowly (the chart's autoscalers remove one worker every 2 minutes at most).
+
+With `worker.keda.enabled` KEDA reads both from Prometheus. The HorizontalPodAutoscaler (`worker.autoscaling.enabled` alone) reads them through an adapter; for prometheus-adapter:
+
+```yaml
+rules:
+  custom:      # per pod: the runs going
+    - seriesQuery: agentcanvas_runs_active{namespace!="",pod!=""}
+      resources: { overrides: { namespace: { resource: namespace }, pod: { resource: pod } } }
+      metricsQuery: sum(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)
+  external:    # one figure, the same on every worker: the runs waiting
+    - seriesQuery: agentcanvas_run_queue_depth{namespace!=""}
+      resources: { overrides: { namespace: { resource: namespace } } }
+      metricsQuery: max(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)
+```
+
+A metric the adapter does not serve stops the autoscaler from removing workers (Kubernetes scales up on the others, never down): `kubectl describe hpa <release>-agentcanvas-worker` names it.
 
 ### Streaming a run from any server
 
@@ -117,6 +133,8 @@ The settings to decide first are in [Deploy and operate](deploy.md#essential-set
   `settings.smtp_without_sender`). `--security` checks the server's security posture instead: the settings, whether
   the database role skips row-level security, and each item of the
   [hardening checklist](../trust/hardening.md) the settings show, each `WARN` naming the setting that closes the gap.
+- **Support bundle (`python -m agentcanvas.support_bundle`).** One archive for whoever helps you: see
+  [Support bundle](#support-bundle).
 - **Blob store (attached files and export archives).** By default the bytes of files people attach to runs and of
   organisation export archives are kept in the database, as before. `AGENTCANVAS_BLOB_STORE=fs` keeps them as files
   under `AGENTCANVAS_BLOB_FS_DIR` (every replica must see the same folder); `s3` keeps them in an S3-compatible bucket:
@@ -169,6 +187,8 @@ The settings to decide first are in [Deploy and operate](deploy.md#essential-set
   | `agentcanvas_sandbox_wait_seconds` | | histogram of how long a call of workspace code waited for a free sandbox (`AGENTCANVAS_SCRIPT_EXECUTION=remote`), those that gave up included |
   | `agentcanvas_sandbox_waiting` / `agentcanvas_sandbox_busy_total` | | calls of this pod waiting to try again for a free sandbox (every one was busy), and calls that gave up after 60 s |
   | `agentcanvas_tokens_total` / `agentcanvas_cost_usd_total` | `direction` | model usage and cost |
+  | `agentcanvas_read_replica_down` / `agentcanvas_read_replica_lag_seconds` | | 1 while `AGENTCANVAS_DATABASE_READ_URL` is set and not read, and how far the replica is behind (`NaN`: it does not say); both 0 without one |
+  | `agentcanvas_read_replica_fallbacks_total` | | reads for the replica that the database answered |
   | `agentcanvas_sse_clients` | | open run event streams |
   | `agentcanvas_event_loop_lag_seconds` / `agentcanvas_event_loop_blocked_total` | | how late the pod's event loop ran a timer at the last check, and how often it was blocked for 2 s or more (no request is answered meanwhile). While it is blocked the log says `loop.blocked`, with every thread's stack (the loop's first, naming the call that holds it); `loop.unblocked` says for how long. `GET /livez` answers on the event loop itself, `/healthz` from the thread pool: when only `/livez` stops answering, the loop is blocked |
   | `agentcanvas_http_requests_total` / `agentcanvas_http_request_duration_seconds` | `method`, `route` (template, never ids), `status` | HTTP traffic |
@@ -176,6 +196,7 @@ The settings to decide first are in [Deploy and operate](deploy.md#essential-set
   | `agentcanvas_eval_alert_open` | `deployment`, `evaluator`, `kind` (below, drop) | 1 while a drift alert is open; every pod refreshes it from the database once a minute |
   | `agentcanvas_eval_alerts_total` | `kind` | drift alerts opened |
   | `agentcanvas_build_info` | `version`, `commit` | always 1: the release and commit this pod runs (`unknown` commit when the image was built without `GIT_SHA`) |
+  | `agentcanvas_log_events_total` | `level` (warning, error, critical), `event` | warnings and errors this pod logged, by the event's name |
   | `agentcanvas_job_failures_total` | `job` (handover, dispatch, cron, timers, retention, knowledge_crawl, experiments, online_metrics, online_eval, secrets, matura_feed, notifier, run_digest, audit_forward, audit_checkpoint) | background job rounds that failed |
   | `agentcanvas_approvals_escalated_total` | | Inbox items handed to their step's escalation role because nobody decided them in time |
   | `agentcanvas_approval_notifications_total` | `channel` (email, slack, webhook), `outcome` (sent, retry, failed, dropped) | approval notifications ([Settings](settings.md#approval-notifications)): `retry` is a failed attempt that will be tried again, `failed` one given up after six attempts, `dropped` an item decided before its notice went out |
@@ -228,13 +249,54 @@ restore Job, the recovery point and time of each arrangement and a warm standby 
   `AGENTCANVAS_DATABASE_READ_URL` points the conversation list, the run search, the spending report and the
   operator's usage at a streaming replica (a read-only copy that may lag a few seconds); every write and every other
   read stays on `DATABASE_URL`. Give it the same role and options as `DATABASE_URL` (row-level security applies the same
-  way on the replica). The Terraform modules do not create one: add a read replica with your cloud's own resource.
+  way on the replica); the API refuses to start when that role would see no rows there. Kubernetes: put the URL in
+  the Secret and set `readReplica.enabled`. The replica is a help, not a dependency: when it does not answer within 2 s
+  its reads go to the database, for every request until a check (every 10 s) finds it back. Meanwhile the log has one
+  `replica.down` with the reason, `/readyz` lists `replica` under `degraded` (the server stays ready), and
+  `agentcanvas_read_replica_down` is 1. A replica that answers but is far behind is still read, so watch
+  `agentcanvas_read_replica_lag_seconds`. The Terraform modules do not create one: add a read replica with your cloud's
+  own resource.
 - **Managed Postgres:** turn on point-in-time recovery (7 days or more). Restoring to a point in time is the provider's operation; then point `DATABASE_URL` at the restored instance and roll the API pods (the migration hook runs first).
 - **Restore runbook** (an earlier version of the script was rehearsed on compose prod on 2026-10-05: a conversation deleted after the backup came back with its state; about 11 s for a small database. That was before the API got its own database role and before the workspaces archive; the current script is backed up, wiped and restored on every change by the CI images job, which checks that the API answers `/readyz` afterwards; run a drill of your own too):
   1. `ENV_FILE=infra/.env.prod infra/scripts/restore.sh <file.dump>`. This stops `web` and `api`, recreates the database, creates the API's role (`agentcanvas_app`) before loading the dump (the dump names it as an owner and in grants, and a new server lacks it), restores the workspaces archive when it lies beside the dump, runs migrations (a backup from an older release is brought up to date; the role's grants are renewed), and starts the API and web again. Restoring into another server by hand: `pg_restore --no-owner --no-acl`, then run `alembic upgrade head` and `python -m agentcanvas.db.app_role` as the owner.
   2. Check `GET /readyz`, sign in, and open a recent conversation.
   3. Runs that were in progress when the backup was taken show as running; cancel or resume them from the Run panel.
 - **Drill** quarterly: restore into a scratch environment, run the smoke checks above and record how long it took.
+
+## Support bundle
+
+`python -m agentcanvas.support_bundle` collects what somebody helping with this server needs to know. It changes nothing
+and sends nothing: you get a zip of a few text files, look through it, and attach it to your request. The API has to be
+up for the metrics; every other part works without it, and one that fails says so in the bundle.
+
+```bash
+# Kubernetes, with the last day's errors from the log (without the first line and `--logs -`: no log)
+kubectl logs deploy/<release>-api --since=24h |
+  kubectl exec -i deploy/<release>-api -- python -m agentcanvas.support_bundle --logs - --out - > support.zip
+
+# Compose
+docker compose -f infra/compose.prod.yml logs --no-color --since 24h api |
+  docker compose -f infra/compose.prod.yml exec -T api python -m agentcanvas.support_bundle --logs - --out - > support.zip
+
+make docker-support-bundle                                            # the local Docker app
+cd apps/api && uv run python -m agentcanvas.support_bundle            # from source: writes a file here
+```
+
+With a worker tier take one from a worker too (`deploy/<release>-worker`): metrics and logs are each pod's own.
+
+| File | Holds |
+|---|---|
+| `doctor.json` | the doctor's checks and the hardening checklist |
+| `settings.json` | every setting: numbers, switches and fixed choices as they are, any other only as set or not |
+| `versions.json` | the release and commit, Python and the main packages, the database's version, size, connections and migration |
+| `state.json` | runs going, queued and waiting for a worker, and how old the oldest is; deliveries by state; the tables' sizes |
+| `errors.json` | failed runs of the last week by day and class of error; with `--logs`, the log's warnings and errors by event, with the class of the exception and where in AgentCanvas's own code it was |
+| `metrics.txt` | the metrics above, without the series that name a deployment |
+
+It holds no content of runs, names, e-mail addresses, hosts, keys or passwords. What goes in is chosen, not what stays
+out: a text setting, a metric's label or a log field nobody has looked at is left out. Error messages are never copied,
+for they quote their input. The doctor's sentences are the only free text, with your settings' values, hosts, addresses
+and paths taken out.
 
 ## Runbooks
 
@@ -243,6 +305,7 @@ The alert rules in `infra/observability/alerts.yaml` link here. Logs are JSON; t
 | Situation | First steps |
 |-----------|-------------|
 | API pods crash-loop at startup (`AgentCanvasApiDown`) | Read the last lines before the exit: `kubectl logs <pod> --previous` (compose: `docker compose -f infra/compose.prod.yml logs api`). The API refuses to start on a configuration that would be unsafe, and the error names the setting: `AUTH_MODE=dev` in staging or prod; `oidc` / `matura` without `AGENTCANVAS_OIDC_ISSUER` and `_AUDIENCE`; `AGENTCANVAS_SECRET_KEY` shorter than 32 characters or the development default; `SCRIPT_EXECUTION` `inprocess` / `subprocess` in staging or prod without `AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS`; `remote` without `AGENTCANVAS_SANDBOX_URL` and `_TOKEN`; `AGENTCANVAS_MATURA_URL` without its client secret; a malformed `AGENTCANVAS_MODEL_PRICES`; in Matura mode in staging or prod, a database role that bypasses row-level security. A pod that never becomes ready but does not exit: `/readyz` answers 503 while the database or the run store does not answer or the workspaces volume takes no file; `/readyz?verbose=1` says which (check `DATABASE_URL`, network policy, `max_connections`, the volume's space and permissions). With `AGENTCANVAS_AUTO_MIGRATE=false`, check that the migration Job or service succeeded (`kubectl get jobs`, `docker compose ps -a migrate`) |
+| The read replica is not read, or is behind (`AgentCanvasReadReplicaDown`, `AgentCanvasReadReplicaBehind`) | Nothing is lost: lists and reports read the database, or are a little old. `replica.down` in the log says why: refused or no answer (the replica, the network, its password), `all_tenants` (a pooler dropped the startup option) or `bypasses row-level security` (its role). It is used again within 10 s of answering. Behind: look at `pg_stat_replication` on the database and for a long query on the replica; unset `AGENTCANVAS_DATABASE_READ_URL` (Helm: `readReplica.enabled=false`) if it will take long. |
 | Server errors (`AgentCanvasHighErrorRate`), or a user quotes a request id from an "Internal error" | Every 500 answer carries the request id, in the `x-request-id` header and the body's `request_id`, and counts in `agentcanvas_http_requests_total{status="500"}`. Search the logs for that `request_id`: the line with `event` `http.unhandled` holds the route and the traceback (project secret values masked). Many of them on one route after an upgrade usually point at the release; roll back as in [Deploy and operate](deploy.md) and report the traceback |
 | Workspace code waits for a sandbox or fails with "every sandbox was busy for 60 s" (`AgentCanvasSandboxSaturated`) | Each sandbox pod or container runs one call at a time; a busy one answers 503 `busy` at once and the API tries again for up to 60 s (`agentcanvas_sandbox_wait_seconds` says how long calls waited). Add replicas (`sandbox.replicas` in Helm, `SANDBOX_REPLICAS` in compose), or turn on `sandbox.autoscaling` and check it is not stuck at `maxReplicas` (`kubectl get hpa <release>-agentcanvas-sandbox`; with an adapter that serves no metric it shows `<unknown>`); look for scripts that run close to their time limit (`sandbox.json` `timeout_s`) and connectors that hold a sandbox for long. "the sandbox service is not reachable" after the wait: no sandbox pod became ready in 60 s (all busy, or not starting: `kubectl get pods`), or the NetworkPolicy does not admit the API pods. A name that does not resolve (a wrong `AGENTCANVAS_SANDBOX_URL`) fails at once. A sandbox log line `sandbox.signal_ignored` names a signal the code it ran sent the service, which ignored it |
 | Workspace code cannot reach a host (egress refusals) | The proxy's answer says why. 403 "not in this project's sandbox.json egress list": add the host (and port, 443 by default) to the project's `sandbox.json`. 403 "private address": the name resolves to a private range, which the proxy reaches only with `AGENTCANVAS_EGRESS_ALLOW_PRIVATE=1` (never link-local or metadata addresses). 407: the call's signed list expired or `AGENTCANVAS_EGRESS_SECRET` differs between the API and the proxy. 502 "does not resolve" / "not reachable": DNS or the route out of the proxy (in Helm, `sandbox.egress.deniedCidrs` and the cluster's egress) |
@@ -267,7 +330,7 @@ The alert rules in `infra/observability/alerts.yaml` link here. Logs are JSON; t
 | Runs refused with 429 "reached its day (or month) spending cap", or stopping with `spending_cap` | An organisation's or a project's spending cap is reached ([Settings](settings.md#spending-caps)); the `spend_cap_reached` audit entry and the `spend_cap_alert` log line say which, with what was spent. Runs start again when the UTC day or month ends. To let them run now, an admin raises or removes the cap in **Settings › Organisation › Spending** (or `PUT /v1/org/settings`, `PUT /v1/projects/{id}/spending-caps`); the server's own caps are `AGENTCANVAS_MAX_COST_USD_DAY` and `_MONTH`. Before raising it, look at the Spending report for the workflow or person that spent it: a looping agent is stopped by a workflow budget or a lower step limit |
 | Deletes answer 503 "met other work writing the same rows" | A conversation, workflow or project delete collided with other writes four times in a row (a deadlock or a serialization conflict on Postgres; nothing was deleted). It goes through when tried again. If it keeps happening, look for long transactions on the same rows (`pg_stat_activity`, `pg_locks`) and at `agentcanvas_db_retries_total` and the `db.retry` log lines, which name what was being deleted |
 | SSE shows nothing until the end | a proxy is buffering: check ingress/nginx `proxy_buffering off`, header `X-Accel-Buffering: no` |
-| DB connection exhaustion | On the API's side: requests answered 503 "no database connection came free in time" (`db.no_connection` in the log) waited 30 s for a connection of the replica's pool. Look for slow or long transactions first; then add replicas or raise `AGENTCANVAS_DB_MAX_OVERFLOW`. On Postgres's side (`max_connections` reached): lower the pools per replica (`AGENTCANVAS_DB_POOL_SIZE`, `_DB_MAX_OVERFLOW`, `_PERSISTENCE_POOL_SIZE`) and look for long transactions (`pg_stat_activity`). A connection pooler such as PgBouncer in front of the control database needs three things, or the API breaks: **(1)** PgBouncer 1.21 or later with `max_prepared_statements` above 0 (for example 200) in transaction pooling, because the API's driver (psycopg) prepares statements, and the run store prepares every one. **(2)** `ignore_startup_parameters = options`: PgBouncer refuses the startup option that turns on `agentcanvas.all_tenants` (row-level security lets the API's background work see every organisation only with it), so the API's role must carry that setting itself. The migration step gives it to the role (`APP_DB_USER`) when it runs as a superuser, as in the compose stack; a managed Postgres's owner is not one, and the step then prints a notice: have a superuser run `ALTER ROLE agentcanvas_app SET agentcanvas.all_tenants = 'on'`, or, with transaction pooling, add `connect_query='SET agentcanvas.all_tenants = on'` to the database's line in PgBouncer. The API refuses to start when its connections would see no rows, and says so. **(3)** Point the run store at Postgres directly (`AGENTCANVAS_PERSISTENCE_URL`, the same database without the pooler) or use session pooling for it: it holds a session lock while it upgrades its tables at startup. Then raise `max_connections` for the sum in [Deploy and operate](deploy.md#option-1-docker-compose-on-one-host) less what the pooler saves |
+| DB connection exhaustion | On the API's side: requests answered 503 "no database connection came free in time" (`db.no_connection` in the log) waited 30 s for a connection of the replica's pool. Look for slow or long transactions first; then add replicas or raise `AGENTCANVAS_DB_MAX_OVERFLOW`. On Postgres's side (`max_connections` reached): lower the pools per replica (`AGENTCANVAS_DB_POOL_SIZE`, `_DB_MAX_OVERFLOW`, `_PERSISTENCE_POOL_SIZE`) and look for long transactions (`pg_stat_activity`). A connection pooler such as PgBouncer in front of the control database needs three things, or the API breaks: **(1)** PgBouncer 1.21 or later with `max_prepared_statements` above 0 (for example 200) in transaction pooling, because the API's driver (psycopg) prepares statements, and the run store prepares every one. **(2)** `ignore_startup_parameters = options`: PgBouncer refuses the startup option that turns on `agentcanvas.all_tenants` (row-level security lets the API's background work see every organisation only with it), so the API's role must carry that setting itself. The migration step gives it to the role (`APP_DB_USER`) when it runs as a superuser, as in the compose stack; a managed Postgres's owner is not one, and the step then prints a notice: have a superuser run `ALTER ROLE agentcanvas_app SET agentcanvas.all_tenants = 'on'`, or, with transaction pooling, add `connect_query='SET agentcanvas.all_tenants = on'` to the database's line in PgBouncer. The API refuses to start when its connections would see no rows, and says so. **(3)** Point the run store at Postgres directly (`AGENTCANVAS_PERSISTENCE_URL`, the same database without the pooler) or use session pooling for it: it holds a session lock while it upgrades its tables at startup. What each mode keeps and why: [Sizing](sizing.md#a-connection-pooler). Then raise `max_connections` for the sum in [Deploy and operate](deploy.md#option-1-docker-compose-on-one-host) less what the pooler saves |
 | Model provider outage | give the affected AI blocks **backup models** from another provider ([Models](models.md#backup-models-and-reusing-answers)), then publish again so deployments use them |
 | Evaluation drift alert | open the workflow's Evaluation page → *Production*: compare the hourly mean with the 7-day trend, open the lowest-scoring runs (their timelines are one click away), and send them to an annotation queue; a recent publish or a model provider change is the usual cause. The alert resolves by itself once the window's mean recovers |
 | Leaked secret | revoke the key at the provider first, then store the new value: **Project › Secrets** for a project secret, the server's environment (and a restart) for a server-wide key, **Rotate key** on the deployment's page for a deployment's API key (or revoke just the leaked one; **Callback secret** for the secret that signs its run callbacks), revoke for a personal token. Secret values are never shown again through the app or the API, and reads are not audited, so the audit log cannot tell whether a secret was used: assume it was. The audit log shows who changed secrets and keys (actions `put_secret`, `delete_secret`, `rotate_key`, `create_deployment_key`, `revoke_deployment_key` and `rotate_callback_secret`) and from where |

@@ -305,15 +305,18 @@ there too).
 The person's Copilot conversations about this workflow, newest first.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_copilot_threads`, TypeScript `listCopilotThreads`
+- **Clients:** Python `list_copilot_threads` (every page: `iter_list_copilot_threads`), TypeScript `listCopilotThreads`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`CopilotThreadOut`](schemas.md#copilotthreadout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`CopilotThreadOut`](schemas.md#copilotthreadout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PATCH /v1/workflows/{wf_id}/copilot/threads/{conv_id}` { #rename_thread }

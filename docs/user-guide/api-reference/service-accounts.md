@@ -45,11 +45,17 @@ exchange is in the organisation's audit log, with the token's issuer and subject
 The organisation's service accounts, by name (admins).
 
 - **Sign-in:** permission `tokens.manage` (built-in roles from admin up)
-- **Clients:** Python `list_service_accounts`, TypeScript `listServiceAccounts`
+- **Clients:** Python `list_service_accounts` (every page: `iter_list_service_accounts`), TypeScript `listServiceAccounts`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ServiceAccountOut`](schemas.md#serviceaccountout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`ServiceAccountOut`](schemas.md#serviceaccountout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/service-accounts` { #create_service_account }
@@ -143,15 +149,18 @@ Delete an account and its tokens (they stop at once). What it did stays attribut
 The account's tokens, newest first: revoked, expired and exchanged ones too.
 
 - **Sign-in:** permission `tokens.manage` (built-in roles from admin up)
-- **Clients:** Python `list_service_account_tokens`, TypeScript `listServiceAccountTokens`
+- **Clients:** Python `list_service_account_tokens` (every page: `iter_list_service_account_tokens`), TypeScript `listServiceAccountTokens`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `sa_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ServiceAccountTokenOut`](schemas.md#serviceaccounttokenout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`ServiceAccountTokenOut`](schemas.md#serviceaccounttokenout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/service-accounts/{sa_id}/tokens` { #create_service_account_token }

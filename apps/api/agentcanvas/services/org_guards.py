@@ -6,30 +6,40 @@ webhook through a guard connection), and blocks it, hides what was found (`redac
 applies to the runs of its environments ([]: everywhere; "draft" names drafts) and projects ([]: all), like the
 organisation's policies (services/policy_gate.py), and is part of the same run-start check:
 
-- **input**: a new run's input, before anything is saved (a run start check, `Runner.start_checks`). Block refuses
-  the run (422 `policy-refused`, naming the guard, and a `run.refused` event); redact runs it with what was found
-  hidden; the decision is in the run's first events (`ac.guard`).
+- **input**: all that whoever starts the run sends with it, before anything is saved (a run start check,
+  `Runner.start_checks`): its input (every message in it, whoever it says wrote it, and the text of attached files),
+  its context fields, the answers that continue a paused run, and an application's own tools and context (AG-UI).
+  Block refuses the run (422 `policy-refused`, naming the guard, and a `run.refused` event); redact runs it with what
+  was found hidden; the decision is in the run's first events (`ac.guard`).
 - **output**: the run's answer, before the last event leaves the server (runtime/runner.py), and what a flow step
   that acts sends (an e-mail, a message, a web request, a row: services/actions.py `screen`). Block turns the
-  answer into an error (`guard_blocked`) or refuses the step; redact hides what was found. While an output guard
+  answer into an error (`guard_blocked`) or refuses the step; redact hides what was found. The answer is what the
+  run wrote: its fields, and the assistant's messages after the last person's. The rest of a conversation in it is
+  checked as well, but what breaks a rule there is withheld in its place instead of failing the run (the run's saved
+  conversation still has what earlier answers said before they were checked). While an output guard
   applies, the public streams (a deployment's API, share links, AG-UI) do not stream the answer as it is written
   (runtime/streaming.py): only the checked answer leaves.
-- **tool_result**: what a tool or app connector gives an agent (LangGraph agents: middleware, `ToolResults`).
-  Block gives the agent a refusal instead; redact hides what was found. Other frameworks: input and output only.
+- **tool_result**: what a tool or app connector gives an agent, whatever framework the agent is in: LangGraph agents
+  and their subagents through a middleware (`ToolResults`), agents designed for another framework where the server
+  runs their tools for them (adapters/toolguard.py). Block gives the agent a refusal instead; redact hides what was
+  found.
 - **retrieval**: the passages a knowledge search finds (services/projects.py). Block leaves a passage out.
 
-A guard whose provider cannot answer blocks, unless it is set to fail open. Every decision is counted
-(`agentcanvas_guard_checks_total{stage,provider,outcome}`) and kept (`guard_event`, never the text), with the
-decisions of the workflows' own safety blocks (their `ac.guard` events), for the Safety page.
+What is checked in each is every text there is (services/guard_text.py). A guard whose provider cannot answer blocks,
+unless it is set to fail open; so does a value that cannot be checked whole (a damaged document, far too much text).
+Every decision is counted (`agentcanvas_guard_checks_total{stage,provider,outcome}`) and kept (`guard_event`, never
+the text), with the safety blocks' own (`ac.guard` events), for the Safety page.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import Any
 
 from sqlalchemy import select
@@ -40,15 +50,19 @@ from agentcanvas.db.models import GuardEvent, OrgGuard, Project
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
 from agentcanvas.runtime.identity import GUARDS
-from agentcanvas.services import outbound
+from agentcanvas.services import guard_text, outbound
+from agentcanvas.services.guard_text import Piece
 from agentcanvas.services.policy_gate import PolicyRefused
 
 log = get_logger(__name__)
 
 EVENT = "ac.guard"
 DRAFT = "draft"  # an environment name: draft runs (the editor's, a draft schedule's)
-MAX_LEAVES = 50  # strings of one value checked one by one; past it the rest are checked together
-SKIP_KEYS = {"id", "type", "role", "tool_call_id", "name", "kind", "mime_type", "media_type", "url", "ref"}
+MAX_LEAVES = 50  # calls a guard makes for one value: past them the rest of its texts are checked together, in one
+MAX_VALUE = 2_000_000  # characters of one value the guards check at all; more cannot be checked (fail closed)
+MAX_SEEN = 20_000  # texts of earlier turns whose result a server remembers (`OrgGuards.seen`)
+READ_TIMEOUT_S = 20.0  # reading the text of one attached document
+BETWEEN = "\n\u241e\n"  # between texts checked together (a record separator's symbol): what is hidden is put back by it
 WITHHELD = "[withheld: this broke your organisation's safety rule '{name}']"
 
 
@@ -92,6 +106,8 @@ class Checked:
     text: str
     blocked: Guard | None = None
     why: str = ""
+    error: bool = False  # a provider could not answer
+    found: list[str] = field(default_factory=list)  # the categories found
 
 
 def _of(row: OrgGuard) -> Guard:
@@ -129,11 +145,16 @@ class RunGuards:
         workflow_id: str,
         deployment_id: str | None,
         run_id: str,
+        known: Iterable[str] = (),
     ):
         self.service, self.snapshot, self.guards = service, snapshot, applicable
+        self.known = frozenset(known)  # the workflow's own field names: the only keys no caller chose
+        self.said: frozenset[str] = frozenset()  # the texts of the run's input, as they went on
+        self.unsent: list[dict[str, Any]] = []  # `ac.guard` events the runner publishes with the run's next event
         self.org_id, self.project_id, self.workflow_id = org_id, project_id, workflow_id
         self.deployment_id, self.run_id = deployment_id, run_id
         self.decisions: list[dict[str, Any]] = []  # guard_event rows not yet saved
+        self._set: dict[str, bytes] = {}  # a stage's guards as `_key` names them
 
     def has(self, stage: str) -> bool:
         return any(g.stage == stage for g in self.guards)
@@ -154,8 +175,9 @@ class RunGuards:
         except Exception as exc:  # noqa: BLE001 - a damaged setting fails like an unavailable provider
             return guards.GuardUnavailable(f"the guard '{g.name}' cannot be used: {type(exc).__name__}")
 
-    async def check(self, stage: str, text: str) -> Checked:
-        """Run the stage's guards over `text`, in turn (each sees what the one before let through)."""
+    async def check(self, stage: str, text: str, *, quiet: bool = False) -> Checked:
+        """Run the stage's guards over `text`, in turn (each sees what the one before let through). `quiet`: the
+        decisions are not noted again (an earlier turn's, noted when it was new)."""
         out = Checked(text)
         if not text or not text.strip():
             return out
@@ -167,11 +189,26 @@ class RunGuards:
             d = await guards.decide(
                 self._provider(g), out.text, stage, action=g.action, fail_open=g.fail_open, timeout_s=timeout
             )
-            self._note(g, stage, d)
-            out.text = d.text
+            if not quiet:
+                self._note(g, stage, d)
+            out.text, out.error = d.text, out.error or d.outcome == "error"
+            out.found += [c for c in d.categories if c not in out.found]
             if d.blocked:
                 found = ", ".join(d.categories)
                 out.blocked, out.why = g, (d.error or (f"found {found}" if found else "; ".join(d.reasons)))
+                return out
+        return out
+
+    def _unchecked(self, stage: str, why: str) -> Checked:
+        """A value (or a part of it) the guards cannot check: like a provider that cannot answer, it stops at the
+        first guard that does not fail open."""
+        out = Checked("", error=True)
+        for g in self.guards:
+            if g.stage != stage:
+                continue
+            self._note(g, stage, guards.Decision("error", "", not g.fail_open, error=why))
+            if not g.fail_open:
+                out.blocked, out.why = g, why
                 return out
         return out
 
@@ -191,28 +228,184 @@ class RunGuards:
         if d.outcome != "pass":
             log.info("guard.decided", run_id=self.run_id, guard=g.name, stage=stage, outcome=d.outcome)
 
-    async def check_value(self, stage: str, value: Any) -> tuple[Any, Checked]:
-        """Check the text in a run's input or output (strings, messages, nested data); the value with what was
-        found hidden, and how it went. A conversation's history is not checked again: only the newest turn."""
-        leaves: list[tuple[Any, Any, str]] = []  # (container, key, text)
-        copy = _collect(value, leaves, ("human",) if stage == "input" else ("ai",) if stage == "output" else None)
-        if not leaves:
+    async def check_value(
+        self,
+        stage: str,
+        value: Any,
+        *,
+        known: Iterable[str] = (),
+        where: guard_text.Where = "data",
+        earlier: bool = False,
+    ) -> tuple[Any, Checked]:
+        """Check every text in a run's input or answer, a tool's answer, ... (services/guard_text.py says which there
+        are): the value with what was found hidden, and how it went. The first texts are checked one by one, what is
+        past `MAX_LEAVES` and the short ones (keys, names) together, so many texts cost no more calls and none is left
+        out. A conversation's earlier turns in an answer are withheld where they break a rule, not refused."""
+        pieces: list[Piece] = []
+        how: dict[str, Any] = {"stage": stage, "known": {*self.known, *known}, "said": self.said, "where": where,
+                               "earlier": earlier}  # fmt: skip
+        try:
+            guard_text.walk(value, pieces.append, **how)
+        except (guard_text.TooDeep, RecursionError):
+            got = self._unchecked(stage, "it is nested too deeply to be checked")
+            return value, got
+        if not pieces:
             return value, Checked("")
-        if len(leaves) > MAX_LEAVES:  # checked together: what a guard redacts there cannot be put back, so it blocks
-            head, rest = leaves[: MAX_LEAVES - 1], leaves[MAX_LEAVES - 1 :]
-            joined = "\n\n".join(t for _, _, t in rest)
-            together = await self.check(stage, joined)
-            if together.blocked or together.text != joined:
-                g = together.blocked or next(x for x in self.guards if x.stage == stage)
-                return value, Checked(joined, g, together.why or "too much text to hide what was found in")
-            leaves = head
-        for container, key, text in leaves:
+        results: list[str | None] = [None] * len(pieces)
+        for i, p in enumerate(pieces):
+            if not p.fixed:
+                results[i] = p.text
+                continue
+            try:
+                p.text = await self.service.text_of(self, p) or ""
+            except guards.GuardUnavailable as exc:
+                got = self._unchecked(stage, str(exc))
+                if got.blocked is None:
+                    continue
+                if not p.earlier:
+                    return value, got
+                results[i] = WITHHELD.format(name=got.blocked.name)
+        if sum(len(p.text) for p in pieces) > MAX_VALUE:
+            got = self._unchecked(stage, f"it is too long to be checked (more than {MAX_VALUE:,} characters)")
+            return value, got
+        now = [i for i, p in enumerate(pieces) if not p.earlier and p.text]
+        stopped = await self._check_now(stage, pieces, now, results)
+        if stopped is not None:
+            return value, stopped
+        await self._check_earlier(stage, pieces, [i for i, p in enumerate(pieces) if p.earlier and p.text], results)
+        if all(r is None if p.fixed else r == p.text for p, r in zip(pieces, results, strict=True)):
+            return value, Checked("")
+        answers = iter(results)
+        return guard_text.walk(value, lambda _p: next(answers), **how), Checked("")
+
+    async def _check_now(
+        self, stage: str, pieces: list[Piece], which: list[int], results: list[str | None]
+    ) -> Checked | None:
+        """Check the new texts; the one that stopped it, or None with what goes on in `results`."""
+        alone: dict[str, list[int]] = {}  # the same text twice is checked once
+        together: list[int] = []
+        for i in which:
+            text = pieces[i].text
+            if pieces[i].label or (text not in alone and len(alone) >= MAX_LEAVES - 1):
+                together.append(i)
+            else:
+                alone.setdefault(text, []).append(i)
+        for text, places in alone.items():
             got = await self.check(stage, text)
-            if got.blocked:
-                return value, got
-            if got.text != text:
-                _put(container, key, got.text)
-        return copy, Checked("")
+            if got.blocked is None and got.text != text and any(pieces[i].fixed for i in places):
+                g = self._hiding(stage)
+                got = Checked(text, g, "what was found in an attached file cannot be hidden", got.error)
+            if got.blocked is not None:
+                self._remember(stage, text, None, got)
+                return got
+            self._remember(stage, text, got.text, got)
+            for i in places:
+                if not pieces[i].fixed:
+                    results[i] = got.text
+        if not together:
+            return None
+        got, parts = await self._joined(stage, [pieces[i].text for i in together])
+        if got.blocked is None and parts is not None:
+            for i, part in zip(together, parts, strict=True):
+                if pieces[i].fixed and part != pieces[i].text:
+                    got.blocked, got.why = self._hiding(stage), "what was found in an attached file cannot be hidden"
+                    return got
+                if not pieces[i].fixed:
+                    results[i] = part
+                self._remember(stage, pieces[i].text, part, got)
+            return None
+        if got.blocked is None:
+            got.blocked, got.why = self._hiding(stage), "too much text to hide what was found in"
+        return got
+
+    async def _joined(
+        self, stage: str, texts: Sequence[str], *, quiet: bool = False
+    ) -> tuple[Checked, list[str] | None]:
+        """Check `texts` in one call; each as it goes on, or None when it cannot be told where something was hidden."""
+        joined = BETWEEN.join(texts)
+        got = await self.check(stage, joined, quiet=quiet)
+        if got.blocked is not None or got.text == joined:
+            return got, list(texts) if got.blocked is None else None
+        parts = got.text.split(BETWEEN)
+        apart = len(parts) == len(texts) and not any(BETWEEN in t for t in texts)
+        return got, parts if apart else None
+
+    async def _check_earlier(
+        self, stage: str, pieces: list[Piece], which: list[int], results: list[str | None]
+    ) -> None:
+        """A conversation's earlier texts: what a guard hides or blocks in them is hidden or withheld, and the rest
+        goes on. Most were checked when they were new and are remembered; the others are checked together, and halved
+        to find which one it is, in at most `MAX_LEAVES` calls (what is left then is withheld unread)."""
+        fresh: dict[str, list[int]] = {}
+        for i in which:
+            fresh.setdefault(pieces[i].text, []).append(i)
+        answers: dict[str, str | None] = {}  # a text -> as it goes on, or None: withheld
+        for text in fresh:
+            if (hit := self.service.seen.get(self._key(stage, text))) is not None:
+                answers[text] = hit[0]
+        batches = [[t for t in fresh if t not in answers]]
+        new, calls = set(batches[0]), 0
+        who = self._hiding(stage) if which else None
+        found: set[str] = set()
+        while batches:
+            batch = batches.pop()
+            if not batch:
+                continue
+            if calls >= MAX_LEAVES:
+                answers.update(dict.fromkeys(batch))
+                continue
+            calls += 1
+            got, parts = await self._joined(stage, batch, quiet=True)
+            if parts is not None:
+                for text, part in zip(batch, parts, strict=True):
+                    answers[text] = part
+                    self._remember(stage, text, part, got)
+            elif len(batch) == 1:
+                one = got.text if got.blocked is None else None  # a text that itself holds the separator
+                answers[batch[0]] = one
+                self._remember(stage, batch[0], one, got)
+            else:
+                half = len(batch) // 2
+                batches += [batch[half:], batch[:half]]
+            who = got.blocked or who
+            found.update(got.found)
+        changed = [answers.get(t) for t in new if answers.get(t) != t]
+        if changed and who is not None:  # said once, not for every turn of the conversation that still has it
+            outcome = "blocked" if None in changed else "redacted"
+            verdict = guards.GuardVerdict(True, categories=sorted(found))
+            self._note(who, stage, guards.Decision(outcome, "", False, verdict))
+        for text, places in fresh.items():
+            answer = answers.get(text)
+            for i in places:
+                if answer is None or (pieces[i].fixed and answer != text):
+                    results[i] = WITHHELD.format(name=who.name if who is not None else "")
+                elif not pieces[i].fixed:
+                    results[i] = answer
+
+    def _hiding(self, stage: str) -> Guard:
+        """The guard to name when what it hid cannot be put back: the stage's first that redacts."""
+        mine = [g for g in self.guards if g.stage == stage]
+        return next((g for g in mine if g.action == "redact"), mine[0])
+
+    def _key(self, stage: str, text: str) -> bytes:
+        """What a result is remembered under: the text, the stage, and the guards as they are set now."""
+        if stage not in self._set:
+            mine = []
+            for g in self.guards:
+                if g.stage == stage:
+                    conn = self.snapshot.connections.get(g.connection_id or "")
+                    mine.append((g.id, g.provider, g.action, g.connection_id, repr(g.settings), repr(conn)))
+            self._set[stage] = repr((self.org_id, stage, mine)).encode()
+        return sha256(self._set[stage] + b"\0" + text.encode("utf-8", "surrogatepass")).digest()
+
+    def _remember(self, stage: str, text: str, answer: str | None, got: Checked) -> None:
+        """Remember an answer's text, so the conversation's next turns need not ask again (and say again) about it."""
+        if stage == "output" and not got.error and len(answer or "") <= 20_000:
+            self.service.remember(self._key(stage, text), answer)
+
+    def take_unsent(self) -> list[dict[str, Any]]:
+        out, self.unsent = self.unsent, []
+        return out
 
     def events(self, start: int = 0) -> list[dict[str, Any]]:
         """`ac.guard` events for the decisions from `start` on that did something (pass is only counted)."""
@@ -221,7 +414,7 @@ class RunGuards:
     async def check_finished(self, event: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """A RUN_FINISHED event as it may leave: its output checked by the output guards (redacted), or a
         RUN_ERROR `guard_blocked` when one blocks; and the `ac.guard` events to publish before it."""
-        if not self.has("output") or not isinstance(event.get("output"), dict):
+        if not self.has("output") or event.get("output") is None:
             return event, []
         start = len(self.decisions)
         output, got = await self.check_value("output", event["output"])
@@ -235,91 +428,24 @@ class RunGuards:
                 if k in event:
                     error[k] = event[k]
             return error, notes
+        asks = event.get("interrupts")
+        if isinstance(asks, list) and asks:  # a paused run: what it shows whoever is asked leaves the server too
+            shown, got = await self.check_value(
+                "output", [i.get("payload") if isinstance(i, dict) else None for i in asks], where="meta", earlier=True
+            )
+            if got.blocked is None:
+                asks = [{**i, "payload": p} if isinstance(i, dict) else i for i, p in zip(asks, shown, strict=True)]
+            else:  # it could not be checked at all
+                asks = [{**i, "payload": {}} if isinstance(i, dict) else i for i in asks]
+            event, notes = {**event, "interrupts": asks}, self.events(start)
         return ({**event, "output": output} if output is not event["output"] else event), notes
-
-
-def _is_message(v: Any) -> bool:
-    if isinstance(v, dict):
-        return isinstance(v.get("content"), str | list) and (v.get("type") or v.get("role")) is not None
-    return hasattr(v, "content") and hasattr(v, "type") and hasattr(v, "model_copy")
-
-
-def _role(v: Any) -> str:
-    r = (v.get("type") or v.get("role")) if isinstance(v, dict) else getattr(v, "type", "")
-    return {"user": "human", "assistant": "ai"}.get(str(r), str(r))
-
-
-class _Msg:
-    """A message object in a copied list: its content is replaced by a copy of the message."""
-
-    def __init__(self, items: list[Any], i: int):
-        self.items, self.i = items, i
-
-
-def _collect(value: Any, leaves: list[tuple[Any, Any, str]], roles: tuple[str, ...] | None = None) -> Any:
-    """A copy of `value` whose strings can be replaced, with each string to check noted in `leaves`. In a
-    conversation only the newest turn is checked: from the last person's message on, the messages of `roles`
-    (input: the person's; output: the AI's; None: both)."""
-    if isinstance(value, str):
-        holder = [value]
-        leaves.append((holder, 0, value))
-        return _Holder(holder)
-    if isinstance(value, dict):
-        out: dict[str, Any] = {}
-        for k, v in value.items():
-            if k in SKIP_KEYS and isinstance(v, str):
-                out[k] = v
-            elif isinstance(v, str):
-                out[k] = v
-                leaves.append((out, k, v))
-            else:
-                out[k] = _unwrap(_collect(v, leaves, roles))
-        return out
-    if isinstance(value, list):
-        items = list(value)
-        if any(_is_message(m) for m in items):  # a conversation: only the newest turn after the last person's
-            last_human = max((i for i, m in enumerate(items) if _role(m) == "human"), default=-1)
-            newest = range(last_human, len(items)) if last_human >= 0 else range(len(items))
-            for i in newest:
-                m = items[i]
-                if not _is_message(m) or _role(m) not in (roles or ("human", "ai")):
-                    continue
-                if isinstance(m, dict):
-                    items[i] = dict(m)
-                    if isinstance(m["content"], str):
-                        leaves.append((items[i], "content", m["content"]))
-                    else:
-                        items[i]["content"] = _unwrap(_collect(m["content"], leaves, roles))
-                elif isinstance(m.content, str):
-                    leaves.append((_Msg(items, i), "content", m.content))
-            return items
-        return [_unwrap(_collect(v, leaves, roles)) for v in items]
-    return value
-
-
-class _Holder:
-    def __init__(self, box: list[str]):
-        self.box = box
-
-
-def _unwrap(v: Any) -> Any:
-    return v.box[0] if isinstance(v, _Holder) else v
-
-
-def _put(container: Any, key: Any, text: str) -> None:
-    if isinstance(container, _Msg):
-        m = container.items[container.i]
-        container.items[container.i] = m.model_copy(update={"content": text})
-    else:
-        container[key] = text
 
 
 async def screen_text(rg: RunGuards | None, stage: str, value: Any) -> tuple[Any, Checked]:
     """`value` through the run's guards of `stage` (no guards: unchanged)."""
     if rg is None or not rg.has(stage):
         return value, Checked("")
-    out, got = await rg.check_value(stage, value)
-    return _unwrap(out), got
+    return await rg.check_value(stage, value)
 
 
 # ----------------------------------------------------------------------------------------------- service ---
@@ -341,6 +467,9 @@ class OrgGuards:
         self.environment = environment  # a deployment id -> its environment ("" for drafts), as the policy gate
         self.transport: Any = None  # tests answer outside providers from a mock transport
         self._snapshots: dict[str, tuple[float, Snapshot]] = {}
+        # what the output guards made of texts lately (`RunGuards._key` -> the text as it went on, None: withheld)
+        self.seen: OrderedDict[bytes, tuple[str | None]] = OrderedDict()
+        self._reading = asyncio.Semaphore(2)  # documents read at once: reading one is heavy
         self._pending: set[asyncio.Future[None]] = set()
 
     def forget(self, org_id: str | None = None) -> None:
@@ -377,6 +506,42 @@ class OrgGuards:
             self._snapshots = {k: v for k, v in self._snapshots.items() if v[0] >= now}
         return snap
 
+    def remember(self, key: bytes, answer: str | None) -> None:
+        self.seen[key] = (answer,)
+        self.seen.move_to_end(key)
+        while len(self.seen) > MAX_SEEN:
+            self.seen.popitem(last=False)
+
+    async def text_of(self, rg: RunGuards, piece: Piece) -> str | None:
+        """The text of a document inside a value, or of a file attached to the run (one its caller may use; any other
+        the run's start refuses). None: a picture. `GuardUnavailable`: it cannot be read, so it cannot be checked."""
+        from agentcanvas import filecontent
+
+        what = "a document in it"
+        if piece.document is not None:
+            data, media = piece.document
+        else:
+            from agentcanvas.errors import NotFound
+            from agentcanvas.services.files import FileService, file_bytes
+
+            ref = piece.file or {}
+            what = "an attached file"
+            try:
+                async with self.db.sessionmaker() as s:
+                    row = await FileService(s).get(str(rg.project_id), str(ref.get("id")), with_data=True)
+                    if rg.deployment_id is not None and row.deployment_id != rg.deployment_id:
+                        return None
+                    if row.media_type in filecontent.IMAGES:
+                        return None
+                    data, media = await file_bytes(row), row.media_type
+            except NotFound:
+                return None
+        try:
+            async with self._reading, asyncio.timeout(READ_TIMEOUT_S):
+                return await asyncio.to_thread(filecontent.text_of, data, media)
+        except Exception as exc:  # noqa: BLE001 - whatever its reader raises for a damaged or hostile file
+            raise guards.GuardUnavailable(f"{what} could not be read ({type(exc).__name__})") from None
+
     async def __call__(self, start: Any) -> list[dict[str, Any]]:
         """The run start check: which guards apply to the run (kept on it), and its input through the input
         guards."""
@@ -398,11 +563,17 @@ class OrgGuards:
             workflow_id=start.workflow.id,
             deployment_id=start.deployment_id,
             run_id=start.run_id,
+            known=_field_names(start.workflow) | set(start.known),
         )
         start.changes["guards"] = rg
-        if start.handed_over or start.resume or not start.input or not rg.has("input"):
+        if start.handed_over or not rg.has("input"):
+            rg.said = _texts(start.input) if rg.has("output") else frozenset()
             return []
-        checked, got = await screen_text(rg, "input", start.input)
+        # everything this request brings: nothing in it was checked before, whatever it says about itself
+        sent = {k: v for k, v in {"input": start.input, **start.sent}.items() if v}
+        if not sent:
+            return []
+        checked, got = await screen_text(rg, "input", sent)
         if got.blocked is not None:
             data = {
                 "workflow_id": start.workflow.id,
@@ -417,8 +588,9 @@ class OrgGuards:
                 policies=[got.blocked.name],
                 errors=[{"code": "E140", "message": got.why, "node_id": None}],
             )
-        if checked is not start.input:
-            start.changes["input"] = checked
+        if checked is not sent:
+            start.changes.update({k: checked[k] for k in sent})
+        rg.said = _texts(checked.get("input")) if rg.has("output") else frozenset()
         return rg.events()
 
     def _later(self, work: Awaitable[None]) -> None:
@@ -506,6 +678,27 @@ class OrgGuards:
         await self._save(org_id, project_id, h.workflow_id, h.deployment_id, h.run_id, blocks)
 
 
+SENT = ("input", "resume", "context", "client_tools", "client_context")  # what a run's caller sends with it
+# the fields of an answer to a paused run and of an application's tools, as the server itself names them
+ANSWER = ("approved", "approve", "value", "decisions", "type", "args", "name", "edited_action", "message", "content",
+          "error", "answer", "reason", "comment", "description", "parameters")  # fmt: skip
+
+
+def _field_names(wf: Any) -> set[str]:
+    """The names the workflow gives its fields: whoever calls it did not choose them."""
+    return {*SENT, *ANSWER, *(c.name for c in wf.state.channels), *(f.name for f in wf.context.fields)}
+
+
+def _texts(value: Any) -> frozenset[str]:
+    """Every text of a run's input (`RunGuards.said`)."""
+    pieces: list[Piece] = []
+    try:
+        guard_text.walk(value, pieces.append, stage="input")
+    except (guard_text.TooDeep, RecursionError):
+        return frozenset()
+    return frozenset(p.text for p in pieces if not p.fixed)
+
+
 class ProjectGuards:
     """What a project's runs see of the organisation's guards: External safety check blocks find their guard
     connection here, by name."""
@@ -542,24 +735,26 @@ def current() -> RunGuards | None:
 
 
 def emit(rg: RunGuards, start: int) -> None:
-    """Note the decisions from `start` on in the run's events (inside a graph run: `ac.guard`)."""
+    """Note the decisions from `start` on in the run's events (`ac.guard`): inside a graph run at once, in another
+    framework's run with its next event (the runner)."""
     from agentcanvas.adapters.langchain.events import write_custom  # ADR 0011: LangGraph stays in the adapter
 
-    for ev in rg.events(start):
-        if not write_custom({"ac_guard": ev["value"]}):
-            return
+    rg.unsent += [ev for ev in rg.events(start) if not write_custom({"ac_guard": ev["value"]})]
 
 
 # ------------------------------------------------------------------------------------------- the stages ---
 async def tool_result(content: Any) -> tuple[Any, str | None]:
     """A tool's answer through the run's tool-result guards: (content, the guard that blocked it or None)."""
     rg = current()
-    if rg is None or not rg.has("tool_result") or not isinstance(content, str | list):
+    if rg is None or not rg.has("tool_result") or content is None:
         return content, None
     start = len(rg.decisions)
     out, got = await screen_text(rg, "tool_result", content)
     emit(rg, start)
     return (content, got.blocked.name) if got.blocked else (out, None)
+
+
+PASSAGE = ("text", "title", "source", "heading", "page", "score", "doc_id", "kb_id", "ordinal", "meta", "metadata")
 
 
 def guarded_search(search: Callable[..., Awaitable[list[dict[str, Any]]]]) -> Callable[..., Awaitable[Any]]:
@@ -573,14 +768,10 @@ def guarded_search(search: Callable[..., Awaitable[list[dict[str, Any]]]]) -> Ca
             return found
         start = len(rg.decisions)
         kept: list[dict[str, Any]] = []
-        for passage in found:
-            text = passage.get("text") if isinstance(passage, dict) else None
-            if not isinstance(text, str):
-                kept.append(passage)
-                continue
-            got = await rg.check("retrieval", text)
+        for passage in found:  # its text, and its title, address and metadata: whoever wrote the document chose them
+            checked, got = await rg.check_value("retrieval", passage, known=PASSAGE, where="meta")
             if got.blocked is None:
-                kept.append({**passage, "text": got.text} if got.text != text else passage)
+                kept.append(checked)
         emit(rg, start)
         return kept
 
@@ -611,9 +802,10 @@ def _diff(before: Any, after: Any, changed: dict[str, str]) -> None:
     if isinstance(before, str) and isinstance(after, str):
         if before != after:
             changed[before] = after
-    elif isinstance(before, dict) and isinstance(after, dict):
-        for k in before:
-            _diff(before[k], after.get(k), changed)
+    elif isinstance(before, dict) and isinstance(after, dict):  # the same fields in the same order, some renamed
+        for (k, b), (k2, a) in zip(before.items(), after.items(), strict=False):
+            _diff(k, k2, changed)
+            _diff(b, a, changed)
     elif isinstance(before, list) and isinstance(after, list):
         for b, a in zip(before, after, strict=False):
             _diff(b, a, changed)
@@ -628,7 +820,7 @@ def replaced(value: Any, changed: dict[str, str]) -> Any:
             value = value.replace(before, after)
         return value
     if isinstance(value, dict):
-        return {k: replaced(v, changed) for k, v in value.items()}
+        return {replaced(k, changed) if isinstance(k, str) else k: replaced(v, changed) for k, v in value.items()}
     if isinstance(value, list):
         return [replaced(v, changed) for v in value]
     return value

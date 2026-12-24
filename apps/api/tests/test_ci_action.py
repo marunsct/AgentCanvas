@@ -13,7 +13,9 @@ import asyncio
 import importlib.util
 import io
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -287,3 +289,39 @@ def test_outputs_cannot_be_broken_by_their_values(tmp_path):
     path = tmp_path / "out"
     action.set_outputs(str(path), {"result": "line\nother<<EOF\nEOF\nmore", "ok": "true"})
     assert outputs(path) == {"result": "line\nother<<EOF\nEOF\nmore", "ok": "true"}
+
+
+def test_ci_restores_a_helm_backup_on_a_cluster():
+    """The restore Job had never run anywhere: it failed on every installation with a workspaces volume."""
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = ci["jobs"]["restore-drill"]["steps"]
+    (image,) = [s["with"]["tags"] for s in steps if "build-push-action" in s.get("uses", "")]
+    assert any("kind-action" in s.get("uses", "") for s in steps)
+    assert steps[-1]["run"] == f"API_IMAGE={image} scripts/restore-drill.sh chart-testing"
+    script = ROOT / "scripts" / "restore-drill.sh"
+    assert os.access(script, os.X_OK)
+    subprocess.run(["bash", "-n", str(script)], check=True)
+    text = script.read_text()
+    assert "restore.enabled=true" in text and "set -euo pipefail" in text
+    # every value it sets exists in the chart (a renamed one would drill something else)
+    values = yaml.safe_load((ROOT / "infra/helm/agentcanvas/values.yaml").read_text())
+    for key in re.findall(r'--set "?([\w.]+)=', text):
+        node = values
+        for part in key.split("."):
+            assert part in node, key
+            node = node[part]
+
+
+def test_a_runs_answer_and_a_secret_stay_out_of_the_summary():
+    ran = {
+        "command": "run",
+        "run_id": "run_1",
+        "workflow": "greeter",
+        "status": "success",
+        "output": {"out": "private"},
+    }
+    md = action.summary(["run", "-w", "greeter"], ran, 0)
+    assert "success" in md and "private" not in md
+    put = {"command": "secrets set", "name": "API_KEY", "environment": None}
+    assert "every environment" in action.summary(["secrets", "set", "API_KEY"], put, 0)
+    assert action.command_word(["--timeout", "60", "run", "-w", "greeter"]) == "run"

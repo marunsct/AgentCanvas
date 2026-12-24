@@ -7,15 +7,20 @@
     python -m agentcanvas.ops.restore database --dir DIR --yes       # one step at a time from a fetched DIR (the Helm
     python -m agentcanvas.ops.restore workspaces --dir DIR --yes     # restore Job: pg_restore runs in its own image)
 
-`--from` is a backup's name or `latest` (the default). Before it changes anything a restore checks each file's size
+`--from` is a backup's name or `latest` (the default): the newest complete one, and with `--before <UTC time>` the
+newest made before then (the Helm Job gives the time its upgrade began, so it never picks a backup made meanwhile, of
+the data being replaced). What `latest` chose, and what it left out, is printed.
+
+Before it changes anything a restore checks each file's size
 and sha256 against the manifest, that this release knows the backup's database revision (a backup from a later
 release is refused), and that this server has the keys the backup's data was encrypted with (the manifest names
 them by id and check value, never the keys): `--ignore-keys` goes on without them, and leaves what they encrypted
 unreadable. Exit codes: 0 done, 1 failed, 2 refused (nothing was changed).
 
 **Stop the API and the workers first** (they would write into the database while it is replaced). Postgres is
-restored with `pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction` (on the PATH) as the
-database's owner (`MIGRATE_DATABASE_URL` when set); extensions are left as they are. Then run
+restored by `ops/restore-database.sh` (`psql` and `pg_restore` on the PATH) as the database's owner
+(`MIGRATE_DATABASE_URL` when set), in one transaction: everything in the `public` schema is dropped, tables a later
+release added too, and the backup's put in its place; extensions are left as they are. Then run
 `python -m agentcanvas.db.migrate` (an older backup is brought up to this release) and
 `python -m agentcanvas.db.app_role` (the API's role and its grants), which `run` does itself.
 """
@@ -26,6 +31,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -41,6 +47,8 @@ from agentcanvas.ops.backup import PG_TIMEOUT_S, owner_url, pg_env, sqlite_path
 from agentcanvas.settings import Settings
 from agentcanvas.storage import blob
 
+SCRIPT = Path(__file__).with_name("restore-database.sh")
+
 
 def known_revision(revision: str) -> bool:
     from alembic.config import Config
@@ -53,29 +61,41 @@ def known_revision(revision: str) -> bool:
     return not revision or revision in {r.revision for r in ScriptDirectory.from_config(cfg).walk_revisions()}
 
 
-async def pick(target: Target, name: str | None) -> str:
+async def pick(target: Target, name: str | None, before: str = "") -> str:
+    """The backup to restore; `before` (as in a backup's name, 20261224T031700Z) limits what `latest` may be."""
     names = await target.names()
     if not names:
         raise Refused(f"{target.where} holds no complete backup")
     if not name or name == "latest":
-        return names[0]
+        old = [n for n in names if not before or archive.taken_at(n) < before]
+        newer = [n for n in names if n not in old]
+        if not old:
+            raise Refused(
+                f"every backup in {target.where} was made since {before}, when this restore began, and may hold the "
+                f"data it is to replace: name the one to restore ({', '.join(newer)})"
+            )
+        left_out = f"; left out, made since {before}: {', '.join(newer)}" if newer else ""
+        others = f"; older ones: {', '.join(old[1:6])}" if old[1:] else ""
+        print(f"latest is {old[0]}{left_out}{others}", file=sys.stderr)
+        return old[0]
     if name not in names:
         raise Refused(f"{target.where} has no complete backup '{name}' (python -m agentcanvas.ops.restore list)")
     return name
 
 
 async def fetch(
-    settings: Settings, target: Target, name: str | None, into: Path, *, ignore_keys: bool = False
+    settings: Settings, target: Target, name: str | None, into: Path, *, ignore_keys: bool = False, before: str = ""
 ) -> Manifest:
     """Download a backup into `into` and check it (files, revision, keys); raises Refused, having changed nothing
     but `into`."""
-    name = await pick(target, name)
+    name = await pick(target, name, before)
     try:
         manifest = Manifest.parse(name, (await target.store.get(f"{name}{MANIFEST}")).decode())
     except blob.BlobMissing as exc:
         raise Refused(f"{name}{MANIFEST} is missing") from exc
     into.mkdir(parents=True, exist_ok=True)
     (into / "manifest.json").write_text(manifest.render())
+    shutil.copyfile(SCRIPT, into / SCRIPT.name)  # the Helm Job's Postgres image runs it from here
     for file in manifest.files:
         path = into / file
         try:
@@ -106,7 +126,8 @@ def _files(into: Path) -> tuple[Manifest, Path, Path | None]:
     return manifest, dump, ws if ws is not None and ws.is_file() else None
 
 
-def restore_database(url: str, manifest: Manifest, dump: Path) -> None:
+def restore_database(url: str, manifest: Manifest, dump: Path, wait_idle: float = 0) -> None:
+    """The dump in place of the database, once no other session uses it (waiting at most `wait_idle` seconds)."""
     if manifest.database == "sqlite":
         if not url.startswith("sqlite"):
             raise Refused("the backup is of a SQLite database; this server's database is not SQLite")
@@ -118,26 +139,16 @@ def restore_database(url: str, manifest: Manifest, dump: Path) -> None:
         return
     if url.startswith("sqlite"):
         raise Refused("the backup is of a Postgres database; this server's database is SQLite")
-    if shutil.which("pg_restore") is None:
-        raise BackupError("pg_restore is not on the PATH: install the Postgres client (at least as new as the dump)")
+    for tool in ("psql", "pg_restore"):
+        if shutil.which(tool) is None:
+            raise BackupError(f"{tool} is not on the PATH: install the Postgres client (at least as new as the dump)")
     dsn, env = pg_env(url)
-    listed = subprocess.run(
-        ["pg_restore", "--list", str(dump)], capture_output=True, text=True, check=False, timeout=600
-    )
-    if listed.returncode != 0:
-        raise BackupError(f"pg_restore --list failed: {listed.stderr.strip()[-500:]}")
-    with tempfile.NamedTemporaryFile("w", suffix=".list", delete=False) as toc:
-        toc.write("\n".join(line for line in listed.stdout.splitlines() if " EXTENSION " not in line) + "\n")
-    try:
-        done = subprocess.run(
-            ["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "--single-transaction",
-             "--exit-on-error", f"--use-list={toc.name}", f"--dbname={dsn}", str(dump)],
-            env=env, capture_output=True, text=True, timeout=PG_TIMEOUT_S, check=False,
-        )  # fmt: skip
-    finally:
-        os.unlink(toc.name)
+    done = subprocess.run(
+        ["sh", str(SCRIPT), str(dump), dsn], env={**env, "WAIT_S": str(int(wait_idle)) if wait_idle > 0 else ""},
+        capture_output=True, text=True, timeout=PG_TIMEOUT_S + wait_idle, check=False,
+    )  # fmt: skip
     if done.returncode != 0:
-        raise BackupError(f"pg_restore failed (the database is as it was): {done.stderr.strip()[-800:]}")
+        raise BackupError(done.stderr.strip()[-1000:])
 
 
 async def restore_workspaces(settings: Settings, db: Any, manifest: Manifest, archive_file: Path | None) -> dict:
@@ -192,48 +203,18 @@ async def restore_workspaces(settings: Settings, db: Any, manifest: Manifest, ar
 
 
 def _replace_folder(archive_file: Path, root: Path) -> None:
-    """The folder's contents become the archive's (unpacked beside it first, so a bad archive changes nothing)."""
+    """The folder's contents become the archive's (unpacked first, so a bad archive changes nothing). Unpacked inside
+    the folder: it is a volume, and in the Helm Job nothing beside it can be written."""
     root.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".restore-", dir=root.parent))
+    staging = Path(tempfile.mkdtemp(prefix=".restore-", dir=root))
     try:
         archive.extract_folder(archive_file, staging)
-        for child in list(root.iterdir()):
+        for child in [c for c in root.iterdir() if c != staging and c.name != "lost+found"]:
             shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
         for child in staging.iterdir():
             shutil.move(str(child), root / child.name)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-
-
-async def wait_idle(url: str, seconds: float) -> None:
-    """Wait until no other session uses the database (the API and workers are stopped), at most `seconds`."""
-    if url.startswith("sqlite") or seconds <= 0:
-        return
-    from agentcanvas.db.session import Database
-
-    db = Database(url)
-    try:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + seconds
-        query = (
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() "
-            "AND backend_type = 'client backend'"
-        )
-        from sqlalchemy import text
-
-        while True:
-            async with db.engine.connect() as c:
-                others = (await c.execute(text(query))).scalar() or 0
-            if others == 0:
-                return
-            if loop.time() >= deadline:
-                raise BackupError(
-                    f"{others} other connection(s) still use the database: stop the API and the workers first "
-                    "(Helm: restore.enabled scales them to 0)"
-                )
-            await asyncio.sleep(2)
-    finally:
-        await db.dispose()
 
 
 async def finish(url: str) -> None:
@@ -243,6 +224,11 @@ async def finish(url: str) -> None:
     db = Database(url)
     try:
         await db.migrate()
+    except Exception as exc:
+        raise BackupError(
+            f"the database is restored, but this release's migrations fail on it ({exc}): restore the backup with the "
+            "release that made it"
+        ) from exc
     finally:
         await db.dispose()
     if not url.startswith("sqlite") and os.getenv("APP_DB_USER"):
@@ -275,17 +261,20 @@ async def command(settings: Settings, args: argparse.Namespace, transport: Any =
                                 "alembic_revision": m.alembic_revision, "workspaces": m.workspaces})  # fmt: skip
                 return {"target": target.where, "backups": out}
             if args.command == "fetch":
-                m = await fetch(settings, target, args.name, Path(args.into), ignore_keys=args.ignore_keys)
+                m = await fetch(
+                    settings, target, args.name, Path(args.into), ignore_keys=args.ignore_keys, before=args.before
+                )
                 return {"backup": m.name, "checked": sorted(m.files), "into": str(args.into)}
             with tempfile.TemporaryDirectory(prefix="ac-restore-") as tmp:
-                m = await fetch(settings, target, args.name, Path(tmp), ignore_keys=args.ignore_keys)
+                m = await fetch(
+                    settings, target, args.name, Path(tmp), ignore_keys=args.ignore_keys, before=args.before
+                )
                 if args.command == "check":
                     return {"backup": m.name, "checked": sorted(m.files), "version": m.version,
                             "alembic_revision": m.alembic_revision, "ok": True}  # fmt: skip
                 _confirm(args)
-                await wait_idle(url, args.wait_idle)
                 manifest, dump, ws = _files(Path(tmp))
-                await asyncio.to_thread(restore_database, url, manifest, dump)
+                await asyncio.to_thread(restore_database, url, manifest, dump, args.wait_idle)
                 await finish(url)
                 db = Database(url)
                 try:
@@ -298,14 +287,19 @@ async def command(settings: Settings, args: argparse.Namespace, transport: Any =
     _confirm(args)
     manifest, dump, ws = _files(Path(args.dir))
     if args.command == "database":
-        await wait_idle(url, args.wait_idle)
-        await asyncio.to_thread(restore_database, url, manifest, dump)
+        await asyncio.to_thread(restore_database, url, manifest, dump, args.wait_idle)
         return {"database": "restored", "backup": manifest.created}
     db = Database(url)
     try:
         return await restore_workspaces(settings, db, manifest, ws)
     finally:
         await db.dispose()
+
+
+def _time(text: str) -> str:
+    if text and not re.fullmatch(r"\d{8}T\d{6}Z", text):
+        raise argparse.ArgumentTypeError(f"'{text}' is not a time like 20261224T031700Z")
+    return text
 
 
 def _confirm(args: argparse.Namespace) -> None:
@@ -322,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     parser.add_argument("command", choices=["list", "check", "fetch", "run", "database", "workspaces"])
     parser.add_argument("--from", dest="name", default="latest", help="a backup's name, or latest")
+    parser.add_argument("--before", default="", type=_time, help="latest: made before this UTC time (20261224T031700Z)")
     parser.add_argument("--source", help="fs:<folder> or s3 (default AGENTCANVAS_BACKUP_TARGET)")
     parser.add_argument("--into", default="./restore", help="fetch: the folder the checked files go to")
     parser.add_argument("--dir", default="./restore", help="database, workspaces: a folder fetch filled")

@@ -23,6 +23,7 @@ NAMES = {"Hate": "hate", "SelfHarm": "self_harm", "Sexual": "sexual", "Violence"
 
 class AzureProvider:
     kind, can_redact = "azure", False
+    max_chars = CHUNK  # the most either of its checks takes in one call
 
     def __init__(self, conn: GuardConnection, *, public_only: bool = False, transport: Any = None):
         self.conn, self.public_only, self.transport = conn, public_only, transport

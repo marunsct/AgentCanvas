@@ -4362,7 +4362,7 @@ export type Action6 = "create" | "update" | "delete" | "none";
 export type Path8 = string;
 export type Diff = ManifestDiffOut[];
 /**
- * variable, secret, prompt, library, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
+ * variable, secret, connection, prompt, library, knowledge_base, knowledge_source, workflow, code, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
  */
 export type Kind23 = string;
 /**
@@ -6278,6 +6278,10 @@ export type McpRegistry = ("off" | "approved" | "open") | null;
  * 0 = forever
  */
 export type MemoryRetentionDays = number | null;
+/**
+ * false: no run summary links that open without a sign-in; those made before stop opening
+ */
+export type PublicRunSummaries = boolean | null;
 /**
  * calls a minute, each deployment
  */
@@ -9813,7 +9817,7 @@ export type Hidden1 = string[];
  */
 export type ShowSteps = boolean;
 /**
- * it still opens: not revoked and not expired
+ * it still opens: not revoked, not expired, and not a link for anyone where those are forbidden
  */
 export type Active4 = boolean;
 export type Audience7 = "org" | "anyone";
@@ -9834,7 +9838,7 @@ export type ShowSteps1 = boolean;
  */
 export type Token5 = string;
 /**
- * it still opens: not revoked and not expired
+ * it still opens: not revoked, not expired, and not a link for anyone where those are forbidden
  */
 export type Active5 = boolean;
 export type Audience8 = "org" | "anyone";
@@ -17008,6 +17012,7 @@ export interface OrgLimits {
   max_token_days?: MaxTokenDays1;
   mcp_registry?: McpRegistry;
   memory_retention_days?: MemoryRetentionDays;
+  public_run_summaries?: PublicRunSummaries;
   rate_limit_per_deployment?: RateLimitPerDeployment1;
   rate_limit_per_project?: RateLimitPerProject1;
   rate_limit_per_share_client?: RateLimitPerShareClient1;
@@ -17058,6 +17063,7 @@ export interface OrgLimits1 {
   max_token_days?: MaxTokenDays1;
   mcp_registry?: McpRegistry;
   memory_retention_days?: MemoryRetentionDays;
+  public_run_summaries?: PublicRunSummaries;
   rate_limit_per_deployment?: RateLimitPerDeployment1;
   rate_limit_per_project?: RateLimitPerProject1;
   rate_limit_per_share_client?: RateLimitPerShareClient1;

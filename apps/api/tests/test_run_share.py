@@ -153,3 +153,45 @@ async def test_approvals_show_who_decided_only_inside_the_organisation(app, tria
     assert decided["outcome"] == "approved" and decided["decided_at"] and decided["decided_by"]
     outside = (await api.get(f"/v1/run-summaries/{anyone}")).json()
     assert outside["approvals"][0]["outcome"] == "approved" and outside["approvals"][0]["decided_by"] is None
+
+
+async def test_an_organisation_forbids_links_for_anyone_and_those_made_before_stop_opening(app, api_client):
+    """Default: allowed. Off: none are made, the ones made before open for nobody, the organisation's own stay; on
+    again they open again. The change is in the audit log."""
+    _, run_id = await greeted(api_client)
+    url = f"/v1/runs/{run_id}/summary-links"
+    anyone = (await api_client.post(url, json={"audience": "anyone"})).json()
+    org = (await api_client.post(url, json={})).json()
+    public, member = f"/v1/run-summaries/{anyone['token']}", f"/v1/me/run-summaries/{anyone['token']}"
+    assert (await api_client.get(public)).status_code == (await api_client.get(member)).status_code == 200
+
+    async def allow(value: bool | None) -> None:
+        r = await api_client.put("/v1/org/settings", json={"limits": {"public_run_summaries": value}})
+        assert r.status_code == 200 and r.json()["limits"]["effective"]["public_run_summaries"] is (value is not False)
+
+    await allow(False)
+    unknown = (await api_client.get("/v1/run-summaries/rsum_unknown")).json()["detail"]
+    for address in (public, member):
+        r = await api_client.get(address)
+        assert r.status_code == 404 and r.json()["detail"] == unknown
+    refused = await api_client.post(url, json={"audience": "anyone"})
+    assert refused.status_code == 403 and "switched off" in refused.json()["detail"]
+    assert (await api_client.get(f"/v1/me/run-summaries/{org['token']}")).status_code == 200
+    assert (await api_client.get(f"/v1/run-summaries/{org['token']}")).status_code == 401
+    listed = {x["id"]: x["active"] for x in (await api_client.get(url)).json()}
+    assert listed == {anyone["id"]: False, org["id"]: True}
+    log = (await api_client.get("/v1/org/audit")).json()
+    assert "public_run_summaries" in json.dumps([e for e in log if e["action"] == "put_org_settings"])
+    await allow(None)
+    assert (await api_client.get(public)).status_code == 200
+
+
+async def test_the_server_forbids_links_for_anyone_for_every_organisation(app, api_client):
+    _, run_id = await greeted(api_client)
+    url = f"/v1/runs/{run_id}/summary-links"
+    token = (await api_client.post(url, json={"audience": "anyone"})).json()["token"]
+    app.state.settings.public_run_summaries = False
+    assert (await api_client.get(f"/v1/run-summaries/{token}")).status_code == 404
+    assert (await api_client.post(url, json={"audience": "anyone"})).status_code == 403
+    r = await api_client.put("/v1/org/settings", json={"limits": {"public_run_summaries": True}})
+    assert r.status_code == 422 and "AGENTCANVAS_PUBLIC_RUN_SUMMARIES" in r.json()["detail"]

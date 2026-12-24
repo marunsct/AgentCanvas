@@ -106,7 +106,10 @@ select = ["E", "F", "I", "UP", "B", "RUF", "BLE", "PLW"]
 "agentcanvas/adapters/deploykit.py" = ["E501"]  # generated guides and shell scripts, kept readable as text
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Path"]
+extend-immutable-calls = [
+  "fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Path",
+  "agentcanvas.api.paging.pager",  # a Depends of its own
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

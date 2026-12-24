@@ -157,9 +157,9 @@ security.
   is not a person's, and GitHub Actions or Kubernetes jobs can trade their own signed identity token for a one-hour
   token instead of storing a secret ([Service accounts](accounts.md#service-accounts)); each published
   deployment has its own API key, which can be rotated; public calls are rate-limited per deployment, webhook,
-  project, share-link visitor and form visitor ([API tokens](accounts.md#api-tokens)).
+  project, share-link visitor and form visitor, and so is every other page that opens without a sign-in ([API tokens](accounts.md#api-tokens)).
 - **Allowed networks**: an admin can accept the organisation's requests only from listed networks, for every kind of
-  credential, sign-ins, API tokens, deployment keys, share links and SCIM alike
+  credential, sign-ins, API tokens, deployment keys, share links, forms, run summary links and SCIM alike
   ([Allowed networks](accounts.md#allowed-networks)).
 - **Multi-factor sign-in**: the operator can require an authentication level or method (`acr`, `amr`) for every
   sign-in, and an admin can require a second factor of the organisation's members; a sign-in without it is sent back
