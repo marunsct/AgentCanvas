@@ -12,7 +12,16 @@ below), or every entry with `AGENTCANVAS_AUDIT_FORWARD_ALL`, also leave the serv
     `AgentCanvas-Signature` (`t=<unix time>,v1=<HMAC-SHA256 of "<t>.<body>">`, as Matura signs its webhooks);
   - `splunk` (`AGENTCANVAS_AUDIT_SPLUNK_HEC_URL`, `AGENTCANVAS_AUDIT_SPLUNK_HEC_TOKEN`): Splunk's HTTP Event Collector;
   - `matura` (Matura mode with `AGENTCANVAS_MATURA_AUDIT_URL`): the CloudEvent signed like Matura's webhooks
-    (`Matura-Signature`), the placeholder for Matura's coming audit ingest API.
+    (`Matura-Signature`), the placeholder for Matura's coming audit ingest API;
+  - `syslog` (`AGENTCANVAS_AUDIT_SYSLOG_ADDRESS`): RFC 5424 messages over TLS (RFC 5425) or TCP, octet-counted
+    (RFC 6587), each carrying the entry as CEF or as JSON;
+  - `sentinel` (`AGENTCANVAS_AUDIT_SENTINEL_*`): Microsoft Sentinel, through Azure Monitor's Logs Ingestion API;
+  - `datadog` (`AGENTCANVAS_AUDIT_DATADOG_*`): Datadog Logs;
+  - `s3` (`AGENTCANVAS_AUDIT_S3_*`): JSON-lines files in an S3 bucket, optionally under S3 Object Lock.
+
+Every destination is the operator's (server settings, never an organisation's): it is reached through the pinned
+client (`adapters/langchain/pinned.py`), which checks the address it connects to and refuses a link-local or cloud
+metadata one, in every edition; private addresses (a SIEM on the company's network) stay reachable.
 
 `AuditForwarder` runs on every API server: it claims due outbox rows (locked with SKIP LOCKED and leased, so two
 servers never send the same row at once), sends them, deletes what was delivered, and retries a failure with a
@@ -24,11 +33,16 @@ the event's id is the audit entry's, so a receiver can drop the copy.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
+import os
 import random
+import re
+import socket
+import ssl
 import time
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -36,7 +50,7 @@ from typing import Any, Protocol
 import httpx
 from sqlalchemy import delete, func, select, update
 
-from agentcanvas import observability
+from agentcanvas import observability, version
 from agentcanvas.db.models import AuditLog, AuditOutbox
 from agentcanvas.log import get_logger
 from agentcanvas.vendor.matura import sign
@@ -187,6 +201,8 @@ def log_event(event: AuditEvent) -> None:
 
 
 class Destination(Protocol):
+    """Where entries go. One may also have `send_batch(events)`, which delivers several at once (all or none)."""
+
     name: str
 
     async def send(self, event: AuditEvent) -> None:
@@ -194,6 +210,22 @@ class Destination(Protocol):
         ...
 
     async def aclose(self) -> None: ...
+
+
+TIMEOUT_S = 10.0
+
+
+def http_client(timeout: float = TIMEOUT_S) -> httpx.AsyncClient:
+    """The client every destination's requests go through: pinned to the address it checked as it connected (never a
+    link-local or cloud metadata one), the operator's proxies kept, no redirects."""
+    from agentcanvas.adapters.langchain import pinned
+
+    return pinned.no_metadata_async_client(timeout=timeout, follow_redirects=False)
+
+
+def _host() -> str:
+    """This server's name as syslog and Datadog want it: printable ASCII, at most 255 characters."""
+    return "".join(c for c in socket.gethostname() if 33 <= ord(c) <= 126)[:255] or "-"
 
 
 class WebhookDestination:
@@ -204,7 +236,7 @@ class WebhookDestination:
 
     def __init__(self, url: str, secret: str, source: str = "agentcanvas", client: httpx.AsyncClient | None = None):
         self.url, self.secret, self.source = url, secret, source
-        self.client = client or httpx.AsyncClient(timeout=5.0)
+        self.client = client or http_client(5.0)
 
     @staticmethod
     def cloudevent(event: AuditEvent, source: str) -> dict[str, Any]:
@@ -241,7 +273,7 @@ class SplunkHecDestination:
 
     def __init__(self, url: str, token: str, source: str = "agentcanvas", client: httpx.AsyncClient | None = None):
         self.url, self.token, self.source = url, token, source
-        self.client = client or httpx.AsyncClient(timeout=5.0)
+        self.client = client or http_client(5.0)
 
     def body(self, event: AuditEvent) -> dict[str, Any]:
         return {
@@ -255,6 +287,344 @@ class SplunkHecDestination:
 
     async def aclose(self) -> None:
         await self.client.aclose()
+
+
+# ------------------------------------------------------------------------------------- severity, CEF ----
+# the entries a SOC looks at first: data or access gone for good, the kill switch, keys, who administers, refused
+# sign-ins, entries dropped undelivered, an operator's support access. CEF severity 8 (high); other security events
+# 5, sensitive reads 3, the rest 1
+HIGH_ACTIONS = frozenset({
+    "stop_all_runs", "hold_runs", "delete_project", "delete_workflow", "erase", "erase_member", "erase_end_user",
+    "api_erase_end_user", "delete_organization", "purge_organization", "sign_in_refused", "put_encryption_key",
+    "delete_encryption_key", "rewrap_encryption_key", "audit_outbox_discarded", "mcp_tool_drift", "spend_cap_reached",
+    "set_member", "remove_member", "create_role", "update_role", "delete_role", "create_scim_token",
+    "scim_delete_user", "sso_member_removed", "operator_grant_support", "operator_suspend_org", "release_legal_hold",
+})  # fmt: skip
+
+
+def severity(action: str) -> int:
+    """The entry's CEF severity (0-10)."""
+    if action in HIGH_ACTIONS:
+        return 8
+    if action in SECURITY_ACTIONS:
+        return 5
+    if action in AUDITED_READS:
+        return 3
+    return 1
+
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _cef_header(value: Any) -> str:
+    return _CONTROL.sub("", str(value)).replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").replace("\r", " ")
+
+
+def _cef_value(value: Any) -> str:
+    text = _CONTROL.sub("", str(value)).replace("\\", "\\\\").replace("=", "\\=")
+    return text.replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\r")
+
+
+def _address(ip: str | None) -> str | None:
+    try:
+        return str(ipaddress.ip_address((ip or "").strip())) if ip else None
+    except ValueError:
+        return None
+
+
+CEF_DETAIL_MAX = 4000  # a custom string field's length in ArcSight's and QRadar's CEF
+
+
+def cef(event: AuditEvent, host: str = "-") -> str:
+    """The entry as a CEF event (`CEF:0|AgentCanvas|AgentCanvas|<version>|<action>|<name>|<severity>|<fields>`): the
+    organisation, target, detail (JSON) and the chain's hashes in labelled custom fields."""
+    detail = json.dumps(event.detail, default=str, separators=(",", ":"), ensure_ascii=False)
+    fields: list[tuple[str, Any]] = [
+        ("rt", int(event.at.timestamp() * 1000)), ("externalId", event.id), ("act", event.action),
+        ("suser", event.actor_id), ("src", _address(event.ip)), ("dvchost", host),
+        ("cs1Label", "organisation"), ("cs1", event.org_id), ("cs2Label", "target"), ("cs2", event.target),
+        ("cs3Label", "detail"), ("cs3", detail[:CEF_DETAIL_MAX]), ("cs4Label", "rowHash"), ("cs4", event.row_hash),
+        ("cs5Label", "prevHash"), ("cs5", event.prev_hash),
+    ]  # fmt: skip
+    head = "|".join(
+        _cef_header(v)
+        for v in ("CEF:0", "AgentCanvas", "AgentCanvas", version.VERSION, event.action, f"audit {event.action}",
+                  severity(event.action))
+    )  # fmt: skip
+    return head + "|" + " ".join(f"{k}={_cef_value(v)}" for k, v in fields if v is not None and v != "")
+
+
+# --------------------------------------------------------------------------------------------- syslog ----
+Connect = Callable[[str, int, "ssl.SSLContext | None", "str | None"], Awaitable[tuple[Any, Any]]]
+
+
+def syslog_address(address: str) -> tuple[str, str, int]:
+    """`tls://host:port` or `tcp://host:port` -> (scheme, host, port); ValueError otherwise."""
+    m = re.fullmatch(r"(tls|tcp)://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):(\d{1,5})", address.strip())
+    if not m or not 0 < int(m.group(3)) < 65536:
+        raise ValueError(f"AGENTCANVAS_AUDIT_SYSLOG_ADDRESS is tls://host:port or tcp://host:port, not {address!r}")
+    return m.group(1), m.group(2).strip("[]"), int(m.group(3))
+
+
+async def _open(host: str, port: int, context: ssl.SSLContext | None, server_hostname: str | None) -> tuple[Any, Any]:
+    """A connection to the address `host` resolves to, checked first (never a link-local or metadata one)."""
+    from agentcanvas.adapters.langchain.pinned import public_address
+
+    ip = await public_address(host, port, private=True)
+    return await asyncio.open_connection(ip, port, ssl=context, server_hostname=server_hostname)
+
+
+class SyslogDestination:
+    """RFC 5424 messages to a syslog receiver over one long-lived TLS (RFC 5425) or TCP connection, each framed with
+    its length (octet counting, RFC 6587), carrying the entry as CEF or JSON. Syslog has no acknowledgement: an entry
+    is delivered once the connection took it."""
+
+    name = "syslog"
+
+    def __init__(
+        self, address: str, fmt: str = "cef", ca_file: str | None = None, facility: int = 13, *,
+        connect: Connect | None = None, host: str | None = None,
+    ):  # fmt: skip
+        self.scheme, self.host, self.port = syslog_address(address)
+        if fmt not in ("cef", "json"):
+            raise ValueError("AGENTCANVAS_AUDIT_SYSLOG_FORMAT is cef or json")
+        self.format, self.facility = fmt, facility
+        self.context: ssl.SSLContext | None = None
+        if self.scheme == "tls":
+            self.context = ssl.create_default_context(cafile=ca_file)
+            self.context.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.connect: Connect = connect or _open
+        self.hostname = host or _host()
+        self._conn: tuple[Any, Any] | None = None
+        self._lock = asyncio.Lock()
+
+    def message(self, event: AuditEvent) -> bytes:
+        sev = severity(event.action)
+        level = 4 if sev >= 7 else 5 if sev >= 5 else 6  # warning, notice, informational
+        at = event.at if event.at.tzinfo else event.at.replace(tzinfo=UTC)
+        stamp = at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        body = (
+            cef(event, self.hostname) if self.format == "cef"
+            else json.dumps(event.data(), default=str, separators=(",", ":"), ensure_ascii=False)
+        )  # fmt: skip
+        pri = self.facility * 8 + level
+        return f"<{pri}>1 {stamp} {self.hostname} agentcanvas {os.getpid()} audit - {body}".encode()
+
+    def frame(self, event: AuditEvent) -> bytes:
+        msg = self.message(event)
+        return str(len(msg)).encode() + b" " + msg
+
+    async def _connection(self) -> Any:
+        if self._conn is not None:
+            reader, writer = self._conn
+            if not (reader.at_eof() or writer.is_closing()):  # the receiver closed it: open another
+                return writer
+            await self._drop()
+        hostname = self.host if self.context is not None else None
+        self._conn = await asyncio.wait_for(self.connect(self.host, self.port, self.context, hostname), TIMEOUT_S)
+        return self._conn[1]
+
+    async def _drop(self) -> None:
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            conn[1].close()
+            try:
+                await asyncio.wait_for(conn[1].wait_closed(), 2.0)
+            except (OSError, TimeoutError):
+                pass
+
+    async def send(self, event: AuditEvent) -> None:
+        await self.send_batch([event])
+
+    async def send_batch(self, events: Sequence[AuditEvent]) -> None:
+        data = b"".join(self.frame(e) for e in events)
+        async with self._lock:
+            for attempt in (1, 2):  # a connection the receiver dropped since: once more on a new one
+                try:
+                    writer = await self._connection()
+                    writer.write(data)
+                    await asyncio.wait_for(writer.drain(), TIMEOUT_S)
+                    return
+                except (OSError, TimeoutError):
+                    await self._drop()
+                    if attempt == 2:
+                        raise
+
+    async def aclose(self) -> None:
+        await self._drop()
+
+
+# ----------------------------------------------------------------------------------- Microsoft Sentinel ----
+class SentinelDestination:
+    """Microsoft Sentinel's Log Analytics workspace, through Azure Monitor's Logs Ingestion API: the entries of a batch
+    in one POST to the data collection rule's stream, as rows with the columns below (docs: Security events)."""
+
+    name = "sentinel"
+    SCOPE = "https://monitor.azure.com//.default"
+    API_VERSION = "2023-01-01"
+    # data collection endpoints (and workspaces' own ingestion endpoints), in the public and sovereign clouds: the
+    # server's Azure token is sent nowhere else
+    HOSTS = (".ingest.monitor.azure.com", ".ingest.monitor.azure.us", ".ingest.monitor.azure.cn")
+
+    def __init__(
+        self, endpoint: str, dcr_id: str, stream: str, *, credential: Any = None,
+        client: httpx.AsyncClient | None = None,
+    ):  # fmt: skip
+        url = httpx.URL(endpoint.strip().rstrip("/"))
+        if url.scheme != "https" or not url.host.endswith(self.HOSTS):
+            raise ValueError(
+                "AGENTCANVAS_AUDIT_SENTINEL_ENDPOINT must be a data collection endpoint, "
+                f"https://<name>.<region>.ingest.monitor.azure.com, not {endpoint!r}"
+            )
+        if not re.fullmatch(r"dcr-[0-9a-f]{32}", dcr_id.strip()):
+            raise ValueError("AGENTCANVAS_AUDIT_SENTINEL_DCR_ID must be the rule's immutable id, dcr-<32 hex digits>")
+        if not re.fullmatch(r"(Custom|Microsoft)-[A-Za-z0-9_]{1,200}", stream):
+            raise ValueError("AGENTCANVAS_AUDIT_SENTINEL_STREAM must be a stream such as Custom-AgentCanvasAudit_CL")
+        self.url = f"{url}/dataCollectionRules/{dcr_id.strip()}/streams/{stream}?api-version={self.API_VERSION}"
+        if credential is None:
+            from agentcanvas.security.kms_http import AzureCredential
+
+            credential = AzureCredential()
+        self.credential = credential
+        self.client = client or http_client()
+
+    @staticmethod
+    def record(event: AuditEvent) -> dict[str, Any]:
+        return {
+            "TimeGenerated": event.data()["at"], "AuditId": event.id, "OrgId": event.org_id, "ActorId": event.actor_id,
+            "Action": event.action, "Target": event.target, "Detail": event.detail, "SourceIp": event.ip,
+            "Severity": severity(event.action), "PrevHash": event.prev_hash, "RowHash": event.row_hash,
+        }  # fmt: skip
+
+    async def send(self, event: AuditEvent) -> None:
+        await self.send_batch([event])
+
+    async def send_batch(self, events: Sequence[AuditEvent]) -> None:
+        token = await asyncio.to_thread(self.credential.token, self.SCOPE)
+        body = json.dumps([self.record(e) for e in events], default=str).encode()
+        r = await self.client.post(
+            self.url, content=body, headers={"authorization": f"Bearer {token}", "content-type": "application/json"}
+        )
+        r.raise_for_status()
+
+    async def aclose(self) -> None:
+        await self.client.aclose()
+
+
+# ---------------------------------------------------------------------------------------------- Datadog ----
+DATADOG_SITE = re.compile(r"(?:[a-z0-9-]+\.)?(?:datadoghq\.com|datadoghq\.eu|ddog-gov\.com)")
+
+
+def _tag(value: Any) -> str:
+    return re.sub(r"[^A-Za-z0-9_\-./:]", "_", str(value))[:200]
+
+
+class DatadogDestination:
+    """Datadog Logs (`/api/v2/logs` of the site's intake): a batch in one POST, each entry under the `audit`
+    attribute, tagged with its organisation and action."""
+
+    name = "datadog"
+
+    def __init__(
+        self, api_key: str, site: str = "datadoghq.com", env: str = "", *, client: httpx.AsyncClient | None = None
+    ):
+        site = site.strip().lower()
+        if not DATADOG_SITE.fullmatch(site):
+            raise ValueError(f"AGENTCANVAS_AUDIT_DATADOG_SITE must be a Datadog site (e.g. datadoghq.eu), not {site!r}")
+        self.url = f"https://http-intake.logs.{site}/api/v2/logs"
+        self.api_key, self.env = api_key, env
+        self.hostname = _host()
+        self.client = client or http_client()
+
+    def entry(self, event: AuditEvent) -> dict[str, Any]:
+        tags = [f"org_id:{_tag(event.org_id)}", f"action:{_tag(event.action)}"] + (
+            [f"env:{_tag(self.env)}"] if self.env else []
+        )
+        return {
+            "ddsource": "agentcanvas", "service": "agentcanvas", "hostname": self.hostname, "ddtags": ",".join(tags),
+            "status": "warn" if severity(event.action) >= 7 else "info",
+            "message": f"audit {event.action} {event.target}"[:1000], "audit": event.data(),
+        }  # fmt: skip
+
+    async def send(self, event: AuditEvent) -> None:
+        await self.send_batch([event])
+
+    async def send_batch(self, events: Sequence[AuditEvent]) -> None:
+        body = json.dumps([self.entry(e) for e in events], default=str).encode()
+        r = await self.client.post(
+            self.url, content=body, headers={"dd-api-key": self.api_key, "content-type": "application/json"}
+        )
+        r.raise_for_status()
+
+    async def aclose(self) -> None:
+        await self.client.aclose()
+
+
+# --------------------------------------------------------------------------------------------- S3 bucket ----
+def s3_store(settings: Any, bucket: str, prefix: str, what: str, transport: Any = None) -> Any:
+    """An S3 bucket reached with the blob store's address and credentials (`AGENTCANVAS_BLOB_S3_*`), through the
+    pinned transport (never a link-local or metadata address)."""
+    from agentcanvas.adapters.langchain.pinned import no_metadata_transport
+    from agentcanvas.storage import blob
+
+    if not settings.blob_s3_endpoint:
+        raise ValueError(f"{what} needs AGENTCANVAS_BLOB_S3_ENDPOINT (and the AGENTCANVAS_BLOB_S3_* credentials)")
+    creds = blob.CredentialChain(
+        settings.blob_s3_region, settings.blob_s3_access_key_id, settings.blob_s3_secret_access_key
+    )
+    return blob.S3BlobStore(
+        settings.blob_s3_endpoint, bucket, settings.blob_s3_region, prefix, creds,
+        virtual_hosted=settings.blob_s3_virtual_hosted, transport=transport or no_metadata_transport(),
+    )  # fmt: skip
+
+
+class S3Destination:
+    """JSON-lines files in a bucket, one per organisation and batch: `<prefix>/<org>/<yyyy>/<mm>/<dd>/<first id>-<last
+    id>.jsonl` (`_server` for entries of no organisation). A batch sent again writes the same names. With
+    `retention_days`, each file is locked (S3 Object Lock, compliance mode) for that long."""
+
+    name = "s3"
+
+    def __init__(self, store: Any, retention_days: int = 0):
+        self.store, self.retention_days = store, retention_days
+
+    @staticmethod
+    def key(org_id: str | None, events: Sequence[AuditEvent]) -> str:
+        at = events[0].at if events[0].at.tzinfo else events[0].at.replace(tzinfo=UTC)
+        org = org_id if org_id and re.fullmatch(r"[A-Za-z0-9._-]{1,200}", org_id) else "_server"
+        first, last = events[0].id or 0, events[-1].id or 0
+        return f"{org}/{at.astimezone(UTC):%Y/%m/%d}/{first:012d}-{last:012d}.jsonl"
+
+    async def send(self, event: AuditEvent) -> None:
+        await self.send_batch([event])
+
+    async def send_batch(self, events: Sequence[AuditEvent]) -> None:
+        by_org: dict[str | None, list[AuditEvent]] = defaultdict(list)
+        for e in events:
+            by_org[e.org_id].append(e)
+        for org_id, group in by_org.items():
+            body = b"".join(
+                json.dumps(e.data(), default=str, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
+                for e in group
+            )
+            key = self.key(org_id, group)
+            if self.retention_days:
+                until = datetime.now(UTC) + timedelta(days=self.retention_days)
+                await self.store.put_locked(key, body, "COMPLIANCE", until)
+            else:
+                await self.store.put(key, body)
+
+    async def aclose(self) -> None:
+        await self.store.aclose()
+
+
+def _syslog_local(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def destinations_for(settings: Any) -> list[Destination]:
@@ -272,6 +642,28 @@ def destinations_for(settings: Any) -> list[Destination]:
         out.append(SplunkHecDestination(settings.audit_splunk_hec_url, settings.audit_splunk_hec_token))
     if settings.auth_mode == "matura" and settings.matura_audit_url and settings.matura_webhook_secret:
         out.append(MaturaDestination(settings.matura_audit_url, settings.matura_webhook_secret))
+    if settings.audit_syslog_address:
+        scheme, host, _ = syslog_address(settings.audit_syslog_address)
+        if scheme == "tcp" and settings.env in ("staging", "prod") and not _syslog_local(host):
+            raise ValueError(
+                "AGENTCANVAS_AUDIT_SYSLOG_ADDRESS must be tls:// here (tcp:// only to this host, a local relay): the "
+                "entries would travel in clear"
+            )
+        out.append(SyslogDestination(
+            settings.audit_syslog_address, settings.audit_syslog_format, settings.audit_syslog_ca_file,
+            settings.audit_syslog_facility,
+        ))  # fmt: skip
+    if settings.audit_sentinel_endpoint or settings.audit_sentinel_dcr_id:
+        if not (settings.audit_sentinel_endpoint and settings.audit_sentinel_dcr_id):
+            raise ValueError("AGENTCANVAS_AUDIT_SENTINEL_ENDPOINT and AGENTCANVAS_AUDIT_SENTINEL_DCR_ID go together")
+        out.append(SentinelDestination(
+            settings.audit_sentinel_endpoint, settings.audit_sentinel_dcr_id, settings.audit_sentinel_stream
+        ))  # fmt: skip
+    if settings.audit_datadog_api_key:
+        out.append(DatadogDestination(settings.audit_datadog_api_key, settings.audit_datadog_site, settings.env))
+    if settings.audit_s3_bucket:
+        store = s3_store(settings, settings.audit_s3_bucket, settings.audit_s3_prefix, "AGENTCANVAS_AUDIT_S3_BUCKET")
+        out.append(S3Destination(store, settings.audit_s3_retention_days))
     return out
 
 
@@ -421,7 +813,17 @@ class AuditForwarder:
         return [_Claimed(oid, dest, attempts, AuditEvent.of(row)) for oid, dest, attempts, row in rows]
 
     async def _send(self, dest: Destination, rows: list[_Claimed], outcomes: dict[int, str | None]) -> None:
-        """In order; after a failure the rest wait for the retry too (the destination is likely down)."""
+        """In order; after a failure the rest wait for the retry too (the destination is likely down). A destination
+        that takes a batch gets them at once: its failure counts as the first row's attempt, the rest wait."""
+        batch = getattr(dest, "send_batch", None)
+        if batch is not None:
+            try:
+                await batch([c.event for c in rows])
+            except Exception as exc:  # noqa: BLE001 - recorded on the row and retried
+                outcomes[rows[0].outbox_id] = _reason(exc)
+                return
+            outcomes.update({c.outbox_id: None for c in rows})
+            return
         for c in rows:
             try:
                 await dest.send(c.event)

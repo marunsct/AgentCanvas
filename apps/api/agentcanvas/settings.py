@@ -121,6 +121,31 @@ class Settings(BaseSettings):
     # https://splunk.example.com:8088/services/collector/event) and an HEC token, needed with the URL
     audit_splunk_hec_url: str | None = None
     audit_splunk_hec_token: str | None = None
+    # security-relevant audit entries, also sent to a syslog receiver (RFC 5424 over TCP, octet-counted): tls://host:port
+    # (e.g. tls://siem.example.com:6514) or tcp://host:port, which staging and prod accept only to this host itself
+    # (a local relay). The message is CEF (ArcSight, QRadar, most SIEMs) or the entry as JSON; a CA file for a receiver
+    # whose certificate a private CA signed; the syslog facility (13 = log audit)
+    audit_syslog_address: str | None = None
+    audit_syslog_format: Literal["cef", "json"] = "cef"
+    audit_syslog_ca_file: str | None = None
+    audit_syslog_facility: int = Field(default=13, ge=0, le=23)
+    # security-relevant audit entries, also sent to Microsoft Sentinel (Azure Monitor's Logs Ingestion API): the data
+    # collection endpoint (https://<name>.<region>.ingest.monitor.azure.com), the data collection rule's immutable id
+    # (dcr-...) and its stream. Signs in with AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET (or
+    # AZURE_FEDERATED_TOKEN_FILE, or a managed identity), as Azure Key Vault keys do
+    audit_sentinel_endpoint: str | None = None
+    audit_sentinel_dcr_id: str | None = None
+    audit_sentinel_stream: str = "Custom-AgentCanvasAudit_CL"
+    # security-relevant audit entries, also sent to Datadog Logs: an API key, and the Datadog site (datadoghq.com,
+    # datadoghq.eu, us3.datadoghq.com, us5.datadoghq.com, ap1.datadoghq.com, ddog-gov.com)
+    audit_datadog_api_key: str | None = None
+    audit_datadog_site: str = "datadoghq.com"
+    # security-relevant audit entries, also written to an S3 bucket (one JSON-lines file per organisation and batch),
+    # reached with the AGENTCANVAS_BLOB_S3_* address and credentials; a folder in it; days each file is locked
+    # (S3 Object Lock, compliance mode: the bucket must have Object Lock on; 0 = not locked)
+    audit_s3_bucket: str | None = None
+    audit_s3_prefix: str = "audit"
+    audit_s3_retention_days: int = Field(default=0, ge=0)
     # forward every audit entry (every change anyone makes), not only the security-relevant ones
     audit_forward_all: bool = False
     # a delivery that keeps failing is retried with a growing delay (up to an hour) this many times, about 15 hours
