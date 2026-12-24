@@ -27,6 +27,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
       });
       setCreated(out.kind === "webhook" ? out : null);
       void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["live"] }); // the Live page's schedules and webhooks
     } catch (e) {
       setError((e as Error).message);
     }
@@ -37,6 +38,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
     try {
       await call();
       void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["live"] });
     } catch (e) {
       setError((e as Error).message);
     }

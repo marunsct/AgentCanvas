@@ -50,11 +50,7 @@ export function isChat(wf: WF): boolean {
   return hasMessages && inputs.every((c) => c.name === "messages");
 }
 
-/** A starter input as JSON: the input form's first values (the workflow's sample input, else typed empty values). */
-export function sampleInput(wf: WF): string {
-  const fields = inputFields(wf);
-  return JSON.stringify(buildInput(fields, initialDrafts(wf, fields), {}).input, null, 2);
-}
+export { sampleInput } from "./inputForm";
 
 type Mode = "form" | "json" | "chat";
 

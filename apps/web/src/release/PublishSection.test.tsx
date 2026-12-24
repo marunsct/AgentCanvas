@@ -4,12 +4,16 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 
 const posts: string[] = [];
+let held = true; // the environment's rule holds a publish for approval
 vi.mock("../api/client", () => ({
   API_BASE: "/api/v1",
   ApiError: class extends Error {},
   apiFetch: vi.fn(async (path: string, init?: { method?: string }) => {
     if (init?.method === "POST") {
       posts.push(path);
+      if (path.endsWith("/publish") && !held) {
+        return { deployment: { id: "d1", environment: "prod", semver: "1.1.0", active: true }, api_key: "ac_live_key", checklist: [] };
+      }
       if (path.endsWith("/publish")) return { request: { semver: "1.1.0", required_approvals: 1, environment: "prod" }, checklist: [{ name: "tests", ok: true, detail: "1/1 test case(s) pass" }] };
       return { callback_secret: "whsec_shown_once" };
     }
@@ -24,12 +28,19 @@ vi.mock("./DeploymentOAuth", () => ({ DeploymentOAuth: () => null }));
 vi.mock("./SystemRecordSection", () => ({ SystemRecordSection: () => null }));
 vi.mock("./EnvironmentLadder", () => ({ EnvironmentLadder: () => null }));
 vi.mock("./ApprovalSection", async (orig) => ({ ...(await orig<object>()), ApprovalSection: () => null }));
-vi.mock("../editor/store", () => ({ useEditor: { getState: () => ({ flush: async () => undefined }) } }));
+const wf = {
+  id: "wf_1", name: "w", nodes: [], edges: [], resources: [],
+  state: { channels: [{ name: "question", io: "in", type: { type: "string" } }] },
+  metadata: { sample_input: { question: "What's a graph?" } },
+};
+vi.mock("../editor/store", () => ({ useEditor: { getState: () => ({ flush: async () => undefined, wf }) } }));
 const answer = vi.fn(async () => true);
 vi.mock("../ui/dialog", () => ({ confirmDialog: (...a: unknown[]) => answer(...(a as [])), promptDialog: vi.fn() }));
 
-const { PublishSection } = await import("./PublishSection");
-afterEach(cleanup);
+const { PublishSection, curlExample } = await import("./PublishSection");
+const { useUi } = await import("../editor/ui");
+const { MemoryRouter } = await import("react-router");
+afterEach(() => { cleanup(); held = true; posts.length = 0; });
 
 it("creates a deployment's callback secret after asking, and shows it once", async () => {
   render(
@@ -56,4 +67,28 @@ it("a publish the environment's rule holds for approval says it waits, with its 
   expect((await screen.findByTestId("publish-waiting")).textContent).toContain("v1.1.0 waits for 1 approval(s) before it goes live in prod");
   expect(screen.getByTestId("publish-checklist").textContent).toContain("1/1 test case(s) pass");
   expect(screen.queryByTestId("api-key")).toBeNull();
+});
+
+it("after a publish says it is live, leads to what comes next, and refreshes Live", async () => {
+  held = false;
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated = vi.spyOn(qc, "invalidateQueries");
+  render(<QueryClientProvider client={qc}><MemoryRouter><PublishSection wfId="wf_1" /></MemoryRouter></QueryClientProvider>);
+  await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Publish to prod" })); });
+  const done = await screen.findByTestId("publish-done");
+  expect(done.textContent).toContain("v1.1.0 is live in prod");
+  expect(invalidated.mock.calls.map(([f]) => (f as { queryKey: unknown[] }).queryKey[0])).toContain("live");
+  fireEvent.click(screen.getByRole("button", { name: "Send its results and failures" }));
+  expect(useUi.getState().publish).toBe("notify");
+  fireEvent.click(screen.getByRole("button", { name: "Start it from outside" }));
+  expect(useUi.getState().publish).toBe("triggers");
+  // the first call sends the sample input, not {}
+  expect(screen.getByTestId("api-curl").textContent).toContain(`-d '{"input":{"question":"What'\\''s a graph?"}}'`);
+});
+
+it("the curl example sends the workflow's sample input", () => {
+  expect(curlExample("https://ac.example", "d1", "k", null)).toContain(`-d '{"input":{}}'`);
+  const text = curlExample("https://ac.example", "d1", "k", wf as never);
+  expect(text).toContain("https://ac.example/api/v1/deployments/d1/runs/wait");
+  expect(text).toContain('"question":"What');
 });
