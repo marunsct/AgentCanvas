@@ -1104,6 +1104,12 @@ class TriggerKind(Kind):
             env = item.after["environment"]
             if await _deployment(ctx, ctx.wf_id(split(item.name)[0]), env) is None:
                 return f"waits for a deployment in {env}: publish the workflow there, then apply again"
+        elif item.action in ("create", "update") and item.after["enabled"] and _starts_on_draft(item.before):
+            from agentcanvas.services import draft_triggers
+
+            rule = await draft_triggers.rule(ctx.session, ctx.project_id)
+            if rule.needs_environment:
+                return f"names no environment ({rule.why}): give it one the workflow is published to, or switch it off"
         if item.action == "update" and _replaced(item.before, item.after):
             item.note = "replaced" + (": a new address and secret" if item.after["kind"] not in ("cron", "app") else "")
         elif item.action == "create" and item.after["kind"] in ("webhook", "email"):
@@ -1119,6 +1125,7 @@ class TriggerKind(Kind):
         wf_id = ctx.wf_id(wf)
         assert wf_id is not None
         row = (await self._rows(ctx, wf_id)).get(name)
+        replaces = row is not None and row.enabled and row.deployment_id is None  # it runs the draft already
         if item.action == "delete" or (row is not None and _replaced(item.before, item.after)):
             assert row is not None
             await svc.delete(row.id)
@@ -1136,8 +1143,8 @@ class TriggerKind(Kind):
             config["connection_id"] = conn.id
         if row is None:
             dep = await _deployment(ctx, wf_id, spec["environment"]) if spec["environment"] else None
-            row, shown = await svc.create(wf_id, TriggerIn(kind=spec["kind"], deployment_id=dep.id if dep else None,
-                                                            config=config))  # fmt: skip
+            made = TriggerIn(kind=spec["kind"], deployment_id=dep.id if dep else None, config=config)
+            row, shown = await svc.create(wf_id, made, enabled=spec["enabled"], replaces=replaces)
             del shown  # shown once to whoever asks for it in the trigger's settings, never in a manifest's answer
             note = _secret_note(row)
         else:
@@ -1187,6 +1194,11 @@ def _trigger_normal(spec: Any) -> Any:
     except (ValidationError, DomainError):
         pass  # compared as given; apply says what is wrong
     return {**spec, "config": canon(config)}
+
+
+def _starts_on_draft(before: Any) -> bool:
+    """Whether a trigger that names no environment did not run the draft before (services/draft_triggers.py)."""
+    return before is None or bool(before["environment"]) or not before["enabled"]
 
 
 def _replaced(before: Any, after: Any) -> bool:

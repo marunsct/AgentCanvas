@@ -8,7 +8,7 @@ a schedule runs, cannot get around them.
 What is checked:
 
 - each enabled policy whose `runtime` is not `off`, for the run's environment: a deployment's own (`prod`,
-  `staging`...), or "" for drafts, where only policies without environments apply;
+  `staging`...), or "" for drafts, where the policies without environments and those for `draft` apply;
 - the organisation's approved models and connectors (validation/allow_lists.py), in their own `mode`.
 
 What happens: a `block` policy broken at `error` severity (or one that cannot be checked: fail closed) refuses the run

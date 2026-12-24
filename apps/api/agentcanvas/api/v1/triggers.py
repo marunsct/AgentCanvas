@@ -16,13 +16,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import idempotency
-from agentcanvas.api.deps import get_session
+from agentcanvas.api.audit import note
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, project_access
 from agentcanvas.api.urls import api_base
-from agentcanvas.db.models import Run, Trigger
+from agentcanvas.db.models import Deployment, Run, Trigger, WorkflowRow
 from agentcanvas.db.repositories import ScopeRepo
-from agentcanvas.errors import InvalidInput
+from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
-from agentcanvas.services import webhook_auth
+from agentcanvas.services import draft_triggers, webhook_auth
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.triggers import (
     MINUTE,
@@ -48,6 +49,9 @@ class TriggerOut(BaseModel):
     id: str
     kind: str
     deployment_id: str | None
+    environment: str | None = Field(
+        default=None, description="the environment whose published version it runs; null: it runs the draft"
+    )
     enabled: bool
     config: dict[str, Any]  # without the webhook's secret, token or password (their hashes neither)
     url: str | None = Field(
@@ -164,6 +168,8 @@ def _builder(request: Request) -> bool:
 async def _more(s: TriggerService, t: Trigger, request: Request) -> dict[str, Any]:
     """What a trigger's row needs read from elsewhere: a mailbox's address, a form's link, its own warnings."""
     out: dict[str, Any] = {"warnings": await s.warnings(t.workflow_id) + await s.trigger_warnings(t)}
+    if t.deployment_id:
+        out["environment"] = await s.s.scalar(select(Deployment.environment).where(Deployment.id == t.deployment_id))
     if t.kind == "email" and t.config.get("connection_id"):
         from agentcanvas.db.models import Connection as ConnectionRow
 
@@ -226,7 +232,68 @@ async def enable_trigger(
     answer only), or change its input mapping; for an e-mail trigger, its mapping and which mail it takes; for a
     form, its page, or a new link (the old one stops working)."""
     trig, secret = await s.update(trigger_id, body)
+    if "environment" in body.model_fields_set:
+        note(request, environment=body.environment or "draft")
     return TriggerCreated(**{**_out(trig), **await _more(s, trig, request), **_shown(trig, secret)})
+
+
+class ServedOut(BaseModel):
+    environment: str
+    deployment_id: str
+    semver: str
+
+
+class TriggerRuleOut(BaseModel):
+    """Whether a trigger of the workflow may run its draft (services/draft_triggers.py)."""
+
+    draft_triggers: str = Field(description="the organisation's setting as it applies: unless_rules, no_new or never")
+    needs_environment: bool = Field(description="a new trigger (or one switched on) must name an environment")
+    why: str | None = Field(description="why it must: the release rules and the organisation's setting")
+    environments: list[ServedOut] = Field(description="what a trigger can be bound to: they serve the workflow now")
+
+
+class DraftTriggerOut(BaseModel):
+    id: str
+    kind: str
+    enabled: bool
+    workflow_id: str
+    workflow_name: str
+    project_id: str
+    project_name: str
+    environments: list[ServedOut] = Field(description="what it can be bound to; none: publish the workflow first")
+
+
+def _served(found: list[draft_triggers.Served]) -> list[ServedOut]:
+    return [ServedOut(**asdict(e)) for e in found]
+
+
+@router.get("/workflows/{wf_id}/trigger-rule", response_model=TriggerRuleOut)
+async def trigger_rule(wf_id: str, session: AsyncSession = Depends(get_session)) -> TriggerRuleOut:
+    """Whether a trigger of this workflow may run its draft, and the environments one can be bound to."""
+    row = await session.get(WorkflowRow, wf_id)
+    if row is None:
+        raise NotFound(f"workflow '{wf_id}' not found")
+    r = await draft_triggers.rule(session, row.project_id, wf_id)
+    return TriggerRuleOut(
+        draft_triggers=r.level, needs_environment=r.needs_environment, why=r.why, environments=_served(r.environments)
+    )
+
+
+@router.get("/org/draft-triggers", response_model=list[DraftTriggerOut])
+async def list_draft_triggers(
+    request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+) -> list[DraftTriggerOut]:
+    """The organisation's triggers that run a draft instead of what an environment serves, past release gates,
+    approvals and environment policies, in the projects you see. `PATCH /triggers/{id}` with `environment` binds one."""
+    access = await project_access(request, session, user)
+    return [
+        DraftTriggerOut(
+            id=x.trigger.id, kind=x.trigger.kind, enabled=x.trigger.enabled, workflow_id=x.workflow_id,
+            workflow_name=x.workflow_name, project_id=x.project_id, project_name=x.project_name,
+            environments=_served(x.environments),
+        )
+        for x in await draft_triggers.listed(session, user.org_id, access.project_filter())
+    ]  # fmt: skip
 
 
 class ListenIn(BaseModel):

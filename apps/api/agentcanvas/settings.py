@@ -184,6 +184,10 @@ class Settings(BaseSettings):
     # exports, the audit log, tokens, keys and secret names) or all; a person's repeats within a minute count once.
     # The least for every organisation: an organisation may record more, not less
     audit_reads: Literal["off", "sensitive", "all"] = "off"
+    # whether a trigger may run a workflow's draft rather than what an environment serves (services/draft_triggers.py):
+    # unless_rules (a new one may, unless the project has release rules), no_new, or never (those that do are stopped
+    # too). The least for every organisation: one may be stricter, not looser
+    draft_triggers: Literal["unless_rules", "no_new", "never"] = "unless_rules"
     matura_sync_interval_s: int = 3600  # how often the change feed is read (webhooks bring changes in between)
     # emails that become admins of the default organisation on first sign-in (bootstraps an empty install)
     bootstrap_admin_emails: list[str] = []

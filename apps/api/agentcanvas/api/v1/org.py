@@ -764,7 +764,9 @@ class PolicyIn(BaseModel):
     require: str = Field(min_length=1, max_length=2000, description="CEL: what must hold for each of them")
     severity: Literal["error", "warning"] = "error"
     environments: list[str] = Field(
-        default_factory=list, description="enforce only when publishing to these (empty: always, also in the editor)"
+        default_factory=list,
+        description="enforce only when publishing to these, and in their runs; 'draft' names "
+        "the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor)",
     )
     enabled: bool = True
     runtime: Literal["off", "warn", "block"] = Field(

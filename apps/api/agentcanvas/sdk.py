@@ -78,11 +78,17 @@ class Actions:
     recorded: list[dict[str, Any]] = field(default_factory=list)
 
     def start_workflow(
-        self, workflow: str, *, input: dict[str, Any] | None = None, thread_id: str | None = None
-    ) -> None:
-        self.recorded.append(
-            {"action": "start_workflow", "workflow": workflow, "input": input or {}, "thread_id": thread_id}
-        )
+        self, workflow: str, *, input: dict[str, Any] | None = None, thread_id: str | None = None,
+        environment: str | None = None,
+    ) -> None:  # fmt: skip
+        """Start a run. `environment` runs what that environment serves; without it the draft runs, past release
+        rules, which an organisation may forbid."""
+        action: dict[str, Any] = {
+            "action": "start_workflow", "workflow": workflow, "input": input or {}, "thread_id": thread_id,
+        }  # fmt: skip
+        if environment:
+            action["environment"] = environment
+        self.recorded.append(action)
 
     def resume(self, thread_id: str, value: Any = None, *, interrupt_id: str | None = None) -> None:
         """Answer the conversation's pause. `interrupt_id` (from an `interrupt.raised` event) names which one, and

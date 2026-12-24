@@ -11,7 +11,8 @@ predicate) and states what must hold for each (`require`). Examples:
 Policies without `environments` apply everywhere: the editor reports them on every edit and publishing
 enforces them. Policies for named environments are enforced when publishing there; the editor shows them as
 warnings so builders find out before they publish. A predicate that cannot be evaluated counts as a
-violation (fail closed).
+violation (fail closed). The environment `draft` names the runs of a draft (the editor's, a trigger's that names no
+environment), as it does for the organisation's guards: a policy for `prod` and `draft` covers both.
 
 Steps and resources inside subgraphs are checked too; their diagnostics point at the subgraph step and name the
 inner element ("research/writer"). A subgraph behind an approval counts as gated inside.
@@ -36,6 +37,7 @@ from agentcanvas.validation.blast import RISKY, _gated_by_humans, blast_radius
 from agentcanvas.validation.engine import Diagnostic
 
 Scope = Literal["node", "resource", "workflow"]
+DRAFT = "draft"  # an environment name: runs of a draft (services/org_guards.py uses the same)
 
 VIOLATED, VIOLATED_WARNING, UNEVALUABLE = "E095", "W095", "E096"
 # with the approved models and connectors (validation/allow_lists.py): enforced at publish and at run start, not by
@@ -186,7 +188,7 @@ def breaches(
 ) -> list[tuple[Policy, Diagnostic]]:
     """`check_policies`, each diagnostic with the policy it comes from (the run-start gate names the policy)."""
     active = [p for p in policies if p.enabled and (not p.environments or environment is None
-                                                    or environment in p.environments)]  # fmt: skip
+                                                    or (environment or DRAFT) in p.environments)]  # fmt: skip
     if not active:
         return []
     nodes, resources = _elements(wf, registry or default_registry())
@@ -199,7 +201,12 @@ def breaches(
     for p in active:
         early = environment is None and bool(p.environments)  # shown in the editor, enforced at publish
         severity = "warning" if early else p.severity
-        when = f" (enforced when publishing to {', '.join(p.environments)})" if early else ""
+        to = [e for e in p.environments if e != DRAFT]
+        at = [
+            *([f"publishing to {', '.join(to)}"] if to else []),
+            *(["a draft runs"] if DRAFT in p.environments else []),
+        ]
+        when = f" (enforced when {' and when '.join(at)})" if early else ""
         if p.scope == "node":
             targets = [(e.anchor, e.path, {"node": v}) for e, v in zip(nodes, node_views, strict=True)]
         elif p.scope == "resource":

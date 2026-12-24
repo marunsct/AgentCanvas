@@ -51,8 +51,6 @@ async def rich_project(api) -> tuple[str, str]:
     await ok(await api.post(f"/v1/datasets/{ds['id']}/examples", json={"examples": EXAMPLES}))
     evaluator = {"name": "exact", "kind": "exact", "config": {}}
     await ok(await api.post(f"/v1/workflows/{wf}/evaluators", json=evaluator), 201)
-    gate = {"dataset_id": ds["id"], "min_scores": {"exact": 0.9}}
-    await ok(await api.put(f"/v1/workflows/{wf}/gates/prod", json=gate))
     test = {"name": "hello", "input": {"who": "Ada"}, "expect": {"channels": {"out": "Hello Ada"}}}
     await ok(await api.post(f"/v1/workflows/{wf}/test-cases", json=test), 201)
     again = {"name": "another", "input": {"who": "Bob"}, "expect": {"channels": {"out": "Hello Bob"}}}
@@ -60,6 +58,9 @@ async def rich_project(api) -> tuple[str, str]:
     cron = {"kind": "cron", "config": {"schedule": "0 9 * * 1-5", "timezone": "Europe/Berlin"}}
     await ok(await api.post(f"/v1/workflows/{wf}/triggers", json=cron), 201)
     hook = await ok(await api.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook", "config": {}}), 201)
+    # after its triggers: with a gate in the project a new trigger names an environment (test_draft_triggers.py)
+    gate = {"dataset_id": ds["id"], "min_scores": {"exact": 0.9}}
+    await ok(await api.put(f"/v1/workflows/{wf}/gates/prod", json=gate))
     policy = {"name": "no shell", "require": "true", "scope": "node", "runtime": "warn"}
     await ok(await api.post("/v1/org/policies", json=policy), 201)
     return wf, hook["secret"]
@@ -311,6 +312,7 @@ async def test_triggers_change_in_place_when_they_can_and_say_so_when_replaced(a
     wf, _ = await rich_project(api_client)
     hook_id = next(t["id"] for t in await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))
                    if t["kind"] == "webhook")  # fmt: skip
+    await ok(await api_client.delete(f"/v1/workflows/{wf}/gates/prod"), 204)  # new triggers may run the draft
     files = await export(api_client)
     triggers = yaml.safe_load(files["workflows/greeter/triggers.yaml"])
     triggers[1]["config"]["input_mapping"] = {"who": "{{ body.name }}"}

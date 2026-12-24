@@ -21,6 +21,8 @@ server later tightens every organisation too):
   it past the server's;
 - `audit_reads`: which reads the audit log records (off < sensitive < all, SEC-6a): an organisation may record more
   than the server does, never less;
+- `draft_triggers`: whether a trigger may run a draft (unless_rules < no_new < never, services/draft_triggers.py): an
+  organisation may be stricter than the server, never looser;
 - `encrypt_run_content`: run content encrypted with the organisation's data key (SEC-8, security/run_content.py): an
   organisation may switch it on, never off when the server has it on.
 
@@ -66,7 +68,10 @@ NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of
 # choices in order, from the narrowest: the organisation may pick one up to the server's, never past it
 LEVELS: dict[str, tuple[str, ...]] = {"mcp_registry": ("off", "approved", "open")}
 # choices in order, from the least: the organisation may pick the server's or more, never less
-FLOORS: dict[str, tuple[str, ...]] = {"audit_reads": ("off", "sensitive", "all")}
+FLOORS: dict[str, tuple[str, ...]] = {
+    "audit_reads": ("off", "sensitive", "all"),
+    "draft_triggers": ("unless_rules", "no_new", "never"),
+}
 ENFORCED = ("encrypt_run_content",)  # the organisation may switch them on, never off
 FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED, *LEVELS, *FLOORS, *ENFORCED)
 OPERATOR = "operator"  # Organization.settings: the service operator's own values (services/operator.py)
@@ -138,6 +143,12 @@ class OrgLimits(BaseModel):
         None,
         description="which reads the audit log records: sensitive = run details and traces, conversation state, "
         "downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's",
+    )
+    draft_triggers: Literal["unless_rules", "no_new", "never"] | None = Field(
+        None,
+        description="whether a trigger may run a workflow's draft: unless_rules = a new one may, unless the project "
+        "has release rules; no_new = every new one names an environment; never = those that run a draft are stopped "
+        "too; not looser than the server's",
     )
     encrypt_run_content: bool | None = Field(
         None,
@@ -272,9 +283,9 @@ def check(server: Settings, changes: dict[str, Any], org_settings: dict[str, Any
     for key, order in FLOORS.items():
         value, least = changes.get(key), getattr(server, key)
         if value in order and order.index(value) < order.index(least):
+            how = "record more, not less" if key == "audit_reads" else "be stricter, not looser"
             raise InvalidInput(
-                f"the server sets this to {least} (AGENTCANVAS_{key.upper()}): an organisation may record more, not "
-                "less"
+                f"the server sets this to {least} (AGENTCANVAS_{key.upper()}): an organisation may {how}"
             )
     for key in ENFORCED:
         if changes.get(key) is False and getattr(server, key):
