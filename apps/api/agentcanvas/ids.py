@@ -57,6 +57,7 @@ PREFIXES = {
     "orl",  # an organisation's own role (SEC-4)
     "rel",  # a deployment's release: a publish, promotion or rollback (DEV-1)
     "rrq",  # a release waiting for approval (DEV-1, AIQ-04)
+    "pvr",  # a project variable's value, every environment's or one environment's own (DEV-2)
     "ewh",  # an organisation's event webhook (DEV-4)
     "dlv",  # one event to send to one event webhook (DEV-4)
     "rnr",  # where a workflow's results and failure alerts go (HELP-2)
