@@ -275,6 +275,7 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   Go-live checklist; turning on triggers points deployment-less triggers at production.
 - Not done from HELP-9/10: an FAQ bot template; the ticket triage, onboarding buddy and résumé screening templates are
   unchanged; no inline rich prompt editor.
-- Exported apps keep send-once claims in memory; SMTP partial refusals count as sent.
+- An exported LangGraph app keeps send-once claims in memory; the other frameworks' exports keep them in their database or
+  their runs folder. SMTP partial refusals count as sent.
 - Languages: only the top bar, Home, Apps and the public pages use the message catalogue; the canvas, run views,
   Settings, the Copilot, role names and server error messages are still English only. Server plurals know one/other.
