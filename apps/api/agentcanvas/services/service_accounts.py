@@ -15,7 +15,7 @@ A workload can also get a one-hour token without any stored secret, by trading i
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -23,6 +23,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.db import rls
 from agentcanvas.db.models import AppUser, Organization, PersonalToken, Project, ServiceAccount
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, Unauthorized
 from agentcanvas.ids import new_id
@@ -186,15 +187,20 @@ class ServiceAccountService:
 
     # ------------------------------------------------------------------------------------------ exchange ----
     async def exchange(
-        self, account_id: str, subject_token: str, *, public_only: bool, scopes: list[str] | None = None,
+        self, account_id: str, subject_token: str, *, public_only: bool,
+        admit: Callable[[str], Awaitable[None]] | None = None, scopes: list[str] | None = None,
         project_ids: list[str] | None = None, environments: list[str] | None = None,
     ) -> tuple[ServiceAccount, PersonalToken, str, workload_identity.Verified]:  # fmt: skip
         """A one-hour token of the account for a workload's identity token one of its federations trusts. The
-        session is not narrowed to an organisation (the caller is not signed in): the account names it."""
+        caller is not signed in: the account names the organisation, and once the identity token is verified the
+        session is narrowed to it, after `admit` (the organisation's allowed networks) let the caller through."""
         row = await self.s.get(ServiceAccount, account_id)
         if row is None or row.disabled_at is not None or not row.federations:
             raise Unauthorized(workload_identity.REFUSED)  # the same answer: account ids cannot be probed
         verified = await workload_identity.verify(subject_token, list(row.federations), public_only=public_only)
+        if admit is not None:
+            await admit(row.org_id)
+        await rls.scope(self.s, row.org_id)
         within(scopes, row.scopes, "permissions")
         within(project_ids, row.project_ids, "projects")
         within(environments, row.environments, "environments")

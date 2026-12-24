@@ -177,8 +177,9 @@ router.include_router(triggers.public_router, responses=RATE_LIMITED)
 # form triggers' pages (HELP-4): the token is the capability
 router.include_router(forms.public_router, responses=RATE_LIMITED)
 router.include_router(channels.public_router)  # Slack's and Teams' calls (HELP-5a/5b): their signatures are the check
-router.include_router(share.public_router)  # share links (S23): the token is the capability
-router.include_router(run_summaries.public_router)  # a run's summary page (HELP-7): the token is the capability
-router.include_router(approval_links.public_router)  # approval notifications' links (F-9): the token
+# the token is the capability: share links (S23), a run's summary page (HELP-7), approval notifications' links (F-9)
+router.include_router(share.public_router, responses=RATE_LIMITED)
+router.include_router(run_summaries.public_router, responses=RATE_LIMITED)
+router.include_router(approval_links.public_router, responses=RATE_LIMITED)
 router.include_router(org.exports_router)  # an organisation export's download link (E-7): the token is the capability
 router.include_router(matura.public_router)  # Matura's webhooks (TS9a): HMAC

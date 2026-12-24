@@ -13,15 +13,16 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, own_permissions, refuse_token
-from agentcanvas.db.models import AuditLog, PersonalToken, ServiceAccount
+from agentcanvas.db.models import AuditLog, Organization, PersonalToken, ServiceAccount
 from agentcanvas.db.repositories import AuditRepo
 from agentcanvas.errors import Forbidden, InvalidInput
 from agentcanvas.security import permissions
-from agentcanvas.services import org_settings
+from agentcanvas.services import networks, org_settings
 from agentcanvas.services import service_accounts as sa
 from agentcanvas.services.tokens import TokenService
 
@@ -328,9 +329,14 @@ async def token_exchange(
     limiter = getattr(request.app.state, "ratelimit", None)
     if limiter is not None:
         await limiter.hit((f"token-exchange:{body.service_account_id}", sa.EXCHANGES_PER_MINUTE))
+
+    async def admit(org_id: str) -> None:  # the token it makes is refused outside them too
+        own = await session.scalar(select(Organization.settings).where(Organization.id == org_id))
+        networks.check(request, org_id, own, "workload identity")
+
     account, token, value, verified = await sa.ServiceAccountService(session).exchange(
-        body.service_account_id, body.subject_token, public_only=settings.edition == "hosted", scopes=body.scopes,
-        project_ids=body.project_ids, environments=body.environments,
+        body.service_account_id, body.subject_token, public_only=settings.edition == "hosted", admit=admit,
+        scopes=body.scopes, project_ids=body.project_ids, environments=body.environments,
     )  # fmt: skip
     await AuditRepo(session).add(
         AuditLog(

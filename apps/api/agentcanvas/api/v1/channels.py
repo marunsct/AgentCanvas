@@ -432,6 +432,8 @@ async def slack_interaction(
     """Slack's interactivity: Approve and Deny decide as the member of the organisation whose e-mail address Slack has
     for the person who pressed the button, after the same checks as the Inbox. Anyone else is told so, privately."""
     b, raw = await _signed(request, session, binding_id)
+    own = await request.app.state.org_settings.for_project(settings, b.project_id)
+    await request.app.state.ratelimit.hit((f"slack-press:{b.row.id}", own.rate_limit_per_webhook))
     try:
         payload = json.loads(dict(parse_qsl(raw.decode(), max_num_fields=20)).get("payload") or "{}")
     except (ValueError, UnicodeDecodeError):

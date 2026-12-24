@@ -85,6 +85,9 @@ left out; secret values are masked; who decided an approval is shown only to the
 shown once (only its hash is kept), and revoking it (`DELETE …/summary-links/{link_id}`) or its end date makes it
 stop working. Making and revoking a link are security events in the audit log.
 
+The page of a link for anyone follows the organisation's [allowed networks](accounts.md#allowed-networks), and each visitor's
+address may open it 30 times a minute (`AGENTCANVAS_RATE_LIMIT_PER_SHARE_CLIENT`).
+
 ## What applies to app runs
 
 An app run is an ordinary run of the deployment, started by you:

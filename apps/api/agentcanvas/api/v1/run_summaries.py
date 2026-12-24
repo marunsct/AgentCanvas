@@ -15,9 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas import i18n
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
+from agentcanvas.api.public import admit
 from agentcanvas.api.v1.apps import _own_result
 from agentcanvas.errors import Forbidden, NotFound, Unauthorized
-from agentcanvas.services import run_summaries
+from agentcanvas.services import offboarding, run_summaries
 from agentcanvas.services.run_summaries import RunSummaryOut, SummaryLinkIn, SummaryLinkMade, SummaryLinkOut
 
 router = APIRouter(tags=["runs"])
@@ -122,12 +123,15 @@ async def read_run_summary(token: str, request: Request, session: AsyncSession =
     """A run's summary page, for a link for anyone (no sign-in). A link for the organisation answers 401: sign in
     and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404."""
     link = await run_summaries.find(session, token)
-    if link is None:
+    org_id = await run_summaries.org_of(session, link.run_id) if link is not None else None
+    if link is None or org_id is None:
         raise NotFound(GONE)
+    await admit(request, session, org_id, what="run summary link", key=f"run-summary:{link.id}")
     if link.audience != "anyone":
         raise Unauthorized("sign in to see this run summary: it is for members of the organisation")
-    org_id = await run_summaries.org_of(session, link.run_id)
-    choice = await i18n.org_choice(session, request.app.state.settings, org_id) if org_id else None
+    if await offboarding.closed(session, org_id):
+        raise NotFound(GONE)
+    choice = await i18n.org_choice(session, request.app.state.settings, org_id)
     locale = i18n.resolve(choice, request.headers.get("accept-language"))
     return await run_summaries.summary(session, request.app.state.runner, link, inside=False, locale=locale)
 
