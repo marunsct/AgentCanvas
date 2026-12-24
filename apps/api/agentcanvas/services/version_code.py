@@ -178,6 +178,18 @@ class VersionCode:
             if held is not None:
                 held.release()
 
+    async def forget_deleted(self) -> list[str]:
+        """Remove the files kept here of projects that are gone: the server that deleted one removed its own only."""
+        kept = await asyncio.to_thread(self.cache.projects)
+        if not kept:
+            return []
+        async with self.db.sessionmaker() as s:
+            there = set((await s.scalars(select(Project.id).where(Project.id.in_(kept)))).all())
+        gone = [p for p in kept if p not in there]
+        for project_id in gone:
+            await self.projects.forget(project_id)
+        return gone
+
     async def _repo(self, project_id: str, *commits: str) -> Path:
         """The project's repository, brought up to date first when another server saved one of `commits`."""
         repo = Path(self.projects.settings.workspaces_dir) / project_id
@@ -198,10 +210,11 @@ class VersionCode:
         before, after = (head if c is None else c for c in named)
         return repo, before, after
 
-    async def changes(self, project_id: str, a: Any, b: Any) -> changes.CodeChanges | None:
+    async def changes(self, project_id: str, a: Any, b: Any, draft: Any = None) -> changes.CodeChanges | None:
         """The workspace files that differ between what version `a` runs and what `b` runs (a `WorkflowVersion`;
-        None: the draft, which runs the live workspace). None: neither uses workspace code."""
-        if not any(v is None or uses_code(v.ir) for v in (a, b)):
+        None: the draft, whose document is `draft` and which runs the live workspace). None: neither uses workspace
+        code."""
+        if not any(uses_code(draft if v is None else v.ir) for v in (a, b)):
             return None
         repo, before, after = await self._commits(project_id, a, b)
         there = [bool(c) and await asyncio.to_thread(versions.has_commit, repo, c) for c in (before, after)]

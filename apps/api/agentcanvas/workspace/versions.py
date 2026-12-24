@@ -445,6 +445,10 @@ class CodeCache:
             log.info("workspace.versions_cleaned", removed=gone, kept_mb=total // 1024 // 1024)
         return gone
 
+    def projects(self) -> list[str]:
+        """The projects some of whose versions' files are kept here."""
+        return [p.name for p in _dirs(self.root) if _PROJECT.match(p.name)]
+
     def forget(self, project_id: str) -> None:
         """A deleted project: every version's files go, also those a run still held (its project is gone)."""
         if not _PROJECT.match(project_id):

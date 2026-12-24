@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import io
+import shutil
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 from test_publish import P, bearer, make_greeter
+from test_worker_tier import pg, server
 
 from agentcanvas.db.models import AuditLog, Run, WorkflowVersion
 from agentcanvas.ir.models import Workflow
@@ -384,6 +387,16 @@ async def test_a_deleted_projects_versions_go_with_it(app, api_client):
     assert not root.parent.exists()
 
 
+async def test_a_project_another_server_deleted_leaves_no_files_here(app, api_client):
+    """Each server keeps its own copies: the retention tick of the others removes theirs."""
+    prod = await publish(api_client, await speaker(api_client))
+    assert await answer(api_client, prod) == "one"
+    kept = app.state.projects.versions.root
+    (kept / "prj_gone" / ("a" * 40)).mkdir(parents=True)
+    await app.state.retention.tick(datetime.now(UTC))
+    assert not (kept / "prj_gone").exists() and (kept / "prj_default").is_dir()
+
+
 # ----------------------------------------------------------------------------------------- what a release changes ----
 async def needs_approval(api, environment: str = "prod") -> None:
     body = {"required_approvals": 1, "allow_self": True}
@@ -444,7 +457,7 @@ async def test_what_is_live_on_an_unpinned_version_says_so_until_published_again
         [listed] = await ok(api_client.get(f"/v1/workflows/{wf}/deployments"))
         history = await ok(api_client.get(f"/v1/deployments/{dep}/releases"))
         checks = {c["id"]: c for c in (await ok(api_client.get(f"/v1/workflows/{wf}/go-live")))["checks"]}
-        check = checks["published"]["status"] == "warn" and "Publish it again" in checks["published"]["why"]
+        check = checks["published"]["status"] == "warn" and "publish it again" in checks["published"]["why"]
         return [live[wf]["deployments"][0]["runs_live_code"], listed["runs_live_code"], history[0]["runs_live_code"],
                 check]  # fmt: skip
 
@@ -458,3 +471,43 @@ async def test_what_is_live_on_an_unpinned_version_says_so_until_published_again
     assert got["code"]["unpinned"] == ["1.0.0"] and got["code"]["files"] == []  # both run the workspace as it is
     await publish(api_client, wf)
     assert await told() == [False] * 4
+
+
+# -------------------------------------------------------------------------------------------- several servers ----
+@pytest.mark.parametrize("behind", [False, True])
+async def test_another_server_builds_the_versions_files_from_the_store(settings, tmp_path, behind):
+    """Workspaces in object storage: a server that has none of the workspace, or an older copy, fetches the version's
+    commit before its first run of it."""
+    first = settings.model_copy(update={"workspace_storage": "object", "blob_store": "fs",
+                                        "blob_fs_dir": str(tmp_path / "blobs")})  # fmt: skip
+    second = first.model_copy(update={"workspaces_dir": str(tmp_path / "pod-b"),
+                                      "version_code_dir": str(tmp_path / "pod-b-versions")})  # fmt: skip
+    async with server(first) as (_, api):
+        wf = await speaker(api, "early")
+        if behind:
+            shutil.copytree(first.workspaces_dir, second.workspaces_dir)
+        await save(api, "one")
+        prod = await publish(api, wf)
+        await save(api, "two")
+    async with server(second) as (app, api):
+        assert await answer(api, prod) == "one"
+        assert list((tmp_path / "pod-b-versions" / "prj_default").glob("[0-9a-f]*"))
+        assert app.state.projects.versions.root == tmp_path / "pod-b-versions"
+
+
+@pg
+async def test_a_worker_runs_the_versions_code(settings, tmp_path):
+    """An api server checks and saves the run; the worker that takes it has a cache of its own."""
+    apart = {"version_code_dir": str(tmp_path / "worker-versions")}
+    async with (server(settings, role="api") as (first, api),
+                server(settings, role="worker", **apart) as (worker, _)):  # fmt: skip
+        wf = await speaker(api, "one")
+        prod = await publish(api, wf)
+        await save(api, "two")
+        going = asyncio.create_task(answer(api, prod))
+        for _ in range(500):
+            if await worker.state.dispatch.tick():
+                break
+            await asyncio.sleep(0.02)
+        assert await asyncio.wait_for(going, 20) == "one"
+        assert first.state.projects.versions._held == {} == worker.state.projects.versions._held

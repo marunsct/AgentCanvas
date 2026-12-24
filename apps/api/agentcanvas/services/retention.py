@@ -244,6 +244,7 @@ class RetentionJob:
         await self.archive_runs(now)
         await self.prune_checkpoints(now, [org_id for org_id, _ in orgs])
         await self.sweep_blobs(now)
+        await self.sweep_versions()
         return deleted
 
     async def archive_runs(self, now: datetime) -> int:
@@ -318,6 +319,16 @@ class RetentionJob:
         from agentcanvas.services import operator
 
         return len(await operator.expire_support(self.db, now))
+
+    async def sweep_versions(self) -> None:
+        """The workspace files this server keeps of versions (services/version_code.py), of projects that another
+        server deleted."""
+        code = getattr(self.runner, "code", None)
+        try:
+            if code is not None:
+                await code.forget_deleted()
+        except Exception:
+            log.exception("retention.versions_sweep_failed")
 
     async def sweep_blobs(self, now: datetime) -> dict[str, int]:
         """Once a day: delete the blob store's blobs no row names (files and export parts whose project, deployment
