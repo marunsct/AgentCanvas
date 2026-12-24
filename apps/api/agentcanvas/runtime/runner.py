@@ -22,6 +22,7 @@ from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from agentcanvas.adapters.spi import FrameworkAdapter, ModelService, ThreadStateAbility, supports
+from agentcanvas.connectors import own
 from agentcanvas.db.models import (
     AuditLog,
     CostAlert,
@@ -124,6 +125,7 @@ class RunHandle:
     routing: list[dict[str, Any]] = field(default_factory=list)  # the model each routed block got (services/routing.py)
     start_notes: list[dict[str, Any]] = field(default_factory=list)  # the start checks' events (`ac.policy`)
     guards: Any = None  # the organisation guards that apply to the run (services/org_guards.py `RunGuards`), or None
+    own_connectors: own.Own | None = None  # the organisation's own connectors its blocks use (connectors/own.py)
     models: ModelOverlay | None = None  # the organisation's model registry its calls are priced with (AIQ-06a)
     # model -> [calls, timed calls, their milliseconds]: what services/model_stats.py counts (AIQ-06b)
     model_calls: dict[str, list[int]] = field(default_factory=dict)
@@ -781,6 +783,8 @@ class Runner:
                 )  # fmt: skip
                 notes = [ev for start_check in self.start_checks for ev in await start_check(check)]
                 notes = [*prompted, *notes]
+                own_connectors = await own.load(s, org_id, routed)
+                own.refuse(own_connectors, routed)  # one may be switched off or removed since it was published
                 input = check.changes.get("input", input)  # the organisation's input guards hid what they found
                 if input and project_id is not None:  # G-5: files as the project keeps them, bytes stored first
                     schemas = {c.name: c.type for c in wf.state.channels}
@@ -875,6 +879,7 @@ class Runner:
             priority=priority_of(priority, origin), fresh=fresh, caller_run_id=caller_run_id, trigger_id=trigger_id,
             decided=decided, requested_by=requested_by, environment=environment,
             models=check.changes.get("models"),
+            own_connectors=own_connectors,
         )  # fmt: skip
 
     def _launch(
@@ -917,6 +922,7 @@ class Runner:
         requested_by: str | None,
         environment: str | None = None,
         models: Any = None,
+        own_connectors: own.Own | None = None,
         opened: list[dict[str, Any]] | None = None,
     ) -> RunHandle:
         """Begin a run whose start was checked and saved (`start`, or `adopt` for a run an API server dispatched):
@@ -962,6 +968,7 @@ class Runner:
         handle.start_notes = notes
         handle.guards = guards  # the organisation guards that apply to this run (AIQ-02b)
         handle.models = models  # the organisation's prices (services/org_models.py, AIQ-06a)
+        handle.own_connectors = own_connectors
         handle.workflow = wf
         handle.project_id, handle.priority = project_id, priority
         handle.fresh = fresh
@@ -1058,6 +1065,9 @@ class Runner:
             )  # fmt: skip
             for start_check in self.start_checks:
                 await start_check(check)
+            async with self.db.sessionmaker() as s:
+                own_connectors = await own.load(s, org_id, wf)
+            own.refuse(own_connectors, wf)
             async with self.db.sessionmaker() as s:  # read: from here on the run holds it (a hand-over keeps its own)
                 await s.execute(update(Run).where(Run.id == run_id).values(pending=None))
                 await s.commit()
@@ -1080,7 +1090,7 @@ class Runner:
             priority=row.priority or 0, fresh=bool(d.get("fresh")), caller_run_id=d.get("caller_run_id"),
             trigger_id=d.get("trigger_id") or row.trigger_id, decided=list(kept.get("decided") or []),
             requested_by=d.get("requested_by"), environment=d.get("environment"),
-            models=check.changes.get("models"), opened=opened,
+            models=check.changes.get("models"), own_connectors=own_connectors, opened=opened,
         )  # fmt: skip
 
     @staticmethod
@@ -1396,6 +1406,7 @@ class Runner:
         CURRENT.set(RunIdentity(spec.org_id, spec.user_id, spec.service_connection, run_id=h.run_id))
         CONTENT_ORG.set(spec.org_id)  # SEC-8: what the run stores is encrypted with its organisation's key
         GUARDS.set(h.guards)  # tool results, knowledge and what steps send pass the organisation's guards there
+        own.CURRENT.set(h.own_connectors)  # its blocks find its own organisation's connectors, never another's
         MODEL_OVERLAY.set(h.models)  # the run's model calls are priced with the organisation's registry (AIQ-06a)
         status, error, interrupts = "error", None, []
         # The run's last events are published only after the run is finalised (saved, thread released): a client
@@ -2107,7 +2118,10 @@ class Runner:
         if not supports(adapter, "thread_state"):
             return []
         read_at = datetime.now(UTC)
-        state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, self.resources(thread_id, wf))
+        async with self.db.sessionmaker() as s:
+            mine = await own.of_workflow(s, wf)
+        with own.using(mine):
+            state = await cast(ThreadStateAbility, adapter).get_state(wf, thread_id, self.resources(thread_id, wf))
         async with self.db.sessionmaker() as s:
             held = [i.id for i in state.interrupts]
             gone = await withdraw(s, thread_id, held, datetime.now(UTC), asked_before=read_at)

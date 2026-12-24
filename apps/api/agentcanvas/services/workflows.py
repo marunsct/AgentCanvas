@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import cloudmodels
 from agentcanvas.connectors import lower as lowering
+from agentcanvas.connectors import own
 from agentcanvas.db.models import (
     Connection,
     Deployment,
@@ -286,13 +287,15 @@ class WorkflowService:
         if project_id and project_id not in self._org:
             self._org[project_id] = await org_settings.of_project(self.repo.s, self.settings, project_id)
         settings = self._org.get(project_id or "", self.settings)
-        found = validate(
-            wf, registry, edition=settings.edition, allow_local_mcp=settings.allow_local_mcp,
-            isolated=settings.isolates_workspace_code, sandbox_mcp=settings.sandbox_mcp,
-            javascript=settings.runs_javascript,
-            policies=await self.policies(project_id) if project_id else None, environment=environment,
-            publishing=environment is not None,
-        )  # fmt: skip
+        policies = await self.policies(project_id) if project_id else None
+        with own.using(await self.own_connectors(wf, project_id)):
+            found = validate(
+                wf, registry, edition=settings.edition, allow_local_mcp=settings.allow_local_mcp,
+                isolated=settings.isolates_workspace_code, sandbox_mcp=settings.sandbox_mcp,
+                javascript=settings.runs_javascript, policies=policies, environment=environment,
+                publishing=environment is not None,
+            )  # fmt: skip
+            found += await self._connectors(wf, project_id)
         if project_id:
             found += allow_lists.check_lists(wf, await self.allow_lists(project_id))
         found += await self._cloud_credentials(
@@ -300,7 +303,6 @@ class WorkflowService:
         )
         found += self._provider_keys(wf, project_id, environment)
         found += await self._library(wf, project_id)
-        found += await self._connectors(wf, project_id)
         found += await self._action_connections(wf, project_id, environment)
         found += await self._saved_prompts(wf, project_id, publishing=environment is not None)
         if not any(r.type == "mcp.server" for r in wf.resources):
@@ -402,7 +404,12 @@ class WorkflowService:
         if not lowering.has_blocks(wf):
             return wf
         rows = await self._org_connectors(project_id)
-        return lowering.lower(wf, {cid: dict(r.params or {}) for cid, r in rows.items()})
+        with own.using(await self.own_connectors(wf, project_id)):
+            return lowering.lower(wf, {cid: dict(r.params or {}) for cid, r in rows.items()})
+
+    async def own_connectors(self, wf: Workflow, project_id: str | None) -> own.Own:
+        """The organisation's own connectors `wf` names, to read its business app blocks with (`own.using`)."""
+        return await own.of_project(self.repo.s, project_id, wf)
 
     async def _org_connectors(self, project_id: str | None) -> dict[str, OrgConnector]:
         org_id = (

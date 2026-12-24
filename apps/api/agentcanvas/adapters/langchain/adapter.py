@@ -55,7 +55,7 @@ class LangChainAdapter:
             None  # set before `persistence`: long-term memory's semantic index
         )
         # (IR, resources, workspace, secrets) -> (resources, graph, run warnings from building it: MCP tool drift)
-        self._graphs: OrderedDict[tuple[str, int, str, str], tuple[Any, Any, list[dict[str, Any]]]] = OrderedDict()
+        self._graphs: OrderedDict[tuple[str, int, str, str, str], tuple[Any, Any, list[dict[str, Any]]]] = OrderedDict()
         self._cache_size = graph_cache_size
         self._shared = self.new_resources()
 
@@ -123,15 +123,16 @@ class LangChainAdapter:
 
     async def _read_graph(self, wf: Workflow, resources: ac.Resources) -> Any:
         """A graph to read or edit a conversation's state with: the run's own when it can be built, else one whose
-        unreachable MCP servers have no tools (reading state needs only the checkpointer). Opening a conversation
-        no longer fails because a tool server is down (R-5). The fallback is never cached, so runs never see it."""
+        unreachable MCP servers, and the organisation's own connectors switched off or removed since, have no tools
+        (reading state needs only the checkpointer). Opening a conversation no longer fails because a tool server is
+        down (R-5). The fallback is never cached, so runs never see it."""
         try:
             return await self.graph(wf, resources)
-        except Exception:  # noqa: BLE001 - an MCP server down, or its address refused: read without its tools
-            logging.getLogger(__name__).warning("reading %s without the tools of an MCP server that failed", wf.id)
+        except Exception:  # noqa: BLE001 - an MCP server down, its address refused, a connector gone: without its tools
+            logging.getLogger(__name__).warning("reading %s without the tools that could not be loaded", wf.id)
         plan = lower(wf, _registry(resources))
         reader = copy.copy(resources)
-        reader._mcp = dict(resources._mcp)
+        reader.reading, reader._mcp = True, dict(resources._mcp)
         for pr in plan.mcp:
             try:
                 await reader.load_mcp(pr.resource.name, pr.resource.config)
@@ -512,10 +513,12 @@ def _redacted(event: dict[str, Any], hidden: list[str]) -> dict[str, Any]:
     return hide_values(event, hidden)
 
 
-def _graph_key(wf: Workflow, resources: ac.Resources) -> tuple[str, int, str, str]:
+def _graph_key(wf: Workflow, resources: ac.Resources) -> tuple[str, int, str, str, str]:
+    from agentcanvas.connectors import own  # a graph holds the actions of the organisation's own connectors
+
     # the entry keeps `resources` alive, so its id cannot be reused; the revision changes when workspace code does,
     # the fingerprint when a secret value does (a rotated key must reach the graph's model clients and MCP tools)
-    return (ir_hash(wf), id(resources), resources.revision(), resources.secrets_fingerprint())
+    return (ir_hash(wf), id(resources), resources.revision(), resources.secrets_fingerprint(), own.stamp(wf))
 
 
 def _mcp_warnings(plan: Any, resources: ac.Resources) -> list[dict[str, Any]]:

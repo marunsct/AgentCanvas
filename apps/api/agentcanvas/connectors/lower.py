@@ -21,8 +21,8 @@ import re
 from typing import Any
 from urllib.parse import urlencode
 
-from agentcanvas.connectors import blocks, hooks
-from agentcanvas.connectors.manifest import Action, Manifest
+from agentcanvas.connectors import blocks, hooks, own
+from agentcanvas.connectors.manifest import Action, Manifest, builtin
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow
 
@@ -87,8 +87,8 @@ def _lower_doc(doc: dict[str, Any], params: dict[str, dict[str, str]], notes: li
         cfg = dict(r.get("config") or {})
         m = blocks.manifest_of(cfg.get("connector"))
         if m is None:
-            notes.append(f"'{r['name']}' uses the business app '{cfg.get('connector')}', which this export does not "
-                         "know: it was left out, and no agent can use it there.")  # fmt: skip
+            notes.append(f"'{r['name']}' uses the business app '{cfg.get('connector')}', which was left out, so no "
+                         f"agent can use it there: {own.why_not(cfg.get('connector'))}.")  # fmt: skip
             continue
         _note_app(m, notes)
         ask = set(blocks.approval_names(r["name"], cfg))
@@ -131,10 +131,11 @@ def _lower_step(
         http = _http_config(m, act, params.get(m.id, {}), notes, where=f"'{n['name']}'")
     if http is None or m is None or act is None:
         what = f"{cfg.get('connector')}.{cfg.get('action')}"
+        why = f" ({own.why_not(cfg.get('connector'))})" if m is None else ""
         if not cfg.get("output"):
-            raise InvalidInput(f"'{n['name']}' does {what}, which an export cannot send: remove the step (or give "
+            raise InvalidInput(f"'{n['name']}' does {what}, which an export cannot send{why}: remove the step (or give "
                                "it a field to save the answer in, to export it as a step that says so)")  # fmt: skip
-        notes.append(f"'{n['name']}' ({what}) is not exported: the step only writes a note in '{cfg['output']}'.")
+        notes.append(f"'{n['name']}' ({what}) is not exported{why}: the step only writes a note in '{cfg['output']}'.")
         note = f"'{n['name']}' was not exported: see GAPS.md"
         return {**n, "type": "core.set", "config": {"values": {cfg["output"]: note}}}, None
     tool = _unique(f"{n['name']}_{act.name}", taken)
@@ -175,6 +176,9 @@ def _note_app(m: Manifest, notes: list[str]) -> None:
             f"`{how}`). It acts as that one account, never as the person who started the run")  # fmt: skip
     line += ", and it never renews the token: replace it before it expires." if m.auth.type == "oauth2" else "."
     notes.append(line)
+    if m.id not in builtin():
+        notes.append(f"{m.title} is your organisation's own connector: the export holds the requests of the actions "
+                     "it uses as they were when it was made. Export again after the connector changes.")  # fmt: skip
     if any(a.output.path or a.output.fields for a in m.actions):
         notes.append(f"{m.title}: the exported tools pass the app's whole answer on (cut to its length limit), not "
                      "only the parts the canvas keeps.")  # fmt: skip
