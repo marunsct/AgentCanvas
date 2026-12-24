@@ -221,6 +221,7 @@
  "recipe.wrong.markers": "lassen Sie geschweifte Klammern wie {a} oder {b} weg",
  "recipe.wrong.missing": "Beantworten Sie „{question}“",
  "recipe.wrong.oneLine": "eine Zeile",
+ "recipe.wrong.table": "wählen Sie eine Tabelle dieses Projekts (Seite „Tabellen“)",
  "recipe.wrong.text": "geben Sie Text ein",
  "recipe.wrong.time": "eine Uhrzeit wie 08:30",
  "recipe.wrong.zone": "{why}",

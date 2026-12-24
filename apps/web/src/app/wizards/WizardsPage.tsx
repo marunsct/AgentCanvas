@@ -15,6 +15,7 @@ import { CopyText } from "../../release/CopyText";
 import { ConnectionForm, type Draft, EMPTY, type Kind, kindDefaults, kindLabel, toBody as connectionBody } from "../../settings/ActionConnections";
 import { useBusinessConnectors } from "../../settings/businessConnectors";
 import { fromAddress, OptionPicker, type Picking } from "../../settings/OptionPicker";
+import { useTables } from "../../tables/tables";
 import { PageHeader } from "../../ui/PageHeader";
 import { QueryStatus } from "../../ui/QueryStatus";
 import { SampleOutcome } from "./SampleOutcome";
@@ -135,6 +136,7 @@ function Question({ q, value, onChange }: { q: RecipeQuestion; value: string; on
   if (q.kind === "connection") return <ConnectionQuestion q={q} value={value} onChange={onChange} label={label} help={help} id={id} />;
   if (q.kind === "item") return <ItemQuestion q={q} value={value} onChange={onChange} help={help} id={id} />;
   if (q.kind === "knowledge_base") return <KnowledgeQuestion value={value} onChange={onChange} label={label} help={help} id={id} />;
+  if (q.kind === "table") return <TableQuestion value={value} onChange={onChange} label={label} help={help} id={id} />;
   if (q.kind === "time") control = <input id={id} type="time" value={value} onChange={(e) => onChange(e.target.value)} />;
   else if (q.kind === "timezone") control = <TimeZone id={id} value={value} onChange={onChange} />;
   else if (q.kind === "text" && q.long) {
@@ -183,7 +185,8 @@ function ItemQuestion({ q, value, onChange, help, id }: {
   const main = q.field ?? "";
   const picking = (q.picking ?? {}) as Picking;
   const type = (f: string, text: string) => {
-    const { label: _was, ...rest } = item; // the name belonged to what was chosen before
+    // the name, and what the picker found with it (a workbook's drive), belonged to what was chosen before
+    const rest = Object.fromEntries(Object.entries(item).filter(([k]) => fields.includes(k)));
     onChange(JSON.stringify({ ...rest, [f]: f === main ? fromAddress(text, picking) : text }));
   };
   return (
@@ -268,6 +271,27 @@ function KnowledgeQuestion({ value, onChange, label, help, id }: {
       </select>
       {kbs.data && kbs.data.length === 0 && (
         <p className="small warn-text" data-testid="no-knowledge">{rich("wizard.noDocuments", { link: <Link to="/knowledge">{t("wizard.knowledgePage")}</Link> })}</p>
+      )}
+      {help}
+    </div>
+  );
+}
+
+/** A table of the project (Tables page): its newest rows are what the job works on. */
+function TableQuestion({ value, onChange, label, help, id }: {
+  value: string; onChange: (v: string) => void; label: React.ReactNode; help: React.ReactNode; id: string;
+}) {
+  const t = useT();
+  const tables = useTables();
+  return (
+    <div className="stack">
+      {label}
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{tables.data?.length ? t("wizard.choose") : t("wizard.noneYet")}</option>
+        {(tables.data ?? []).map((x) => <option key={x.id} value={x.name}>{t("wizard.table.option", { name: x.name, rows: x.rows })}</option>)}
+      </select>
+      {tables.data?.length === 0 && (
+        <p className="small warn-text" data-testid="no-tables">{rich("wizard.table.none", { link: <Link to="/tables">{t("nav.tables")}</Link> })}</p>
       )}
       {help}
     </div>

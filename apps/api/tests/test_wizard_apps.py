@@ -35,7 +35,7 @@ from agentcanvas.services import recipes
 P = "/v1/projects/prj_default"
 T0 = datetime(2027, 1, 4, 9, 0, tzinfo=UTC)
 PARAMS: dict[str, dict[str, str]] = {
-    "gmail": {}, "slack": {}, "google_drive": {}, "outlook": {"tenant": "contoso.com"},
+    "gmail": {}, "slack": {}, "google_drive": {}, "google_sheets": {}, "outlook": {"tenant": "contoso.com"},
     "microsoft_teams": {"tenant": "contoso.com"}, "zendesk": {"subdomain": "acme"},
 }  # fmt: skip
 TEAM = {"team_id": "8b081ef6-4792-4def-b2c9-c363a1bf41d5", "channel_id": "19:abc123@thread.tacv2", "label": "General"}
@@ -311,11 +311,61 @@ def test_the_days_a_digest_covers(monkeypatch):
 
 async def test_a_report_goes_to_the_slack_channel_that_was_picked(app, cclient, monkeypatch, models):  # noqa: F811
     slack = (await setup(cclient, monkeypatch, "slack"))["slack"]
-    out = await apply(cclient, "morning_report", where="slack", slack_channel={"channel": "C1", "label": "general"})
+    out = await apply(cclient, "morning_report", source="sample", where="slack",
+                      slack_channel={"channel": "C1", "label": "general"})  # fmt: skip
     wf = (await cclient.get(f"/v1/workflows/{out['workflow_id']}", headers=BOB)).json()["ir"]
     step = next(n for n in wf["nodes"] if n["id"] == "n_post")
     assert step["type"] == "connector.action" and step["config"]["arguments"]["channel"] == "C1"
     assert step["config"]["identity"] == "auto" and slack.script == []
+
+
+REPORT = {"headline": "Orders rose to 312", "summary": "312 orders after 290.", "highlights": [], "concerns": [],
+          "status": "on track"}  # fmt: skip
+
+
+async def test_the_report_is_about_the_sheet_the_person_picked(app, cclient, monkeypatch, models):  # noqa: F811
+    """P2: the numbers used to come from a sample script "until someone points it at your data: ask a builder"."""
+    fakes = await setup(cclient, monkeypatch, "slack", "google_sheets")
+    sid = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+    out = await apply(cclient, "morning_report", source="google_sheets", where="slack",
+                      google_sheet={"spreadsheet_id": sid, "sheet": "Orders", "label": "Orders"},
+                      slack_channel={"channel": "C1", "label": "general"})  # fmt: skip
+    ir = (await cclient.get(f"/v1/workflows/{out['workflow_id']}", headers=BOB)).json()["ir"]
+    assert "metrics_report_collect" not in json.dumps(ir) and not any("builder" in n for n in out["notes"])
+    values = [["Day", "Orders"], *([f"d{i}", str(i)] for i in range(1, 121)), ["2027-01-04", "312"]]
+    fakes["google_sheets"].script = [{
+        "request": {"method": "GET", "url": f"https://sheets.googleapis.com/v4/spreadsheets/{sid}/values/'Orders'"},
+        "response": {"json": {"range": "Orders!A1:B122", "values": values}},
+    }]  # fmt: skip
+    call = {"name": "DailyReport", "args": REPORT, "id": "c1", "type": "tool_call"}
+    models(report_model=[AIMessage("", tool_calls=[call])])
+    from agentcanvas.ir.models import Workflow
+
+    h = await app.state.runner.start(Workflow.model_validate(ir), input={"audience": "us"}, thread_id="th_report",
+                                     origin="trigger")  # fmt: skip
+    await asyncio.wait_for(app.state.runner.wait(h.run_id), 20)
+    assert h.status == "interrupted" and fakes["google_sheets"].script == [], h.events[-1]
+    kept = (await cclient.get("/v1/threads/th_report", headers=BOB)).json()["values"]
+    asked = str(next(m for m in kept["messages"] if "Write the report" in str(m)))
+    assert '"Orders": "312"' in asked and '"Orders": "1"' in asked and '"Orders": "40"' not in asked  # the ends of it
+    assert "Write the report for us" in asked and "state." not in asked
+    slack = fakes["slack"]
+    slack.script = [{"request": {"method": "POST", "url": "https://slack.com/api/chat.postMessage"},
+                     "response": {"json": {"ok": True, "channel": "C1", "ts": "1.2"}}}]  # fmt: skip
+    await approve(cclient, h)
+    said = json.loads(slack.requests[-1].content)["text"]
+    assert said == "Orders rose to 312\n\n312 orders after 290.\n\nStatus: on track."
+
+
+def test_a_workbook_in_a_shared_drive_keeps_its_drive():
+    """Excel's picker finds the drive along the way: an answer with it used to be refused as unknown."""
+    r = recipes.recipe("morning_report")
+    q = r.question("excel_sheet")
+    assert q and recipes.item_fields(q) == ["item_id", "worksheet"] and recipes.item_extras(q) == ["drive_id"]
+    given = recipes._item(q, {"drive_id": "b!x", "item_id": "01A", "worksheet": "Sheet1", "label": "Sheet1"})
+    assert given["drive_id"] == "b!x" and "drive_id" not in recipes._item(q, {"item_id": "01A", "worksheet": "S"})
+    with pytest.raises(recipes._Wrong):
+        recipes._item(q, {"drive_id": "../x", "item_id": "01A", "worksheet": "S"})
 
 
 # --------------------------------------------------------------------------------------- a draft on each ticket ----

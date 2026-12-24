@@ -221,6 +221,7 @@
  "recipe.wrong.markers": "leave out curly-brace markers such as {a} or {b}",
  "recipe.wrong.missing": "answer “{question}”",
  "recipe.wrong.oneLine": "one line",
+ "recipe.wrong.table": "choose one of the tables of this project (Tables page)",
  "recipe.wrong.text": "type some text",
  "recipe.wrong.time": "a time such as 08:30",
  "recipe.wrong.zone": "{why}",

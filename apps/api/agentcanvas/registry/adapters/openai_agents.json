@@ -28,6 +28,7 @@
     "action.http": "emulated",
     "action.email": "emulated",
     "action.message": "emulated",
+    "action.read_rows": "emulated",
     "action.add_row": "emulated",
     "*": "unsupported"
   },
@@ -48,6 +49,7 @@
     "action.http": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
     "action.email": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
     "action.message": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export ships that code and takes its connections from its environment",
+    "action.read_rows": "the step runs on the AgentCanvas server with the same code as on LangGraph; an export has no project table: it reads the CSV file its Add row steps write, or one you put there (AGENTCANVAS_TABLES_DIR)",
     "action.add_row": "the step runs on the AgentCanvas server with the same code as on LangGraph (preview in tests, at most once, limits, stop button, audit); an export has no project table: it adds the row to a CSV file on its own disk (AGENTCANVAS_TABLES_DIR)"
   }
 }

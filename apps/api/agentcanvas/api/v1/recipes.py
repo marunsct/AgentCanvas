@@ -24,7 +24,7 @@ from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, org_permissions
 from agentcanvas.api.v1.triggers import _shown
 from agentcanvas.api.v1.workflows import create_with_kit, undo_create
-from agentcanvas.db.models import AppUser, Connection, OrgNotifier, Project, new_org_notifier
+from agentcanvas.db.models import AppUser, Connection, DataTable, OrgNotifier, Project, new_org_notifier
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound
 from agentcanvas.services import app_states, approver_notices, go_live, notifier, recipes
 from agentcanvas.services import run_notify as rn
@@ -104,9 +104,11 @@ class RecipeApplied(BaseModel):
 async def _project_facts(session: AsyncSession, project_id: str) -> recipes.Project:
     conns = (await session.scalars(select(Connection).where(Connection.project_id == project_id))).all()
     kbs = await KnowledgeService(session).list(project_id)
+    tables = (await session.scalars(select(DataTable.name).where(DataTable.project_id == project_id))).all()
     return recipes.Project(
         connections=[{"id": c.id, "name": c.name, "kind": c.kind} for c in conns],
         knowledge_bases=[kb.name for kb, _, _ in kbs],
+        tables=list(tables),
     )
 
 
@@ -176,7 +178,7 @@ async def apply_recipe(
         for i, case in enumerate(recipes.tests_of(r, answers)):
             row = await tests.add(
                 wf_id, name=case.name, input=case.input, expect=Expect.model_validate(case.expect),
-                mocks=case.mocks, created_by=creator,
+                mocks=case.mocks, pins=case.pins, created_by=creator,
             )  # fmt: skip
             test_id = test_id or row.id
             if i == 0:

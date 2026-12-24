@@ -116,6 +116,13 @@ example Airtable's) is a **Do something in an app** step, with the same preview 
 
 ## Tables
 
+### Read rows
+
+**Read rows** (`action.read_rows`) is the way back: it gives the newest rows of one of the project's tables to the steps
+after it, for example yesterday's numbers for a report. Pick the table and how many rows (50 unless you say otherwise, at
+most 500); they come oldest first, each with when it was added. It changes nothing, so a test run reads the table too,
+and it does not count as an action. A table that does not exist stops the run and says so.
+
 **Tables** (in the top bar) lists the project's tables: what Add row steps wrote, newest rows first, with when each
 row was added and by which run. **Download CSV** gives the whole table for Excel or Google Sheets; a cell that a
 spreadsheet would run as a formula (one starting with `=`, `+`, `-` or `@`) is written with a `'` before it, so a
@@ -221,6 +228,8 @@ real run: it sends.
 
 What is different from running here (the export's `GAPS.md` says it too):
 
+- **Read rows** has no project table to read: it reads the CSV file of that name in the same folder. Download the table
+  and put it there, or let the app's own Add row steps write it.
 - **Add row** has no project table to write to. It writes a CSV file on the machine the app runs on, because that
   needs no other service and opens in any spreadsheet. Keep the folder on a disk that outlives the container, and run
   one copy of the app or give each copy the same folder. To write to a real spreadsheet or database, send the row to a

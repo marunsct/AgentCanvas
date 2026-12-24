@@ -28,17 +28,18 @@ choice, a picker or a short text; there is nothing to write in a template langua
 |---|---|---|
 | **Answer a support inbox** | where the messages arrive (Gmail, Outlook or Zendesk; another mailbox; or Mailgun, SendGrid or Postmark), how to sign the replies, whether each must carry an order or case number (and an example of one), who hears when it stops working | a workflow that sorts each message and drafts a reply a person approves before it is sent, a trigger, failure alerts, a sample test |
 | **Answer from our documents** | which knowledge base, where people ask (a website widget, Slack, Teams or an app), a sample question, who hears when it stops working | a workflow that answers from your documents and says where it found it, failure alerts, a sample test |
-| **A report every morning** | the time, which days, the time zone, where to post it (a Slack or Teams channel, or a webhook), who it is for | a schedule, a workflow that writes the report and posts it, failure alerts, a sample test |
+| **A report every morning** | where your numbers are (a Google Sheet, an Excel workbook or a table in this project, picked from a list; or made-up numbers to try it), the time, the time zone, where to post it (a Slack or Teams channel, or a webhook) | a schedule for Monday to Friday, a workflow that reads the newest rows, writes the report and posts it once a person approved it, failure alerts, a sample test |
 | **Approve requests** | the request form's title, the rules a request must meet, who approves, what to answer from (Gmail, Outlook or a mail server) | a form, a workflow that checks each request against the rules and asks an approver, a table of every decision, a sample test |
 | **Handle form or lead submissions** | a form of ours or another tool that posts them, who gets each result | a form or a secret web address, a workflow that rates each lead and suggests the next step, result e-mails, a sample test |
 
 | **Sum up a shared folder** | the Google Drive folder, how often and when, the Slack or Teams channel | a schedule, a workflow in which an agent reads the files that changed and writes a digest a person approves before it is posted, a sample test |
 | **Draft a reply on each support ticket** | the documents it may answer from, how to sign and sound | a trigger for each new Zendesk ticket, a workflow that adds the draft as an internal note only your agents see, a sample test |
 
-Gmail, Outlook, Zendesk, Slack, Teams and Google Drive are used through your organisation's
+Gmail, Outlook, Zendesk, Slack, Teams, Google Drive, Google Sheets and Excel are used through your organisation's
 [business apps](connectors/index.md): nobody enters a password, and a channel or folder is picked from a list. If the
 app is not switched on or connected yet, the wizard says so: an admin gets a link to set it up, everyone else sees
-whom to ask. You can set the job up before that; its Go-live checklist keeps the open point in view.
+whom to ask. You can set the job up before that; its Go-live checklist keeps the open point in view. Before an app is connected there
+is no list to pick from: paste the channel's or folder's link, or type its id.
 
 A connection the job needs (a mailbox, a mail server, Slack) is picked from the ones in **Settings › Mailboxes and webhooks**,
 or added in place with **+ Add a new one**. Who hears when it stops working starts with your own address. A job

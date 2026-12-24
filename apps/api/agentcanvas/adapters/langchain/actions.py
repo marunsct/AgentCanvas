@@ -1,5 +1,6 @@
 """Flow steps that act (HELP-1a, HELP-1b): call a web API (`action.http`), send an e-mail (`action.email`), post a
-message to Slack, Teams or a webhook (`action.message`) and add a row to a table (`action.add_row`); app connectors
+message to Slack, Teams or a webhook (`action.message`) and add a row to a table (`action.add_row`; `action.read_rows`
+reads them back: it changes nothing, so it is not counted, claimed or audited, and tests read too); app connectors
 (COMP-3) register their own provider the same way (connectors/blocks.py), so a business app step gets the same
 guarantees.
 
@@ -64,6 +65,7 @@ ACTION_TYPES: dict[str, str] = {
     "action.email": "email",
     "action.message": "message",
     "action.add_row": "row",
+    "action.read_rows": "rows",
 }
 
 
@@ -128,6 +130,7 @@ class ActionProvider:
     label: str = ""
     connection_kinds: tuple[str, ...] = ()  # the connection kinds it takes; () = none
     connection_required: bool = False
+    reads: bool = False  # it only reads the project's own data: done in a preview too, and never counted or claimed
 
     def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:  # pragma: no cover
         raise NotImplementedError
@@ -229,6 +232,11 @@ class ActionGateway:
         Raise `ActionError` (nothing added) when it cannot."""
         raise ActionError("this app keeps no tables: send the row to a webhook connection instead")
 
+    async def read_rows(self, table: str, limit: int, ctx: ActionContext) -> dict[str, Any]:
+        """The newest `limit` rows of the table named `table`, oldest first: {table, columns, rows, total}.
+        Raise `ActionError` when there is no such table."""
+        raise ActionError("this app keeps no tables")
+
 
 class LocalActions(ActionGateway):
     """An exported app's gateway: connections from `AGENTCANVAS_CONNECTION_<NAME>` (JSON {"kind", "config",
@@ -280,13 +288,26 @@ class LocalActions(ActionGateway):
             "from": sender,
         }
 
-    async def add_row(self, table: str, row: dict[str, str], ctx: ActionContext) -> dict[str, Any]:
-        """An exported app keeps a table as a CSV file in AGENTCANVAS_TABLES_DIR (default `tables`)."""
+    def _table_file(self, table: str) -> Any:
         from pathlib import Path
 
         folder = Path(self.env.get("AGENTCANVAS_TABLES_DIR") or "tables")
         path = folder / (re.sub(r"[^A-Za-z0-9_.-]", "_", table).strip("._") or "table")
-        path = path.with_name(path.name + ".csv")
+        return path.with_name(path.name + ".csv")
+
+    async def read_rows(self, table: str, limit: int, ctx: ActionContext) -> dict[str, Any]:
+        path = self._table_file(table)
+        try:
+            columns, rows, total = await asyncio.to_thread(tail_csv, path, limit)
+        except FileNotFoundError:
+            raise ActionError(f"there is no table '{table}' yet ({path})") from None
+        except (OSError, ValueError) as exc:
+            raise ActionError(f"could not read the table '{table}' ({path}): {exc}") from None
+        return {"table": table, "columns": columns, "rows": rows, "total": total}
+
+    async def add_row(self, table: str, row: dict[str, str], ctx: ActionContext) -> dict[str, Any]:
+        """An exported app keeps a table as a CSV file in AGENTCANVAS_TABLES_DIR (default `tables`)."""
+        path = self._table_file(table)
         row_id = hashlib.sha256(f"{table}\x1f{time.time_ns()}\x1f{id(row)}".encode()).hexdigest()[:20]
         try:
             await asyncio.to_thread(append_csv, path, row)
@@ -301,6 +322,21 @@ _CSV_LOCK = threading.Lock()
 def csv_safe(text: str) -> str:
     """A cell as a spreadsheet opens it safely: text that a spreadsheet would run as a formula starts with '."""
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def tail_csv(path: Any, limit: int) -> tuple[list[str], list[dict[str, str]], int]:
+    """(columns, the last `limit` rows, how many there are) of the CSV file at `path`."""
+    import csv
+    from collections import deque
+
+    with _CSV_LOCK, path.open(newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        last: deque[dict[str, str]] = deque(maxlen=limit)
+        total = 0
+        for row in reader:
+            last.append({k: v or "" for k, v in row.items() if k is not None})
+            total += 1
+        return list(reader.fieldnames or []), list(last), total
 
 
 def append_csv(path: Any, row: dict[str, str]) -> None:
@@ -400,6 +436,8 @@ async def perform(kind: str, config: dict[str, Any], state: Any, ctx: ActionCont
     """Prepare, then preview or send one action; returns the step's output. Raises `ActionError` when it failed."""
     prov = provider(kind)
     prepared = prov.prepare(config, state, ctx)
+    if prov.reads:
+        return {"ok": True, "status": "read", **await prov.send(prepared, None, ctx)}
     ctx.policy = await ctx.gateway.policy()
     base = {
         "kind": kind,
@@ -1387,7 +1425,29 @@ class RowAction(ActionProvider):
         return await ctx.gateway.add_row(p["table"], {k: cell(v) for k, v in p["values"].items()}, ctx)
 
 
+MAX_READ = 500  # rows one Read rows step gives
+
+
+class ReadRowsAction(ActionProvider):
+    """Read rows: the newest rows of a table of the project, for the steps after it."""
+
+    kind, label = "rows", "Read rows"
+    reads = True
+
+    def prepare(self, config: dict[str, Any], state: Any, ctx: ActionContext) -> Prepared:
+        table = str(config.get("table") or "").strip()
+        if not TABLE_NAME.match(table):
+            raise ActionError(f"'{ctx.name}': choose a table of this project to read")
+        limit = min(max(int(config.get("limit") or 50), 1), MAX_READ)
+        return Prepared(params={"table": table, "limit": limit}, shown={"table": table},
+                        summary=f"read the table '{table}'")  # fmt: skip
+
+    async def send(self, prepared: Prepared, connection: Connection | None, ctx: ActionContext) -> dict[str, Any]:
+        return await ctx.gateway.read_rows(prepared.params["table"], prepared.params["limit"], ctx)
+
+
 register(HttpAction())
 register(EmailAction())
 register(MessageAction())
 register(RowAction())
+register(ReadRowsAction())

@@ -537,6 +537,16 @@ class ServerActions(ActionGateway):
         except (tables.TableFull, InvalidInput) as exc:
             raise ActionError(f"'{ctx.name}': {exc}", sent=False) from None
 
+    async def read_rows(self, table: str, limit: int, ctx: acts.ActionContext) -> dict[str, Any]:
+        """The newest rows of one of the project's tables (services/tables.py), oldest first."""
+        from agentcanvas.services import tables
+
+        async with self.service.db.sessionmaker() as s:
+            found = await tables.newest(s, self.project_id, table, limit)
+        if found is None:
+            raise ActionError(f"'{ctx.name}': this project has no table '{table}' (see Tables)", sent=False)
+        return found
+
     async def record(self, entry: dict[str, Any]) -> None:
         detail = {k: acts.shown(v) for k, v in entry.items() if v is not None and k != "canvas_node_id"}
         detail["project_id"] = self.project_id

@@ -50,8 +50,8 @@ def ai_writers(ctx: ValidationContext) -> dict[str, set[str]]:
 
 
 def _stays_here(n: Any) -> bool:
-    """An Add row step that writes to a table of this project: what it writes stays in the project."""
-    return (
+    """A step that writes to a table of this project, or reads one: nothing leaves the project."""
+    return n.type == "action.read_rows" or (
         n.type == "action.add_row" and bool(str(n.config.get("table") or "").strip()) and not n.config.get("connection")
     )
 
