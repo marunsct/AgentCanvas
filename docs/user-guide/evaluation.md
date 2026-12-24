@@ -18,13 +18,44 @@ dataset**, then fill it by:
 - adding past runs: tick conversations on the **Runs** page (one workflow's, so pick that workflow in the filter
   first), choose the dataset and press **Add these runs as examples** (each conversation's last finished run: its
   input, and its answer as the reference), or add them from an annotation queue,
-- **Import CSV or JSONL**.
+- **Import CSV or JSONL**,
+- **Generate examples with a model** (see below).
 
 Every change creates a new **version**, so an experiment always knows exactly which examples it used. The version
 picker lists the newest 100 versions (`GET /v1/datasets/{id}/versions` pages further with `?before=<number>`). Examples
 can carry a *split* (e.g. `train`, `test`) to evaluate a subset. Datasets can be pushed to or pulled from
 LangSmith when you ask (project secret or server `LANGSMITH_API_KEY`; the hosted service uses the project secret
 only).
+
+### Generate examples
+
+A model can write examples for you. Open a dataset and expand **Generate examples with a model**. Choose what the
+model writes from:
+
+- **the workflow's description**, with your instructions (what to cover: edge cases, languages, tricky requests);
+- **a knowledge base** of the project: questions a user could ask about its passages, with the answer the passage
+  gives as the reference. Each example names the passages it came from in its metadata (`sources`). Documents with an
+  access list from their source are left out;
+- **this dataset's examples**: new ones in their style (the reviewed ones, newest first, or the ones you name);
+- **recent production runs**: the latest runs of the workflow's deployments, or the runs you name. Personal data
+  (email addresses, phone numbers, card numbers, names and the rest the PII check finds) is redacted before the model
+  sees them, and an example that repeats a run's input is dropped.
+
+Pick how many (at most 50 a request), the model (by default the project's model for AI judges, in Settings › Models)
+and whether to write reference outputs too. Every example is checked against the workflow's inputs like any other;
+duplicates, copies and examples that do not fit are dropped, and the result says how many.
+
+Generated examples are marked **generated · pending**. Experiments and release gates leave them out until someone
+reviews them: **Approve** (or **Approve all**) makes them count, **Reject** removes them. Each review is a new
+version. In the API: `POST /v1/datasets/{id}/generate` and `POST /v1/datasets/{id}/examples/review`
+(`{"approve": [...], "reject": [...]}`); an example's `synthetic` field says where it came from, which model wrote
+it and who reviewed it, and the JSONL export keeps it.
+
+What it costs: one request makes at most one model call per 10 examples, and one more when too few came back usable.
+The model must be one the organisation allows ([approved models](accounts.md#approved-models-and-connectors)). Each
+call is checked against the [spending caps](settings.md#spending-caps) first and counted in them afterwards: at a cap
+the request is refused, or stops with the examples already written. The spending report lists it as **Dataset
+generation**. Changing a dataset a release gate measures needs an admin; so does generating examples into it.
 
 ## Evaluators
 
