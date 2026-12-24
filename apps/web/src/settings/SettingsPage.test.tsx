@@ -74,7 +74,7 @@ describe("Settings", () => {
       loaded: true,
     });
     await act(async () => { at("/"); });
-    expect(screen.getByTestId("playground-link")).toBeTruthy(); // a builder here
+    expect(screen.getByTestId("wizards-link")).toBeTruthy(); // a builder here
     await act(async () => { fireEvent.click(screen.getByTestId("project-switcher")); });
     expect(screen.queryByTestId("new-project")).toBeNull();
   });
@@ -83,11 +83,14 @@ describe("Settings", () => {
     as("viewer");
     await act(async () => { at("/settings/appearance"); });
     expect(screen.getByTestId("settings-link").className).toContain("active");
+    expect(screen.queryByTestId("wizards-link")).toBeNull();
+    fireEvent.click(screen.getByTestId("nav-more"));
     expect(screen.queryByTestId("playground-link")).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Colour theme" })).toBeTruthy();
     cleanup();
     as("builder");
     await act(async () => { at("/"); });
+    fireEvent.click(screen.getByTestId("nav-more"));
     expect(screen.getByTestId("playground-link")).toBeTruthy();
   });
 

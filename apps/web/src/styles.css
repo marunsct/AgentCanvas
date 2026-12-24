@@ -1125,7 +1125,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .toast-item.info { box-shadow: var(--shadow-lg), inset 3px 0 0 var(--run); }
 
 /* ---------- the app shell (app/AppShell.tsx): one bar for every page but the editor ---------- */
-.app-bar { padding: 0 max(16px, calc(50vw - 590px + 16px)); gap: 4px; }
+.app-bar { padding: 0 max(16px, calc(50vw - 660px + 16px)); gap: 4px; }
 .nav-links { display: flex; align-items: center; gap: 2px; margin-left: 6px; }
 .nav-link {
   display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); padding: 6px 10px; border-radius: var(--radius-sm);
@@ -1149,6 +1149,9 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   display: flex; align-items: center; justify-content: flex-start; gap: 8px; text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 13px;
   color: var(--text); background: transparent; border: 0; box-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.nav-more > button { padding: 6px 10px; gap: 6px; font-weight: 500; }
+.nav-more.active > button { color: var(--accent); background: var(--accent-soft); }
+.menu-list > a.active { color: var(--accent); font-weight: 600; }
 .menu-list > a:hover, .menu-list > button:hover { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
 .menu-list > button.active { color: var(--accent); font-weight: 600; }
 .menu-list > button.active::after { content: "✓"; margin-left: auto; }
@@ -1196,16 +1199,20 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   .settings-layout { grid-template-columns: 1fr; }
   .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; }
 }
-/* a laptop window: the page links become icons (the open page keeps its name), so Settings and the person menu fit;
- * the names stay for screen readers and show on hover */
+/* every link in the bar keeps its name; as the window gets narrower, links move into More instead (AppShell.tsx) */
+.app-bar .project-switcher { flex: 0 1 auto; min-width: 64px; }
+.app-bar .project-switcher > button { max-width: 100%; }
+.app-bar .project-switcher .crumb { flex: 0 1 auto; min-width: 0; }
+.menu-list > .in-more-mid, .menu-list > .in-more-wide { display: none; }
 @media (max-width: 1320px) {
-  .nav-link:not(.active) > .nav-label {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
+  .app-bar .nav-link.nav-wide { display: none; }
+  .menu-list > .in-more-wide { display: flex; }
 }
-@media (max-width: 760px) {
-  .nav-link.active > .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 1000px) {
+  .app-bar .nav-link.nav-mid { display: none; }
+  .menu-list > .in-more-mid { display: flex; }
 }
+@media (max-width: 480px) { .app-bar .brand { display: none; } } /* More has the first page */
 .settings-card form.row { flex-wrap: wrap; }
 .settings-card form.row > input, .settings-card form.row > select { flex: 1 1 200px; width: auto; margin: 0; }
 /* a wide table (limits, the audit log) scrolls inside its card on a phone instead of widening the page */

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, openPublish, test } from "./fixtures";
+import { expect, openMore, openPublish, test } from "./fixtures";
 
 // Sprint 31: onboarding and switching. A Langflow export opens and runs on the canvas; n8n imports list what did not
 // carry over; the playground turns a chat into a workflow; Simple mode hides advanced blocks; Push to GitHub explains
@@ -30,7 +30,7 @@ test("an n8n import lists what did not carry over", async ({ page }) => {
 
 test("the playground chats with a model and becomes a workflow", async ({ page }) => {
   await page.goto("/");
-  await page.getByTestId("playground-link").click();
+  await openMore(page, "playground-link");
   await expect(page.getByTestId("playground")).toBeVisible();
   await page.locator("#pg-model").selectOption({ index: 1 });
   await page.getByLabel("Instructions").fill("Answer in one sentence.");

@@ -29,6 +29,12 @@ export async function answerDialog(page: import("@playwright/test").Page, text?:
   await expect(dialog).toHaveCount(0);
 }
 
+/** Go to a page through the top bar's More menu (app/AppShell.tsx). */
+export async function openMore(page: import("@playwright/test").Page, testId: string): Promise<void> {
+  await page.getByTestId("nav-more").click();
+  await page.getByTestId(testId).click();
+}
+
 /** Open the editor's Publish drawer (release/PublishDrawer.tsx) on one of its tabs. */
 export async function openPublish(
   page: import("@playwright/test").Page, tab: "Publish & API" | "Share & embed" | "Triggers & schedules" | "Export" = "Publish & API",
