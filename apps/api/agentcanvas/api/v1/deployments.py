@@ -25,6 +25,7 @@ from agentcanvas.api.urls import api_url
 from agentcanvas.api.v1.files import FileOut, file_out, file_service, read_upload
 from agentcanvas.api.v1.gitsync import GitSyncOut, sync_after_version
 from agentcanvas.api.v1.org import ErasedEndUserOut, end_user_ref
+from agentcanvas.api.v1.prompts import sync_draft
 from agentcanvas.api.v1.runs import SSE_HEADERS, _context, _sse, stop_run
 from agentcanvas.api.v1.tools import refresh_pins
 from agentcanvas.api.v1.versions import workspace_commit
@@ -242,6 +243,10 @@ async def publish(
         fill = [UpdateResource(id=rid, patch={"config": {"discovered": tools}}) for rid, tools in refreshed.items()]
         view, _ = await svc.apply_commands(wf_id, list(fill), view.row.version)
         note(request, pinned_tools_of=sorted(r.name for r in view.workflow.resources if r.id in refreshed))
+    # blocks that take a saved prompt get the text its label points at now, so what is checked is what is pinned
+    view, synced = await sync_draft(svc, session, wf_id)
+    if synced:
+        note(request, prompts_synced=synced)
     wf = view.workflow
     commit = await workspace_commit(request, session, wf_id)
     evaluated = view.row.ir_hash

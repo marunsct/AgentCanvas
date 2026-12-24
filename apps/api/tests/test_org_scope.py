@@ -222,6 +222,9 @@ CHILD_PARAMS = {
     "incident_id": "incidents._row compares the incident's organisation with the caller's (AIQ-11)",
     "table_id": "a project table looked up within {project_id} (HELP-1b)",
     "row_id": "a table row looked up within {table_id} (HELP-1b)",
+    "prompt_name": "a saved prompt looked up within {project_id} (AIQ-10)",
+    "version": "a version looked up within {prompt_name}, which is looked up within {project_id} (AIQ-10)",
+    "label": "a label of {prompt_name}, which is looked up within {project_id} (AIQ-10)",
 }
 
 

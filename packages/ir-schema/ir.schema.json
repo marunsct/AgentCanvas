@@ -412,6 +412,13 @@
           ],
           "default": null,
           "title": "Engine"
+        },
+        "prompts": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PromptRef"
+          },
+          "title": "Prompts",
+          "type": "object"
         }
       },
       "required": [
@@ -484,6 +491,39 @@
         }
       },
       "title": "NodePolicies",
+      "type": "object"
+    },
+    "PromptRef": {
+      "additionalProperties": false,
+      "description": "A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points\nat. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)\ncopies that text into the block's own setting and notes its `version`, so a published version never changes\nwhen the prompt does. The block's own text is also what runs when the prompt cannot be found.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "label": {
+          "default": "latest",
+          "title": "Label",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "PromptRef",
       "type": "object"
     },
     "Resource": {

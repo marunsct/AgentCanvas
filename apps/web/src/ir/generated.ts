@@ -40,13 +40,16 @@ export type ErrorRoute = string | null;
 export type Trace = "full" | "summarize" | "omit_inputs" | "omit_outputs" | "omit";
 export type Disabled = boolean;
 export type Engine = string | null;
+export type Name5 = string;
+export type Label2 = string;
+export type Version = number | null;
 export type Nodes = Node[];
 export type Id3 = string;
 export type Kind1 = "flow" | "wiring" | "data";
 export type Node1 = string;
 export type Port = string | null;
 export type Order = number | null;
-export type Label2 = string | null;
+export type Label3 = string | null;
 export type Edges = Edge[];
 export type RecursionLimit = number;
 export type Durability = "exit" | "async" | "sync";
@@ -153,6 +156,7 @@ export interface Node {
   disabled?: Disabled;
   metadata?: Metadata;
   engine?: Engine;
+  prompts?: Prompts;
 }
 export interface Config1 {
   [k: string]: unknown;
@@ -183,13 +187,27 @@ export interface CachePolicySpec {
 export interface Metadata {
   [k: string]: unknown;
 }
+export interface Prompts {
+  [k: string]: PromptRef;
+}
+/**
+ * A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+ * at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
+ * copies that text into the block's own setting and notes its `version`, so a published version never changes
+ * when the prompt does. The block's own text is also what runs when the prompt cannot be found.
+ */
+export interface PromptRef {
+  name: Name5;
+  label?: Label2;
+  version?: Version;
+}
 export interface Edge {
   id: Id3;
   kind: Kind1;
   source: Endpoint;
   target: Endpoint;
   order?: Order;
-  label?: Label2;
+  label?: Label3;
 }
 export interface Endpoint {
   node: Node1;

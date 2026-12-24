@@ -1,5 +1,5 @@
-"""A project's manifest on disk (docs/user-guide/projects-as-code.md): `agentcanvas.yaml`, `workflows/…` and
-`org/…`. Other files in the folder (a README, `.git`) are never sent and never touched."""
+"""A project's manifest on disk (docs/user-guide/projects-as-code.md): `agentcanvas.yaml`, `workflows/…`,
+`prompts/…` and `org/…`. Other files in the folder (a README, `.git`) are never sent and never touched."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 
 ROOT_FILE = "agentcanvas.yaml"
-FOLDERS = ("workflows", "org")  # what the server's manifest holds besides ROOT_FILE
+FOLDERS = ("workflows", "prompts", "org")  # what the server's manifest holds besides ROOT_FILE
 MAX_FILE = 16 * 1024 * 1024
 
 
@@ -24,7 +24,7 @@ def checked(path: str) -> str:
     if any(p in ("", ".", "..") or p.startswith(".") for p in parts):
         raise BadPath(f"the server sent a file this command line will not write: {path[:200]!r}")
     if parts[0] != ROOT_FILE and parts[0] not in FOLDERS:
-        raise BadPath(f"the server sent a file outside agentcanvas.yaml, workflows/ and org/: {path[:200]!r}")
+        raise BadPath(f"the server sent a file outside the manifest's files and folders: {path[:200]!r}")
     return "/".join(parts)
 
 

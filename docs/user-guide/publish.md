@@ -64,6 +64,10 @@ The deployment's first **API key** is shown **once**, when the deployment is cre
 `curl` command for a first call, with the workflow's sample input.
 **Unpublish** removes the deployment and revokes its keys; publishing it again makes a new key.
 
+Publishing (and saving a version) first copies into the draft the text of each [saved prompt](prompts.md) its blocks
+follow, as its label points at now, so the deployment runs that text until you publish again. A block that follows a
+prompt or label the project does not have refuses the publish (E134).
+
 A deployment's runs use its environment's [secrets](workspace.md#a-value-per-environment),
 [variables](workspace.md#variables) and [connections](actions.md#connections): an environment's own value where it
 has one, the value for every environment otherwise. Promoting a version from staging to prod therefore runs it with

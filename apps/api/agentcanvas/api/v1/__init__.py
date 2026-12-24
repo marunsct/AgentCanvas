@@ -58,6 +58,7 @@ from agentcanvas.api.v1 import (
     playground,
     presence,
     projects,
+    prompts,
     protocols,
     recipes,
     red_team,
@@ -124,6 +125,7 @@ signed_in.include_router(workspace.router)
 signed_in.include_router(secrets.router)
 signed_in.include_router(rotation.router)
 signed_in.include_router(variables.router)
+signed_in.include_router(prompts.router)  # the prompt registry (AIQ-10)
 signed_in.include_router(action_connections.router)
 signed_in.include_router(tables.router)
 signed_in.include_router(setup.router)

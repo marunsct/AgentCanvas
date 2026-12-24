@@ -2900,6 +2900,10 @@ class KitOut(TypedDict):
     #: already in the workspace: left as they were
     files_kept: NotRequired[list[str]]
     files_written: NotRequired[list[str]]
+    #: saved prompts made in the project
+    prompts: NotRequired[list[str]]
+    #: the project's own: left as they were
+    prompts_kept: NotRequired[list[str]]
     tests: NotRequired[int]
     triggers: NotRequired[int]
 
@@ -3459,6 +3463,7 @@ class Node(TypedDict):
     metadata: NotRequired[dict[str, Any]]
     name: str
     policies: NotRequired['NodePolicies | None']
+    prompts: NotRequired['dict[str, PromptRef]']
     type: str
 
 
@@ -4447,6 +4452,135 @@ class PromoteIn(TypedDict):
     to_environment: str
     #: or a version by id or semver (when the target's rule allows it)
     version: NotRequired[str | None]
+
+
+class PromptDetail(TypedDict):
+    created_at: str
+    description: str
+    #: label -> the version it points at
+    labels: dict[str, int]
+    #: the newest version's number (what the label 'latest' points at)
+    latest: int
+    name: str
+    #: the newest version's text
+    text: str
+    updated_at: str
+
+
+class PromptDiffOut(TypedDict):
+    a: int
+    b: int
+    #: unified diff lines from version a to version b (empty: the same text)
+    lines: list[str]
+
+
+class PromptIn(TypedDict):
+    description: NotRequired[str]
+    #: labels that point at it
+    labels: NotRequired[list[str]]
+    #: what this version is for
+    message: NotRequired[str]
+    #: lower case letters, digits, '-' and '_'
+    name: str
+    #: version 1's text: a template, like a block's
+    text: str
+
+
+class PromptLabelIn(TypedDict):
+    #: the version the label points at from now on
+    version: int
+
+
+class PromptOut(TypedDict):
+    description: str
+    #: label -> the version it points at
+    labels: dict[str, int]
+    #: the newest version's number (what the label 'latest' points at)
+    latest: int
+    name: str
+    updated_at: str
+
+
+class PromptPage(TypedDict):
+    items: 'list[PromptOut]'
+    next_cursor: NotRequired[str | None]
+
+
+class PromptPatch(TypedDict):
+    description: str
+
+
+class PromptRef(TypedDict):
+    r"""A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+    at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
+    copies that text into the block's own setting and notes its `version`, so a published version never changes
+    when the prompt does. The block's own text is also what runs when the prompt cannot be found.
+    """
+
+    label: NotRequired[str]
+    name: str
+    version: NotRequired[int | None]
+
+
+class PromptSyncOut(TypedDict):
+    #: the blocks whose text was brought up to date (top-level block ids)
+    changed: list[str]
+    #: the draft's version after it (If-Match)
+    version: int
+
+
+class PromptUsageOut(TypedDict):
+    #: deployments running a version published with its text
+    deployments: 'list[PromptUsedDeployment]'
+    #: workflows whose draft names it: their test runs use it
+    drafts: 'list[PromptUsedDraft]'
+
+
+class PromptUsedBlock(TypedDict):
+    #: the block's name (inside subflows: their names first, '/' between)
+    block: str
+    field: str
+    label: str
+    node_id: str
+
+
+class PromptUsedDeployment(TypedDict):
+    deployment_id: str
+    environment: str
+    semver: str
+    #: the prompt's versions the published workflow version holds
+    versions: list[int]
+    workflow_id: str
+    workflow_name: str
+
+
+class PromptUsedDraft(TypedDict):
+    blocks: 'list[PromptUsedBlock]'
+    workflow_id: str
+    workflow_name: str
+
+
+class PromptVersionIn(TypedDict):
+    #: labels to move to it
+    labels: NotRequired[list[str]]
+    #: what changed
+    message: NotRequired[str]
+    text: str
+
+
+class PromptVersionOut(TypedDict):
+    created_at: str
+    created_by: str | None
+    #: the labels that point at it now ('latest' included)
+    labels: list[str]
+    message: str
+    number: int
+    text: str
+
+
+class PromptVersionPage(TypedDict):
+    items: 'list[PromptVersionOut]'
+    next_cursor: NotRequired[str | None]
 
 
 class ProposalDecision(TypedDict):
@@ -7765,6 +7899,22 @@ __all__ = [
     "ProjectRenameIn",
     "ProjectWorkspaceIn",
     "PromoteIn",
+    "PromptDetail",
+    "PromptDiffOut",
+    "PromptIn",
+    "PromptLabelIn",
+    "PromptOut",
+    "PromptPage",
+    "PromptPatch",
+    "PromptRef",
+    "PromptSyncOut",
+    "PromptUsageOut",
+    "PromptUsedBlock",
+    "PromptUsedDeployment",
+    "PromptUsedDraft",
+    "PromptVersionIn",
+    "PromptVersionOut",
+    "PromptVersionPage",
     "ProposalDecision",
     "ProviderInfo",
     "PublishIn",

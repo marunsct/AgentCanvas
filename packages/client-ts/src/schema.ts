@@ -2886,6 +2886,10 @@ export interface KitOut {
   /** already in the workspace: left as they were */
   files_kept?: string[];
   files_written?: string[];
+  /** saved prompts made in the project */
+  prompts?: string[];
+  /** the project's own: left as they were */
+  prompts_kept?: string[];
   tests?: number;
   triggers?: number;
 }
@@ -3442,6 +3446,7 @@ export interface Node {
   metadata?: { [key: string]: unknown };
   name: string;
   policies?: NodePolicies | null;
+  prompts?: { [key: string]: PromptRef };
   type: string;
 }
 
@@ -4426,6 +4431,135 @@ export interface PromoteIn {
   to_environment: string;
   /** or a version by id or semver (when the target's rule allows it) */
   version?: string | null;
+}
+
+export interface PromptDetail {
+  created_at: string;
+  description: string;
+  /** label -> the version it points at */
+  labels: { [key: string]: number };
+  /** the newest version's number (what the label 'latest' points at) */
+  latest: number;
+  name: string;
+  /** the newest version's text */
+  text: string;
+  updated_at: string;
+}
+
+export interface PromptDiffOut {
+  a: number;
+  b: number;
+  /** unified diff lines from version a to version b (empty: the same text) */
+  lines: string[];
+}
+
+export interface PromptIn {
+  description?: string;
+  /** labels that point at it */
+  labels?: string[];
+  /** what this version is for */
+  message?: string;
+  /** lower case letters, digits, '-' and '_' */
+  name: string;
+  /** version 1's text: a template, like a block's */
+  text: string;
+}
+
+export interface PromptLabelIn {
+  /** the version the label points at from now on */
+  version: number;
+}
+
+export interface PromptOut {
+  description: string;
+  /** label -> the version it points at */
+  labels: { [key: string]: number };
+  /** the newest version's number (what the label 'latest' points at) */
+  latest: number;
+  name: string;
+  updated_at: string;
+}
+
+export interface PromptPage {
+  items: PromptOut[];
+  next_cursor?: string | null;
+}
+
+export interface PromptPatch {
+  description: string;
+}
+
+/**
+ * A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+ * at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
+ * copies that text into the block's own setting and notes its `version`, so a published version never changes
+ * when the prompt does. The block's own text is also what runs when the prompt cannot be found.
+ */
+export interface PromptRef {
+  label?: string;
+  name: string;
+  version?: number | null;
+}
+
+export interface PromptSyncOut {
+  /** the blocks whose text was brought up to date (top-level block ids) */
+  changed: string[];
+  /** the draft's version after it (If-Match) */
+  version: number;
+}
+
+export interface PromptUsageOut {
+  /** deployments running a version published with its text */
+  deployments: PromptUsedDeployment[];
+  /** workflows whose draft names it: their test runs use it */
+  drafts: PromptUsedDraft[];
+}
+
+export interface PromptUsedBlock {
+  /** the block's name (inside subflows: their names first, '/' between) */
+  block: string;
+  field: string;
+  label: string;
+  node_id: string;
+}
+
+export interface PromptUsedDeployment {
+  deployment_id: string;
+  environment: string;
+  semver: string;
+  /** the prompt's versions the published workflow version holds */
+  versions: number[];
+  workflow_id: string;
+  workflow_name: string;
+}
+
+export interface PromptUsedDraft {
+  blocks: PromptUsedBlock[];
+  workflow_id: string;
+  workflow_name: string;
+}
+
+export interface PromptVersionIn {
+  /** labels to move to it */
+  labels?: string[];
+  /** what changed */
+  message?: string;
+  text: string;
+}
+
+export interface PromptVersionOut {
+  created_at: string;
+  created_by: string | null;
+  /** the labels that point at it now ('latest' included) */
+  labels: string[];
+  message: string;
+  number: number;
+  text: string;
+}
+
+export interface PromptVersionPage {
+  items: PromptVersionOut[];
+  next_cursor?: string | null;
 }
 
 export interface ProposalDecision {

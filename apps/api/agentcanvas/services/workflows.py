@@ -36,7 +36,7 @@ from agentcanvas.services import oauth, org_settings
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.settings import Settings
 from agentcanvas.validation import Diagnostic, allow_lists, validate
-from agentcanvas.validation.engine import SEVERITY_ORDER, warning
+from agentcanvas.validation.engine import SEVERITY_ORDER, error, warning
 from agentcanvas.validation.policies import Policy
 
 TEMPLATES = Path(__file__).parents[1] / "registry" / "templates"
@@ -301,10 +301,30 @@ class WorkflowService:
         found += self._provider_keys(wf, project_id, environment)
         found += await self._connectors(wf, project_id)
         found += await self._action_connections(wf, project_id, environment)
+        found += await self._saved_prompts(wf, project_id, publishing=environment is not None)
         if not any(r.type == "mcp.server" for r in wf.resources):
             return sorted(found, key=lambda d: SEVERITY_ORDER[d.severity])
         drift = await self._tool_drift(wf)
         return sorted(found + drift, key=lambda d: SEVERITY_ORDER[d.severity]) if drift else found
+
+    async def _saved_prompts(self, wf: Workflow, project_id: str | None, *, publishing: bool) -> list[Diagnostic]:
+        """W133: a block names a saved prompt (or a label of one) the project does not have: its runs use the
+        block's own text. E134: the same when publishing, which would pin text nobody chose (AIQ-10)."""
+        from agentcanvas.services.prompts import PromptService, uses_prompts
+
+        doc = wf.model_dump(mode="json")
+        if not project_id or not uses_prompts(doc):
+            return []
+        out = []
+        for lk, why in await PromptService(self.repo.s).problems(project_id, doc):
+            at = {"node_id": lk.node_id, "path": f"prompts.{lk.field}"}
+            if publishing:
+                hint = "save the prompt (Settings > Prompts), set its label, or unlink the setting"
+                out.append(error("E134", f"'{lk.where}': {why}; publishing would pin the block's own text", **at,
+                                 hint=hint))  # fmt: skip
+            else:
+                out.append(warning("W133", f"'{lk.where}': {why}; runs use the block's own text", **at))
+        return out
 
     async def _action_connections(
         self, wf: Workflow, project_id: str | None, environment: str | None = None

@@ -20,6 +20,7 @@ import { describeDuration, describeTime } from "./wait";
 import { ActionConnectionWidget, DataTableWidget } from "./ActionFields";
 import { GuardConnectionWidget } from "./GuardConnectionWidget";
 import { type DataField, PromptText } from "./PromptText";
+import { SavedPrompt, useLinkedPrompt } from "./SavedPrompt";
 
 function useChannels(): string[] {
   return useEditor(useShallow((s) => s.wf?.state.channels.map((c) => c.name) ?? NONE));
@@ -28,12 +29,20 @@ function useChannels(): string[] {
 const NONE: string[] = [];
 
 export function PromptWidget(props: WidgetProps) {
-  const { id, value, onChange, readonly, disabled } = props;
+  const { id, value, onChange, readonly, disabled, name, schema } = props;
   const fields = useDataFields();
   const text = typeof value === "string" ? value : "";
+  // a block's prompt setting (not a template's) can follow one of the project's saved prompts (AIQ-10)
+  const nodeId = schema.format === "prompt" ? (props.registry.formContext as { elementId?: string } | undefined)?.elementId : undefined;
+  const linked = useLinkedPrompt(nodeId, name);
+  const saved = nodeId ? <SavedPrompt nodeId={nodeId} field={name} disabled={disabled || readonly} /> : null;
+  if (linked) return saved;
   return (
-    <PromptText id={id} value={text} onChange={onChange} fields={fields} disabled={disabled || readonly}
-      after={<span className="muted">≈ {estimateTokens(text)} tokens</span>} />
+    <>
+      <PromptText id={id} value={text} onChange={onChange} fields={fields} disabled={disabled || readonly}
+        after={<span className="muted">≈ {estimateTokens(text)} tokens</span>} />
+      {saved}
+    </>
   );
 }
 

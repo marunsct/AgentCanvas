@@ -83,6 +83,8 @@ TENANT_TABLES: dict[str, tuple[str, str | None]] = {
     "connection": ("project_id", "project"),
     "data_table": ("project_id", "project"),
     "project_variable": ("project_id", "project"),
+    "prompt": ("project_id", "project"),
+    "prompt_version": ("prompt_id", "prompt"),
     "data_row": ("table_id", "data_table"),
     "knowledge_base": ("project_id", "project"),
     "event_log": ("project_id", "project"),

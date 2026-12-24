@@ -28,6 +28,8 @@ SMALL = {
     ("connection", "created_by"),
     ("data_table", "created_by"),
     ("project_variable", "created_by"),
+    ("prompt", "created_by"),
+    ("prompt_version", "created_by"),
     ("event_subscription", "created_by"),
     ("run_notify_rule", "created_by"),
     ("guard_connection", "created_by"),

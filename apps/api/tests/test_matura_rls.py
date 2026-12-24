@@ -76,6 +76,7 @@ LATER = [
     MIGRATIONS / "20270102_f2c8a4d6b1e9_deployment_rollout.py",
     MIGRATIONS / "20270103_a7e2c4f9d1b6_gallery_item.py",
     MIGRATIONS / "20270104_b8d3f5a1c7e4_model_stat.py",
+    MIGRATIONS / "20270105_c5e9a2f7d3b1_prompt_registry.py",
 ]  # tables added after it, each with its own policy
 
 
