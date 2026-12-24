@@ -91,11 +91,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # synced documents cannot stay without their source: their chunks first (SQLite does not cascade by default)
-    op.execute(
-        sa.text(
-            "DELETE FROM knowledge_chunk WHERE doc_id IN (SELECT id FROM knowledge_document WHERE source_id IS NOT NULL)"
-        )
-    )
+    synced = "SELECT id FROM knowledge_document WHERE source_id IS NOT NULL"
+    op.execute(sa.text(f"DELETE FROM knowledge_chunk WHERE doc_id IN ({synced})"))
     op.execute(sa.text("DELETE FROM knowledge_document WHERE source_id IS NOT NULL"))
     op.drop_index("knowledge_document_source", "knowledge_document")
     with op.batch_alter_table("knowledge_document") as batch:
