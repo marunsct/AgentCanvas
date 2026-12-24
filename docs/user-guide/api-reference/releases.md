@@ -48,7 +48,8 @@ The deployment's releases (publish, promote, rollback), newest first; a page at 
 
 Point the deployment back at a version it served before (by default the release before this one), in one
 call: its keys, share link and endpoints stay. No new approval (the version was released here before); the quick
-checks run (validation, policies, secrets).
+checks run (validation, policies, secrets). Where a release rule or gate protects the environment, only to one of
+the last 5 versions it served, or one it served in the last 30 days: promote an older one.
 
 - **Sign-in:** permission `deployment.publish` (built-in roles from builder up)
 - **Clients:** Python `rollback`, TypeScript `rollback`

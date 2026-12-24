@@ -141,8 +141,8 @@ out keeps its value.
 ## `GET /v1/org/models/stats` { #org_model_stats }
 
 What the organisation measured of each model lately: how many calls its runs made and how long they took,
-and how its deployment runs were rated. A model block whose 'Pick by' is fastest or best_quality compares
-these.
+and how its deployment runs were rated. A model block whose 'Pick by' is fastest compares the times; one whose is
+best_quality compares its models' scores within its own workflow, by the same evaluators, not these.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `org_model_stats`, TypeScript `orgModelStats`

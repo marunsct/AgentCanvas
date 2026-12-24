@@ -68,6 +68,10 @@ A trigger in `triggers.yaml`:
     timezone: Europe/Berlin
 ```
 
+`environment: prod` makes it run what `prod` serves; without it, it runs the draft. Where the project has release rules
+a new trigger that is on and names no environment is skipped, and the plan says why
+([What a trigger runs](publish.md#what-a-trigger-runs)).
+
 An app trigger (a new item in a connected app) names its connector, its event and the event's settings. The
 organisation's service connection reads the app, so no credential is in the file:
 
@@ -152,7 +156,11 @@ no longer the one you reviewed, for example because someone changed the project 
   secret stay. A change it cannot take (another way of signing in, another environment) makes a new trigger; the
   plan says *replaced*. A new webhook's secret and address are not in apply's answer: it says *needs secret*, and
   you see them in the trigger's settings (**Rotate**).
-- A release gate measures with the latest version of its dataset when apply saves it.
+- `gate.yaml` holds every field of a release gate, the red-team and judge conditions included. A field the file leaves
+  out keeps the project's value (files written before a field existed never switch it off); write `null` to clear one.
+  The gate measures with the latest version of its dataset when apply saves it, or with `dataset_version` when the
+  project has that version. A project made from the files has only the examples they carry, so its gate measures with
+  those.
 - Apply stops at the first failure. The error names what was already done; plan again to see what is left.
 - Apply takes an `Idempotency-Key` ([API reference](api.md)): a retried request is done once.
 

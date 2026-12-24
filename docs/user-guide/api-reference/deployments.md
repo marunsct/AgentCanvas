@@ -515,7 +515,9 @@ guardrails and policies, approvals, evaluation results, who published it, retent
 ## `PUT /v1/deployments/{dep_id}/system-record` { #update_system_record }
 
 Replace what people wrote in the record (every field; leave one empty to clear it). The owner must be a
-member, and a risk class needs a rationale. The audit log keeps the risk class, owner and review date.
+member, and a risk class needs a rationale. Lowering the risk class, or clearing it, needs the permission to manage
+policies (an admin): it lifts what a high-risk system must keep and report. The audit log keeps the risk class (the
+one before too, when it changed), owner and review date.
 
 - **Sign-in:** permission `deployment.manage` (built-in roles from builder up)
 - **Clients:** Python `update_system_record`, TypeScript `updateSystemRecord`

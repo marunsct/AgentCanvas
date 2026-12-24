@@ -42,6 +42,12 @@ always pinned to a version. Editing the draft never changes what callers get unt
 does an app connector's server: the version offers only the tools you browsed, as they were then
 ([Published tools are pinned](agents-and-connectors.md#published-tools-are-pinned)).
 
+**Workspace code is not pinned.** A version records the workspace commit it was made with, but its runs load the code
+of Run code steps, custom widgets and Python tools from the project's workspace as it is now. Saving such a file, or
+pinning another version of the organisation library, therefore changes what a deployment does at once, without the
+release rules, gate or approvals. Until that changes, give **Edit code** only to people who may change production, or
+keep the code of a protected environment in a project of its own.
+
 Publishing first runs a checklist, and refuses on a failure:
 
 | Check | Passes when |
@@ -92,7 +98,7 @@ where it is done.
 | Someone hears when it fails | a failure alert is set | **Send failures to** your address (needs a mail server), or open Results & alerts |
 | It is published | a version is live | open Publish & API |
 | Shared where people ask | a job made to be asked (answers from documents) is shared as an app, a widget or in Slack or Teams | open Share & embed |
-| Something starts it | a trigger or schedule is on | **Turn it on** (at the published version), or add a trigger |
+| Something starts it | a trigger or schedule is on, and runs a published version | **Turn it on** (at the published version), **Run what prod serves** for one that runs the draft, or add a trigger |
 
 A wizard's trigger is made switched off; **Turn it on** switches it on and points it at the published version (or
 the draft, before the first publish). The Copilot reads the same list in Ask and Build mode (`go_live_check`): ask it
@@ -114,7 +120,8 @@ the draft, before the first publish). The Copilot reads the same list in Ask and
   back: a version you rolled back from is skipped. **History** lists every publish, promotion and rollback, with who
   asked and who approved, and **Roll back to this** picks one of them. A rollback needs no new approval (the version
   was released there before) and runs only the quick checks (validation, policies, secrets), so it is fast when
-  something is wrong.
+  something is wrong. Where a release rule or a release gate protects the environment, a rollback reaches the last 5
+  versions it served and any it served in the last 30 days; promote an older one instead, past the gate and approvers.
 
 #### Release rules and approvals
 
@@ -127,7 +134,7 @@ takes releases as before.
 | Who approves | admins (of the organisation or the project) always; add builders or reviewers if you like |
 | Self-approval | off (the default): the person who asks cannot approve their own release |
 | Versions come from | only versions released to that environment may be promoted here; publishing the draft is refused |
-| Draft may be published here | off: only promoted versions |
+| Draft may be published here | off: only promoted versions, and only ones an environment of the workflow has served: a version you just saved has to go through another environment first (unless the organisation has only this one) |
 | A request expires after | hours (default 168, a week) |
 
 When an environment needs approval, **Publish** or **Promote** pins the version and answers *waiting for approval*
@@ -195,7 +202,13 @@ the online evaluators' mean score ([Production](evaluation.md#production-online-
 | `max_error_rate_increase`: its error rate is this much above live's | 0.05 (5 points) |
 | `max_guard_block_rate_increase`: guards stop this much more of its runs | 0.05 |
 | `max_score_drop`: its mean online score is this much lower, with `min_scores` (10) on each side | 0.1 |
-| `abort_on_eval_alert` (canary): an online evaluator's alert opens on the deployment | on |
+| `abort_on_eval_alert` (canary): the candidate's own scores break an online evaluator's alert rules: below its floor while live is not, or further below live than it allows | on |
+
+Only the candidate's own runs and scores count against it: a drift alert of the environment, which sees both versions
+together, does not roll it back. The comparison shows the 95% interval of each rate, and `waiting_for` says when there
+is too little data, for example *4 of 10 online scores of the candidate*. A canary does not move on by itself while it
+waits for something; you can still move it on. The rules compare the rates themselves, so ask for enough runs: no
+failure in 20 runs is still compatible with 1 in 6 failing.
 
 Set a rule to `null` to turn it off. A rollback by a rule is in the audit log (`rollout_rolled_back`), sends the
 `rollout.rolled_back` event, and for a high-risk system drafts an AI incident. With `advance_after_minutes`, a healthy
@@ -260,15 +273,17 @@ and its retention and data handling.
 The record also lists **notes**: reminders, never errors, of what an auditor would ask about. A deployment marked
 high risk with no evaluation evidence, with no step that asks a person, or without an owner gets one; so does an
 owner who left the organisation and a review date that passed. Publishing lists them in its checklist
-(**system record**) and goes ahead.
+(**system record**) and goes ahead, unless the organisation refuses high-risk releases with an incomplete record
+([Refusing incomplete records](ai-act.md#refusing-incomplete-records)).
 
 | Request | Does |
 |---|---|
 | `GET /v1/deployments/{id}/system-record` | The whole record as JSON (viewers and above) |
 | `GET /v1/deployments/{id}/system-record/export?format=markdown` (or `html`) | The record as a document to hand an auditor or file in your AI inventory: Markdown, or an HTML page that prints as a PDF; `document=fria` or `document=dpia` drafts an impact assessment from it instead. Each download is in the audit log (`export_system_record`) |
-| `PUT /v1/deployments/{id}/system-record` with `{"purpose": "…", "owner_id": "usr_…", "risk_class": "high", "risk_rationale": "…", "data_categories": ["personal data"], "end_user_facing": true, "review_date": "2027-05-01"}` | Replace the fields people write (builders and above); a field left out is cleared. Refused when the owner is not a member or a risk class has no rationale |
+| `PUT /v1/deployments/{id}/system-record` with `{"purpose": "…", "owner_id": "usr_…", "risk_class": "high", "risk_rationale": "…", "data_categories": ["personal data"], "end_user_facing": true, "review_date": "2027-05-01"}` | Replace the fields people write (builders and above); a field left out is cleared. Refused when the owner is not a member or a risk class has no rationale; lowering the risk class, or clearing it, needs an admin (**Manage policies**) |
 
-Changing the record is in the audit log (`update_system_record`, with the risk class, owner and review date) and is
+Changing the record is in the audit log (`update_system_record`, with the risk class, the one before when it changed,
+the owner and the review date) and is
 forwarded as a security event.
 
 ### Sign-in with OAuth
@@ -763,9 +778,31 @@ Under **Publish › Triggers & schedules**:
   A workflow with an AI step that an e-mail, form or app trigger starts reads text anyone can write. The trigger
   warns until the workflow checks its input with **Check for prompt injection** before the AI step reads it.
 
-A trigger runs its deployment's pinned version when it is attached to one, otherwise the draft: the panel warns
-when nothing is published, and marks each trigger that runs the draft, since every edit changes what it runs. For starting
-workflows from your own domain events, see [Events](workspace.md#events).
+#### What a trigger runs
+
+A trigger runs its deployment's pinned version when it names an environment (`environment` or `deployment_id` in the
+API), otherwise the draft: the panel warns when nothing is published, and marks each trigger that runs the draft, since
+every edit changes what it runs. **Run prod v1.2.0 instead** on such a trigger binds it to that environment in one step.
+
+A draft never passed a release gate, an approval or a policy for `prod`. So where the project has release rules (a
+[release gate](evaluation.md#release-gates) on any of its workflows, or an environment whose
+[release rules](#release-rules-and-approvals) ask for approvals, a promotion or no direct publishing), a new trigger,
+or one switched on again, must name an environment: without one the answer is `422`, with the environments to choose
+from. Triggers made before, or before the rule was, keep running as they did. They are listed for the whole
+organisation under **Settings › Policies › Triggers that run a draft** (`GET /v1/org/draft-triggers`), with the same
+button, and the Go-live checklist asks for them.
+
+An admin chooses how strict the organisation is in **Settings › Organisation › Limits and policies › Triggers that run a
+draft** (`draft_triggers`; the server's `AGENTCANVAS_DRAFT_TRIGGERS` is the least):
+
+| Setting | New triggers on a draft | Those there are |
+|---|---|---|
+| `unless_rules` (the default) | allowed, unless the project has release rules | run |
+| `no_new` | refused | run |
+| `never` | refused | start nothing, and say why; event handlers too |
+
+An organisation policy for the environment `draft` covers the runs of drafts ([Policies](accounts.md#policies)). For
+starting workflows from your own domain events, see [Events](workspace.md#events).
 
 ## Results and alerts
 

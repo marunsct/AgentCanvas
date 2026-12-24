@@ -2120,6 +2120,14 @@ class SyncOperations(SyncBase):
         r"""List Documents (`GET /v1/knowledge/{kb_id}/documents`)."""
         return self._request("GET", "/v1/knowledge/{kb_id}/documents", path={"kb_id": kb_id})
 
+    def list_draft_triggers(self) -> list[m.DraftTriggerOut]:
+        r"""List Draft Triggers (`GET /v1/org/draft-triggers`).
+
+        The organisation's triggers that run a draft instead of what an environment serves, past release gates,
+        approvals and environment policies, in the projects you see. `PATCH /triggers/{id}` with `environment` binds one.
+        """
+        return self._request("GET", "/v1/org/draft-triggers")
+
     def list_evaluators(self, wf_id: str) -> list[m.EvaluatorOut]:
         r"""List Evaluators (`GET /v1/workflows/{wf_id}/evaluators`)."""
         return self._request("GET", "/v1/workflows/{wf_id}/evaluators", path={"wf_id": wf_id})
@@ -2759,8 +2767,8 @@ class SyncOperations(SyncBase):
         r"""Org Model Stats (`GET /v1/org/models/stats`).
 
         What the organisation measured of each model lately: how many calls its runs made and how long they took,
-        and how its deployment runs were rated. A model block whose 'Pick by' is fastest or best_quality compares
-        these.
+        and how its deployment runs were rated. A model block whose 'Pick by' is fastest compares the times; one whose is
+        best_quality compares its models' scores within its own workflow, by the same evaluators, not these.
         """
         return self._request("GET", "/v1/org/models/stats")
 
@@ -3421,7 +3429,8 @@ class SyncOperations(SyncBase):
 
         Point the deployment back at a version it served before (by default the release before this one), in one
         call: its keys, share link and endpoints stay. No new approval (the version was released here before); the quick
-        checks run (validation, policies, secrets).
+        checks run (validation, policies, secrets). Where a release rule or gate protects the environment, only to one of
+        the last 5 versions it served, or one it served in the last 30 days: promote an older one.
         """
         return self._request("POST", "/v1/deployments/{dep_id}/rollback", path={"dep_id": dep_id}, json=body, keyed=True, idempotency_key=idempotency_key)
 
@@ -3629,8 +3638,10 @@ class SyncOperations(SyncBase):
         Require an evaluation before publishing to `environment` (admins only). The gate keeps the dataset version
         and a copy of the evaluators (with the hash of the code a code evaluator runs) as they are now: save it again to
         pick up later changes. With `red_team_min`, a recent red-team run of the exact workflow being published must
-        have held that share of its attacks too; with `judge_min_kappa`, every AI judge it measures with must be calibrated
-        against people's labels at least that well (POST /evaluators/{id}/calibrate).
+        have held that share of its attacks too, and covered what `red_team_categories`, `red_team_min_attacks` and
+        `red_team_judge` ask for; with `judge_min_kappa`, every AI judge it measures with must be calibrated
+        against people's labels at least that well (POST /evaluators/{id}/calibrate). With `use_lower_bound` the lower end
+        of each number's 95% interval must reach its minimum, so a handful of examples does not pass by luck.
         """
         return self._request("PUT", "/v1/workflows/{wf_id}/gates/{environment}", path={"wf_id": wf_id, "environment": environment}, json=body)
 
@@ -4000,6 +4011,13 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/auth/token-exchange", json=body)
 
+    def trigger_rule(self, wf_id: str) -> m.TriggerRuleOut:
+        r"""Trigger Rule (`GET /v1/workflows/{wf_id}/trigger-rule`).
+
+        Whether a trigger of this workflow may run its draft, and the environments one can be bound to.
+        """
+        return self._request("GET", "/v1/workflows/{wf_id}/trigger-rule", path={"wf_id": wf_id})
+
     def trigger_sample(self, trigger_id: str) -> m.SampleOut:
         r"""Trigger Sample (`GET /v1/triggers/{trigger_id}/sample`).
 
@@ -4131,7 +4149,9 @@ class SyncOperations(SyncBase):
         r"""Update System Record (`PUT /v1/deployments/{dep_id}/system-record`).
 
         Replace what people wrote in the record (every field; leave one empty to clear it). The owner must be a
-        member, and a risk class needs a rationale. The audit log keeps the risk class, owner and review date.
+        member, and a risk class needs a rationale. Lowering the risk class, or clearing it, needs the permission to manage
+        policies (an admin): it lifts what a high-risk system must keep and report. The audit log keeps the risk class (the
+        one before too, when it changed), owner and review date.
         """
         return self._request("PUT", "/v1/deployments/{dep_id}/system-record", path={"dep_id": dep_id}, json=body)
 
