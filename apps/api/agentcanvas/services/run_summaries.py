@@ -162,18 +162,18 @@ async def org_of(s: AsyncSession, run_id: str) -> str | None:
 
 
 # ----------------------------------------------------------------------------------- the page ----
-class Field_(BaseModel):
+class SummaryField(BaseModel):
     field: str
     label: str
     value: Any = None
 
 
-class StepOut(BaseModel):
+class SummaryStep(BaseModel):
     step: int
     text: str
 
 
-class ApprovalOut(BaseModel):
+class SummaryApproval(BaseModel):
     step: str = Field(description="the step that asked")
     kind: str = Field(description="approval or tool_approval")
     outcome: str = Field(description="approved, rejected, answered, waiting, expired or cancelled")
@@ -186,10 +186,10 @@ class RunSummaryOut(BaseModel):
     status: str = Field(description="running, success, interrupted (waiting), error or cancelled")
     started_at: datetime
     ended_at: datetime | None = None
-    input: list[Field_]
+    input: list[SummaryField]
     result: list[ResultItem]
-    steps: list[StepOut] = Field(default_factory=list, description="what ran, in words (empty when not shown)")
-    approvals: list[ApprovalOut] = Field(default_factory=list)
+    steps: list[SummaryStep] = Field(default_factory=list, description="what ran, in words (empty when not shown)")
+    approvals: list[SummaryApproval] = Field(default_factory=list)
     hidden: int = Field(description="how many fields the page leaves out")
     error: str | None = Field(default=None, description="a failed run: that it failed, in a sentence")
     ai_notice: str = AI_NOTICE
@@ -261,7 +261,7 @@ async def summary(s: AsyncSession, runner: Any, link: RunSummaryLink, *, inside:
     names = list(contract(wf).input)
     by_name = {c.name: c for c in wf.state.channels}
     inputs = [
-        Field_(field=n, label=(by_name[n].description or n) if n in by_name else n, value=(given or {})[n])
+        SummaryField(field=n, label=(by_name[n].description or n) if n in by_name else n, value=(given or {})[n])
         for n in names
         if isinstance(given, dict) and n in given and n not in hidden
     ]
@@ -276,14 +276,14 @@ async def summary(s: AsyncSession, runner: Any, link: RunSummaryLink, *, inside:
         if shown_run.status == "success" and isinstance(output, dict)
         else []
     )
-    steps: list[StepOut] = []
+    steps: list[SummaryStep] = []
     if link.show_steps:
         try:
             res = runner.resources(thread.id, wf)
             history = await require(runner.adapter_for(wf), "time_travel", ThreadStateAbility).history(
                 wf, thread.id, res, MAX_STEPS, include_values=True
             )
-            steps = [StepOut(step=x["step"], text=x["text"]) for x in explain(wf, history)]
+            steps = [SummaryStep(step=x["step"], text=x["text"]) for x in explain(wf, history)]
         except DomainError:  # its framework keeps no history: no steps to tell
             steps = []
     tasks = (
@@ -305,7 +305,7 @@ async def summary(s: AsyncSession, runner: Any, link: RunSummaryLink, *, inside:
             continue
         node = wf.node(t.canvas_node_id)
         approvals.append(
-            ApprovalOut(
+            SummaryApproval(
                 step=(node.label or node.name) if node else "Approval",
                 kind=t.kind,
                 outcome=_outcome(t),

@@ -30,7 +30,7 @@ from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.models import Workflow
 from agentcanvas.services import batch_runs, enduser_limits
 from agentcanvas.services.apps import Found, ResultItem, form_shape, pinned, result_of
-from agentcanvas.services.batch_runs import BatchService, Preview
+from agentcanvas.services.batch_runs import BatchPreview, BatchService
 
 router = APIRouter(tags=["apps"])
 MAX_ROWS_PAGE = 100
@@ -120,14 +120,14 @@ CsvFile = Annotated[UploadFile, File(description="a CSV file: its first row name
 
 
 # ------------------------------------------------------------------------------------- people ----
-@router.post("/apps/{app_id}/batches/preview", response_model=Preview)
+@router.post("/apps/{app_id}/batches/preview", response_model=BatchPreview)
 async def preview_batch(
     app_id: str,
     request: Request,
     file: CsvFile,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> Preview:
+) -> BatchPreview:
     """What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of
     the app's fields (columns named like a field). Starts nothing."""
     f = await _open(request, session, user, app_id)

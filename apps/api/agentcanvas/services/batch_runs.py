@@ -176,7 +176,7 @@ def inputs(wf: Workflow, sheet: Sheet, mapping: dict[str, str]) -> list[dict[str
     return out
 
 
-class Preview(BaseModel):
+class BatchPreview(BaseModel):
     columns: list[str]
     rows: int = Field(description="how many runs the file makes")
     sample: list[dict[str, str]] = Field(description="its first rows, as read")
@@ -184,8 +184,8 @@ class Preview(BaseModel):
     mapping: dict[str, str] = Field(description="field -> column: the columns named like a field")
 
 
-def preview(wf: Workflow, sheet: Sheet) -> Preview:
-    return Preview(
+def preview(wf: Workflow, sheet: Sheet) -> BatchPreview:
+    return BatchPreview(
         columns=sheet.columns, rows=len(sheet.rows), sample=sheet.rows[:MAX_PREVIEW],
         fields=[f.name for f in form_shape(wf).fields], mapping=suggest(wf, sheet.columns),
     )  # fmt: skip
