@@ -271,6 +271,7 @@ ACCESS = "organisation, people and access settings, not run content"
 # JSON and binary columns that stay as they are, and why: every JSON and binary column is SEALED or here, one by one
 EXEMPT: dict[str, str] = {
     # configuration and counts, no run content
+    "evaluator.calibration": "agreement figures, confusion counts and run ids of a judge calibration (AIQ-08b)",
     "gallery_item.meta": "a shared pack's name, version, author and file list (COMP-10)",
     "gallery_item.data": "a shared pack: a workflow, its code and one dataset, like exports and datasets (COMP-10)",
     "run.models": "the model ids that answered a run, so its scores count for them (AIQ-06b)",
