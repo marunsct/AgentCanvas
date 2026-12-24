@@ -22,7 +22,15 @@ const CATEGORIES = [
 ];
 const EMPTY: RecordForm = {
   purpose: "", owner_id: null, risk_class: null, risk_rationale: "", data_categories: [], end_user_facing: null, review_date: null,
+  affected_persons: "", use_period: "", complaints: "", legal_basis: "",
 };
+/** What the impact assessments ask besides (AIQ-11): the field, its label and its hint. */
+const ASSESSMENT: [keyof RecordForm & ("affected_persons" | "use_period" | "complaints" | "legal_basis"), string, string][] = [
+  ["affected_persons", "Who its outputs affect", "Applicants, patients, customers…"],
+  ["use_period", "When and how often it is used", "Weekdays, about 200 times a day"],
+  ["complaints", "How people question a result", "Who they write to, how fast they get an answer"],
+  ["legal_basis", "Legal basis for personal data", "Contract, legitimate interest… and why the data is needed"],
+];
 
 function evidence(r: SystemRecordOut): string {
   const ev = r.evaluation;
@@ -43,7 +51,11 @@ export function SystemRecordSection({ deployment }: { deployment: DeploymentOut 
   const seeded = useRef<string | null>(null); // the deployment the form was filled from: a refetch must not wipe typing
   const seed = (r: SystemRecordOut) => {
     const { purpose, owner_id, risk_class, risk_rationale, data_categories, end_user_facing, review_date } = r.record;
-    setForm({ purpose, owner_id, risk_class, risk_rationale, data_categories, end_user_facing, review_date });
+    const { affected_persons, use_period, complaints, legal_basis } = r.record;
+    setForm({
+      purpose, owner_id, risk_class, risk_rationale, data_categories, end_user_facing, review_date,
+      affected_persons: affected_persons ?? "", use_period: use_period ?? "", complaints: complaints ?? "", legal_basis: legal_basis ?? "",
+    });
     setOther(data_categories.filter((c) => !CATEGORIES.includes(c)).join(", "));
   };
   useEffect(() => {
@@ -61,8 +73,11 @@ export function SystemRecordSection({ deployment }: { deployment: DeploymentOut 
     },
   });
   const download = useMutation({
-    mutationFn: (format: "markdown" | "html") =>
-      apiDownload(`${url}/export?format=${format}`, `system-record.${format === "html" ? "html" : "md"}`),
+    mutationFn: ({ format, document = "record" }: { format: "markdown" | "html"; document?: "record" | "fria" | "dpia" }) =>
+      apiDownload(
+        `${url}/export?format=${format}${document === "record" ? "" : `&document=${document}`}`,
+        `${document === "record" ? "system-record" : document}.${format === "html" ? "html" : "md"}`,
+      ),
   });
   const set = (patch: Partial<RecordForm>) => { setForm((f) => ({ ...f, ...patch })); setStatus(null); };
   const ticked = (c: string) => form.data_categories.includes(c);
@@ -71,10 +86,13 @@ export function SystemRecordSection({ deployment }: { deployment: DeploymentOut 
   const submit = () => {
     const extra = other.split(",").map((s) => s.trim()).filter(Boolean);
     const categories = [...form.data_categories.filter((c) => CATEGORIES.includes(c)), ...extra];
-    save.mutate({ ...form, purpose: form.purpose.trim(), risk_rationale: form.risk_rationale.trim(), data_categories: [...new Set(categories)] });
+    const trimmed = Object.fromEntries(ASSESSMENT.map(([k]) => [k, form[k].trim()]));
+    save.mutate({ ...form, ...trimmed, purpose: form.purpose.trim(), risk_rationale: form.risk_rationale.trim(), data_categories: [...new Set(categories)] });
   };
   const id = `record-${deployment.id}`;
   const data = rec.data;
+  const incidents = data?.incidents ?? [];
+  const floor = data?.data_handling.minimum_days ?? 0;
   const editable = can("builder");
   const owners = (members.data ?? []).filter((m) => m.accepted !== false && !m.deactivated);
   const needsReason = form.risk_class !== null && !form.risk_rationale.trim();
@@ -99,6 +117,13 @@ export function SystemRecordSection({ deployment }: { deployment: DeploymentOut 
             service{data.subprocessors.length === 1 ? "" : "s"}, {data.tools.length} tool{data.tools.length === 1 ? "" : "s"}, {data.approvals.length} approval
             step{data.approvals.length === 1 ? "" : "s"}{data.ungated.length > 0 ? ` (${data.ungated.length} acting without one)` : ""}; evaluation evidence: {evidence(data)}.
           </p>
+          {(incidents.length > 0 || floor > 0) && (
+            <p className="muted" data-testid="record-high-risk">
+              {floor > 0 && `Its conversations are kept at least ${floor} days. `}
+              {incidents.length > 0 && `${incidents.length} AI incident${incidents.length === 1 ? "" : "s"}, `
+                + `${incidents.filter((i) => i.status === "draft" || i.status === "open").length} waiting or open (Settings › AI incidents).`}
+            </p>
+          )}
           <fieldset disabled={!editable || save.isPending} className="record-form">
             <label htmlFor={`${id}-purpose`}>Purpose</label>
             <textarea id={`${id}-purpose`} value={form.purpose} maxLength={2000}
@@ -141,11 +166,24 @@ export function SystemRecordSection({ deployment }: { deployment: DeploymentOut 
             </select>
             <label htmlFor={`${id}-review`}>Next review</label>
             <input id={`${id}-review`} type="date" value={form.review_date ?? ""} onChange={(e) => set({ review_date: e.target.value || null })} />
+            <fieldset className="record-assessment">
+              <legend>For the impact assessments (FRIA, DPIA)</legend>
+              {ASSESSMENT.map(([k, label, hint]) => (
+                <span key={k} className="stack">
+                  <label htmlFor={`${id}-${k}`}>{label}</label>
+                  <textarea id={`${id}-${k}`} value={form[k]} maxLength={2000} placeholder={hint} onChange={(e) => set({ [k]: e.target.value })} />
+                </span>
+              ))}
+            </fieldset>
           </fieldset>
           <div className="row gap wrap">
             {editable && <button type="button" className="small" disabled={save.isPending || needsReason} onClick={submit}>Save record</button>}
-            <button type="button" className="small" disabled={download.isPending} onClick={() => download.mutate("markdown")}>Download (Markdown)</button>
-            <button type="button" className="small" disabled={download.isPending} onClick={() => download.mutate("html")}>Download (HTML, prints as PDF)</button>
+            <button type="button" className="small" disabled={download.isPending} onClick={() => download.mutate({ format: "markdown" })}>Download (Markdown)</button>
+            <button type="button" className="small" disabled={download.isPending} onClick={() => download.mutate({ format: "html" })}>Download (HTML, prints as PDF)</button>
+            <button type="button" className="small" disabled={download.isPending} title="A fundamental rights impact assessment (AI Act Art. 27), drafted from the record"
+                    onClick={() => download.mutate({ format: "html", document: "fria" })}>Draft FRIA</button>
+            <button type="button" className="small" disabled={download.isPending} title="A data protection impact assessment (GDPR Art. 35), drafted from the record"
+                    onClick={() => download.mutate({ format: "html", document: "dpia" })}>Draft DPIA</button>
           </div>
           {status && <p className="muted" role="status">{status}</p>}
         </>
