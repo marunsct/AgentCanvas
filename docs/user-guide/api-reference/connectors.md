@@ -2,7 +2,7 @@
 
 # API reference: connectors
 
-The 9 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 11 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
@@ -14,7 +14,9 @@ The 9 endpoints of this area, as the server of this release describes them. What
 | [`PUT /v1/connectors/{connector_id}/credentials`](#put_credentials) | `put_credentials` |
 | [`POST /v1/connectors/{connector_id}/test`](#test_connector) | `test_connector` |
 | [`GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample`](#connector_trigger_sample) | `connector_trigger_sample` |
+| [`POST /v1/org/connectors/from-openapi`](#connector_from_openapi) | `connector_from_openapi` |
 | [`PUT /v1/org/connectors/{connector_id}`](#put_org_connector) | `put_org_connector` |
+| [`DELETE /v1/org/connectors/{connector_id}`](#delete_org_connector) | `delete_org_connector` |
 
 ## `GET /v1/connectors` { #list_connectors }
 
@@ -180,6 +182,33 @@ item is `GET /triggers/{trigger_id}/sample` once it polled.
 | `200` | Successful Response | [`TriggerSampleOut`](schemas.md#triggersampleout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
+## `POST /v1/org/connectors/from-openapi` { #connector_from_openapi }
+
+Make the organisation's own connector from an OpenAPI document (admins): each operation becomes an action, its
+security scheme the sign-in, its server the one host it may call. It starts switched off: review its actions,
+then switch it on as any connector (`PUT /org/connectors/{id}`).
+
+- **Sign-in:** permission `org.settings` (built-in roles from admin up)
+- **Clients:** Python `connector_from_openapi`, TypeScript `connectorFromOpenapi`
+
+**Body** (`application/json`, required): [`FromOpenAPIIn`](schemas.md#fromopenapiin)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `document` | object or string or null |  | the OpenAPI 3.0 or 3.1 document, as a JSON object or as JSON or YAML text |
+| `id` | string | yes | the new connector's id: lower-case letters, digits and _ |
+| `operations` | array of string or null |  | keep only these operations (operationId); all of them when left out |
+| `replace` | boolean |  | replace the organisation's own connector of this id Default `false`. |
+| `server` | string or null |  | the API's address, when the document's is not it |
+| `test` | string or null |  | the GET operation that checks a connection |
+| `title` | string or null |  | its name; the document's title when left out |
+| `url` | string or null |  | or: the https address to read the document from |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `201` | Successful Response | [`FromOpenAPIOut`](schemas.md#fromopenapiout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
 ## `PUT /v1/org/connectors/{connector_id}` { #put_org_connector }
 
 Switch a connector on or off for the organisation, give its settings and (OAuth) the provider app's client id
@@ -204,4 +233,21 @@ and secret (admins). The client credentials are used for this connector only.
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | [`ConnectorDetail`](schemas.md#connectordetail) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `DELETE /v1/org/connectors/{connector_id}` { #delete_org_connector }
+
+Remove the organisation's own connector (admins), with every connection to it and its OAuth client's claim
+on it. A connector AgentCanvas ships is switched off instead (`PUT /org/connectors/{id}`).
+
+- **Sign-in:** permission `org.settings` (built-in roles from admin up)
+- **Clients:** Python `delete_org_connector`, TypeScript `deleteOrgConnector`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `204` | Successful Response |  |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

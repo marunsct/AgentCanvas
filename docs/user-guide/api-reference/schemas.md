@@ -1083,6 +1083,7 @@ One field of the shared graph state.
 | `auth_help` | string | yes | where to make the OAuth app or the key |
 | `category` | string | yes |  |
 | `connection` | [`ConnectorConnectionState`](#connectorconnectionstate) | yes |  |
+| `custom` | boolean |  | the organisation's own connector (made from an OpenAPI document) Default `false`. |
 | `description` | string | yes |  |
 | `docs` | string or null | yes |  |
 | `icon` | string | yes |  |
@@ -1130,6 +1131,7 @@ One field of the shared graph state.
 | `auth` | one of `"oauth2"`, `"api_key"`, `"basic"` | yes |  |
 | `category` | string | yes |  |
 | `connection` | [`ConnectorConnectionState`](#connectorconnectionstate) | yes |  |
+| `custom` | boolean |  | the organisation's own connector (made from an OpenAPI document) Default `false`. |
 | `description` | string | yes |  |
 | `docs` | string or null | yes |  |
 | `icon` | string | yes |  |
@@ -2250,6 +2252,27 @@ see `attachments`).
 | `setup` | string or null |  | what to do so its workflows run on this server |
 | `tier` | one of `"T1"`, `"T2"`, `"T3"`, `"community"` | yes |  |
 | `version` | string | yes |  |
+
+## FromOpenAPIIn { #fromopenapiin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `document` | object or string or null |  | the OpenAPI 3.0 or 3.1 document, as a JSON object or as JSON or YAML text |
+| `id` | string | yes | the new connector's id: lower-case letters, digits and _ |
+| `operations` | array of string or null |  | keep only these operations (operationId); all of them when left out |
+| `replace` | boolean |  | replace the organisation's own connector of this id Default `false`. |
+| `server` | string or null |  | the API's address, when the document's is not it |
+| `test` | string or null |  | the GET operation that checks a connection |
+| `title` | string or null |  | its name; the document's title when left out |
+| `url` | string or null |  | or: the https address to read the document from |
+
+## FromOpenAPIOut { #fromopenapiout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `connector` | [`ConnectorDetail`](#connectordetail) | yes | the new connector, switched off until an admin switches it on |
+| `skipped` | array of string | yes | operations left out, each with why |
+| `warnings` | array of string | yes | what was carried over differently from the document |
 
 ## FromRunIn { #fromrunin }
 
