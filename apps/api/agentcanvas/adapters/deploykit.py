@@ -678,7 +678,7 @@ USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \\
   CMD {json.dumps(NODE_HEALTHCHECK)}
-CMD ["node", "src/server.ts"]
+CMD ["node", "src/server.ts", "--port", "8000"]
 """
 
 

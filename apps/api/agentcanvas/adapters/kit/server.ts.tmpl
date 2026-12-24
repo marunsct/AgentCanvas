@@ -11,7 +11,7 @@
  * key. Every call except /healthz needs `Authorization: Bearer <one of API_KEYS>`.
  *
  * Each run starts afresh: a thread is one run and its pauses. A paused run is kept as a file in RUNS_DIR (default
- * data/runs), so run one copy of the service (the deploy files do). `node src/server.ts` starts it on PORT.
+ * data/runs), so run one copy of the service (the deploy files do). `node src/server.ts` starts it on PORT (or --port).
  */
 
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
@@ -261,7 +261,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.stderr.write(`\nThe service cannot start yet:\n\n${problems.map((p) => `  - ${p}`).join("\n")}\n\n`);
     process.exit(3); // a plain message; the platform restarts it once the settings are fixed
   }
-  const port = Number(process.env.PORT || "8000");
+  // the image says --port 8000: PORT in .env is the port on your machine (Docker Compose maps it to 8000)
+  const flag = process.argv.indexOf("--port");
+  const port = Number(flag > 0 ? process.argv[flag + 1] : process.env.PORT || "8000");
   await start(port);
   console.log(JSON.stringify({ level: "info", msg: `${KIT.name} ${KIT.version} (Mastra) is ready on port ${port}` }));
 }
