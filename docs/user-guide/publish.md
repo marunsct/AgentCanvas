@@ -260,15 +260,17 @@ and its retention and data handling.
 The record also lists **notes**: reminders, never errors, of what an auditor would ask about. A deployment marked
 high risk with no evaluation evidence, with no step that asks a person, or without an owner gets one; so does an
 owner who left the organisation and a review date that passed. Publishing lists them in its checklist
-(**system record**) and goes ahead.
+(**system record**) and goes ahead, unless the organisation refuses high-risk releases with an incomplete record
+([Refusing incomplete records](ai-act.md#refusing-incomplete-records)).
 
 | Request | Does |
 |---|---|
 | `GET /v1/deployments/{id}/system-record` | The whole record as JSON (viewers and above) |
 | `GET /v1/deployments/{id}/system-record/export?format=markdown` (or `html`) | The record as a document to hand an auditor or file in your AI inventory: Markdown, or an HTML page that prints as a PDF; `document=fria` or `document=dpia` drafts an impact assessment from it instead. Each download is in the audit log (`export_system_record`) |
-| `PUT /v1/deployments/{id}/system-record` with `{"purpose": "…", "owner_id": "usr_…", "risk_class": "high", "risk_rationale": "…", "data_categories": ["personal data"], "end_user_facing": true, "review_date": "2027-05-01"}` | Replace the fields people write (builders and above); a field left out is cleared. Refused when the owner is not a member or a risk class has no rationale |
+| `PUT /v1/deployments/{id}/system-record` with `{"purpose": "…", "owner_id": "usr_…", "risk_class": "high", "risk_rationale": "…", "data_categories": ["personal data"], "end_user_facing": true, "review_date": "2027-05-01"}` | Replace the fields people write (builders and above); a field left out is cleared. Refused when the owner is not a member or a risk class has no rationale; lowering the risk class, or clearing it, needs an admin (**Manage policies**) |
 
-Changing the record is in the audit log (`update_system_record`, with the risk class, owner and review date) and is
+Changing the record is in the audit log (`update_system_record`, with the risk class, the one before when it changed,
+the owner and the review date) and is
 forwarded as a security event.
 
 ### Sign-in with OAuth

@@ -53,6 +53,7 @@ from agentcanvas.db.models import (
     DeploymentRelease,
     DeploymentRollout,
     EnvironmentRule,
+    Organization,
     Project,
     ReleaseGate,
     ReleaseRequest,
@@ -73,6 +74,7 @@ from agentcanvas.services.versions import VersionService
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 
 log = get_logger(__name__)
+COMPLETE = "complete_high_risk_records"  # the organisation setting `record_check` reads
 
 ROLES = ("reviewer", "builder", "admin")  # who a rule may name as approvers (admins always approve)
 DEFAULT_TTL_HOURS = 168
@@ -186,10 +188,28 @@ async def contract_check(s: AsyncSession, wf_id: str, environment: str, wf: Work
     return Check(name="contract", ok=True, detail=detail, items=[c.message for c in breaking])
 
 
-async def record_check(s: AsyncSession, wf_id: str, environment: str, wf: Workflow, org_id: str) -> Check | None:
-    """Informational (E-13): the reminders of the environment's AI-system record, once someone has filled it in (a
-    high-risk system without evaluation evidence or an approval step, an owner who left, a review date passed)."""
+async def complete_records(s: AsyncSession, org_id: str) -> bool:
+    """Whether the organisation (or the server) refuses high-risk releases with an incomplete record (N4)."""
+    from agentcanvas.services import org_settings, projects
+
+    server = getattr(projects.CURRENT, "settings", None)
+    own = await s.scalar(select(Organization.settings).where(Organization.id == org_id))
+    return bool(getattr(server, COMPLETE, False)) or org_settings.stored(own).get(COMPLETE) is True
+
+
+async def record_check(
+    s: AsyncSession, wf_id: str, environment: str, wf: Workflow, org_id: str, quick: bool = False
+) -> Check | None:
+    """The reminders of the environment's AI-system record, once someone has filled it in (E-13: a high-risk system
+    without evaluation evidence or an approval step, an owner who left, a review date passed). They stop nothing, unless
+    the organisation refuses high-risk releases with an incomplete record (N4); a rollback and an approval's last look
+    (`quick`) go ahead then too."""
     dep, _ = await live_of(s, wf_id, environment)
+    if not quick and await complete_records(s, org_id):
+        lacks = await system_record.missing_for_high_risk(s, wf_id, dep, wf, org_id)
+        if lacks:
+            detail = f"marked high risk, and its AI-system record lacks {len(lacks)} thing(s) you must add"
+            return Check(name="system record", ok=False, detail=detail, items=lacks)
     if dep is None or not dep.system_record:
         return None
     notes = await system_record.notes_at_publish(s, dep, wf, org_id)
@@ -229,7 +249,7 @@ async def check(
         project_variables=checker.variables(environment) if checker.variables else set(), environment=environment,
     )  # fmt: skip
     checks.append(await contract_check(s, wf_id, environment, wf))
-    if (record := await record_check(s, wf_id, environment, wf, org_id)) is not None:
+    if (record := await record_check(s, wf_id, environment, wf, org_id, quick)) is not None:
         checks.append(record)
     out = Checked(checks)
     if quick:

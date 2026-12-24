@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.audit import note, record_read
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session
+from agentcanvas.errors import Forbidden
 from agentcanvas.services import system_record, system_record_doc
 from agentcanvas.services.deployments import DeploymentService
 from agentcanvas.services.system_record import RecordFields, SystemRecordOut
@@ -43,11 +44,19 @@ async def update_system_record(
     user: CurrentUser = Depends(current_user),
 ) -> SystemRecordOut:
     """Replace what people wrote in the record (every field; leave one empty to clear it). The owner must be a
-    member, and a risk class needs a rationale. The audit log keeps the risk class, owner and review date."""
+    member, and a risk class needs a rationale. Lowering the risk class, or clearing it, needs the permission to manage
+    policies (an admin): it lifts what a high-risk system must keep and report. The audit log keeps the risk class (the
+    one before too, when it changed), owner and review date."""
     dep = await DeploymentService(session).require(dep_id)
     before = system_record.stored(dep)
+    if system_record.lowers_risk(before.risk_class, body.risk_class) and not user.can("policies.manage"):
+        raise Forbidden(
+            f"this system is marked {before.risk_class} risk: only an admin (who may manage policies) can lower that"
+        )
     await system_record.save(session, dep, user.org_id, body, user.id)
     changed = [k for k in RecordFields.model_fields if getattr(before, k) != getattr(body, k)]
+    if before.risk_class != body.risk_class and before.risk_class is not None:
+        note(request, risk_class_before=before.risk_class)
     note(request, changed=changed, risk_class=body.risk_class, owner_id=body.owner_id,
          review_date=body.review_date.isoformat() if body.review_date else None)  # fmt: skip
     return await system_record.build(session, request.app.state.settings, dep, user.org_id)

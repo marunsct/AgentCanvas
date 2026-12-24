@@ -24,7 +24,23 @@ applies; an organisation that keeps conversations forever keeps these too. The s
 The floor holds back only the automatic deletion. Erasing a person's data on request (Settings › Your data, or an
 admin's data-subject request) still deletes theirs, and deleting a conversation by hand still works. Conversations of
 the same workflow that are not the deployment's own (tries in the editor) follow the usual retention. Changing the
-risk class away from high lifts the floor at the next retention round; the change is in the audit log.
+risk class away from high lifts the floor at the next retention round. Only an admin (whoever may manage policies) can
+lower a risk class or clear it, and the audit log keeps the change with the class it had; a builder may raise it.
+
+## Refusing incomplete records
+
+By default an incomplete record is a reminder, never an obstacle. An admin can make it one: switch on **High-risk
+releases need a complete record** in **Settings › Organisation › Limits and policies** (`complete_high_risk_records`;
+for every organisation of a server, `AGENTCANVAS_COMPLETE_HIGH_RISK_RECORDS=true`). Publishing, promoting or starting a
+rollout of a system marked high risk is then refused, with the list of what is missing, until its record has:
+
+- a purpose, and an owner who is still a member;
+- evaluation evidence: a release gate, an experiment, a red team or an online evaluator;
+- a step that asks a person (an approval, or tool approvals on its agents);
+- who its outputs affect and how they complain, and a review date that has not passed (if it has one).
+
+The first release to another environment is judged by the record of the environment marked high risk. A rollback goes
+ahead, so an incident is never made worse by paperwork.
 
 ## Impact assessments: FRIA and DPIA
 

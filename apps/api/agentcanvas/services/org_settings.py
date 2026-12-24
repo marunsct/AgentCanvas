@@ -24,7 +24,9 @@ server later tightens every organisation too):
 - `draft_triggers`: whether a trigger may run a draft (unless_rules < no_new < never, services/draft_triggers.py): an
   organisation may be stricter than the server, never looser;
 - `encrypt_run_content`: run content encrypted with the organisation's data key (SEC-8, security/run_content.py): an
-  organisation may switch it on, never off when the server has it on.
+  organisation may switch it on, never off when the server has it on;
+- `complete_high_risk_records`: releases of high-risk systems with an incomplete AI-system record are refused
+  (services/releases.py `record_check`): likewise.
 
 Conversation retention (`Organization.retention_days`) was already an organisation setting and has no ceiling.
 
@@ -72,7 +74,7 @@ FLOORS: dict[str, tuple[str, ...]] = {
     "audit_reads": ("off", "sensitive", "all"),
     "draft_triggers": ("unless_rules", "no_new", "never"),
 }
-ENFORCED = ("encrypt_run_content",)  # the organisation may switch them on, never off
+ENFORCED = ("encrypt_run_content", "complete_high_risk_records")  # the organisation may switch them on, never off
 FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED, *LEVELS, *FLOORS, *ENFORCED)
 OPERATOR = "operator"  # Organization.settings: the service operator's own values (services/operator.py)
 UNITS = {"max_concurrent_runs": " runs at once", "max_run_seconds": " seconds a run", "max_token_days": " days",
@@ -154,6 +156,11 @@ class OrgLimits(BaseModel):
         None,
         description="true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's "
         "key; not false when the server encrypts every organisation's",
+    )
+    complete_high_risk_records: bool | None = Field(
+        None,
+        description="true: a release of a system marked high risk is refused while its AI-system record is incomplete; "
+        "not false when the server has it on",
     )
     default_locale: Literal["en", "de", "auto"] | None = Field(
         None,
@@ -289,10 +296,12 @@ def check(server: Settings, changes: dict[str, Any], org_settings: dict[str, Any
             )
     for key in ENFORCED:
         if changes.get(key) is False and getattr(server, key):
-            raise InvalidInput(
-                f"this server encrypts every organisation's run content (AGENTCANVAS_{key.upper()}): an organisation "
-                "cannot switch it off"
+            what = (
+                "encrypts every organisation's run content"
+                if key == "encrypt_run_content"
+                else ("requires complete records of every organisation's high-risk systems")
             )
+            raise InvalidInput(f"this server {what} (AGENTCANVAS_{key.upper()}): an organisation cannot switch it off")
     days = changes.get("audit_retention_days")
     floor = server.audit_retention_days
     if days is not None and days != 0 and floor <= 0:

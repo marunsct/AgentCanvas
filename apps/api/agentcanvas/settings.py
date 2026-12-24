@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # itself when this is off. Existing rows stay readable; `python -m agentcanvas.security.run_content seal`
     # encrypts them
     encrypt_run_content: bool = False
+    # a release of a system marked high risk is refused while its AI-system record is incomplete (no evaluation
+    # evidence, no approval step, no owner, whom it affects...); an organisation may turn it on when this is off
+    complete_high_risk_records: bool = False
     # the secret-manager references a project secret may name instead of a value (vault://, azurekv://, awssm://,
     # gcpsm://), read with this server's credentials: a JSON list of prefixes such as
     # ["vault://secret/agentcanvas/{org}/"], where {org} is the organisation's id; empty = references are off
