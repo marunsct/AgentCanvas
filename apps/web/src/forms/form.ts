@@ -1,9 +1,10 @@
 /** Form triggers' public pages (HELP-4): their talk with the API. No sign-in: the link's token is the capability, so
  * this module never sends the signed-in user's token (it does not use the authenticated client). */
-import type { FormField, FormInfo, FormSent } from "../api/generated";
+import type { FormInfo, FormSent, TriggerFormField } from "../api/generated";
 import type { Channel, WF } from "../ir/model";
 
-export type { FormField, FormInfo };
+export type { FormInfo };
+export type FormField = TriggerFormField;
 
 const BASE = "/api/v1/forms";
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // the server's default upload limit; it says so itself when it is lower

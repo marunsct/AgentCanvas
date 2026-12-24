@@ -127,7 +127,7 @@ class OrgModelOut(BaseModel):
     updated_at: datetime | None
 
 
-class ApprovalOut(BaseModel):
+class ModelApprovalOut(BaseModel):
     listed: bool = Field(description="the organisation keeps an approved list (false: every model is approved)")
     models: list[str] = Field(description="the approved list's entries, as Settings > Policies shows them")
     blocked: list[str]
@@ -136,7 +136,7 @@ class ApprovalOut(BaseModel):
 
 class OrgModelsOut(BaseModel):
     models: list[OrgModelOut]
-    approval: ApprovalOut
+    approval: ModelApprovalOut
     settings: org_models.RegistrySettings
 
 
@@ -180,7 +180,9 @@ async def _page(session: AsyncSession, org_id: str) -> OrgModelsOut:
     ordered = sorted(infos.values(), key=lambda m: (m.provider, m.label.lower(), m.id))
     return OrgModelsOut(
         models=[_out(m, rows.get(m.id), lists) for m in ordered],
-        approval=ApprovalOut(listed=bool(lists.models), models=lists.models, blocked=lists.blocked, mode=lists.mode),
+        approval=ModelApprovalOut(
+            listed=bool(lists.models), models=lists.models, blocked=lists.blocked, mode=lists.mode
+        ),
         settings=org_models.settings_of(org.settings),
     )
 

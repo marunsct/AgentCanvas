@@ -26,7 +26,7 @@ log = get_logger(__name__)
 public_router = APIRouter(tags=["forms"])
 
 
-class FormField(BaseModel):
+class TriggerFormField(BaseModel):
     name: str
     label: str | None = Field(None, description="what people see; the field's name when none is set")
     description: str | None = None
@@ -41,7 +41,7 @@ class FormInfo(BaseModel):
     title: str
     description: str
     submit_label: str
-    fields: list[FormField]
+    fields: list[TriggerFormField]
 
 
 class FormSubmit(BaseModel):
@@ -82,7 +82,7 @@ async def get_form(token: str, request: Request, session: AsyncSession = Depends
     cfg = FormConfig.model_validate({k: v for k, v in trig.config.items() if k in FormConfig.model_fields})
     return FormInfo(
         title=cfg.title or wf.name, description=cfg.description, submit_label=cfg.submit_label,
-        fields=[FormField(**f) for f in forms.fields(wf, trig.config)],
+        fields=[TriggerFormField(**f) for f in forms.fields(wf, trig.config)],
     )  # fmt: skip
 
 

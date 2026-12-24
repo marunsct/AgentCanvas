@@ -57,3 +57,18 @@ async def test_an_invalid_request_matches_the_declared_schema(app, api_client):
     exc = WorkflowHasErrors("workflow has 1 error(s)", errors=[diagnostic.model_dump()])  # its errors are not fields
     body = {"type": exc.type_, "title": exc.title, "status": exc.status, "detail": exc.detail, **exc.extra}
     jsonschema.validate(body, _schema(doc, "#/components/schemas/Problem"))
+
+
+def test_no_two_api_models_share_a_name(app):
+    """Two pydantic models of one name (HELP-4's form field and HELP-6's app field) get module-qualified schema names
+    (`agentcanvas__api__v1__forms__FormField`): the generated web types lose the plain name and the pages that import
+    it stop type-checking. A new model keeps a plain name; these older pairs predate the check (the web reads none
+    of them by name)."""
+    older = {
+        "agentcanvas__api__v1__datasets__PushIn", "agentcanvas__api__v1__gitsync__PushIn",
+        "agentcanvas__api__v1__files__FileOut", "agentcanvas__api__v1__workspace__FileOut",
+        "agentcanvas__api__v1__setup__TestOut", "agentcanvas__api__v1__traces__TestOut",
+        "agentcanvas__evaluation__ToolCall",
+    }  # fmt: skip
+    qualified = {k for k in app.openapi()["components"]["schemas"] if k.startswith("agentcanvas__")}
+    assert qualified <= older, sorted(qualified - older)
