@@ -495,6 +495,18 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .prompt-widget textarea { font-family: var(--mono); font-size: 12.5px; line-height: 1.5; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; align-items: center; }
 .chip { font-size: 11px; padding: 2px 8px; border-radius: 99px; }
+.insert-data { position: relative; }
+.insert-data-menu { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 220px; max-height: 260px; overflow: auto;
+  margin: 2px 0 0; padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+.insert-data-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: 4px; }
+.insert-data-menu button:hover, .insert-data-menu button:focus-visible { background: var(--accent-soft); }
+.prompt-preview { margin-top: 6px; padding: 6px 8px; max-height: 9em; overflow: auto; white-space: pre-wrap; line-height: 1.7;
+  border: 1px dashed var(--border); border-radius: 6px; color: var(--text-2, inherit); }
+.prompt-preview .pill { display: inline-block; padding: 0 7px; border-radius: 99px; background: var(--accent-soft); color: var(--text);
+  border: 1px solid var(--accent); font-size: 11px; line-height: 1.5; white-space: nowrap; }
+.prompt-preview .pill.unknown { border-color: var(--err, #dc2626); background: none; }
+.prompt-preview .pill.code { font-family: var(--mono); background: var(--panel-2); border-color: var(--border); white-space: pre-wrap; }
 .policies { border: 1px solid var(--border); border-radius: var(--radius); margin: 12px 0; padding: 6px 12px; }
 .policies legend { color: var(--muted); font-size: 12px; }
 .state-designer table { width: 100%; border-collapse: collapse; font-size: 12px; }
