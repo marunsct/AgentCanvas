@@ -294,10 +294,14 @@ blobStore:
     virtualHosted: false          # <bucket>.<endpoint host> instead of <endpoint>/<bucket>
 
 # Put a backup back (restore-job.yaml): helm upgrade with restore.enabled=true and restore.from; the API and workers
-# run 0 replicas while the Job restores, then upgrade again with restore.enabled=false. Backups come from backup.target
+# run 0 replicas while the Job restores and then migrates, then upgrade again with restore.enabled=false. No
+# pre-upgrade dump is made and no migration runs before it. Use the chart and images of the release that made the
+# backup when a newer release's migration is what failed. Backups come from backup.target
 restore:
   enabled: false
-  from: latest                    # a backup's name (python -m agentcanvas.ops.restore list), or latest
+  # a backup's name (python -m agentcanvas.ops.restore list), or latest: the newest made before this upgrade began.
+  # After damage, name the last good one: the newest may be a backup of the damaged data
+  from: latest
   ignoreKeys: false               # restore although this release lacks a key the backup's data was encrypted with
   waitIdleSeconds: 180            # how long the old pods' connections may take to end
   activeDeadlineSeconds: 7200

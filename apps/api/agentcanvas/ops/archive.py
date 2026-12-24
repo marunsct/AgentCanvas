@@ -57,6 +57,15 @@ def new_name(label: str = "", now: datetime | None = None) -> str:
     return name
 
 
+def taken_at(name: str) -> str:
+    """When a backup was made, from its name (UTC, 20261224T031700Z: later times compare greater)."""
+    return name.split("-")[1]
+
+
+def label_of(name: str) -> str:
+    return name.partition("Z-")[2]
+
+
 def key_check(key: str | None) -> str | None:
     """A check value of a key: equal for equal keys, and the key cannot be found from it."""
     if not key:

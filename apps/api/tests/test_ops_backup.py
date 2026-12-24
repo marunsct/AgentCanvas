@@ -48,7 +48,7 @@ def s3_settings(settings, fake: FakeS3):
 
 def args(command: str, **kw) -> argparse.Namespace:
     base = {"command": command, "name": "latest", "source": None, "into": "", "dir": "", "ignore_keys": False,
-            "wait_idle": 0.0, "yes": True}  # fmt: skip
+            "wait_idle": 0.0, "before": "", "yes": True}  # fmt: skip
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -250,6 +250,33 @@ def test_the_command_line_lists_checks_and_says_why_it_refuses(settings, tmp_pat
     monkeypatch.setenv("AGENTCANVAS_BACKUP_TARGET", "s3")
     assert backup.main([]) == 1  # no bucket named: said, not a traceback
     assert "AGENTCANVAS_BACKUP_S3_BUCKET" in capsys.readouterr().err
+
+
+async def test_latest_is_the_newest_backup_made_before_the_restore_began_and_says_so(settings, tmp_path, capsys):
+    """The Helm Job gives the time its upgrade began: a backup made meanwhile (a nightly one that was under way) is of
+    the data being replaced."""
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    old, good, during = "20261223T031700Z", "20261224T031700Z-pre-upgrade", "20261224T120500Z"
+    for name in (old, good, during):
+        (folder / f"agentcanvas-{name}.manifest.json").write_text('{"files": {}}')
+    target = archive.target_from(settings, f"fs:{folder}")
+    assert await restore.pick(target, "latest") == f"agentcanvas-{during}"
+    capsys.readouterr()
+    assert await restore.pick(target, "latest", "20261224T120000Z") == f"agentcanvas-{good}"
+    said = capsys.readouterr().err
+    assert (
+        said.startswith(f"latest is agentcanvas-{good};")
+        and f"left out, made since 20261224T120000Z: agentcanvas-{during}" in said
+    )
+    assert await restore.pick(target, f"agentcanvas-{during}", "20261224T120000Z") == f"agentcanvas-{during}"  # named
+    with pytest.raises(Refused, match="name the one to restore"):
+        await restore.pick(target, "latest", "20261223T000000Z")
+    assert (await restore.fetch(settings, target, "latest", tmp_path / "in")).name == f"agentcanvas-{during}"
+    # the Helm Job's Postgres image runs the script from beside the backup
+    assert (tmp_path / "in" / "restore-database.sh").read_text() == restore.SCRIPT.read_text()
+    with pytest.raises(SystemExit):
+        restore.main(["check", "--before", "yesterday"])
 
 
 def test_backup_names_and_key_checks():

@@ -53,7 +53,9 @@ Settings (also in [Server settings](server-settings.md)):
 - `AGENTCANVAS_BACKUP_KEEP` (7): the newest backups kept; older ones, and incomplete ones older than the newest kept,
   are deleted after each backup.
 
-Run it as the database's owner (`MIGRATE_DATABASE_URL` is used when set): it reads every organisation's rows. It
+Run it as the database's owner (`MIGRATE_DATABASE_URL` is used when set): it reads every organisation's rows. An
+owner that is no superuser (a managed Postgres's) also needs to be a member of the API's role, which makes some tables
+itself: `python -m agentcanvas.db.app_role`, which the migration Job runs, sees to it. It
 needs `pg_dump` on the PATH, at least as new as the server, unless `--dump` names a dump already made. The dump and
 the workspaces are taken one after the other, not at one instant: a workspace saved in between may be newer than
 the dump. It exits 1 when anything failed.
@@ -83,21 +85,49 @@ Look first: `python -m agentcanvas.ops.restore list` shows the backups, and `res
 one and checks every file's sha256, that this release knows its database revision (one from a later release is
 refused) and the keys, changing nothing. `--from latest` is the default.
 
-**Helm.** Upgrade with the release you run (or a newer one) and
+**Which one.** After damage, name the last good backup: the newest one may already hold the damage. `latest` is the
+newest complete backup; it prints which one that is and which others there are. In the Helm Job it is the newest made
+before the upgrade began, so never one made during the restore itself.
+
+**Helm.** Upgrade the release with `restore.enabled` (Helm 3.14 or later, for `--reset-then-reuse-values`):
 
 ```sh
-helm upgrade <release> <chart> --reuse-values --set restore.enabled=true --set restore.from=<name>
+helm upgrade <release> <chart> --version <version> --reset-then-reuse-values \
+  --set restore.enabled=true --set restore.from=<name>
 ```
 
-The API and worker Deployments go to 0 replicas (their autoscalers and the nightly backup pause), then a Job fetches
-and checks the backup, waits until no other session uses the database (`restore.waitIdleSeconds`, 180), restores it
-with `pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction` (a failure leaves the database
-as it was), runs the migrations and gives the API's role its grants again, then puts the workspaces back. Its log
-stays after it ends. Then start the API again:
+What happens, in this order:
+
+1. No backup is made and no migration runs: `migrations.preDump` and the migration Job are off while
+   `restore.enabled` is set, so neither can overwrite, outdate or stop the restore.
+2. The API and worker Deployments go to 0 replicas; their autoscalers and the nightly backup pause.
+3. A Job fetches and checks the backup, then waits until no other session uses the database
+   (`restore.waitIdleSeconds`, 180).
+4. It replaces the database, in one transaction: a failure leaves the database as it was. Everything in the `public`
+   schema is dropped first, tables that a later release added too, so keep that schema for AgentCanvas. Extensions
+   stay.
+5. It runs this release's migrations, gives the API's role its grants again, and puts the workspaces back. Its log
+   stays after it ends: `kubectl logs job/<release>-agentcanvas-restore-<revision> --all-containers` (without
+   `-agentcanvas` when the release's name has it).
+
+Then start the API again, with the same chart version:
 
 ```sh
-helm upgrade <release> <chart> --reuse-values --set restore.enabled=false
+helm upgrade <release> <chart> --version <version> --reset-then-reuse-values --set restore.enabled=false
 ```
+
+**Which chart version.** The one you run, when the data is damaged but the release is good. When an **upgrade's
+migration** is what went wrong, use the version you had **before** the upgrade, and the `pre-upgrade` backup:
+
+- it failed: the restore with the new version would run the same migration again on the restored data and fail again
+  (the database is then restored, and the Job says so; restore once more with the earlier version);
+- it finished but damaged data: with the new version it would damage the restored data again.
+
+If your values set `image.api.tag` and `image.web.tag`, set them back too.
+
+Do not use `--reuse-values` with another chart version: Helm then keeps every default of the old chart, so new
+settings are missing and templates that read them fail. `--reset-then-reuse-values` takes the new chart's defaults and
+puts your own values on top.
 
 **Anywhere else** (Compose, a VM): stop the API and workers, then `python -m agentcanvas.ops.restore run --from <name>
 --yes` with the server's settings and the owner's `DATABASE_URL`. Compose's `infra/scripts/restore.sh` does the same
@@ -119,8 +149,9 @@ themselves, with diagrams and Terraform, are in [Reference architectures](refere
 | Kubernetes, managed Postgres with point-in-time recovery, nightly backup to a bucket | minutes (the provider's log shipping) | 30–60 min: the provider's restore, then roll the pods | PITR 7 days or more; versioned blob bucket |
 | Warm standby: a streaming replica in another region, buckets replicated | seconds to a minute | 10–20 min: promote, point the release at it | below |
 
-The Helm pre-upgrade dump (`migrations.preDump`) gives an upgrade an RPO of zero: restore it if the migration went
-wrong.
+The Helm pre-upgrade dump (`migrations.preDump`) holds everything saved until the upgrade began. If the migration
+went wrong, restore it with the chart version you had before ([Restoring](#restoring)); what people saved after the
+dump is lost.
 
 ### A warm standby in another region
 
@@ -139,7 +170,8 @@ wrong.
 
 ## Rehearse it
 
-Every quarter, restore the newest backup into a scratch installation (another namespace, `restore.enabled` there):
+Every quarter, restore the newest backup into a scratch installation: another namespace with an empty database of its
+own, a copy of the Secret that points at it, and `helm install` with `restore.enabled=true` and the backup's target:
 check `/readyz`, sign in, open a recent conversation, run a workflow that uses workspace code and a project secret.
 Write down how long it took and compare it with the RTO above. CI restores a compose backup on every change; that
 proves the scripts, not your copies or your keys.

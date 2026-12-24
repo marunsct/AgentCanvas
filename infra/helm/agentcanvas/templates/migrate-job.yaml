@@ -1,4 +1,5 @@
-{{- if .Values.migrations.enabled }}
+{{- /* not with restore.enabled: the restore Job migrates once the backup is back (restore-job.yaml) */}}
+{{- if and .Values.migrations.enabled (not .Values.restore.enabled) }}
 apiVersion: batch/v1
 kind: Job
 metadata:
