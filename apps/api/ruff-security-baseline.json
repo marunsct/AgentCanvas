@@ -340,6 +340,11 @@
   "line": "return subprocess.run("
  },
  {
+  "rule": "S603",
+  "file": "agentcanvas/workspace/versions.py",
+  "line": "done = subprocess.run("
+ },
+ {
   "rule": "S607",
   "file": "agentcanvas/adapters/langchain/codegen.py",
   "line": "[\"ruff\", \"format\", \"-\"], input=source, capture_output=True, text=True, check=False, timeout=RUFF_TIMEOUT_S"
@@ -373,6 +378,16 @@
   "rule": "S607",
   "file": "agentcanvas/workspace/store.py",
   "line": "[\"ruff\", \"check\", \"--output-format=json\", \"--no-cache\", \"--isolated\", \"--select\", \"E,F,W,B\", *target],"
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/workspace/versions.py",
+  "line": "[\"git\", \"cat-file\", \"--batch\"], cwd=repo, stdin=subprocess.PIPE, stdout=subprocess.PIPE,"
+ },
+ {
+  "rule": "S607",
+  "file": "agentcanvas/workspace/versions.py",
+  "line": "[\"git\", *args], cwd=repo, capture_output=True, check=False, timeout=GIT_TIMEOUT_S, env=_env()"
  },
  {
   "rule": "S608",

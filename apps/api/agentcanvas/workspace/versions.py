@@ -107,12 +107,16 @@ def _git(repo: Path, *args: str) -> bytes | None:
 
 
 def has_commit(repo: Path, commit: str) -> bool:
-    return (repo / ".git").exists() and _git(repo, "cat-file", "-e", f"{commit}^{{commit}}") is not None
+    return (
+        bool(_COMMIT.match(commit))
+        and (repo / ".git").exists()
+        and _git(repo, "cat-file", "-e", f"{commit}^{{commit}}") is not None
+    )
 
 
 def entries(repo: Path, commit: str) -> list[_Entry] | None:
     """The plain files of `commit` (None: the commit, or a folder of it, is not in the repository)."""
-    out = _git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", commit)
+    out = _git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", commit) if _COMMIT.match(commit) else None
     if out is None:
         return None
     found, skipped = [], []
