@@ -13,6 +13,7 @@ markdown_extensions:
 not_in_nav: |
   /developer/spec/adapters/*
   /developer/build-guide/reference/**
+  /user-guide/api-reference/*
 validation:
   links:
     not_found: info
@@ -60,7 +61,12 @@ nav:
           - Projects as code: user-guide/projects-as-code.md
           - Command line: user-guide/cli.md
           - CI recipes: user-guide/ci.md
-          - API reference: user-guide/api.md
+          - API:
+              - API conventions: user-guide/api.md
+              - Client libraries: user-guide/clients.md
+              - Cookbook: user-guide/cookbook.md
+              - Event webhooks: user-guide/events.md
+              - Every endpoint: user-guide/api-reference/index.md
       - Settings and administration:
           - Settings and moving around: user-guide/settings.md
           - Organisations, roles and policies: user-guide/accounts.md
