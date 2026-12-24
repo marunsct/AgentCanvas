@@ -38,59 +38,59 @@ from agentcanvas.settings import Settings
 router = APIRouter(tags=["projects as code"])
 
 
-class DiffOut(BaseModel):
+class ManifestDiffOut(BaseModel):
     path: str = Field(description="what changes, as a dotted path (nodes.<id>.config.prompt, value, …)")
     before: Any = None
     after: Any = None
 
 
-class ItemOut(BaseModel):
+class ManifestItemOut(BaseModel):
     kind: str = Field(description="variable, secret, workflow, evaluator, dataset, test_case, trigger, gate, "
                       "online_evaluator, deployment or policy")  # fmt: skip
     name: str = Field(description="its name: a workflow's folder, then the item's own (support-bot/exact-answer)")
     action: Literal["create", "update", "delete", "none"]
-    diff: list[DiffOut] = Field(default_factory=list)
+    diff: list[ManifestDiffOut] = Field(default_factory=list)
     skipped: str | None = Field(None, description="why apply leaves it as it is (a secret's value, a release, …)")
     note: str | None = Field(None, description="what to know about it, e.g. 'needs secret'")
 
 
-class PlanOut(BaseModel):
+class ManifestPlanOut(BaseModel):
     plan_hash: str = Field(description="send it to apply: apply refuses (409) when the plan is no longer this one")
     prune: bool
-    items: list[ItemOut]
+    items: list[ManifestItemOut]
     summary: dict[str, int] = Field(description="items to create, update, delete, unchanged (none) and skipped")
     warnings: list[str] = Field(default_factory=list)
 
 
-class ManifestIn(BaseModel):
+class ManifestFilesIn(BaseModel):
     files: dict[str, str] | None = Field(None, description="path -> text, as in the downloaded manifest")
     archive: str | None = Field(None, description="or the manifest's zip, base64")
 
 
-class PlanIn(ManifestIn):
+class ManifestPlanIn(ManifestFilesIn):
     prune: bool = Field(False, description="also delete what the files leave out (secrets never)")
 
 
-class ApplyIn(PlanIn):
+class ManifestApplyIn(ManifestPlanIn):
     plan_hash: str = Field(min_length=64, max_length=64, description="the hash of the plan that was reviewed")
 
 
-class ApplyOut(BaseModel):
+class ManifestApplyOut(BaseModel):
     plan_hash: str
-    applied: list[ItemOut]
-    skipped: list[ItemOut] = Field(description="what the plan said apply leaves, and why")
+    applied: list[ManifestItemOut]
+    skipped: list[ManifestItemOut] = Field(description="what the plan said apply leaves, and why")
 
 
-class ImportIn(ManifestIn):
+class ManifestImportIn(ManifestFilesIn):
     name: str | None = Field(None, min_length=1, max_length=100, description="default: the manifest's project name")
 
 
-class ImportOut(ApplyOut):
+class ManifestImportOut(ManifestApplyOut):
     project_id: str
     name: str
 
 
-class FilesOut(BaseModel):
+class ManifestFilesOut(BaseModel):
     files: dict[str, str]
 
 
@@ -141,21 +141,22 @@ async def _ctx(
     return await manifest.load(ctx)
 
 
-def _plan_out(p: manifest.Plan) -> PlanOut:
-    return PlanOut(
-        plan_hash=p.hash, prune=p.prune, items=[ItemOut.model_validate(i.public()) for i in p.items],
+def _plan_out(p: manifest.Plan) -> ManifestPlanOut:
+    return ManifestPlanOut(
+        plan_hash=p.hash, prune=p.prune, items=[ManifestItemOut.model_validate(i.public()) for i in p.items],
         summary=p.summary(), warnings=p.warnings,
     )  # fmt: skip
 
 
-def _skipped(p: manifest.Plan) -> list[ItemOut]:
-    return [ItemOut.model_validate(i.public()) for i in p.items if i.skipped and i.action != "none"]
+def _skipped(p: manifest.Plan) -> list[ManifestItemOut]:
+    return [ManifestItemOut.model_validate(i.public()) for i in p.items if i.skipped and i.action != "none"]
 
 
 @router.get(
     "/projects/{project_id}/manifest",
     response_model=None,
-    responses={200: {"content": {"application/zip": {}, "application/json": {"schema": FilesOut.model_json_schema()}},
+    responses={200: {"content": {"application/zip": {},
+                                 "application/json": {"schema": ManifestFilesOut.model_json_schema()}},
                      "description": "the manifest: a zip, or with ?format=json its files as path -> text"}},
 )  # fmt: skip
 async def get_manifest(
@@ -171,21 +172,21 @@ async def get_manifest(
     project = await ProjectRepo(session).require(project_id)
     files = await manifest.export(await _ctx(request, session, user, project_id))
     if format == "json":
-        return FilesOut(files=files)
+        return ManifestFilesOut(files=files)
     return Response(
         manifest.to_zip(files), media_type="application/zip",
         headers=attachment(f"{slug(project.name) or 'project'}-manifest.zip"),
     )  # fmt: skip
 
 
-@router.post("/projects/{project_id}/manifest/plan", response_model=PlanOut)
+@router.post("/projects/{project_id}/manifest/plan", response_model=ManifestPlanOut)
 async def plan_manifest(
     project_id: str,
-    body: PlanIn,
+    body: ManifestPlanIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> PlanOut:
+) -> ManifestPlanOut:
     """What applying these files would change, item by item, with what apply would leave and why. Changes nothing:
     anyone who may read the project may plan."""
     await ProjectRepo(session).require(project_id)
@@ -194,15 +195,17 @@ async def plan_manifest(
 
 
 @router.post(
-    "/projects/{project_id}/manifest/apply", response_model=ApplyOut, dependencies=[Depends(idempotency.for_user)]
+    "/projects/{project_id}/manifest/apply",
+    response_model=ManifestApplyOut,
+    dependencies=[Depends(idempotency.for_user)],
 )
 async def apply_manifest(
     project_id: str,
-    body: ApplyIn,
+    body: ManifestApplyIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> ApplyOut:
+) -> ManifestApplyOut:
     """Do what the plan with `plan_hash` said (409 when planning the same files now gives another plan: plan again
     and review it). Each change needs its own permission (gates and policies an admin's, datasets and evaluators
     evaluation's, …): 403 before anything changes. Stops at the first failure, saying what was already done."""
@@ -214,20 +217,21 @@ async def apply_manifest(
         raise Conflict("the project or the files changed since this plan: plan again and review it", plan_hash=p.hash)
     done = await manifest.apply(ctx, p)
     note(request, applied=len(done), prune=body.prune, kinds=sorted({i.kind for i in done}))
-    return ApplyOut(plan_hash=p.hash, applied=[ItemOut.model_validate(i.public()) for i in done], skipped=_skipped(p))
+    applied = [ManifestItemOut.model_validate(i.public()) for i in done]
+    return ManifestApplyOut(plan_hash=p.hash, applied=applied, skipped=_skipped(p))
 
 
 @router.post(
-    "/projects/import", response_model=ImportOut, status_code=201, dependencies=[Depends(idempotency.for_user)]
+    "/projects/import", response_model=ManifestImportOut, status_code=201, dependencies=[Depends(idempotency.for_user)]
 )
 async def import_project(
-    body: ImportIn,
+    body: ManifestImportIn,
     request: Request,
     response: Response,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
     settings: Settings = Depends(get_settings_dep),
-) -> ImportOut:
+) -> ManifestImportOut:
     """A new project made from a manifest (409 when its name is taken). Everything apply would create is created;
     what apply leaves (secrets' values, releases) is listed in `skipped`. When something fails, the new project is
     deleted again and the error says what."""
@@ -255,7 +259,7 @@ async def import_project(
         raise
     note(request, target=f"project_id={project.id}", applied=len(done))
     response.headers["Location"] = f"/v1/projects/{project.id}"
-    return ImportOut(
+    return ManifestImportOut(
         project_id=project.id, name=project.name, plan_hash=p.hash,
-        applied=[ItemOut.model_validate(i.public()) for i in done], skipped=_skipped(p),
+        applied=[ManifestItemOut.model_validate(i.public()) for i in done], skipped=_skipped(p),
     )  # fmt: skip
