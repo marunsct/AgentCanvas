@@ -212,6 +212,34 @@ def test_without_the_worker_tier_the_api_pods_run_their_runs():
 
 
 @needs_helm
+@pytest.mark.parametrize(
+    ("sets", "shared"),
+    [
+        ((), True),  # two replicas by default
+        (("api.replicas=1",), False),  # one server streams its own runs
+        (("api.replicas=1", "api.autoscaling.enabled=true"), True),  # the autoscaler may add more
+        (("config.extraEnv.AGENTCANVAS_RUN_EVENTS=local",), "local"),  # the operator's own choice wins
+    ],
+)
+def test_several_api_pods_without_workers_share_their_runs_events(sets, shared):
+    """Without the worker tier each API pod runs the runs it starts; with more than one, a run's stream must be
+    readable on whichever pod the load balancer picks (OPS-2b), so the chart sets AGENTCANVAS_RUN_EVENTS=shared."""
+    (api,) = [
+        d for d in docs_of(CI_VALUES, sets=sets) if d["kind"] == "Deployment" and d["metadata"]["name"].endswith("-api")
+    ]
+    names = [e["name"] for e in api["spec"]["template"]["spec"]["containers"][0]["env"]]
+    assert names.count("AGENTCANVAS_RUN_EVENTS") == (1 if shared else 0)  # never twice
+    assert _env(api).get("AGENTCANVAS_RUN_EVENTS") == ("shared" if shared is True else shared or None)
+
+
+@needs_helm
+def test_with_the_worker_tier_the_api_pods_need_not_be_told_to_share():
+    docs = docs_of(CI_VALUES, CHART / "ci" / "worker-values.yaml")
+    for name in ("-api", "-worker"):  # servers in the api and worker roles always share (settings.shares_run_events)
+        assert "AGENTCANVAS_RUN_EVENTS" not in _env(find(docs, "Deployment", name))
+
+
+@needs_helm
 def test_the_worker_tier_runs_the_runs_the_api_pods_start():
     docs = docs_of(CI_VALUES, CHART / "ci" / "worker-values.yaml")
     api, worker = find(docs, "Deployment", "-api"), find(docs, "Deployment", "-worker")

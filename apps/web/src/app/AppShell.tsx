@@ -1,7 +1,7 @@
 /** The frame around every page except the editor (which has its own bar and borrows `PersonMenu`): one top bar with
  * the project, the product's pages, Settings and the person's menu, so moving between pages never goes through Home. */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, AppWindow, BookOpen, Brain, ChevronDown, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, Plus, Radio, Settings, Sparkles, Table2, User } from "lucide-react";
+import { Activity, AppWindow, BookOpen, Brain, Building2, ChevronDown, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, Plus, Radio, Settings, Sparkles, Table2, User } from "lucide-react";
 import { Suspense } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { maturaMode, signInEnabled, signOut, switchOrganisation } from "../api/auth";
@@ -170,6 +170,8 @@ export function PersonMenu() {
           <ThemeSwitcher />
           <hr />
           <NavLink to="/guide" role="menuitem" data-testid="guide-link" onClick={close}><LifeBuoy {...ICON} /> User guide</NavLink>
+          {/* the service's operators only (OPS-7b): every organisation on this server */}
+          {me.operator && <NavLink to="/operator" role="menuitem" data-testid="operator-link" onClick={close}><Building2 {...ICON} /> Operator console</NavLink>}
           {signInEnabled() && (
             <>
               <hr />

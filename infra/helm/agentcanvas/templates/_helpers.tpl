@@ -204,6 +204,15 @@ cluster working. Call with (dict "root" . "component" "api"). */}}
   value: {{ ternary "worker" (include "agentcanvas.apiRole" .root) $worker | quote }}
 - name: AGENTCANVAS_MAX_RUNS_PER_SERVER
   value: {{ ternary .root.Values.worker.maxRunsPerServer .root.Values.api.maxRunsPerServer $worker | quote }}
+{{- /* API pods that run their own runs, more than one of them: each writes its runs' events to the database so
+any replica the load balancer picks streams any run (servers in the api or worker role always do). An
+AGENTCANVAS_RUN_EVENTS in config.extraEnv wins. */}}
+{{- with .root.Values.api }}
+{{- if and (not $worker) (eq (include "agentcanvas.apiRole" $.root) "all") (or .autoscaling.enabled (gt (int .replicas) 1)) (not (hasKey $.root.Values.config.extraEnv "AGENTCANVAS_RUN_EVENTS")) }}
+- name: AGENTCANVAS_RUN_EVENTS
+  value: shared
+{{- end }}
+{{- end }}
 {{- end -}}
 
 {{- define "agentcanvas.spread" -}}

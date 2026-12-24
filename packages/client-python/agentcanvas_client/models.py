@@ -3041,6 +3041,8 @@ class MeOut(TypedDict):
     environments: NotRequired[list[str] | None]
     id: str
     memberships: dict[str, str]
+    #: an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs
+    operator: NotRequired[bool]
     org_id: str
     org_names: NotRequired[dict[str, str]]
     #: what you may do in the organisation (a project may give you more)

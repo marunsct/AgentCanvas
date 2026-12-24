@@ -3028,6 +3028,8 @@ export interface MeOut {
   environments?: string[] | null;
   id: string;
   memberships: { [key: string]: string };
+  /** an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs */
+  operator?: boolean;
   org_id: string;
   org_names?: { [key: string]: string };
   /** what you may do in the organisation (a project may give you more) */

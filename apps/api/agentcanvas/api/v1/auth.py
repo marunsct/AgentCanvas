@@ -34,6 +34,7 @@ from agentcanvas.security import oidc_code
 from agentcanvas.security.auth import identity_for
 from agentcanvas.services import matura as matura_svc
 from agentcanvas.services import mfa, sessions
+from agentcanvas.services import operator as operator_svc
 from agentcanvas.settings import Settings
 
 log = get_logger(__name__)
@@ -82,6 +83,9 @@ class MeOut(BaseModel):
     scopes: list[str] | None = Field(None, description="the permissions the token may use, at most")
     project_ids: list[str] | None = Field(None, description="the projects the token sees, at most")
     environments: list[str] | None = Field(None, description="where the token may release, at most")
+    operator: bool = Field(
+        False, description="an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs"
+    )
 
 
 @public_router.get("/auth/config", response_model=AuthConfig)
@@ -124,6 +128,7 @@ async def me(
         preferences=Preferences.model_validate((row.preferences if row else None) or {}),
         service_account_id=user.service_account_id, scopes=_listed(user.scopes),
         project_ids=_listed(user.token_projects), environments=_listed(user.token_environments),
+        operator=operator_svc.is_operator(settings, user),
     )  # fmt: skip
 
 

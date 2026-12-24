@@ -2,7 +2,7 @@
 
 When one AgentCanvas server serves several organisations (a hosted service, or one team running it for others), its
 **operators** look after all of them: who is there, what each one uses and may use, suspending one, and looking
-inside one for support. This page is the operator API (`/v1/operator`); every call is listed in the API reference.
+inside one for support. This page is the operator console and the operator API (`/v1/operator`) under it; every call is listed in the API reference.
 
 ## Who is an operator
 
@@ -20,6 +20,25 @@ leaked must not open every organisation. Support access is always taken with a s
 
 With development sign-in (`AGENTCANVAS_AUTH_MODE=dev`) the built-in developer is an operator when
 `dev@localhost` is listed, so the API can be tried on a laptop.
+
+## The operator console
+
+Operators find **Operator console** in their menu (the round button at the top right); nobody else sees it. It
+does what the API below does, and each page's calls are recorded the same way:
+
+- **Organisations**: every organisation on this server, oldest first, with its status, members and projects. Find
+  one by part of its name or id. **New organisation** makes one with a default project and invites its first admin
+  (not in Matura mode).
+- **One organisation**: its use (runs in the last 30 days, runs going and waiting, spending today and this month,
+  bytes of attached files and exports), its status, your **Quotas** for it beside what applies now, **Suspend** and
+  **Resume**, **Support access**, and its members and projects. **Usage** opens its usage.
+- **Usage and chargeback**: usage for a period of whole UTC days, per organisation, project or organisation and day,
+  with a total; **Download CSV** saves the same as a spreadsheet.
+
+With support access, **Work in this organisation** moves the whole app into it as a viewer (your sign-in's default
+organisation becomes that one). The console's **The app works in** list moves you back to your own. With
+development sign-in there is one organisation, and in Matura mode the sign-in names it, so there you act in it
+with the `X-Org-Id` header instead.
 
 ## What an operator sees and does
 

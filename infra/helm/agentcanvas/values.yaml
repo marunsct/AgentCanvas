@@ -87,6 +87,8 @@ observability:
 
 api:
   replicas: 2                     # unless autoscaling is on
+  # more than one API pod running its own runs (no worker tier): each writes its runs' events to the database
+  # (AGENTCANVAS_RUN_EVENTS=shared), so any pod streams any run
   # a HorizontalPodAutoscaler: replicas follow the pods' CPU (needs metrics-server) and, with activeRunsPerPod above 0,
   # the runs in flight per pod (agentcanvas_runs_active, served by a custom metrics adapter such as
   # prometheus-adapter). Scale-down is slow on purpose: a leaving pod drains its runs and hands the rest over

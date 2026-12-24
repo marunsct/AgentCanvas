@@ -33,6 +33,11 @@ const LivePage = lazy(() => import("../live/LivePage").then((m) => ({ default: m
 const AppsPage = lazy(() => import("../apps/AppsPage").then((m) => ({ default: m.AppsPage })));
 const AppPage = lazy(() => import("../apps/AppPage").then((m) => ({ default: m.AppPage })));
 const WorkspacePage = lazy(() => import("../workspace/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
+// the operator console (OPS-7b): only operators see its link; the API refuses everyone else
+const OperatorPage = lazy(() => import("../operator/OperatorPage").then((m) => ({ default: m.OperatorPage })));
+const TenantList = lazy(() => import("../operator/OperatorPage").then((m) => ({ default: m.TenantList })));
+const TenantDetail = lazy(() => import("../operator/TenantDetail").then((m) => ({ default: m.TenantDetail })));
+const UsageExport = lazy(() => import("../operator/UsageExport").then((m) => ({ default: m.UsageExport })));
 
 // one retry: an unreachable API shows its error (with a Retry button) in seconds, not after three back-offs
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: shouldRetry } } });
@@ -84,6 +89,11 @@ const routes = createRoutesFromElements(
       <Route path="/workspace" element={<WorkspacePage />} />
       <Route path="/events" element={<EventsPage />} />
       <Route path="/guide/:page?" element={<GuidePage />} />
+      <Route path="/operator" element={<OperatorPage />}>
+        <Route index element={<TenantList />} />
+        <Route path="orgs/:id" element={<TenantDetail />} />
+        <Route path="usage" element={<UsageExport />} />
+      </Route>
       {/* the addresses these had before Settings existed */}
       <Route path="/setup" element={<Navigate to="/settings/models" replace />} />
       <Route path="/members" element={<Navigate to="/settings/members" replace />} />

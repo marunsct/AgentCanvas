@@ -14682,6 +14682,12 @@
             "title": "Memberships",
             "type": "object"
           },
+          "operator": {
+            "default": false,
+            "description": "an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs",
+            "title": "Operator",
+            "type": "boolean"
+          },
           "org_id": {
             "title": "Org Id",
             "type": "string"
