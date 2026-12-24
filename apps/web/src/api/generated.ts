@@ -6412,7 +6412,7 @@ export type Name97 = string;
 /**
  * what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them
  */
-export type Actions5 = string[];
+export type Actions6 = string[];
 /**
  * steps that pause for a person: approvals, questions, tools
  */
@@ -13925,7 +13925,7 @@ export interface TemplateInfo {
  * models, tools, app connectors, knowledge, approvals and secrets it needs
  */
 export interface TemplateNeeds {
-  actions?: Actions5;
+  actions?: Actions6;
   approvals?: Approvals2;
   apps?: Apps;
   connections?: Connections1;
@@ -13950,7 +13950,7 @@ export interface TemplateStep {
  * via the `definition` "TemplateNeeds".
  */
 export interface TemplateNeeds1 {
-  actions?: Actions5;
+  actions?: Actions6;
   approvals?: Approvals2;
   apps?: Apps;
   connections?: Connections1;
