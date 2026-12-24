@@ -21,6 +21,8 @@ written just before its row is committed.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import os
 import re
 import tempfile
@@ -320,25 +322,49 @@ class S3BlobStore:
         return f"{self.endpoint.scheme}://{host}", host, path or "/"
 
     async def _send(
-        self, method: str, key: str | None, *, query: Mapping[str, str] | None = None, body: bytes = b""
+        self,
+        method: str,
+        key: str | None,
+        *,
+        query: Mapping[str, str] | None = None,
+        body: bytes = b"",
+        headers: Mapping[str, str] | None = None,
     ) -> httpx.Response:
         base, host, path = self._target(key)
         q = dict(query or {})
         creds = await self.credentials(self._client)
-        headers = sigv4.sign(method, host, path, q, body, creds, self.region)
+        signed = sigv4.sign(method, host, path, q, body, creds, self.region, extra_headers=headers)
         url = base + path + (f"?{sigv4.canonical_query(q)}" if q else "")
         try:
-            return await self._client.request(method, url, content=body or None, headers=headers)
+            return await self._client.request(method, url, content=body or None, headers=signed)
         except httpx.HTTPError as exc:
             raise BlobError(f"s3 {method} {key or self.bucket}: {type(exc).__name__}") from exc
 
     def _fail(self, method: str, key: str | None, r: httpx.Response) -> BlobError:
         return BlobError(f"s3 {method} {key or self.bucket}: HTTP {r.status_code} {_error_code(r.content)}".rstrip())
 
-    async def put(self, key: str, data: bytes) -> None:
-        r = await self._send("PUT", check_key(key), body=data)
+    async def put(self, key: str, data: bytes, headers: Mapping[str, str] | None = None) -> None:
+        """`headers`: more request headers, signed with the rest (S3 Object Lock's, Content-MD5)."""
+        r = await self._send("PUT", check_key(key), body=data, headers=headers)
         if r.status_code != 200:
             raise self._fail("PUT", key, r)
+
+    async def put_locked(self, key: str, data: bytes, mode: str, until: datetime) -> None:
+        """Write an object S3 Object Lock keeps unchanged and undeleted until `until` (`mode`: COMPLIANCE or
+        GOVERNANCE). The bucket must have Object Lock on; S3 wants the body's MD5 with a lock."""
+        md5 = base64.b64encode(hashlib.md5(data, usedforsecurity=False).digest()).decode()
+        retain = until.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        lock = {"x-amz-object-lock-mode": mode.upper(), "x-amz-object-lock-retain-until-date": retain}
+        await self.put(key, data, {"content-md5": md5, **lock})
+
+    async def object_lock(self) -> str | None:
+        """The bucket's Object Lock: "Enabled", or None when it has none (or the store does not say)."""
+        r = await self._send("GET", None, query={"object-lock": ""})
+        if r.status_code in (404, 400, 501):  # ObjectLockConfigurationNotFoundError, or a store without the feature
+            return None
+        if r.status_code != 200:
+            raise self._fail("GET object-lock", None, r)
+        return _find(r.content, "ObjectLockEnabled")
 
     async def get(self, key: str) -> bytes:
         r = await self._send("GET", check_key(key))
