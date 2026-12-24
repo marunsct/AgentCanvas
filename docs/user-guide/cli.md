@@ -122,3 +122,6 @@ steps:
 ```
 
 `agentcanvas push --check` in a scheduled job tells you when someone changed the project outside the files.
+
+[CI recipes](ci.md) has whole pipelines for GitHub Actions (with the AgentCanvas action, which also reports each
+command on the job's page and the pull request), GitLab CI, Azure Pipelines and Bitbucket Pipelines.
