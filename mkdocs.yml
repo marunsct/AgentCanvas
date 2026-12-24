@@ -38,6 +38,7 @@ nav:
           - "Steps that act: e-mail, messages, rows, web requests": user-guide/actions.md
           - Running and debugging: user-guide/run-and-debug.md
           - Workspace, secrets and events: user-guide/workspace.md
+          - Saved prompts: user-guide/prompts.md
           - Knowledge: user-guide/knowledge.md
           - Memory: user-guide/memory.md
           - Evaluation Studio: user-guide/evaluation.md

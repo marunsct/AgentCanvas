@@ -1,7 +1,7 @@
 # Projects as code
 
 A project can be kept as a folder of files: its workflows, their tests, triggers, datasets, evaluators and release
-gates, its variables and the names of its secrets. You keep the folder in Git, review changes in pull requests, and
+gates, its saved prompts, its variables and the names of its secrets. You keep the folder in Git, review changes in pull requests, and
 apply them to a project, on this server or another one. AgentCanvas first shows a **plan**, item by item, of what
 applying the files would change. Applying does exactly that plan, nothing else.
 
@@ -26,6 +26,7 @@ Download a project's manifest with `GET /v1/projects/{id}/manifest` (a zip), or 
 | `workflows/<folder>/datasets.yaml` and `datasets/<file>.jsonl` | its datasets: name and description, and the examples, one per line |
 | `workflows/<folder>/evaluators/<file>.yaml` | its evaluators |
 | `workflows/<folder>/online/<environment>.yaml` | the online evaluators of its deployment in that environment |
+| `prompts/<name>.yaml` | a [saved prompt](prompts.md): its description, labels and every version ([below](#saved-prompts)) |
 | `org/policies.yaml` | the organisation's policies: only in the download of someone who manages them |
 
 Everything is named, never numbered by id, so the same files apply to another project. A workflow's folder is its
@@ -77,6 +78,34 @@ organisation's service connection reads the app, so no credential is in the file
 
 Changing its settings or mapping changes the trigger in place; it then starts afresh, so the app's items from before
 the change start nothing. Another connector or event makes a new trigger.
+
+### Saved prompts
+
+Each saved prompt is `prompts/<name>.yaml`, with every version in order, oldest first:
+
+```yaml
+description: Sorts a ticket by urgency
+labels:
+  production: 2
+  staging: 3
+versions:
+  - version: 1
+    text: 'Sort this ticket: {{ state.ticket }}'
+  - version: 2
+    message: says what urgent means
+    text: |
+      Sort this ticket by urgency. Urgent means a customer cannot work.
+      {{ state.ticket }}
+  - version: 3
+    text: ...
+```
+
+Versions are never changed or taken away, so applying only adds the versions past the project's newest, then sets the
+description and labels. When a saved version in the project differs from the file's, or the project has versions the
+file does not, the plan says `skipped`: pull the project's files first. Two versions in a row with the same text, a
+label naming a version that is not there, or a text with a broken placeholder are refused. A folder without
+`prompts/` leaves the project's prompts alone, even with `prune`; with `prompts/` and `prune`, a prompt the files leave
+out is deleted (refused while a workflow's draft follows it).
 
 Files the server does not read (a `README.md`, say) are left alone; the plan lists any other file it does not know.
 A workspace's code (scripts, custom blocks) is not in the manifest: it lives in the project's own Git workspace
