@@ -1,0 +1,142 @@
+# The AgentCanvas GitHub Action: runs one `agentcanvas` command (docs/user-guide/cli.md) and reports it on the job's
+# page, in the step's outputs and, if asked, in a comment on the pull request. Recipes: docs/user-guide/ci.md.
+#
+#   - uses: <owner>/<repository>/.github/actions/agentcanvas@<release tag or commit>
+#     with:
+#       url: https://agentcanvas.example.com/api
+#       project: Support
+#       service-account: sa_…            # with `permissions: id-token: write`: no stored secret
+#       command: push project/ --check
+#
+# Inputs reach the scripts as environment variables only, never pasted into a script, so no input can run code.
+name: AgentCanvas
+description: Plan, apply, validate, test, evaluate and release AgentCanvas workflows with the agentcanvas command line.
+author: AgentCanvas
+
+inputs:
+  command:
+    description: >-
+      The agentcanvas command and its arguments, e.g. `push project/ --check`, `test`, or
+      `eval -w support-bot --dataset "Smoke tests" --min-score 0.9`. Split into words as a shell would, never run by
+      one. `login` and `logout` are refused: the inputs below sign in.
+    required: true
+  url:
+    description: The server's API address (AGENTCANVAS_URL), e.g. https://agentcanvas.example.com/api. Default the job's env.
+    required: false
+    default: ""
+  project:
+    description: The project, by id or name (AGENTCANVAS_PROJECT). Default the job's env, or the only project.
+    required: false
+    default: ""
+  org:
+    description: The organisation's id, when the credential belongs to several (AGENTCANVAS_ORG).
+    required: false
+    default: ""
+  service-account:
+    description: >-
+      A service account's id (sa_…) that trusts this repository's workflows: the job's own identity token is traded
+      for a one-hour token. Needs `permissions: id-token: write`. Preferred to `token`.
+    required: false
+    default: ""
+  audience:
+    description: The audience the job's identity token is asked for (AGENTCANVAS_AUDIENCE). Default the server's address.
+    required: false
+    default: ""
+  token:
+    description: An API token (act_… or acs_…) from a repository secret, when no service account is used.
+    required: false
+    default: ""
+  working-directory:
+    description: Where the command runs (paths in `command` are relative to it).
+    required: false
+    default: "."
+  install:
+    description: >-
+      Install the command line (and the Python client it uses) from this action's own copy of the repository, so
+      both match the action's version. `false` when the job installed `agentcanvas` itself.
+    required: false
+    default: "true"
+  python:
+    description: The Python (3.11 or later) to install the command line with. The runner's own by default.
+    required: false
+    default: python3
+  summary:
+    description: Write what the command did on the job's summary page.
+    required: false
+    default: "true"
+  comment:
+    description: >-
+      On a pull request, add the same summary as a comment, and update it on the next run of the same command
+      (needs `permissions: pull-requests: write`).
+    required: false
+    default: "false"
+  comment-key:
+    description: Tells apart the comments of several steps with the same command. Default the command.
+    required: false
+    default: ""
+  github-token:
+    description: The token that writes the pull request comment.
+    required: false
+    default: ${{ github.token }}
+  fail-on-error:
+    description: Fail the step when the command does not exit 0. `false` keeps going; the outputs say what happened.
+    required: false
+    default: "true"
+
+outputs:
+  exit-code:
+    description: "The command's exit code: 0 done, 1 a check failed or the server refused, 2 asked wrongly, 3 not signed in or not allowed, 4 the server could not be reached."
+    value: ${{ steps.run.outputs.exit-code }}
+  ok:
+    description: "`true` when the exit code is 0."
+    value: ${{ steps.run.outputs.ok }}
+  result:
+    description: The command's JSON answer (empty when it is larger than 100 kB; `result-file` always has it).
+    value: ${{ steps.run.outputs.result }}
+  result-file:
+    description: A file holding the command's JSON answer.
+    value: ${{ steps.run.outputs.result-file }}
+  summary-file:
+    description: A file holding the Markdown summary.
+    value: ${{ steps.run.outputs.summary-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the agentcanvas command line
+      if: inputs.install == 'true'
+      shell: bash
+      env:
+        PYTHON: ${{ inputs.python }}
+      run: |
+        set -euo pipefail
+        if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+          echo "::error title=agentcanvas::the command line needs Python 3.11 or later: add actions/setup-python before this step, or set the python input"
+          exit 2
+        fi
+        root="$GITHUB_ACTION_PATH/../../.."
+        venv="$RUNNER_TEMP/agentcanvas-cli"
+        "$PYTHON" -m venv "$venv"
+        "$venv/bin/python" -m pip install --quiet --disable-pip-version-check "$root/packages/client-python" "$root/packages/cli"
+        echo "$venv/bin" >> "$GITHUB_PATH"
+        "$venv/bin/agentcanvas" --version
+
+    - name: Run the command
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PYTHON: ${{ inputs.python }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_ORG: ${{ inputs.org }}
+        INPUT_SERVICE_ACCOUNT: ${{ inputs.service-account }}
+        INPUT_AUDIENCE: ${{ inputs.audience }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_COMMENT_KEY: ${{ inputs.comment-key }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: '"$PYTHON" -I "$GITHUB_ACTION_PATH/run.py"'

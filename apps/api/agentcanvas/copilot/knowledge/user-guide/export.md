@@ -77,14 +77,25 @@ a merged one comes back in:
    own secret and scopes, and on GitHub the server's GitHub App can sign in instead of a token.
 2. **Open pull request** (or a publish) commits the export of that version, or of the draft, to the branch and opens
    a pull request into the default branch, or updates the open one. The commit holds the export, `workflow.ir.json`
-   (the workflow itself) and, on GitHub, `.github/workflows/agentcanvas-<workflow>.yml`.
+   (the workflow itself) and the host's CI file (see the status check below).
 3. **The description is the diff.** It lists what changed in the workflow compared with what the default branch holds:
    steps, resources, connections, state fields and settings, a table of field changes for each changed step, and the
    changes that would break callers. It is the same comparison the Versions tab draws on the canvas.
-4. **The status check.** On GitHub the CI file runs the export's own tests (`uv sync`, `uv run pytest -q`: offline,
-   no API keys) on the pull request, as the check `export tests`. Require it in the repository's branch protection to
-   block a merge that breaks them. GitLab, Bitbucket and Azure DevOps read one pipeline file per repository, which a
-   push does not replace: run the same commands in the folder from your own pipeline.
+4. **The status check.** The CI file runs the export's own tests (`uv sync`, `uv run pytest -q`, or `npm test` for a
+   TypeScript export: offline, no API keys) on the pull request. Require it before merging to block a change that
+   breaks them. Each host has its own file:
+
+   | Host | CI file | What to do once |
+   | --- | --- | --- |
+   | GitHub | `.github/workflows/agentcanvas-<workflow>.yml`, the check `export tests` | require the check in branch protection |
+   | GitLab | `.gitlab/agentcanvas/<workflow>.yml`, included by `.gitlab-ci.yml` | none, unless you have your own `.gitlab-ci.yml` (below) |
+   | Bitbucket | `bitbucket-pipelines.yml`, one pull request pipeline per connected branch | none, unless you have your own `bitbucket-pipelines.yml` (below) |
+   | Azure DevOps | `.azure-pipelines/agentcanvas-<workflow>.yml` | create a pipeline from the file, and add it to the default branch's build validation policy |
+
+   GitLab and Bitbucket read one pipeline file at the repository's root. A push writes it only when the repository has
+   none or AgentCanvas wrote it; your own is never replaced. Then the pull request says what to add: on GitLab one
+   `include` line for `.gitlab/agentcanvas/*.yml`, on Bitbucket the branch's pipeline. To also check, plan and release
+   the project itself from CI, see [CI recipes](ci.md).
 5. **Import from branch** reads `workflow.ir.json` from the branch into the draft, for example after the pull
    request was changed on GitHub or merged.
 
