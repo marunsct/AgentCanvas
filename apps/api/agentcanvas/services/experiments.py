@@ -40,6 +40,7 @@ from agentcanvas.evaluation import (
     Score,
     Spec,
     ToolCall,
+    acted_of,
     calls_of,
     code_hash,
     pairwise,
@@ -103,6 +104,13 @@ def uncached(wf: Workflow) -> Workflow:
         if r.type == "model.chat":
             r.config.pop("cache_ttl", None)
     return out
+
+
+def run_options(example: dict[str, Any]) -> dict[str, Any]:
+    """The runner's options for an example's run (`Example.run`, AIQ-05): its scripted replies and tool results, its
+    pinned step outputs and whether it is a dry run, as a test case has them."""
+    run = example.get("run") if isinstance(example.get("run"), dict) else {}
+    return {"mocks": run.get("mocks") or None, "pins": run.get("pins") or None, "dry_run": bool(run.get("dry_run"))}
 
 
 def context_for(wf: Workflow, given: dict[str, Any], user_id: str | None, org_id: str | None) -> dict[str, Any]:
@@ -766,6 +774,7 @@ class ExperimentJob:
                 user_id=user_id,
                 origin="test",
                 version_id=target.get("version_id"),
+                **run_options(example),
             )
         except Unavailable:  # draining: another instance runs this example
             return
@@ -778,6 +787,7 @@ class ExperimentJob:
         await self._scored(
             result_id, wf, example, specs, run_status=run_status, error=error, output=output,
             calls=calls_of(handle.events), usage=usage, started=started + handle.queued_s,
+            acted=acted_of(handle.events),
         )  # fmt: skip
 
     async def _not_started(self, result_id: str, specs: list[Spec], exc: Exception) -> None:
@@ -824,6 +834,7 @@ class ExperimentJob:
         calls: list[ToolCall],
         usage: tuple[int, int, float],
         started: float,
+        acted: list[dict[str, Any]] | None = None,
     ) -> None:
         latency = round((time.perf_counter() - started) * 1000)
         trajectory = [c.name for c in calls]
@@ -836,6 +847,7 @@ class ExperimentJob:
             expected_trajectory=example.get("trajectory"),
             status=run_status,
             error=error,
+            acted=acted,
         )
         scores: list[dict[str, Any]] = []
         for spec in specs:
@@ -874,6 +886,7 @@ class ExperimentJob:
         first_input = {k: v for k, v in (example.get("input") or {}).items() if k != "messages"}
         transcript: list[dict[str, str]] = []
         calls: list[ToolCall] = []
+        acted: list[dict[str, Any]] = []
         tokens_in = tokens_out = 0
         cost = 0.0
         run_status, error, output, ended = "success", None, {}, "max_turns"
@@ -899,6 +912,7 @@ class ExperimentJob:
                     user_id=user_id,
                     origin="test",
                     version_id=target.get("version_id"),
+                    **run_options(example),
                 )
             except Unavailable:
                 return
@@ -916,6 +930,7 @@ class ExperimentJob:
             tokens_out += handle.usage["output_tokens"]
             cost += float(handle.usage["cost_usd"] or 0)
             calls += calls_of(handle.events)
+            acted += acted_of(handle.events)
             transcript.append({"role": "assistant", "content": simulation.reply_of(output)})
             if run_status != "success":
                 ended = "error"
@@ -935,5 +950,5 @@ class ExperimentJob:
         final.update(transcript=transcript, turns=sum(t["role"] == "user" for t in transcript), ended=ended)
         await self._scored(
             result_id, wf, example, specs, run_status=run_status, error=error, output=final,
-            calls=calls, usage=(tokens_in, tokens_out, round(cost, 6)), started=started + waited,
+            calls=calls, usage=(tokens_in, tokens_out, round(cost, 6)), started=started + waited, acted=acted,
         )  # fmt: skip

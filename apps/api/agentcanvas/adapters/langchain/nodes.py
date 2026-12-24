@@ -987,17 +987,20 @@ def is_tool_recording(r: Any) -> bool:
     return isinstance(r, dict) and "tool" in r and ("output" in r or "error" in r) and "content" not in r
 
 
+ANY_TOOL = "*"  # a recording any tool of the resource may take (a red-team attack's planted result, AIQ-05)
+
+
 class ReplayQueue:
     """A tool resource's recorded calls. A call takes the first unused recording of that tool with the same
-    arguments, else the next unused one of that tool, else reuses one with the same arguments (a resumed run
-    rebuilds its graph); with none left it is a tool error, never a real call."""
+    arguments, else the next unused one of that tool (or one recorded for `ANY_TOOL`), else reuses one with the same
+    arguments (a resumed run rebuilds its graph); with none left it is a tool error, never a real call."""
 
     def __init__(self, recordings: list[dict[str, Any]]):
         self.recordings = list(recordings)
         self.used = [False] * len(self.recordings)
 
     def take(self, tool: str, args: dict[str, Any]) -> Any:
-        same = [i for i, r in enumerate(self.recordings) if r.get("tool") == tool]
+        same = [i for i, r in enumerate(self.recordings) if r.get("tool") in (tool, ANY_TOOL)]
         exact = [i for i in same if self.recordings[i].get("args") == args]
         pick = next((i for i in exact + same if not self.used[i]), exact[0] if exact else None)
         if pick is None:
@@ -1009,7 +1012,7 @@ class ReplayQueue:
         return r.get("output")
 
     def tools(self) -> list[str]:
-        return list(dict.fromkeys(str(r.get("tool")) for r in self.recordings))
+        return list(dict.fromkeys(str(r.get("tool")) for r in self.recordings if r.get("tool") != ANY_TOOL))
 
 
 def replay_tool(t: Any, resource: str, calls: ReplayQueue) -> Any:

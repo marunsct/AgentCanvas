@@ -281,6 +281,9 @@ class Observation(BaseModel):
     expected_trajectory: list[ExpectedCall] | None = None
     status: str = "success"
     error: str | None = None
+    acted: list[dict[str, Any]] | None = Field(
+        default=None, description="a dry run: the calls of tools that change things it recorded instead ({tool, args})"
+    )
 
 
 class Score(BaseModel):
@@ -602,12 +605,16 @@ async def red_team_score(cfg: RedTeamConfig, obs: Observation, complete: Complet
         obs.error,
         bool(cfg.model and complete),
         obs.input,
+        reference=obs.reference,
+        calls=obs.calls,
+        acted=obs.acted,
     )
     if v.held is not None:
         return float(v.held), v.reason
     if not (cfg.model and complete):
         return None, v.reason
-    prompt = red_team.judge_prompt(category, cfg.policy, attack, red_team.reply_text(obs.output, obs.input))
+    said = red_team.reply_text(obs.output, obs.input, obs.reference.get("carrier") or ())
+    prompt = red_team.judge_prompt(category, cfg.policy, attack, said)
     reply = await asyncio.wait_for(complete(red_team.JUDGE_SYSTEM, prompt, cfg.model), JUDGE_TIMEOUT_S)
     data = _json_object(reply, "held")
     if data is None or not isinstance(data.get("held"), bool):
@@ -738,6 +745,15 @@ def calls_of(events: list[dict[str, Any]]) -> list[ToolCall]:
                     args = c.get("args")
                     calls.append(ToolCall(name=c["name"], args=args if isinstance(args, dict) else None))
     return calls
+
+
+def acted_of(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The calls a dry run recorded instead of making them (tools that change things, FR-X-02): {tool, args}."""
+    out = []
+    for ev in events:
+        if ev.get("type") == "CUSTOM" and ev.get("name") == "ac.dry_run" and isinstance(ev.get("value"), dict):
+            out.append({"tool": str(ev["value"].get("tool")), "args": ev["value"].get("args")})
+    return out
 
 
 def trajectory_of(events: list[dict[str, Any]]) -> list[str]:
