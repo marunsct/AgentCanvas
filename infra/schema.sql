@@ -5166,6 +5166,7 @@ ALTER TABLE public.org_policy ENABLE ROW LEVEL SECURITY;
 --
 -- Name: org_role; Type: ROW SECURITY; Schema: public; Owner: -
 --
+
 ALTER TABLE public.org_role ENABLE ROW LEVEL SECURITY;
 
 --
