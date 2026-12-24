@@ -247,6 +247,10 @@ class Settings(BaseSettings):
     # form triggers: answers a minute from one client address to one form, on top of the form's own limit (the
     # webhook one) and the project's, so one visitor cannot fill a form in a loop
     rate_limit_per_form_client: int = 10
+    # requests per minute one API token (a person's act_… or a service account's acs_…) may send to the signed-in
+    # API, counted across instances; past it 429 with Retry-After, and every answer carries RateLimit-* headers.
+    # 0 (the default) = no limit
+    api_token_rate_per_minute: int = Field(default=0, ge=0)
     # runs in flight at once in one organisation, across every server; past it a run waits in the organisation's
     # queue (highest priority, then oldest, first). 50 by default, so one organisation cannot pile runs onto the API
     # servers' event loops; raise it with more replicas. 0 = no limit. An organisation may set a lower one.

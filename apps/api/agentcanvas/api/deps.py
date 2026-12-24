@@ -132,6 +132,8 @@ async def current_user(
     user = await _signed_in(request, credentials, org, session)
     own, state = await org_state(request, session, user.org_id)
     networks.check(request, user.org_id, own, "API token" if user.token_id else "sign-in")
+    if user.token_id and (per_minute := request.app.state.settings.api_token_rate_per_minute) > 0:
+        await request.app.state.ratelimit.hit((f"token:{user.token_id}", per_minute))  # DEV-3: 429 when over
     if user.claims is not None:  # the organisation may require multi-factor sign-in (services/mfa.py)
         mfa.check_org(request.app.state.settings, own, user.claims)
     if user.session_id is not None:  # a web session: the organisation's own timeouts, then note its use

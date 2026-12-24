@@ -1410,6 +1410,31 @@ class RateWindow(Base):
     count: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
 
 
+class IdempotencyKey(Base):
+    """An `Idempotency-Key` a caller sent with a request that starts or releases something (DEV-3,
+    api/idempotency.py): the request it came with (a hash), and once answered, the answer, kept for a day so a retry
+    gets it again instead of a second run. The answer is encrypted with the organisation's data key: it can hold a
+    run's output or a new API key."""
+
+    __tablename__ = "idempotency_key"
+    __table_args__ = (
+        UniqueConstraint("org_id", "scope", "key"),
+        CheckConstraint("state IN ('started','done')", name="idempotency_key_state"),
+        Index("idempotency_key_expires_idx", "expires_at"),
+    )
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # idk_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    scope: Mapped[str] = mapped_column(Text)  # the caller: "user:<id>", "deployment:<id>:<end user>", "hook:<id>"
+    key: Mapped[str] = mapped_column(Text)  # as the caller sent it (printable ASCII, at most 255 characters)
+    request_hash: Mapped[str] = mapped_column(Text)  # sha256 of method, path, query and body
+    state: Mapped[str] = mapped_column(Text, server_default=text("'started'"), default="started")
+    status_code: Mapped[int | None] = mapped_column(Integer)
+    headers: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)  # the answer's own (Location...)
+    body_enc: Mapped[bytes | None] = mapped_column(LargeBinary)  # NULL when done: too large to keep
+    started_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime(), nullable=False)
+
+
 class Trigger(Base):
     __tablename__ = "trigger"
     __table_args__ = (

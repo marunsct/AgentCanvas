@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import null, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note, record_read
 from agentcanvas.api.deps import (
     CurrentUser,
@@ -88,14 +89,22 @@ def _out(u, role: str, accepted: bool = True, deactivated: bool = False, custom_
 
 @router.get("/members", response_model=list[MemberOut])
 async def list_members(
-    request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    request: Request,
+    response: Response,
+    limit: int | None = Query(None, ge=1, le=1000, description="at most this many (default: every member)"),
+    cursor: str | None = paging.cursor_query(),
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> list[MemberOut]:
+    """The organisation's members; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`)."""
     defs = await org_roles(request, session, user.org_id)
+    found, next_cursor = paging.window(await MemberRepo(session).list(user.org_id), limit, cursor, lambda um: um[0].id)
+    paging.next_link(request, response, next_cursor)
     return [
         _out(u, m.role, m.accepted, m.suspended, roles.current(m.role, m.custom_role, defs).key).model_copy(
             update={"support_until": m.support_until, "support_reason": m.support_reason}
         )
-        for u, m in await MemberRepo(session).list(user.org_id)
+        for u, m in found
     ]
 
 
@@ -653,27 +662,36 @@ class AuditOut(BaseModel):
 
 @router.get("/audit", response_model=list[AuditOut])
 async def audit_log(
+    request: Request,
+    response: Response,
     action: str | None = Query(None, description="e.g. publish, decide, put_secret"),
     actor_id: str | None = None,
     target: str | None = Query(None, description="matches part of the target, e.g. a workflow id"),
-    before: int | None = Query(None, ge=0, le=2**63 - 1, description="page: entries older than this id"),
+    before: int | None = Query(
+        None, ge=0, le=2**63 - 1, deprecated=True, description="page: entries older than this id; use `cursor`"
+    ),
     since: datetime | None = Query(None, description="entries at or after this time"),
     until: datetime | None = Query(None, description="entries before this time"),
     limit: int = Query(100, ge=1, le=500),
+    cursor: str | None = paging.cursor_query(),
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> list[AuditOut]:
-    """The organisation's audit log, newest first."""
-    rows = await AuditRepo(session).list(
+    """The organisation's audit log, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`,
+    `Link`)."""
+    start = paging.int_cursor(cursor)
+    found = await AuditRepo(session).list(
         user.org_id,
         action=action,
         actor_id=actor_id,
         target=target,
-        before=before,
-        limit=limit,
+        before=start if start is not None else before,
+        limit=limit + 1,
         since=since,
         until=until,
     )
+    rows, next_cursor = paging.page(found, limit, lambda r: str(r[0].id))
+    paging.next_link(request, response, next_cursor)
     return [
         AuditOut(
             id=r.id,

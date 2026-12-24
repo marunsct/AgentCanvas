@@ -8,6 +8,7 @@ approval notifications (their token) and the sign-in configuration.
 
 from fastapi import APIRouter, Depends
 
+from agentcanvas.api.conventions import RATE_LIMITED
 from agentcanvas.api.deps import current_user, org_scope, role_policy
 from agentcanvas.api.v1 import (
     action_connections,
@@ -140,11 +141,12 @@ router.include_router(saml.public_router)  # SAML sign-in (SEC-3): the provider'
 router.include_router(service_accounts.public_router)  # POST /v1/auth/token-exchange: a workload's identity token
 router.include_router(operator.public_router)  # GET /v1/status
 router.include_router(connections.public_router)  # our OAuth client metadata document: fetched by servers
-router.include_router(deployments.public_router)
-router.include_router(protocols.router)  # MCP and A2A, deployment keys
+# every call of these is counted against the deployment's, the webhook's and the project's rate limits
+router.include_router(deployments.public_router, responses=RATE_LIMITED)
+router.include_router(protocols.router)  # MCP and A2A, deployment keys (their calls declare RATE_LIMITED)
 router.include_router(agui.router)  # AG-UI, deployment keys
-router.include_router(triggers.public_router)
-router.include_router(forms.public_router)  # form triggers' pages (HELP-4): the token is the capability
+router.include_router(triggers.public_router, responses=RATE_LIMITED)
+router.include_router(forms.public_router, responses=RATE_LIMITED)  # form triggers' pages (HELP-4): the token is the capability
 router.include_router(share.public_router)  # share links (S23): the token is the capability
 router.include_router(approval_links.public_router)  # approval notifications' links (F-9): the token
 router.include_router(org.exports_router)  # an organisation export's download link (E-7): the token is the capability

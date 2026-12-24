@@ -14,6 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import (
     CurrentUser,
@@ -90,14 +91,21 @@ async def list_workspaces(
 @router.get("/projects", response_model=list[ProjectOut])
 async def list_projects(
     request: Request,
+    response: Response,
     workspace_id: str | None = Query(None, description="only the projects in this Matura workspace"),
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: all of them)"),
+    cursor: str | None = paging.cursor_query(),
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> list[ProjectOut]:
-    """The projects you see (all of the organisation's, unless its projects are private), with your role in each."""
+    """The projects you see (all of the organisation's, unless its projects are private), with your role in each; a
+    page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`)."""
     access = await project_access(request, session, user)
     rows = await ProjectRepo(session).list(user.org_id, workspace_id)
-    return [_out(p, role) for p in rows if (role := access.role_in(p.id)) is not None]
+    seen = [_out(p, role) for p in rows if (role := access.role_in(p.id)) is not None]
+    found, next_cursor = paging.window(seen, limit, cursor, lambda p: p.id)
+    paging.next_link(request, response, next_cursor)
+    return found
 
 
 class ProjectIn(BaseModel):

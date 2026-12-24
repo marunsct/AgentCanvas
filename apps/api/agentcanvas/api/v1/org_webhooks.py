@@ -8,11 +8,12 @@ from datetime import datetime
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import AppUser, EventDelivery, EventSubscription, Project
@@ -228,20 +229,33 @@ async def test_webhook(
 
 @router.get("/webhooks/{hook_id}/deliveries", response_model=list[WebhookDeliveryOut])
 async def list_deliveries(
-    hook_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user),
+    hook_id: str, request: Request, response: Response,
+    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user),
     status: str | None = Query(None, pattern="^(pending|delivered|failed)$"),
-    before: datetime | None = Query(None, description="page: deliveries made before this time"),
+    before: datetime | None = Query(
+        None, deprecated=True, description="page: deliveries made before this time; use `cursor`"
+    ),
     limit: int = Query(50, ge=1, le=200),
+    cursor: str | None = paging.cursor_query(),
 ) -> list[WebhookDeliveryOut]:  # fmt: skip
-    """The webhook's deliveries, newest first (kept 30 days)."""
+    """The webhook's deliveries, newest first (kept 30 days), a page at a time (the next page's cursor:
+    `X-Next-Cursor`, `Link`)."""
     await _hook(session, user, hook_id)
     q = select(EventDelivery).where(EventDelivery.subscription_id == hook_id)
     if status is not None:
         q = q.where(EventDelivery.status == status)
-    if before is not None:
+    if cursor:
+        last = await session.get(EventDelivery, cursor)
+        if last is None or last.subscription_id != hook_id:  # another webhook's delivery is unknown here too
+            raise InvalidInput(f"unknown cursor '{cursor}': start again without one")
+        at = select(EventDelivery.created_at).where(EventDelivery.id == cursor).scalar_subquery()
+        q = q.where(or_(EventDelivery.created_at < at, and_(EventDelivery.created_at == at, EventDelivery.id < cursor)))
+    elif before is not None:
         q = q.where(EventDelivery.created_at < before)
-    q = q.order_by(EventDelivery.created_at.desc(), EventDelivery.id.desc()).limit(limit)
-    return [_delivery(d) for d in (await session.scalars(q)).all()]
+    q = q.order_by(EventDelivery.created_at.desc(), EventDelivery.id.desc()).limit(limit + 1)
+    rows, next_cursor = paging.page((await session.scalars(q)).all(), limit, lambda d: d.id)
+    paging.next_link(request, response, next_cursor)
+    return [_delivery(d) for d in rows]
 
 
 @router.post(

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import red_team
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.versions import workspace_commit
 from agentcanvas.api.v1.workflows import service
@@ -318,13 +319,21 @@ async def _summarised(svc: ExperimentService, exps: list[Experiment]) -> list[Ex
 @router.get("/workflows/{wf_id}/experiments", response_model=list[ExperimentOut])
 async def list_experiments(
     wf_id: str,
+    request: Request,
+    response: Response,
     limit: int = Query(50, ge=1, le=200),
-    before: str | None = Query(None, description="the id of the last experiment of the previous page"),
+    cursor: str | None = paging.cursor_query(),
+    before: str | None = Query(
+        None, deprecated=True, description="the id of the last experiment of the previous page: use `cursor`"
+    ),
     session: AsyncSession = Depends(get_session),
 ) -> list[ExperimentOut]:
-    """The workflow's experiments, newest first, a page at a time."""
+    """The workflow's experiments, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`,
+    `Link`)."""
     svc = ExperimentService(session)
-    return await _summarised(svc, await svc.list(wf_id, limit, before))
+    found, next_cursor = paging.page(await svc.list(wf_id, limit + 1, cursor or before), limit, lambda e: e.id)
+    paging.next_link(request, response, next_cursor)
+    return await _summarised(svc, found)
 
 
 @router.get("/experiments/{exp_id}", response_model=ExperimentOut)
@@ -336,14 +345,23 @@ async def get_experiment(exp_id: str, session: AsyncSession = Depends(get_sessio
 @router.get("/experiments/{exp_id}/results", response_model=list[ExperimentResultOut])
 async def experiment_results(
     exp_id: str,
+    request: Request,
+    response: Response,
     limit: int = Query(1000, ge=1, le=1000),
-    offset: int = Query(0, ge=0),
+    cursor: str | None = paging.cursor_query(),
+    offset: int = Query(0, ge=0, deprecated=True, description="results to skip: use `cursor`"),
     session: AsyncSession = Depends(get_session),
 ) -> list[ExperimentResultOut]:
-    """The results by example, then target, a page at a time (an experiment has up to 5000)."""
+    """The results by example, then target, a page at a time (an experiment has up to 5000; the next page's
+    cursor: `X-Next-Cursor`, `Link`)."""
     svc = ExperimentService(session)
     await svc.get(exp_id)
-    return [_result(r) for r in await svc.results(exp_id, limit, offset)]
+    start = paging.int_cursor(cursor)
+    start = offset if start is None else start
+    found = await svc.results(exp_id, limit + 1, start)
+    rows, more = paging.page(found, limit, lambda _: "")
+    paging.next_link(request, response, str(start + limit) if more is not None else None)
+    return [_result(r) for r in rows]
 
 
 @router.post("/experiments/{exp_id}/cancel", response_model=ExperimentOut)

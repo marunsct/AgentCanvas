@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session
 from agentcanvas.db.models import Dataset, DatasetVersion
@@ -119,8 +120,18 @@ async def _detail(s: DatasetService, ds_id: str, number: int | None = None) -> D
 
 
 @router.get("/workflows/{wf_id}/datasets", response_model=list[DatasetOut])
-async def list_datasets(wf_id: str, s: DatasetService = Depends(svc)) -> list[DatasetOut]:
-    return [_out(d, v) for d, v in await s.list(wf_id)]
+async def list_datasets(
+    wf_id: str,
+    request: Request,
+    response: Response,
+    limit: int | None = Query(None, ge=1, le=500, description="at most this many (default: every dataset)"),
+    cursor: str | None = paging.cursor_query(),
+    s: DatasetService = Depends(svc),
+) -> list[DatasetOut]:
+    """The workflow's datasets; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`)."""
+    found, next_cursor = paging.window(await s.list(wf_id), limit, cursor, lambda dv: dv[0].id)
+    paging.next_link(request, response, next_cursor)
+    return [_out(d, v) for d, v in found]
 
 
 @router.post("/workflows/{wf_id}/datasets", response_model=DatasetDetail, status_code=201)
@@ -152,12 +163,22 @@ async def delete_dataset(ds_id: str, s: DatasetService = Depends(svc)) -> Respon
 @router.get("/datasets/{ds_id}/versions", response_model=list[DatasetVersionOut])
 async def list_dataset_versions(
     ds_id: str,
+    request: Request,
+    response: Response,
     limit: int = Query(100, ge=1, le=500),
-    before: int | None = Query(None, description="only versions numbered below this one (the next page)"),
+    cursor: str | None = paging.cursor_query(),
+    before: int | None = Query(
+        None, deprecated=True, description="only versions numbered below this one (the next page): use `cursor`"
+    ),
     s: DatasetService = Depends(svc),
 ) -> list[DatasetVersionOut]:
-    """The dataset's versions, newest first."""
+    """The dataset's versions, newest first, a page at a time (the next page's cursor: `X-Next-Cursor`, `Link`)."""
     await s.get(ds_id)
+    start = paging.int_cursor(cursor)
+    found, next_cursor = paging.page(
+        await s.versions(ds_id, limit + 1, start if start is not None else before), limit, lambda v: str(v.number)
+    )
+    paging.next_link(request, response, next_cursor)
     return [
         DatasetVersionOut(
             id=v.id,
@@ -167,7 +188,7 @@ async def list_dataset_versions(
             created_by=v.created_by,
             created_at=v.created_at,
         )
-        for v in await s.versions(ds_id, limit, before)
+        for v in found
     ]
 
 

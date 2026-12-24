@@ -14,9 +14,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import idempotency
 from agentcanvas.api.deps import get_session
 from agentcanvas.api.urls import api_base
 from agentcanvas.db.models import Run, Trigger
+from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.expr import ExpressionError
 from agentcanvas.services import webhook_auth
@@ -248,14 +250,14 @@ async def delete_trigger(trigger_id: str, s: TriggerService = Depends(svc)) -> R
     return Response(status_code=204)
 
 
-@public_router.post("/hooks/{trigger_id}", status_code=202)
+@public_router.post("/hooks/{trigger_id}", status_code=202, dependencies=[Depends(idempotency.accepts_key)])
 async def webhook(trigger_id: str, request: Request, s: TriggerService = Depends(svc)) -> Any:
     """Start a run from a webhook delivery signed by AgentCanvas's signature or by the sending app's own (401 on a
     bad, stale or missing signature, before anything else happens; 409 for a delivery already received)."""
     return await _deliver(trigger_id, None, request, s)
 
 
-@public_router.post("/hooks/{trigger_id}/{token}", status_code=202)
+@public_router.post("/hooks/{trigger_id}/{token}", status_code=202, dependencies=[Depends(idempotency.accepts_key)])
 async def webhook_token(trigger_id: str, token: str, request: Request, s: TriggerService = Depends(svc)) -> Any:
     """Start a run from a delivery to a webhook's secret address: anyone with the address may call it, so keep it
     like a password (401 for a wrong one, the same as an unknown trigger)."""
@@ -274,6 +276,7 @@ async def _deliver(trigger_id: str, token: str | None, request: Request, s: Trig
         (f"hook:{trig.id}", settings.rate_limit_per_webhook),
         (f"project:{project}", settings.rate_limit_per_project),
     )
+    await idempotency.begin(request, lambda: ScopeRepo(s.s).org_of("trigger", trig.id), f"hook:{trig.id}")
     p = accepted.preset
     if trig.kind == "email":
         return await _mail(request, s, trig, delivery)

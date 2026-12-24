@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import idempotency
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, may_release_to
 from agentcanvas.api.urls import api_url
@@ -213,7 +214,12 @@ async def gate_failed(
 PENDING = {202: {"model": releases.ReleasePendingOut, "description": "the environment needs approval: it waits"}}
 
 
-@router.post("/workflows/{wf_id}/publish", response_model=PublishOut, responses=PENDING)  # type: ignore[arg-type]
+@router.post(
+    "/workflows/{wf_id}/publish",
+    response_model=PublishOut,
+    responses=PENDING,  # type: ignore[arg-type]
+    dependencies=[Depends(idempotency.for_user)],
+)
 async def publish(
     wf_id: str,
     body: PublishIn,
@@ -655,6 +661,16 @@ async def count_call(
     )
 
 
+async def keyed_call(request: Request, session: AsyncSession, dep: Deployment) -> None:
+    """Claim the request's `Idempotency-Key` for its caller: the deployment's key holders, or one person signed in
+    to it (api/idempotency.py)."""
+    from agentcanvas.db.repositories import ScopeRepo
+
+    who = signed_in(request)
+    scope = f"deployment:{dep.id}:{f'user:{who.user_id}' if who else 'key'}"
+    await idempotency.begin(request, lambda: ScopeRepo(session).org_of("deployment", dep.id), scope)
+
+
 async def _api_context(session: AsyncSession, dep: Deployment, wf: Workflow, body: ApiRunIn) -> dict[str, Any]:
     """Identity fields come from the key's deployment (tenant) and the caller's `user_id`, never from `context`.
     The caller's end users live under the deployment ("api:<deployment>:<user_id>"), so a key holder cannot
@@ -676,10 +692,13 @@ async def _start(
     auth: str | None,
     caller: tuple[Deployment, Workflow] | None = None,
     labels: dict[str, str] | None = None,
+    keyed: bool = False,
 ) -> RunHandle:
     """Start a run of the deployment. `caller`: the deployment and workflow its key already unlocked (and counted
-    against the rate limits) in this request."""
+    against the rate limits) in this request. `keyed`: the request may carry an `Idempotency-Key` (not a stream)."""
     dep, wf = caller or await _caller(request, session, dep_id, auth)
+    if keyed:
+        await keyed_call(request, session, dep)
     if (who := signed_in(request)) is not None:  # a signed-in person is the run's end user, whatever the body says
         body = body.model_copy(update={"user_id": who.user_id})
     version_id = dep.version_id
@@ -759,7 +778,9 @@ def api_result(res: RunResult) -> ApiResult:
     return ApiResult(**asdict(res))
 
 
-@public_router.post("/deployments/{dep_id}/runs/wait", response_model=ApiResult)
+@public_router.post(
+    "/deployments/{dep_id}/runs/wait", response_model=ApiResult, dependencies=[Depends(idempotency.accepts_key)]
+)
 async def api_run_wait(
     dep_id: str,
     body: ApiRunIn,
@@ -770,7 +791,7 @@ async def api_run_wait(
 ) -> ApiResult:
     """Run the published version and return its final state (or its pending interrupts). After 5 minutes it answers
     `status: running`; the result is then read with `GET .../runs/{run_id}`."""
-    h = await _start(request, session, dep_id, body, authorization)
+    h = await _start(request, session, dep_id, body, authorization, keyed=True)
     response.headers.update(AI_HEADER)
     await session.close()  # no connection held while the run works
     return await _result(h)
@@ -853,7 +874,12 @@ class FeedbackIn(BaseModel):
     comment: str = Field(default="", max_length=2000)
 
 
-@public_router.post("/deployments/{dep_id}/runs", response_model=ApiResult, status_code=202)
+@public_router.post(
+    "/deployments/{dep_id}/runs",
+    response_model=ApiResult,
+    status_code=202,
+    dependencies=[Depends(idempotency.accepts_key)],
+)
 async def api_run_start(
     dep_id: str,
     body: ApiRunIn,
@@ -864,7 +890,7 @@ async def api_run_start(
 ) -> ApiResult:
     """Start a run of the published version and answer at once (202, `status: running`): read its result later with
     `GET .../runs/{run_id}` (its address is in `Location`), from any server."""
-    h = await _start(request, session, dep_id, body, authorization)
+    h = await _start(request, session, dep_id, body, authorization, keyed=True)
     response.headers["Location"] = api_url(request, "api_run_get", dep_id=dep_id, run_id=h.run_id)
     return ApiResult(run_id=h.run_id, thread_id=h.thread_id, status="running")
 
@@ -1007,7 +1033,11 @@ async def api_export_end_user(
     return download(data, "agentcanvas-end-user.json")
 
 
-@public_router.post("/deployments/{dep_id}/threads/{thread_id}/resume", response_model=ApiResult)
+@public_router.post(
+    "/deployments/{dep_id}/threads/{thread_id}/resume",
+    response_model=ApiResult,
+    dependencies=[Depends(idempotency.accepts_key)],
+)
 async def api_resume(
     dep_id: str,
     thread_id: str,
@@ -1020,6 +1050,7 @@ async def api_resume(
     """Answer a pending interrupt (approval, input) of a conversation this deployment started (signed in: one of
     your own)."""
     dep, wf = await _caller(request, session, dep_id, authorization)
+    await keyed_call(request, session, dep)
     response.headers.update(AI_HEADER)
     thread = await own_thread(session, dep, thread_id, bound_end_user(request, dep))
     await enduser_limits.check(request, session, dep, thread.end_user)

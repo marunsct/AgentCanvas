@@ -67,6 +67,7 @@ SKIPPED = {
     "answer_cache": "a cache of model answers, made again on use",
     "presence": "who has the editor open right now",
     "event_dedup": "an event handler's duplicate check",
+    "idempotency_key": "the answers kept for a day so a retried request is not done twice",
     "org_export": "the exports themselves",
     "org_export_part": "the exports themselves",
 }

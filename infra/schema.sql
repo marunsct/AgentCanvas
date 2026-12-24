@@ -842,6 +842,27 @@ CREATE TABLE public.guard_event (
 ALTER TABLE ONLY public.guard_event FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: idempotency_key; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.idempotency_key (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    scope text NOT NULL,
+    key text NOT NULL,
+    request_hash text NOT NULL,
+    state text DEFAULT 'started'::text NOT NULL,
+    status_code integer,
+    headers jsonb,
+    body_enc bytea,
+    started_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT idempotency_key_state CHECK ((state = ANY (ARRAY['started'::text, 'done'::text])))
+);
+
+ALTER TABLE ONLY public.idempotency_key FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: interrupt_task; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2429,6 +2450,20 @@ ALTER TABLE ONLY public.guard_event
     ADD CONSTRAINT guard_event_pkey PRIMARY KEY (id);
 
 --
+-- Name: idempotency_key idempotency_key_org_id_scope_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.idempotency_key
+    ADD CONSTRAINT idempotency_key_org_id_scope_key_key UNIQUE (org_id, scope, key);
+
+--
+-- Name: idempotency_key idempotency_key_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.idempotency_key
+    ADD CONSTRAINT idempotency_key_pkey PRIMARY KEY (id);
+
+--
 -- Name: interrupt_task interrupt_task_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3230,6 +3265,12 @@ CREATE INDEX experiment_status_idx ON public.experiment USING btree (status, hea
 --
 
 CREATE INDEX guard_event_org_idx ON public.guard_event USING btree (org_id, created_at);
+
+--
+-- Name: idempotency_key_expires_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idempotency_key_expires_idx ON public.idempotency_key USING btree (expires_at);
 
 --
 -- Name: interrupt_due_idx; Type: INDEX; Schema: public; Owner: -
@@ -4174,6 +4215,13 @@ ALTER TABLE ONLY public.guard_connection
 
 ALTER TABLE ONLY public.guard_event
     ADD CONSTRAINT guard_event_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: idempotency_key idempotency_key_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.idempotency_key
+    ADD CONSTRAINT idempotency_key_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
 
 --
 -- Name: interrupt_task interrupt_task_decided_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5134,6 +5182,12 @@ CREATE POLICY agentcanvas_tenant ON public.guard_connection USING (((current_set
 CREATE POLICY agentcanvas_tenant ON public.guard_event USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
+-- Name: idempotency_key agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.idempotency_key USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: interrupt_task agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5670,6 +5724,12 @@ ALTER TABLE public.guard_connection ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.guard_event ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: idempotency_key; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.idempotency_key ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: interrupt_task; Type: ROW SECURITY; Schema: public; Owner: -
