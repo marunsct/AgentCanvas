@@ -132,6 +132,7 @@ async def _crawl(api, app, own: dict[str, str]) -> dict[str, str]:
     for path in ("/v1/projects", "/v1/threads"):
         _harvest((await api.get(path)).json(), values)
     learned: dict[str, str] = {}  # parameter name -> the id class that fitted it
+    refused: set[str] = set()  # a URL that did not answer 200: asked again in each round, it was most of the crawl
     for _ in range(4):  # what one URL shows names the ids of the next
         classes = _classes(values)
         for path in routes:
@@ -151,8 +152,12 @@ async def _crawl(api, app, own: dict[str, str]) -> dict[str, str]:
                 url = base
                 for n, v in zip(names, combo, strict=True):
                     url = url.replace("{" + n + "}", v)
+                if url in refused:
+                    continue
                 r = await api.get(url)
-                if r.status_code == 200:
+                if r.status_code != 200:
+                    refused.add(url)
+                else:
                     found[path] = url
                     for n, v in zip(names, combo, strict=True):
                         learned[n] = v.split("_")[0] if re.match(r"^[a-z]{1,5}_", v) else ""

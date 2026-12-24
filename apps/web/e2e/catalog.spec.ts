@@ -55,7 +55,7 @@ test("structured output designer adds a schema; the missing channel is reported 
   await expect(page.locator(".problems")).toContainText("structured_response", { timeout: 5_000 });
 
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
-  await page.getByRole("button", { name: "+ Data field" }).click();
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
   const names = page.getByLabel("data field name");
   await names.last().fill("structured_response");
   await names.last().blur();

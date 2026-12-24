@@ -365,15 +365,40 @@ def _hinted(schema: dict[str, Any]) -> Any:
     return None
 
 
+EXAMPLE_ADDRESS = "someone@example.com"
+_STATE_FIELD = re.compile(r"\{\{\s*state\.(\w+)\s*\}\}")
+
+
+def _sample_input(wf: Workflow) -> dict[str, Any]:
+    """The workflow's sample input (`metadata.sample_input`), or its template's (`metadata.gallery.sample_input`)."""
+    meta = wf.metadata if isinstance(wf.metadata, dict) else {}
+    gallery = meta.get("gallery")
+    for found in (meta.get("sample_input"), gallery.get("sample_input") if isinstance(gallery, dict) else None):
+        if isinstance(found, dict) and found:
+            return found
+    return {}
+
+
+def _address_fields(wf: Workflow) -> set[str]:
+    """The fields an e-mail step takes an address from: it refuses text that is not one."""
+    values = [n.config.get(k) for n in wf.nodes if n.type == "action.email" for k in ("to", "cc", "bcc", "reply_to")]
+    return {name for v in values for name in _STATE_FIELD.findall(json.dumps(v))}
+
+
 def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
-    """An input for `make smoke`: the first saved test case's, or one value per input channel."""
+    """An input for `make smoke`: the first saved test case's, or one value per input channel (the sample input's,
+    else what the channel's type suggests, else a made-up one)."""
     for c in cases:
         if isinstance(c.get("input"), dict) and c["input"]:
             return c["input"]
+    sample, addressed = _sample_input(wf), _address_fields(wf)
     wanted = set(wf.settings.input_channels or [])
     out: dict[str, Any] = {}
     for ch in wf.state.channels:
         if (wanted and ch.name not in wanted) or (not wanted and ch.io not in ("in", "inout")):
+            continue
+        if ch.name in sample:
+            out[ch.name] = sample[ch.name]
             continue
         kind = (ch.type or {}).get("type", "string")
         hinted = _hinted(ch.type or {})
@@ -391,6 +416,8 @@ def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
             out[ch.name] = ["example"]
         elif kind == "object":
             out[ch.name] = {}
+        elif ch.name in addressed:
+            out[ch.name] = EXAMPLE_ADDRESS
         else:
             out[ch.name] = f"An example {ch.description or ch.name}".strip()
     return out
@@ -482,12 +509,18 @@ DEMO_REPLY = "Demo reply (no model key configured)."
 PYTHON_HELPER = {"tool.python", "core.script", "knowledge.search"}  # what a Mastra flow runs in python/sidecar.py
 
 
+GUARDRAIL_PASS = json.dumps({"valid": True, "feedback": None})  # CrewAI's LLMGuardrailResult: the check is content
+
+
 def demo_mocks(wf: Workflow, stack: Stack) -> dict[str, list[Any]]:
     """A flow's DEMO_MODE replies, one per model block: text, or a JSON value shaped as the typed answer of a step the
     block serves, so the step can read it. Never a tool call (a saved case's replies fit that case's path only: after
-    an approval the run may take another)."""
+    an approval the run may take another). A CrewAI task's guardrail asks the task's own model for a verdict, so that
+    block's reply carries one next to its text (ScriptedLLM, adapters/crewai/packager.py): with the text alone every
+    check fails, and so does every demo run."""
     by_id = {r.id: r.name for r in wf.resources if r.type == "model.chat"}
     typed: dict[str, str] = {}
+    checked: set[str] = set()
     for e in wf.edges:
         if e.kind != "wiring" or e.source.node not in by_id or (e.target.port or "") != "model":
             continue
@@ -495,7 +528,17 @@ def demo_mocks(wf: Workflow, stack: Stack) -> dict[str, list[Any]]:
         schema = (node.config.get("response_format") or node.config.get("response_schema")) if node else None
         if isinstance(schema, dict) and by_id[e.source.node] not in typed:
             typed[by_id[e.source.node]] = json.dumps(_demo_value(schema))
-    return {name: [typed.get(name, DEMO_REPLY)] for name in stack.models}
+        if node and node.type.startswith("crewai.") and _has_guardrail(node.config):
+            checked.add(by_id[e.source.node])
+    texts = {name: typed.get(name, DEMO_REPLY) for name in stack.models}
+    return {name: [{"content": text, "guardrail": GUARDRAIL_PASS} if name in checked else text]
+            for name, text in texts.items()}  # fmt: skip
+
+
+def _has_guardrail(config: dict[str, Any]) -> bool:
+    """A task block's guardrail, or one on a task of a crew block (adapters/crewai/codegen.py writes both)."""
+    tasks = config.get("tasks") or []
+    return bool(config.get("guardrail") or any(isinstance(t, dict) and t.get("guardrail") for t in tasks))
 
 
 def _demo_value(schema: dict[str, Any], depth: int = 0) -> Any:

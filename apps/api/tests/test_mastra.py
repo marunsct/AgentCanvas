@@ -560,8 +560,9 @@ async def test_an_export_searches_its_knowledge_bases_offline(api_client, tmp_pa
     wf = await make_search_flow(api_client)
     r = await api_client.get(f"/v1/workflows/{wf}/export.zip", params={"framework": "mastra"})
     assert r.status_code == 200, r.text
-    zipfile.ZipFile(io.BytesIO(r.content)).extractall(tmp_path)
-    project = next(p for p in tmp_path.iterdir() if p.is_dir())
+    out_dir = tmp_path / "export"  # of its own: the server's workspaces are in tmp_path too
+    zipfile.ZipFile(io.BytesIO(r.content)).extractall(out_dir)
+    (project,) = out_dir.iterdir()
     assert (project / "python" / "sidecar.py").is_file()
     assert (project / "src" / "knowledge" / "handbook.jsonl").is_file()
     request = {"op": "search", "knowledge_base": "handbook", "query": "How many vacation days?", "mode": "hybrid",

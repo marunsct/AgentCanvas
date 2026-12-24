@@ -32,6 +32,11 @@ def template(
     return subprocess.run(args, capture_output=True, text=True, timeout=60, check=False)
 
 
+def named(stderr: str) -> str:
+    """Helm's refusal with the value's path as one writes it: 3.18 says `at '/api/replicas'`, 3.17 `api.replicas`."""
+    return re.sub(r"at '/([^']*)'", lambda m: m[1].replace("/", "."), stderr)
+
+
 def docs_of(*files: Path, sets: tuple[str, ...] = (), release: str = "agentcanvas") -> list[dict[str, Any]]:
     done = template(*files, sets=sets, release=release)
     assert done.returncode == 0, done.stderr
@@ -177,7 +182,7 @@ def test_helm_test_runs_the_doctor_with_the_apis_settings_and_may_reach_the_sand
 )
 def test_the_values_schema_refuses_a_misspelt_or_wrong_value(sets, message):
     done = template(CI_VALUES, sets=sets)
-    assert done.returncode != 0 and message in done.stderr, done.stderr
+    assert done.returncode != 0 and message in named(done.stderr), done.stderr
 
 
 def test_the_values_schema_describes_every_key_of_values_yaml():
@@ -418,7 +423,7 @@ def test_a_restore_stops_the_api_and_workers_then_checks_restores_and_migrates()
     off = docs_of(CI_VALUES)
     assert not find(off, "Job", "-restore-1") and find(off, "Deployment", "-api")["spec"]["replicas"] == 2  # type: ignore[index]
     done = template(CI_VALUES, sets=("restore.enabled=true", "restore.from=yesterday"))
-    assert done.returncode != 0 and "restore.from" in done.stderr
+    assert done.returncode != 0 and "restore.from" in named(done.stderr), done.stderr
 
 
 @needs_helm

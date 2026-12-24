@@ -115,7 +115,10 @@ def portability(wf: Any, adapters: list[AdapterManifest] | None = None) -> list[
             # how it is emulated, or which framework can run the type, as the manifest says; else why not
             unsupported = d.code == "P001" and el is not None and m.support(type_) == "unsupported"
             entry["note"] = m.notes.get(type_) if d.code == "P002" or unsupported else d.message
-            (blockers if d.code == "P001" else emulated).append(entry)
+            if d.code == "P002":
+                emulated.append(entry)
+            elif all(b["id"] != d.node_id for b in blockers):  # its type and its engine may both stop it: one block
+                blockers.append(entry)
         out.append({"adapter": m.id, "label": m.label, "ok": not blockers, "blockers": blockers, "emulated": emulated})
     return out
 

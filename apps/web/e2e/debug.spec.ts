@@ -56,10 +56,10 @@ test("chat mode keeps a multi-turn conversation on one thread", async ({ page })
   await expect(page.getByTestId("node-assistant")).toBeVisible();
   await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("chat message").fill("Hello there");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".bubble.ai")).toHaveCount(1, { timeout: 10_000 });
   await page.getByLabel("chat message").fill("And again");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".bubble.human")).toHaveCount(2, { timeout: 10_000 });
   await expect(page.locator(".bubble.ai")).toHaveCount(2);
 });

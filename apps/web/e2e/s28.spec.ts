@@ -15,7 +15,7 @@ test("a mixed-framework template runs, with its CrewAI writer as a part", async 
 
   await page.getByRole("tab", { name: "Run", exact: true }).click();
   await page.getByLabel("chat message").fill("Honey bees in cities");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("node-writer")).toHaveClass(/status-ok/, { timeout: 60_000 });
   await expect(page.locator(".bubble.ai").last()).toContainText("summary"); // the writer's checked, typed brief
 });
