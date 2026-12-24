@@ -638,6 +638,12 @@ cannot be read:
 
 The sandbox token and the egress secret encrypt nothing kept: new ones work with an old backup.
 
+On Kubernetes, and anywhere the backups should go to a bucket, use `python -m agentcanvas.ops.backup` and
+`python -m agentcanvas.ops.restore` instead (the Helm chart's `backup`, `restore` and `migrations.preDump` values
+run them): the same files, plus the ids of the keys in the manifest, so a restore refuses a server that lacks one
+before it changes anything. [Backups and disaster recovery](disaster-recovery.md) has them, the recovery point and
+time of each arrangement, a warm standby in another region and the restore drill.
+
 ## Upgrades
 
 Build (or pull) the new images and roll the API. On shutdown each replica stops taking runs, lets running ones reach
