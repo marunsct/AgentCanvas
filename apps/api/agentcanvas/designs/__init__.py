@@ -275,7 +275,7 @@ _JSON_TYPES = {"string": "str", "integer": "int", "number": "float", "boolean": 
 
 def schema_problem(schema: dict[str, Any]) -> str | None:
     """Why a structured-output schema cannot be written as Pydantic models (None when it can)."""
-    if schema.get("type") != "object" or not isinstance(schema.get("properties"), dict):
+    if not isinstance(schema, dict) or schema.get("type") != "object" or not isinstance(schema.get("properties"), dict):
         return "must be an object with properties"
     for name, prop in schema["properties"].items():
         if not name.isidentifier() or keyword.iskeyword(name) or name.startswith(("_", "model_")) or name in _TAKEN:

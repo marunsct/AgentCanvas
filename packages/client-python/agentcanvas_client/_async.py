@@ -1348,7 +1348,7 @@ class AsyncOperations(AsyncBase):
     async def export_plan(self, wf_id: str, *, target: Literal["local", "server", "kubernetes", "cloudrun", "aws", "azure"] | None = None, version: str | None = None, framework: str | None = None) -> m.ExportPlanOut:
         r"""Export Plan (`GET /v1/workflows/{wf_id}/export/plan`).
 
-        What deploying the export to `target` will need, before downloading it.
+        What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11).
         """
         return await self._request("GET", "/v1/workflows/{wf_id}/export/plan", path={"wf_id": wf_id}, query={"target": target, "version": version, "framework": framework})
 
@@ -1366,7 +1366,7 @@ class AsyncOperations(AsyncBase):
         r"""Export Zip (`GET /v1/workflows/{wf_id}/export.zip`).
 
         The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-        deploy kit for `target` when it is a LangGraph service.
+        deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11).
         """
         return await self._request("GET", "/v1/workflows/{wf_id}/export.zip", path={"wf_id": wf_id}, query={"version": version, "target": target, "framework": framework})
 

@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import licensing
-from agentcanvas.adapters.langchain.packager import _exportable_cases, _secret_names, gaps_md, package_name
+from agentcanvas.adapters import deploykit
+from agentcanvas.adapters.langchain.packager import _exportable_cases, gaps_md, package_name
 from agentcanvas.adapters.mastra import codegen
 from agentcanvas.adapters.openai_agents.packager import model_specs
 from agentcanvas.errors import InvalidInput
@@ -466,8 +467,10 @@ def package(
     workspace: Path | None = None,
     test_cases: list[dict[str, Any]] | None = None,
     version: str = "0.0.0",
+    target: str = "local",
 ) -> tuple[str, bytes]:
-    """(file name, zip bytes) of the standalone TypeScript project for `wf`, whose generated flow is `source`."""
+    """(file name, zip bytes) of the standalone TypeScript project for `wf`, whose generated flow is `source`, with
+    the deploy kit for `target` (one of deploykit.TARGETS): a Node.js service, `src/server.ts`."""
     refuse_plain_secrets(wf)
     pkg = package_name(wf.name)
     root = f"{pkg.replace('_', '-')}-mastra"
@@ -485,7 +488,8 @@ def package(
             "the workflow uses code that is not in the workspace: " + ", ".join(found.missing)
             + "; create the file or fix the step's import path, then export again"
         )  # fmt: skip
-    keys = sorted({m["key_env"] for m in models.values()} | _secret_names(wf.model_dump(mode="json")))
+    cases = _exportable_cases(wf, test_cases or [])
+    kit, kit_readme = deploykit.flow_kit(wf, "mastra", pkg, version, cases, target)
     manifest = {
         "name": pkg.replace("_", "-"),
         "version": version,
@@ -493,7 +497,11 @@ def package(
         "private": True,
         "type": "module",
         "engines": {"node": f">={codegen.NODE_VERSION}"},
-        "scripts": {"start": "node src/main.ts", "test": "node --test tests/workflow.test.ts"},
+        "scripts": {
+            "start": "node src/main.ts",
+            "serve": "node src/server.ts",
+            "test": "node --test tests/workflow.test.ts tests/service.test.ts",
+        },
         "dependencies": dict(sorted(codegen.PACKAGES.items())),
     }
     lock = json.loads((API_ROOT / "adapters" / "mastra" / "package-lock.json").read_text())  # what the server runs
@@ -506,15 +514,15 @@ def package(
         "package-lock.json": json.dumps(lock, indent=2) + "\n",
         "tsconfig.json": json.dumps(TSCONFIG, indent=2) + "\n",
         "GAPS.md": gaps_md(wf, "a Mastra flow", "mastra"),
-        "README.md": _readme(wf, pkg, models, python),
-        ".env.example": "".join(f"{k}=\n" for k in keys),
-        ".gitignore": "node_modules/\n.env\n.runs/\n__pycache__/\n",
+        "README.md": _readme(wf, pkg, models, python) + kit_readme,
+        ".gitignore": "node_modules/\n.env\n.runs/\n__pycache__/\n.venv/\ndata/\n",
         "src/workflow.ts": source,
         "src/host.ts": host,
         "src/main.ts": MAIN,
         "tests/workflow.test.ts": TESTS,
-        "tests/test_cases.json": json.dumps(_exportable_cases(wf, test_cases or []), indent=2) + "\n",
+        "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
+    files.update(kit)  # the service, its deploy files and guides (its .env.example says every setting)
     for name in ("flow.ts", "runtime.ts"):
         files[f"src/{name}"] = (API_ROOT / "adapters" / "mastra" / name).read_bytes()
     if python:
@@ -531,6 +539,6 @@ def package(
         for rel, content in sorted(files.items()):
             info = zipfile.ZipInfo(f"{root}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.external_attr = deploykit.zip_mode(rel)
             z.writestr(info, content)
     return f"{root}-{version}.zip", buf.getvalue()

@@ -89,8 +89,11 @@ async def test_a_workflow_exports_for_another_installed_framework(api_client):
     names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
     assert any(n.endswith("crew.py") or "crewai" in n for n in names)
     assert (await api_client.get(f"/v1/workflows/{wf['id']}")).json()["ir"]["framework"] == "langchain"  # unchanged
-    plan = await api_client.get(f"/v1/workflows/{wf['id']}/export/plan?framework=crewai")
-    assert plan.status_code == 409  # the deploy kit is for LangGraph services
+    plan = await api_client.get(f"/v1/workflows/{wf['id']}/export/plan?framework=crewai&target=kubernetes")
+    assert plan.status_code == 200, plan.text  # every framework's export gets the deploy kit (DEV-11)
+    needs = plan.json()["prerequisites"]
+    assert needs["framework"] == "CrewAI" and needs["target"] == "kubernetes" and needs["database"]["shared"]
+    assert "helm" in [t["name"] for t in needs["tools"]]
 
 
 async def test_the_server_lists_its_frameworks(two):

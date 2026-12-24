@@ -191,18 +191,19 @@ async def export_plan(
     session: AsyncSession = Depends(get_session),
     svc: WorkflowService = Depends(service),
 ) -> ExportPlanOut:
-    """What deploying the export to `target` will need, before downloading it (S16)."""
-    from agentcanvas.adapters.langchain import deploykit
+    """What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11)."""
+    from agentcanvas.adapters import deploykit
 
     view, wf, semver = await _export_source(session, svc, wf_id, version)
     if framework and framework != wf.framework:
         wf = wf.model_copy(update={"framework": framework})
-    if wf.framework != "langchain":  # the deploy kit builds LangGraph services (S20: other frameworks export as is)
+    stack = deploykit.stack_for(wf)  # InvalidInput (P009): a model the framework's export cannot reach
+    if stack is None:  # the Echo demo engine, or an adapter without a deploy kit: its export is a plain project
         raise Conflict(
-            f"the deploy kit builds LangGraph services; a {framework_adapter(wf.framework).manifest.label} workflow "
-            "downloads as a plain export"
+            f"a {framework_adapter(wf.framework).manifest.label} workflow downloads as a plain export, without the "
+            "deploy kit"
         )
-    facts = deploykit.facts(wf, "workflow", semver)
+    facts = deploykit.facts(wf, "workflow", semver, stack=stack)
     prerequisites = deploykit.prerequisites(facts, deploykit.TARGETS[target])
     if used := knowledge.used_knowledge_bases(wf.model_dump(mode="json")):
         ks = knowledge.KnowledgeService(
@@ -228,7 +229,7 @@ async def export_zip(
     svc: WorkflowService = Depends(service),
 ) -> Response:
     """The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-    deploy kit for `target` when it is a LangGraph service (M6-T2/T3, S16)."""
+    deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11)."""
     _, name, data = await _export(request, session, svc, wf_id, version, target, framework)
     return Response(data, media_type="application/zip", headers=attachment(name))
 

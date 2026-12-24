@@ -420,8 +420,11 @@ jobs:
     # S16: every template exports to every target; the deploy files lint; each export passes its own tests with its
     # own pinned packages; one is deployed for real with Docker Compose and one on Kubernetes (kind), then checked
     # with make doctor and make smoke as the guides say. Cloud targets get a syntax check: CI holds no cloud accounts.
+    # DEV-11: every framework's export carries the deploy kit too: its deploy files lint with the others, its own
+    # tests include the service's, and a Python flow (OpenAI Agents SDK, Postgres) and a Mastra service (Node.js,
+    # paused runs as files) are deployed for real with Docker Compose in DEMO_MODE.
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     needs: [lint]  # not the API tests: they take longest, and a failure there fails the run anyway
     env: { EXPORTS: "${{ github.workspace }}/exports" }
     steps:
@@ -440,15 +443,15 @@ jobs:
         run: |
           set -o pipefail
           for s in "$EXPORTS"/*/*/*/deploy/*/deploy.sh; do bash -n "$s"; done
-          for c in "$EXPORTS"/kubernetes/*/*/deploy/kubernetes/chart; do
+          for c in "$EXPORTS"/kubernetes/*/*/deploy/kubernetes/chart; do  # with every framework's (kubernetes/<framework>-<template>)
             helm lint "$c" --set image.repository=example/app
             helm template x "$c" --set image.repository=example/app --set ingress.enabled=true --set ingress.host=a.example.com \
               --set autoscaling.enabled=true | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7-alpine -strict -summary -kubernetes-version 1.31.0 - >/dev/null
           done
-          for d in "$EXPORTS"/local/*/* "$EXPORTS"/server/*/*; do
-            [ -d "$d/deploy" ] || continue  # a framework's own project has no deploy files; its tests run below
+          for f in "$EXPORTS"/*/*/*/deploy/local/docker-compose.yml "$EXPORTS"/*/*/*/deploy/server/docker-compose.yml; do
+            d="${f%/deploy/*}"  # every target's and every framework's (DEV-11) Compose files
             touch "$d/.env"
-            DOMAIN=a.example.com POSTGRES_PASSWORD=x docker compose -f "$d"/deploy/*/docker-compose.yml config -q
+            DOMAIN=a.example.com POSTGRES_PASSWORD=x docker compose -f "$f" config -q
             rm "$d/.env"  # make setup creates the real one below
           done
           for t in "$EXPORTS"/aws/*/*/deploy/aws/task-definition.json; do python3 -m json.tool "$t" >/dev/null; done
@@ -467,6 +470,22 @@ jobs:
           docker compose --env-file .env -f deploy/local/docker-compose.yml down -v
       - name: Docker Compose, for real, a mixed flow (S28; OpenAI Agents SDK in the host, CrewAI as a part)
         working-directory: exports/local/mixed_team/mixed-framework-team
+        run: |
+          make setup && sed -i 's/^DEMO_MODE=false/DEMO_MODE=true/' .env
+          make doctor
+          make deploy
+          make smoke
+          docker compose --env-file .env -f deploy/local/docker-compose.yml down -v
+      - name: Docker Compose, for real, a flow framework's service (DEV-11; OpenAI Agents SDK, paused runs in Postgres)
+        working-directory: exports/openai_agents/approval_workflow/approval-workflow-openai-agents
+        run: |
+          make setup && sed -i 's/^DEMO_MODE=false/DEMO_MODE=true/' .env
+          make doctor
+          make deploy
+          make smoke
+          docker compose --env-file .env -f deploy/local/docker-compose.yml down -v
+      - name: Docker Compose, for real, a Mastra service (DEV-11; Node.js, paused runs as files)
+        working-directory: exports/mastra/approval_workflow/approval-workflow-mastra
         run: |
           make setup && sed -i 's/^DEMO_MODE=false/DEMO_MODE=true/' .env
           make doctor

@@ -56,4 +56,4 @@ class FlowAdapter(CrewAIAdapter):
         from agentcanvas.adapters.flowpackager import package
 
         return package(wf, self.generate(wf, registry), self.id, workspace=workspace, test_cases=test_cases,
-                       version=version)  # fmt: skip
+                       version=version, target=target)  # fmt: skip

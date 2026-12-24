@@ -466,7 +466,7 @@ def test_export_is_an_adk_project(tmp_path):
     assert not any("langchain" in n for n in names)
     pyproject = (project / "pyproject.toml").read_text()
     assert "google-adk==2.14.0" in pyproject and "litellm==1.105.7" in pyproject
-    assert (project / ".env.example").read_text() == "OPENAI_API_KEY=\n"
+    assert "\nOPENAI_API_KEY=\n" in (project / ".env.example").read_text()  # with the deploy kit's settings (DEV-11)
     for py in project.rglob("*.py"):
         compile(py.read_text(), str(py), "exec")
     python = adk_adapter.adk_python()

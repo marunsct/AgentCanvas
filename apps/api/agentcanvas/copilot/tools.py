@@ -22,6 +22,7 @@ from agentcanvas import designs
 from agentcanvas.copilot import docs, rules, skillbook
 from agentcanvas.copilot.pack import block_summary
 from agentcanvas.copilot.runs import RunAccess, RunFinder
+from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.commands import Command, CommandError, CommandList, UpdateResource, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import Registry
@@ -594,7 +595,7 @@ async def export_plan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """What exporting the workflow (as it would be with your proposal) gives and what it lacks, from the same code as
     the Export box: the framework's portability, designed agents' export problems, the deploy kit's prerequisites and
     the knowledge bases the export ships."""
-    from agentcanvas.adapters.langchain import deploykit
+    from agentcanvas.adapters import deploykit
 
     wf = ctx.workflow
     framework = str(args.get("framework") or wf.framework)
@@ -624,12 +625,16 @@ async def export_plan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         "ok": True, "framework": {"id": m.id, "label": m.label, "what": m.description}, "gaps": gaps,
         "errors": _diagnostics(errors)[:10],
     }  # fmt: skip
-    if framework == "langchain":  # a LangGraph service with a deploy kit for the target (S16)
-        facts = deploykit.facts(wf, "workflow", "0.0.0")
+    try:  # a service with a deploy kit for the target (S16), for every framework that has one (DEV-11)
+        stack = deploykit.stack_for(wf)
+    except InvalidInput as exc:  # a model the framework's export cannot reach (P009)
+        stack, out["deploy"] = None, f"the export stops: {exc}"
+    if stack is not None:
+        facts = deploykit.facts(wf, "workflow", "0.0.0", stack=stack)
         out["targets"] = [{"id": t.id, "label": t.label} for t in deploykit.TARGETS.values()]
         out["deploy"] = deploykit.prerequisites(facts, deploykit.TARGETS[target])
-    else:
-        out["deploy"] = f"a plain {m.label} project; the deploy kit (Docker, Kubernetes, clouds) is for LangGraph only"
+    elif "deploy" not in out:
+        out["deploy"] = f"a plain {m.label} project, without the deploy kit (Docker, Kubernetes, clouds)"
     if used := sorted(used_knowledge_bases(wf.model_dump(mode="json"))):
         have = {b["name"] for b in await ctx.knowledge()} if ctx.knowledge else set()
         out["knowledge"] = [{"name": n, "shipped": n in have} for n in used]  # one the project lacks is left out

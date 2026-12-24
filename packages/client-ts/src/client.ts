@@ -1672,7 +1672,7 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Export Plan (`GET /v1/workflows/{wf_id}/export/plan`).
    *
-   * What deploying the export to `target` will need, before downloading it.
+   * What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11).
    */
   exportPlan(wfId: string, options: CallOptions & { query?: { target?: "local" | "server" | "kubernetes" | "cloudrun" | "aws" | "azure"; version?: string | null; framework?: string | null } } = {}): Promise<S.ExportPlanOut> {
     return this.request("GET", "/v1/workflows/{wf_id}/export/plan", { ...options, path: { wf_id: wfId } });
@@ -1694,7 +1694,7 @@ export class AgentCanvasClient extends BaseClient {
    * Export Zip (`GET /v1/workflows/{wf_id}/export.zip`).
    *
    * The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-   * deploy kit for `target` when it is a LangGraph service.
+   * deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11).
    */
   exportZip(wfId: string, options: CallOptions & { query?: { version?: string | null; target?: "local" | "server" | "kubernetes" | "cloudrun" | "aws" | "azure"; framework?: string | null } } = {}): Promise<null> {
     return this.request("GET", "/v1/workflows/{wf_id}/export.zip", { ...options, path: { wf_id: wfId } });

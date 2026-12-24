@@ -1,9 +1,14 @@
-"""Deploy kit (S16): what an export needs to run as a service in the person's own environment.
+"""Deploy kit (S16, DEV-11): what an export needs to run as a service in the person's own environment.
 
 The person picks a target (their laptop, a Linux server, Kubernetes, Cloud Run, AWS, Azure). The export then holds
-the service (`app.py`, the same API as an AgentCanvas deployment), deploy files for that target only, four guides
-written for this workflow (prerequisites, setup, deploy, verify and operate) with its names, keys and hosts filled
-in, `make doctor` to check the environment first and `make smoke` to check the deployed service.
+the service (the same API as an AgentCanvas deployment), deploy files for that target only, four guides written for
+this workflow (prerequisites, setup, deploy, verify and operate) with its names, keys and hosts filled in, `make
+doctor` to check the environment first and `make smoke` to check the deployed service.
+
+Every framework gets the kit. The service is written for the export's stack (`Stack`): a LangGraph graph
+(`kit/app.py.tmpl`), a Python flow of another framework (`kit/flow_app.py.tmpl`: the OpenAI Agents SDK, CrewAI,
+Google ADK, Pydantic AI, Agno, the Microsoft Agent Framework, Strands, LlamaIndex) or a TypeScript Mastra flow
+(`kit/server.ts.tmpl`, on Node.js). The targets, guides, doctor and smoke are the same for all of them.
 
 `kit.json` carries the workflow's facts to the generated scripts, so they stay plain files that need no
 generation-time templating beyond the package name. AgentCanvas never holds the person's cloud credentials: every
@@ -16,7 +21,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from agentcanvas import cloudmodels, designs
@@ -25,12 +30,14 @@ from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import SECRET_NAME, Workflow
 
-KIT_DIR = Path(__file__).with_name("kit")
+KIT_DIR = Path(__file__).with_name("kit")  # the generated service, doctor and smoke, as templates
 # Base images by version and digest, so a build next month gets the same bytes (bump them together, deliberately)
 PYTHON_IMAGE = "python:3.12.16-slim@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07"
 UV_IMAGE = "ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7"
 POSTGRES_IMAGE = "postgres:16.15-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab"
 CADDY_IMAGE = "caddy:2.11.7-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f"
+# a Mastra flow's service: Node.js 22.18+ runs TypeScript as it is (adapters/mastra/codegen.NODE_VERSION)
+NODE_IMAGE = "node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a"
 INTERRUPTING = {"core.approval", "core.human_input", "core.wait"}
 AGENTS = {"core.agent", "agent.deep"}
 MEMORY = {"core.memory_recall", "core.memory_remember", "core.memory_forget", "tool.memory", "backend.store"}
@@ -96,6 +103,10 @@ PYTHON = Tool(
 UV = Tool(
     "uv", ["uv", "--version"], "runs the tests and the service without Docker",
     "https://docs.astral.sh/uv/getting-started/installation/", optional=True,
+)  # fmt: skip
+NODE = Tool(
+    "node", ["node", "--version"], "runs the tests and the service without Docker (Node.js 22.18 or later)",
+    "https://nodejs.org/en/download", optional=True,
 )  # fmt: skip
 
 TARGETS: dict[str, Target] = {
@@ -165,6 +176,76 @@ TARGETS: dict[str, Target] = {
 }  # fmt: skip
 
 
+# A Python flow of another framework (S25-S35): its runtime module, and where the generated flow and its object are
+FLOW_STACKS: dict[str, tuple[str, str, str]] = {  # framework -> (label, module of src/<pkg>/, object)
+    "openai_agents": ("the OpenAI Agents SDK", "flow", "FLOW"),
+    "crewai": ("CrewAI", "flow", "CANVAS"),
+    "google_adk": ("Google ADK", "workflow", "CANVAS"),
+    "pydantic_ai": ("Pydantic AI", "workflow", "FLOW"),
+    "agno": ("Agno", "workflow", "FLOW"),
+    "microsoft_agent_framework": ("the Microsoft Agent Framework", "workflow", "FLOW"),
+    "strands": ("Strands Agents", "workflow", "FLOW"),
+    "llamaindex": ("LlamaIndex", "workflow", "FLOW"),
+}
+# the service's own packages in a Python flow's project: lower bounds, so uv resolves them with the framework's own
+# pins (google-adk and crewai pin fastapi, starlette and uvicorn themselves); `make setup` locks the result
+FLOW_SERVICE = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "psycopg[binary]>=3.2"]
+FLOW_SERVICE_DEV = ["httpx>=0.27"]  # FastAPI's TestClient, for tests/test_service.py
+
+
+@dataclass
+class Stack:
+    """What the export's service is written in and runs: a LangGraph graph, a Python flow of another framework, or a
+    TypeScript Mastra flow on Node.js."""
+
+    kind: Literal["langgraph", "python", "node"]
+    label: str  # the framework, as the guides name it
+    framework: str = "langchain"  # the adapter id (a Python flow imports agentcanvas.adapters.<framework>.runtime)
+    flow_module: str = ""  # a Python flow: src/<pkg>/<flow_module>.py holds `flow_object`
+    flow_object: str = ""
+    # a flow's model blocks as its host reaches them (openai_agents.packager.model_specs): model, base_url, key_env
+    models: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+LANGGRAPH = Stack("langgraph", "LangGraph")
+
+
+def stack_for(wf: Workflow, framework: str | None = None) -> Stack | None:
+    """The stack an export of `wf` for `framework` (default: its own) runs on; None for a framework without a deploy
+    kit (the Echo demo engine, a third-party adapter). Raises InvalidInput (P009) for a model a flow cannot reach, as
+    the export does."""
+    framework = framework or wf.framework
+    if framework == "langchain":
+        return LANGGRAPH
+    if framework not in FLOW_STACKS and framework != "mastra":
+        return None
+    from agentcanvas.adapters.openai_agents.packager import model_specs
+
+    models = model_specs(wf, backups=framework == "openai_agents")  # only the SDK's export keeps backup models
+    if framework == "mastra":
+        return Stack("node", "Mastra", "mastra", models=models)
+    label, module, obj = FLOW_STACKS[framework]
+    return Stack("python", label, framework, module, obj, models)
+
+
+def flow_kit(
+    wf: Workflow, framework: str, pkg: str, version: str, cases: list[dict[str, Any]], target: str
+) -> tuple[dict[str, str], str]:
+    """(the deploy kit's files, the README's section on them) of a flow framework's export for `target`."""
+    stack = stack_for(wf, framework)
+    assert stack is not None and stack.kind != "langgraph", framework
+    if target not in TARGETS:
+        raise InvalidInput(f"no deploy target '{target}'; one of {', '.join(TARGETS)}")
+    f = facts(wf, pkg, version, cases, stack)
+    kit = files(wf, f, TARGETS[target])
+    return kit, readme_section(f, kit.pop("_readme_targets"))
+
+
+def zip_mode(rel: str) -> int:
+    """A file's mode in an export's zip: deploy scripts run as ./deploy.sh."""
+    return (0o755 if rel.endswith(".sh") else 0o644) << 16
+
+
 @dataclass
 class Facts:
     """What the workflow needs from an environment, read from its IR."""
@@ -182,10 +263,35 @@ class Facts:
     chat: bool = False
     example_input: dict[str, Any] = field(default_factory=dict)
     example_context: dict[str, Any] = field(default_factory=dict)
+    stack: Stack = field(default_factory=lambda: LANGGRAPH)
+    demo_mocks: dict[str, list[Any]] = field(default_factory=dict)  # a flow's DEMO_MODE: replies per model block
+    python_helper: bool = False  # a Mastra flow with Python workspace code or knowledge search (python/sidecar.py)
 
     @property
     def needs_database(self) -> bool:
         return self.pauses or self.memory or self.chat
+
+    @property
+    def postgres(self) -> bool:
+        """The service keeps its state in Postgres when DATABASE_URL is set (a Mastra service keeps files)."""
+        return self.stack.kind != "node"
+
+    @property
+    def single_copy(self) -> bool:
+        """Paused runs live on the service's own disk, so the deploy files run one copy of it."""
+        return not self.postgres and self.needs_database
+
+    @property
+    def kit_dir(self) -> str:
+        """Where doctor, smoke and kit.json are in the export: next to the Python service, or in kit/."""
+        return "kit" if self.stack.kind == "node" else f"src/{self.pkg}"
+
+    @property
+    def local_store(self) -> str:
+        """Where the service keeps its state without DATABASE_URL."""
+        if self.stack.kind == "langgraph":
+            return "a SQLite file on this machine (SQLITE_PATH)"
+        return "files on this machine (RUNS_DIR)"
 
 
 def _walk(wf: Workflow) -> tuple[list[Any], list[Any]]:
@@ -290,10 +396,15 @@ def _example(wf: Workflow, cases: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
-def facts(wf: Workflow, pkg: str, version: str, cases: list[dict[str, Any]] | None = None) -> Facts:
+def facts(
+    wf: Workflow, pkg: str, version: str, cases: list[dict[str, Any]] | None = None, stack: Stack | None = None
+) -> Facts:
+    """What `wf` needs from an environment; `stack` (default LangGraph) is what the export's service runs on."""
+    stack = stack or LANGGRAPH
     nodes, resources = _walk(wf)
     # the name heads comments in shell, YAML and Makefiles: one line, no trailing \ joining the next line
     f = Facts(name=one_line(wf.name).rstrip("\\ ") or pkg, pkg=pkg, slug=pkg.replace("_", "-"), version=version)
+    f.stack = stack
     env: dict[str, dict[str, Any]] = {}
     hosts: dict[str, dict[str, Any]] = {}
     for r in resources:
@@ -349,23 +460,83 @@ def facts(wf: Workflow, pkg: str, version: str, cases: list[dict[str, Any]] | No
         if n.type in MEMORY:
             f.memory = True
     f.chat = any(c.reducer == "add_messages" and c.io in ("in", "inout") for c in wf.state.channels)
+    if stack.kind != "langgraph":  # a flow starts afresh each run: only a pause outlives a request
+        f.chat = f.memory = False
+        f.parts = []
+        for spec in stack.models.values():  # the key variable each model block's host reads (MODEL_API_KEY, ...)
+            for one in [spec, *spec.get("fallbacks", [])]:
+                if one["key_env"] not in env:
+                    why = "a backup model's key" if one is not spec else f"the key of the server at {one['base_url']}"
+                    env[one["key_env"]] = {"name": one["key_env"], "kind": "model_key", "required": False,
+                                           "where": f"optional: {why}, if it needs one"}  # fmt: skip
+        f.demo_mocks = demo_mocks(wf, stack)
+        # as adapters/mastra/packager.py decides whether the export holds python/
+        f.python_helper = stack.kind == "node" and any(el.type in PYTHON_HELPER for el in [*wf.nodes, *wf.resources])
     f.env, f.hosts = list(env.values()), list(hosts.values())
     f.example_input = _example(wf, cases or [])
-    f.example_context = _example_context(wf, cases or [])
+    f.example_context = _example_context(wf, cases or []) if stack.kind == "langgraph" else {}
     return f
+
+
+DEMO_REPLY = "Demo reply (no model key configured)."
+PYTHON_HELPER = {"tool.python", "core.script", "knowledge.search"}  # what a Mastra flow runs in python/sidecar.py
+
+
+def demo_mocks(wf: Workflow, stack: Stack) -> dict[str, list[Any]]:
+    """A flow's DEMO_MODE replies, one per model block: text, or a JSON value shaped as the typed answer of a step the
+    block serves, so the step can read it. Never a tool call (a saved case's replies fit that case's path only: after
+    an approval the run may take another)."""
+    by_id = {r.id: r.name for r in wf.resources if r.type == "model.chat"}
+    typed: dict[str, str] = {}
+    for e in wf.edges:
+        if e.kind != "wiring" or e.source.node not in by_id or (e.target.port or "") != "model":
+            continue
+        node = next((n for n in wf.nodes if n.id == e.target.node), None)
+        schema = (node.config.get("response_format") or node.config.get("response_schema")) if node else None
+        if isinstance(schema, dict) and by_id[e.source.node] not in typed:
+            typed[by_id[e.source.node]] = json.dumps(_demo_value(schema))
+    return {name: [typed.get(name, DEMO_REPLY)] for name in stack.models}
+
+
+def _demo_value(schema: dict[str, Any], depth: int = 0) -> Any:
+    """A value the JSON Schema accepts: its example, default or first allowed value, else the simplest of its type."""
+    hinted = _hinted(schema)
+    if hinted is not None or depth > 6:
+        return hinted
+    if "const" in schema:
+        return schema["const"]
+    for key in ("anyOf", "oneOf"):
+        if isinstance(schema.get(key), list) and schema[key]:
+            return _demo_value(schema[key][0], depth + 1)
+    kind = schema.get("type", "object" if "properties" in schema else "string")
+    if isinstance(kind, list):
+        kind = next((k for k in kind if k != "null"), "null")
+    if kind == "object":
+        props = schema.get("properties") or {}
+        return {k: _demo_value(v if isinstance(v, dict) else {}, depth + 1) for k, v in props.items()}
+    if kind == "array":
+        items = schema.get("items")
+        return [_demo_value(items, depth + 1)] if isinstance(items, dict) and schema.get("minItems") else []
+    return {"boolean": True, "integer": 1, "number": 1, "null": None}.get(kind, "demo")
 
 
 def kit_json(wf: Workflow, f: Facts, target: Target) -> str:
     s = wf.settings
     outputs = output_names(wf)
-    tools = [{"name": t.name, "command": t.command, "why": t.why, "optional": t.optional} for t in target.tools]
+    tools = [{"name": t.name, "command": t.command, "why": t.why, "optional": t.optional} for t in tools_of(f, target)]
     env = [*f.env, *({"name": n, "kind": "deploy", "required": not w.startswith("optional"), "where": w}
                      for n, w in target.deploy_env)]  # fmt: skip
+    if f.stack.kind == "langgraph":
+        models = [{"resource": m["resource"], "model": m["model"], "config": m["config"]} for m in f.models]
+    else:  # a flow reaches each model over the OpenAI chat-completions API (`make doctor ARGS=--live` calls it)
+        models = [{"resource": name, "model": m["model"], "base_url": m["base_url"], "key_env": m["key_env"]}
+                  for name, m in f.stack.models.items()]  # fmt: skip
     return json.dumps(
         {
             "name": f.name, "slug": f.slug, "version": f.version, "target": target.id,
-            "env": env, "hosts": f.hosts, "tools": tools,
-            "models": [{"resource": m["resource"], "model": m["model"], "config": m["config"]} for m in f.models],
+            "stack": f.stack.kind, "framework": f.stack.label, "postgres": f.postgres, "single_copy": f.single_copy,
+            "local_store": f.local_store, "env": env, "hosts": f.hosts, "tools": tools, "models": models,
+            "demo_mocks": f.demo_mocks,
             "needs_database": f.needs_database, "example_input": f.example_input, "parts": f.parts,
             "example_context": f.example_context,
             "node_ids": {n.name: n.id for n in wf.nodes}, "output_channels": outputs,
@@ -384,12 +555,22 @@ def kit_json(wf: Workflow, f: Facts, target: Target) -> str:
 
 def service_vars(f: Facts) -> list[str]:
     """The variables the running service reads (what the deploy scripts hand to the platform)."""
-    return ["API_KEYS", "DATABASE_URL", *(v["name"] for v in f.env)]
+    return ["API_KEYS", *(["DATABASE_URL"] if f.postgres else []), *(v["name"] for v in f.env)]
+
+
+def tools_of(f: Facts, target: Target) -> list[Tool]:
+    """The target's tools; a Node.js service is tested and run without Docker by node instead of uv."""
+    if f.stack.kind != "node":
+        return list(target.tools)
+    return [NODE if t is UV else t for t in target.tools]
 
 
 # ------------------------------------------------------------------------------------------------ files ----
-def _template(name: str, pkg: str) -> str:
-    return (KIT_DIR / name).read_text(encoding="utf-8").replace("__PKG__", pkg)
+def _template(name: str, pkg: str, **more: str) -> str:
+    text = (KIT_DIR / name).read_text(encoding="utf-8").replace("__PKG__", pkg)
+    for key, value in more.items():
+        text = text.replace(f"__{key}__", value)
+    return text
 
 
 def env_example(f: Facts, target: Target) -> str:
@@ -412,15 +593,23 @@ def env_example(f: Facts, target: Target) -> str:
         lines += ["", "# Variables the workflow uses: the values of the environment this runs as (AgentCanvas →",
                   "# Settings → Variables)"]  # fmt: skip
         lines += [f"{v['name']}=" for v in variables]
-    lines += ["", "# Database: Postgres keeps conversations and memories (see docs/1-PREREQUISITES.md#data)"]
-    if target.id in ("local", "server"):
-        lines += ["# Docker Compose sets DATABASE_URL to its own Postgres; set it here only to use another one."]
-        lines += ["POSTGRES_PASSWORD="] if target.id == "server" else []
-    lines += [
-        "DATABASE_URL=",
-        "# Without DATABASE_URL: a SQLite file (one machine only)",
-        "SQLITE_PATH=data/checkpoints.sqlite",
-    ]
+    if f.stack.kind != "langgraph" and f.stack.models:
+        lines += ["", "# Optional: another model or address for a model block (any OpenAI-compatible server), e.g."]
+        lines += [f"# {name.upper()}_MODEL=  {name.upper()}_BASE_URL=" for name in f.stack.models]
+        lines += ["# MODEL_BASE_URL= (every block)"]
+    if f.postgres:
+        kept = "conversations and memories" if f.stack.kind == "langgraph" else "paused runs"
+        lines += ["", f"# Database: Postgres keeps {kept} (see docs/1-PREREQUISITES.md#data)"]
+        if target.id in ("local", "server"):
+            lines += ["# Docker Compose sets DATABASE_URL to its own Postgres; set it here only to use another one."]
+            lines += ["POSTGRES_PASSWORD="] if target.id == "server" else []
+        lines += ["DATABASE_URL="]
+    if f.stack.kind == "langgraph":
+        lines += ["# Without DATABASE_URL: a SQLite file (one machine only)", "SQLITE_PATH=data/checkpoints.sqlite"]
+    else:
+        lines += ["", "# Paused runs (approvals, questions) are kept as files here"
+                  + (" without DATABASE_URL (one machine only)" if f.postgres else " (one copy of the service)"),
+                  "RUNS_DIR=data/runs"]  # fmt: skip
     if target.deploy_env:
         lines += ["", f"# Deploying to {target.label}"]
         lines += [f"# {w}\n{n}=" for n, w in target.deploy_env if n != "POSTGRES_PASSWORD"]
@@ -433,13 +622,67 @@ def env_example(f: Facts, target: Target) -> str:
         "# DEMO_MODE=true answers with canned replies instead of calling AI models (for a first try without keys)",
         "DEMO_MODE=false",
         "# FEEDBACK_FILE=data/feedback.jsonl",
-        "LANGSMITH_TRACING=false",
-        "LANGSMITH_API_KEY=",
     ]
+    if f.stack.kind == "langgraph":
+        lines += ["LANGSMITH_TRACING=false", "LANGSMITH_API_KEY="]
     return "\n".join(lines) + "\n"
 
 
-def dockerfile(pkg: str, parts: list[dict[str, str]] | None = None) -> str:
+def dockerfile(f: Facts) -> str:
+    """The service's image for the export's stack."""
+    if f.stack.kind == "node":
+        return node_dockerfile(f)
+    return python_dockerfile(f.pkg, f.parts if f.stack.kind == "langgraph" else None)
+
+
+PYTHON_HEALTHCHECK = [
+    "python",
+    "-c",
+    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)",
+]
+NODE_HEALTHCHECK = [
+    "node",
+    "-e",
+    "fetch('http://127.0.0.1:8000/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+]
+
+
+def healthcheck(f: Facts) -> list[str]:
+    return NODE_HEALTHCHECK if f.stack.kind == "node" else PYTHON_HEALTHCHECK
+
+
+def node_dockerfile(f: Facts) -> str:
+    """A Mastra flow's service on Node.js, which runs the TypeScript as it is; the flow's Python helper (workspace
+    tools, code steps, knowledge search) in a Python environment of its own when the flow has one."""
+    python = ""
+    if f.python_helper:
+        python = """
+# The flow's Python helper (python/sidecar.py: workspace tools, code steps, knowledge search) and its packages
+RUN apk add --no-cache python3 && python3 -m venv /opt/helper
+COPY python/requirements.txt ./python/requirements.txt
+RUN /opt/helper/bin/pip install --no-cache-dir -r python/requirements.txt
+ENV PYTHON=/opt/helper/bin/python
+COPY python ./python"""
+    return f"""# The service: port 8000, a non-root user, a health check. Build: docker build -t {f.slug} .
+FROM {NODE_IMAGE}
+ENV NODE_ENV=production NODE_NO_WARNINGS=1 RUNS_DIR=/app/data/runs
+WORKDIR /app
+# package-lock.json pins every package: the set AgentCanvas tests the flow with
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund{python}
+COPY src ./src
+COPY kit/kit.json ./kit/kit.json
+COPY workflow.ir.json ./
+RUN adduser -D -u 10001 app && mkdir -p /app/data && chown app /app/data
+USER 10001
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \\
+  CMD {json.dumps(NODE_HEALTHCHECK)}
+CMD ["node", "src/server.ts", "--port", "8000"]
+"""
+
+
+def python_dockerfile(pkg: str, parts: list[dict[str, str]] | None = None) -> str:
     part_lines = ""
     if parts:  # S28: each framework that clashes with LangGraph gets its own environment, inside the same image
         names = " ".join(p["name"] for p in parts)
@@ -468,7 +711,7 @@ CMD ["uvicorn", "{pkg}.app:app", "--host", "0.0.0.0", "--port", "8000", "--app-d
 """
 
 
-DOCKERIGNORE = ".env\n.venv/\nparts/*/.venv/\n**/__pycache__/\ndata/\n.git/\n"
+DOCKERIGNORE = ".env\n.venv/\nparts/*/.venv/\n**/__pycache__/\ndata/\n.runs/\nnode_modules/\n.git/\n"
 
 
 def makefile(f: Facts, target: Target) -> str:
@@ -487,6 +730,28 @@ def makefile(f: Facts, target: Target) -> str:
             "\n\t@for p in $(PARTS); do uv venv -q --allow-existing parts/$$p/.venv && "
             "uv pip install -q --python parts/$$p/.venv/bin/python -r parts/$$p/requirements.txt || exit 1; done"
         )
+    kit = f.kit_dir.replace(f"src/{f.pkg}", "src/$(PKG)")
+    if f.stack.kind == "node":
+        helper = (
+            "\n\t@if [ -f python/requirements.txt ]; then python3 -m venv .venv && "
+            ".venv/bin/pip install -q -r python/requirements.txt; fi"
+        )
+        setup, install = "", f"npm ci --no-audit --no-fund{helper}"
+        installs = "install the service's packages (needs Node.js and npm; the Python helper's with python3)"
+        test = gate = "PYTHON=$$([ -x .venv/bin/python ] && echo .venv/bin/python || echo python3) npm test"
+        run = "PYTHON=$$([ -x .venv/bin/python ] && echo .venv/bin/python || echo python3) node src/server.ts"
+        tested = "the flow loads, the saved test cases pass and the service answers the API, offline"
+    else:
+        setup, install = "\n\tuv lock -q", f"uv sync{parts_cmd}"
+        installs = f"install the service's Python packages (needs uv){parts_install}"
+        test, run = "uv run pytest -q", "uv run uvicorn $(PKG).app:app --app-dir src"
+        if f.stack.kind == "langgraph":
+            gate = "uv run pytest -q tests/test_smoke.py tests/test_service.py"
+            tested = "the graph builds and the saved test cases pass, offline"
+        else:
+            gate = test
+            tested = "the flow loads, the saved test cases pass and the service answers the API, offline"
+    lock = ", and lock the packages (uv.lock)" if setup else ""
     return f"""# {f.name}: the commands the guides in docs/ use. `make` lists them.
 PKG := {f.pkg}{f"{chr(10)}PARTS := {' '.join(p['name'] for p in f.parts)}" if f.parts else ""}
 URL ?= http://localhost:8000
@@ -497,29 +762,28 @@ help:  ## list the commands
 \t@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\\t/'
 
 doctor:  ## check this environment has everything (ARGS=--live also tries each model key)
-\t@python3 src/$(PKG)/checks.py $(ARGS)
+\t@python3 {kit}/checks.py $(ARGS)
 
-setup:  ## create .env with a fresh API key (then fill in the empty values), and lock the packages (uv.lock)
-\t@python3 src/$(PKG)/checks.py --init
-\tuv lock -q
+setup:  ## create .env with a fresh API key (then fill in the empty values){lock}
+\t@python3 {kit}/checks.py --init{setup}
 
-install:  ## install the service's Python packages (needs uv){parts_install}
-\tuv sync{parts_cmd}
+install:  ## {installs}
+\t{install}
 
-test: install  ## the graph builds and the saved test cases pass, offline
-\tuv run pytest -q
+test: install  ## {tested}
+\t{test}
 
 gate: install  ## the release gate: every saved test case passes, and the service answers the API
-\tuv run pytest -q tests/test_smoke.py tests/test_service.py
+\t{gate}
 
 run: install  ## run the service here without Docker, on PORT (default 8000)
-\tset -a; source .env; set +a; uv run uvicorn $(PKG).app:app --app-dir src --port $${{PORT:-8000}}
+\tset -a; source .env; set +a; {run}{" --port $${PORT:-8000}" if f.stack.kind != "node" else ""}
 
 deploy:  ## deploy to {target.label}
 \tbash deploy/{target.id}/deploy.sh
 
 smoke:  ## call the deployed service once: make smoke URL=https://...
-\t@python3 src/$(PKG)/smoke.py $(URL)
+\t@python3 {kit}/smoke.py $(URL)
 
 logs:  ## follow the service's logs
 \tset -a; source .env; set +a; {logs}
@@ -534,7 +798,8 @@ def _load_env_sh() -> str:
 def target_files(f: Facts, target: Target) -> dict[str, str]:
     slug, svc_vars = f.slug, service_vars(f)
     secret_vars = [v for v in svc_vars if v != "DATABASE_URL"]
-    stored = [*secret_vars, "DATABASE_URL"]  # what the platform's secret store holds
+    stored = [*secret_vars, *(["DATABASE_URL"] if f.postgres else [])]  # what the platform's secret store holds
+    most = 1 if f.single_copy else 5  # paused runs on the service's own disk: one copy keeps them all
     if target.id in ("local", "server"):
         return _compose_files(f, target)
     if target.id == "kubernetes":
@@ -566,7 +831,7 @@ for var in {" ".join(stored)}; do
     --role roles/secretmanager.secretAccessor --project "$GCP_PROJECT" >/dev/null
 done
 gcloud run deploy {slug} --image "$IMAGE" --region "$GCP_REGION" --project "$GCP_PROJECT" \\
-  --port 8000 --cpu 1 --memory 1Gi --min-instances 0 --max-instances 5 --concurrency 80 --timeout 600 \\
+  --port 8000 --cpu 1 --memory 1Gi --min-instances 0 --max-instances {most} --concurrency 80 --timeout 600 \\
   --allow-unauthenticated --service-account "$SA" --set-secrets "{sets}"
 echo "Deployed. Next: make smoke URL=$(gcloud run services describe {slug} --region "$GCP_REGION" \\
   --project "$GCP_PROJECT" --format 'value(status.url)')"
@@ -591,7 +856,7 @@ echo "Deployed. Next: make smoke URL=$(gcloud run services describe {slug} --reg
 {secrets}
       ],
       "healthCheck": {{
-        "command": ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"],
+        "command": {json.dumps(["CMD", *healthcheck(f)])},
         "interval": 30, "timeout": 5, "retries": 3, "startPeriod": 20
       }},
       "logConfiguration": {{
@@ -638,7 +903,7 @@ if aws ecs describe-services --cluster "$ECS_CLUSTER" --services {slug} --region
     --region "$AWS_REGION" >/dev/null
 else
   aws ecs create-service --cluster "$ECS_CLUSTER" --service-name {slug} --task-definition "$REVISION" \\
-    --desired-count 2 --launch-type FARGATE --network-configuration "$NET" --region "$AWS_REGION" >/dev/null
+    --desired-count {1 if f.single_copy else 2} --launch-type FARGATE --network-configuration "$NET" --region "$AWS_REGION" >/dev/null
 fi
 aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services {slug} --region "$AWS_REGION"
 echo "Deployed {slug} ($REVISION). Point your load balancer at port 8000, then: make smoke URL=https://<its address>"
@@ -664,7 +929,7 @@ if az containerapp show -n {slug} -g "$AZ_RESOURCE_GROUP" >/dev/null 2>&1; then
 else
   az containerapp create -n {slug} -g "$AZ_RESOURCE_GROUP" --environment "$AZ_CONTAINERAPP_ENV" \\
     --image "$IMAGE" --registry-server "$AZ_ACR_NAME.azurecr.io" --registry-identity system \\
-    --target-port 8000 --ingress external --cpu 0.5 --memory 1Gi --min-replicas 1 --max-replicas 5 \\
+    --target-port 8000 --ingress external --cpu 0.5 --memory 1Gi --min-replicas 1 --max-replicas {most} \\
     --secrets {secret_args} --env-vars {env_args} >/dev/null
 fi
 echo "Deployed. Next: make smoke URL=https://$(az containerapp show -n {slug} -g "$AZ_RESOURCE_GROUP" \\
@@ -677,6 +942,14 @@ def _compose_files(f: Facts, target: Target) -> dict[str, str]:
     t = target.id
     password = "${POSTGRES_PASSWORD:?run make setup}" if t == "server" else "app"
     app_ports = '    ports: ["${PORT:-8000}:8000"]\n' if t == "local" else '    expose: ["8000"]\n'
+    if f.postgres:
+        app_data = f"""    environment:
+      DATABASE_URL: ${{DATABASE_URL:-postgresql://app:{password}@db:5432/app}}
+{app_ports}    depends_on:
+      db: {{condition: service_healthy}}
+"""
+    else:  # a Mastra service keeps paused runs as files: on a volume, so a restart keeps them
+        app_data = f"{app_ports}    volumes: [data:/app/data]\n"
     compose = f"""# {f.name} on {target.label}: `make deploy` (docs/3-DEPLOY.md)
 name: {f.slug}
 services:
@@ -684,12 +957,10 @@ services:
     build: ../..
     image: {f.slug}:latest
     env_file: ../../.env
-    environment:
-      DATABASE_URL: ${{DATABASE_URL:-postgresql://app:{password}@db:5432/app}}
-{app_ports}    depends_on:
-      db: {{condition: service_healthy}}
-    restart: unless-stopped
-  db:
+{app_data}    restart: unless-stopped
+"""
+    if f.postgres:
+        compose += f"""  db:
     image: {POSTGRES_IMAGE}
     environment: {{POSTGRES_USER: app, POSTGRES_PASSWORD: "{password}", POSTGRES_DB: app}}
     volumes: [db:/var/lib/postgresql/data]
@@ -708,7 +979,9 @@ services:
     depends_on: [app]
     restart: unless-stopped
 """
-    compose += "volumes:\n  db: {}\n" + ("  caddy: {}\n" if t == "server" else "")
+    compose += (
+        "volumes:\n" + ("  db: {}\n" if f.postgres else "  data: {}\n") + ("  caddy: {}\n" if t == "server" else "")
+    )
     files = {
         f"deploy/{t}/docker-compose.yml": compose,
         f"deploy/{t}/deploy.sh": f"""#!/usr/bin/env bash
@@ -757,13 +1030,13 @@ appVersion: "{f.version}"
   repository: ""   # set by deploy.sh from IMAGE_REPOSITORY
   tag: latest
   pullPolicy: IfNotPresent
-replicas: 2
+replicas: {1 if f.single_copy else 2}{"   # paused runs are files on the pod's own disk: one copy keeps them all" if f.single_copy else ""}
 secretName: {s}-env   # created by deploy.sh from .env
 resources:
   requests: {{cpu: 250m, memory: 512Mi}}
   limits: {{cpu: "1", memory: 1Gi}}
 autoscaling:
-  enabled: true
+  enabled: {"false" if f.single_copy else "true"}
   minReplicas: 2
   maxReplicas: 5
   targetCPUUtilizationPercentage: 70
@@ -862,15 +1135,21 @@ def prerequisites(f: Facts, target: Target) -> dict[str, Any]:
         "target": target.id,
         "label": target.label,
         "summary": target.summary,
-        "tools": [{"name": t.name, "why": t.why, "install": t.install, "optional": t.optional} for t in target.tools],
+        "framework": f.stack.label,
+        "tools": [
+            {"name": t.name, "why": t.why, "install": t.install, "optional": t.optional} for t in tools_of(f, target)
+        ],
         "keys": [{"name": v["name"], "kind": v["kind"], "where": v["where"]} for v in f.env],
         "deploy_settings": [{"name": n, "what": w} for n, w in target.deploy_env],
         "hosts": [{"host": h["host"], "port": h["port"], "why": h["why"]} for h in f.hosts],
         "database": {
             "needed": f.needs_database,
             "why": _database_why(f),
-            "where": target.database,
-            "shared": target.shared_database,
+            "where": target.database
+            if f.postgres
+            else "files on the service's own disk (RUNS_DIR)"
+            + ("; the deploy files run one copy of the service" if f.single_copy else ""),
+            "shared": target.shared_database and f.postgres,
         },
         "sizing": target.sizing,
     }
@@ -900,6 +1179,35 @@ def guides(f: Facts, target: Target) -> dict[str, str]:
     deploy_settings = [f"`{d['name']}`: {d['what']}." for d in p["deploy_settings"]]
     db = p["database"]
     local_model = any(m["model"].partition(":")[0] in LOCAL_PROVIDERS for m in f.models)
+    node, langgraph = f.stack.kind == "node", f.stack.kind == "langgraph"
+    kept = "conversations" if langgraph else "paused runs"
+    tested = {
+        "langgraph": "the graph builds and the saved test cases pass (needs uv)",
+        "python": "the flow loads, the saved test cases pass and the service answers (needs uv)",
+        "node": "the flow loads, the saved test cases pass and the service answers (needs Node.js)",
+    }[f.stack.kind]
+    if node:
+        database = ("No database: the service keeps paused runs as files in `RUNS_DIR` (`data/runs`"
+                    + (", on a Docker volume" if target.id in ("local", "server") else "")
+                    + "), so the deploy files run one copy of it.")  # fmt: skip
+    elif target.id in ("local", "server"):
+        database = "The bundled Postgres in Docker Compose is used automatically; leave `DATABASE_URL` empty."
+    else:
+        database = (f"Create a Postgres database ({target.database}) and set "
+                    "`DATABASE_URL=postgresql://user:password@host:5432/dbname` in `.env`. The service creates its "
+                    "tables on start.")  # fmt: skip
+    without = ("Without a database the service keeps conversations in a SQLite file on one machine (`SQLITE_PATH`)."
+               if langgraph else "" if node else
+               "Without a database the service keeps paused runs as files on one machine (`RUNS_DIR`).")  # fmt: skip
+    if node:
+        backup = ("Back up the `data` volume if paused runs matter: `docker compose -f deploy/" + target.id
+                  + "/docker-compose.yml cp app:/app/data ./backup`." if target.id in ("local", "server")
+                  else "Paused runs are files on the service's disk: a new revision starts without them.")  # fmt: skip
+    elif target.id in ("local", "server"):
+        backup = ("Back up the `db` volume: `docker compose -f deploy/" + target.id
+                  + "/docker-compose.yml exec db pg_dump -U app app > backup.sql`.")  # fmt: skip
+    else:
+        backup = f"Turn on automated backups of your managed Postgres ({target.database})."
     pre = f"""# 1. Prerequisites: {f.name} on {target.label}
 
 {target.summary} Check all of this with `make doctor`: it lists anything missing and the section here that fixes it.
@@ -926,6 +1234,7 @@ Callers reach the service on port 8000 (behind {"Caddy on 80/443" if target.id =
 
 Database needed: **{"yes" if db["needed"] else "no"}**: {db["why"]}. Use: {db["where"]}.
 {"Every copy of the service must share it, so set `DATABASE_URL`." if db["needed"] and db["shared"] else ""}
+{"The service keeps paused runs as files on its own disk, so the deploy files run one copy of it." if f.single_copy else ""}
 
 ## Sizing
 
@@ -960,15 +1269,15 @@ To try it before you have keys, set `DEMO_MODE=true`: the AI models answer with 
 
 ## 2. Database
 
-{"The bundled Postgres in Docker Compose is used automatically; leave `DATABASE_URL` empty." if target.id in ("local", "server") else "Create a Postgres database (" + target.database + ") and set `DATABASE_URL=postgresql://user:password@host:5432/dbname` in `.env`. The service creates its tables on start."}
-{"Without a database the service keeps conversations in a SQLite file on one machine (`SQLITE_PATH`)." if not db["needed"] else ""}
+{database}
+{without if not db["needed"] else ""}
 
 ## 3. Check and test
 
 ```bash
 make doctor         # everything ready?
 make doctor ARGS=--live   # also one tiny call to each AI model
-make test           # the graph builds and the saved test cases pass (needs uv)
+make test           # {tested}
 ```
 """
     deploy = f"""# 3. Deploy to {target.label}
@@ -989,8 +1298,8 @@ curl -s $URL/v1/deployments/{f.slug}/runs/wait -H "Authorization: Bearer $KEY" \
 ```
 
 `/runs/stream` streams the same run as Server-Sent Events, `/threads/{{id}}/resume` answers an approval or a
-question, `/runs/{{id}}/feedback` records a thumbs up or down, and `/docs` shows them all.
-"""
+question{"" if node else ","} {"and " if node else ""}`/runs/{{id}}/feedback` records a thumbs up or down{"" if node else ", and `/docs` shows them all"}.
+{"" if langgraph else chr(10) + f"Each run of this {f.stack.label} flow starts afresh: a thread is one run and its pauses (an approval, a question), and a new run on a thread that waits for an answer is refused until `/resume` answers it." + chr(10)}"""
     operate = f"""# 4. Verify and operate
 
 ## Check it works
@@ -1004,13 +1313,11 @@ answer.
 
 ## Logs
 
-`make logs` follows them. Each failed run is logged with its run and thread ids; set `LANGSMITH_TRACING=true` and
-`LANGSMITH_API_KEY` to trace every run in LangSmith.
+`make logs` follows them. Each failed run is logged with its run and thread ids{"; set `LANGSMITH_TRACING=true` and" + chr(10) + "`LANGSMITH_API_KEY` to trace every run in LangSmith" if langgraph else ""}.
 
 ## Scale
 
-{target.sizing} The service keeps no state in memory between requests except recent run ids for feedback, so you can
-run more copies once conversations live in Postgres.
+{target.sizing} {"The service keeps paused runs as files on its own disk: run one copy (the deploy files do), or give every copy the same volume at `RUNS_DIR`." if node else "The service keeps no state in memory between requests except recent run ids for feedback, so you can" + chr(10) + f"run more copies once {kept} live in Postgres."}
 
 ## Upgrade
 
@@ -1025,7 +1332,7 @@ platform at the previous image ({"docker compose: keep the old folder and run ma
 
 ## Back up
 
-{"Back up the `db` volume: `docker compose -f deploy/" + target.id + "/docker-compose.yml exec db pg_dump -U app app > backup.sql`." if target.id in ("local", "server") else "Turn on automated backups of your managed Postgres (" + target.database + ")."}
+{backup}
 
 ## Rotate keys
 
@@ -1036,7 +1343,7 @@ deploy again. Model keys and secrets: change them in `.env` and run `make deploy
 
 - `make doctor` (on the machine you deploy from) lists missing settings and unreachable hosts.
 - The service refuses to start without its settings and logs exactly which ones are missing.
-- `401`: the caller's key is not in `API_KEYS`. `404 thread not found`: the conversation is in another database.
+- `401`: the caller's key is not in `API_KEYS`. `404 thread not found`: the {"conversation" if langgraph else "run"} is in another {"database" if f.postgres else "copy's RUNS_DIR"}.
 - A run fails with a model error: try `make doctor ARGS=--live` with the same `.env`.
 """
     readme_targets = (
@@ -1053,20 +1360,53 @@ deploy again. Model keys and secrets: change them in `.env` and run `make deploy
 
 
 def files(wf: Workflow, f: Facts, target: Target) -> dict[str, str]:
-    """Every deploy-kit file for `target`, by path in the export."""
+    """Every deploy-kit file for `target`, by path in the export (the service written for `f.stack`)."""
+    kit, up = f.kit_dir, "1" if f.stack.kind == "node" else "2"  # checks.py finds the project's root from its folder
     out = {
-        "Dockerfile": dockerfile(f.pkg, f.parts),
+        "Dockerfile": dockerfile(f),
         ".dockerignore": DOCKERIGNORE,
         ".env.example": env_example(f, target),
         "Makefile": makefile(f, target),
-        f"src/{f.pkg}/kit.json": kit_json(wf, f, target),
-        f"src/{f.pkg}/app.py": _template("app.py.tmpl", f.pkg),
-        f"src/{f.pkg}/checks.py": _template("checks.py.tmpl", f.pkg),
-        f"src/{f.pkg}/smoke.py": _template("smoke.py.tmpl", f.pkg),
-        "tests/test_service.py": _template("test_service.py.tmpl", f.pkg),
+        f"{kit}/kit.json": kit_json(wf, f, target),
+        f"{kit}/checks.py": _template("checks.py.tmpl", f.pkg, UP=up),
+        f"{kit}/smoke.py": _template("smoke.py.tmpl", f.pkg),
         "workflow.ir.json": json.dumps(wf.model_dump(mode="json", exclude_none=True), indent=2, ensure_ascii=False)
         + "\n",
         **target_files(f, target),
         **guides(f, target),
     }
+    if f.stack.kind == "langgraph":
+        out[f"src/{f.pkg}/app.py"] = _template("app.py.tmpl", f.pkg)
+        out["tests/test_service.py"] = _template("test_service.py.tmpl", f.pkg)
+    elif f.stack.kind == "python":
+        more = {"FRAMEWORK": f.stack.framework, "MODULE": f.stack.flow_module, "OBJECT": f.stack.flow_object}
+        out[f"src/{f.pkg}/app.py"] = _template("flow_app.py.tmpl", f.pkg, **more)
+        out["tests/test_service.py"] = _template("flow_test_service.py.tmpl", f.pkg)
+    else:
+        out["src/server.ts"] = _template("server.ts.tmpl", f.pkg)
+        out["tests/service.test.ts"] = _template("service.test.ts.tmpl", f.pkg)
     return out
+
+
+def readme_section(f: Facts, targets: str) -> str:
+    """What a framework's own README says about the deploy kit (the LangGraph README has it built in)."""
+    test = "`npm test`" if f.stack.kind == "node" else "`uv run pytest`"
+    return f"""
+## Run it as a service
+
+{targets}
+
+```bash
+make doctor      # is this machine ready? lists what is missing and where the guide explains it
+make setup       # .env with a fresh API key; fill in the empty values
+make test        # the flow loads, the saved test cases pass and the service answers, offline
+make deploy      # see docs/3-DEPLOY.md
+make smoke URL=https://...   # call the deployed service once
+```
+
+The service (`{"src/server.ts" if f.stack.kind == "node" else f"src/{f.pkg}/app.py"}`) answers the same API as an
+AgentCanvas deployment: `POST /v1/deployments/<name>/runs/wait`, `/runs/stream`, `/threads/<id>/resume` and
+`/runs/<id>/feedback`, with `Authorization: Bearer <one of API_KEYS>`. `make run` starts it here without Docker. A
+paused run waits {"as a file in `RUNS_DIR`" if not f.postgres else "in Postgres (`DATABASE_URL`), or as a file in `RUNS_DIR` without it"}; `/resume` continues it. {test} runs the service's
+tests too (`DEMO_MODE`: scripted model replies, no keys).
+"""

@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import designs, licensing
-from agentcanvas.adapters.langchain import deploykit
+from agentcanvas.adapters import deploykit
 from agentcanvas.adapters.langchain.codegen import one_line
 from agentcanvas.adapters.langchain.interop import FRAMEWORKS
 from agentcanvas.connectors.lower import gaps as connector_gaps

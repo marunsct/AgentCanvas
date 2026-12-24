@@ -12,7 +12,7 @@ from typing import Any
 
 from test_versions import HIGH_CASE, new_triage
 
-from agentcanvas.adapters.langchain import deploykit
+from agentcanvas.adapters import deploykit
 from agentcanvas.adapters.langchain.packager import dependencies, package_name
 from agentcanvas.ir.models import Workflow
 
@@ -409,7 +409,7 @@ def test_the_generated_smoke_test_stands_in_for_mcp_servers_that_cannot_be_reach
 
 def test_the_smoke_input_uses_what_a_channel_says_about_its_values():
     """An exported service is tried with an example input: a made-up string would not parse as a date."""
-    from agentcanvas.adapters.langchain import deploykit
+    from agentcanvas.adapters import deploykit
     from agentcanvas.ir.models import Workflow
 
     wf = Workflow.model_validate({

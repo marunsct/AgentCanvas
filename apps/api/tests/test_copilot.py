@@ -141,7 +141,8 @@ async def test_secrets_knowledge_and_export_tools_say_what_the_project_has():
     assert "ANTHROPIC_API_KEY" in [k["name"] for k in plan["deploy"]["keys"]]
     assert plan["knowledge"] == [{"name": "handbook", "shipped": False}]  # left out of the export
     crew = await run_tool(ctx, "export_plan", {"framework": "crewai"}, names)
-    assert crew["ok"] and "plain CrewAI project" in crew["deploy"] and any("emulated" in g for g in crew["gaps"])
+    assert crew["ok"] and any("emulated" in g for g in crew["gaps"])
+    assert crew["deploy"]["framework"] == "CrewAI" and crew["deploy"]["target"] == "local"  # its deploy kit (DEV-11)
     assert not (await run_tool(ctx, "export_plan", {"framework": "nope"}, names))["ok"]
 
     network = Workflow.model_validate({**templates["agent_network"], "id": "wf_net"})

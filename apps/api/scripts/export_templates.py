@@ -3,7 +3,9 @@
 Writes <dir>/<target>/<template>/<project>/ so CI can lint the deploy files, run each export's own tests and
 deploy some of them for real; and <dir>/<framework>/<template>/<project>/ for every template the OpenAI Agents SDK
 (S25), CrewAI (S27), Google ADK (S29), Pydantic AI and Agno (S32), the Microsoft
-Agent Framework (S33-S34), Strands and LlamaIndex (S35) and Mastra (S36, TypeScript projects) can run.
+Agent Framework (S33-S34), Strands and LlamaIndex (S35) and Mastra (S36, TypeScript projects) can run, each with the
+deploy kit for your computer. Every framework's kit for the other targets (DEV-11) goes to
+<dir>/<target>/<framework>-<template>/<project>/, for one template it can run (the approval workflow, which pauses).
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from pathlib import Path
 
 from agentcanvas import knowledge_search as ks
 from agentcanvas.adapters import get_adapter
-from agentcanvas.adapters.langchain.deploykit import TARGETS
+from agentcanvas.adapters.deploykit import TARGETS
 from agentcanvas.errors import WorkflowHasErrors
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import default_registry
@@ -25,6 +27,7 @@ from agentcanvas.services import knowledge, template_kit
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "agentcanvas/registry/templates"
 SAMPLES = Path(__file__).resolve().parents[1] / "agentcanvas/registry/knowledge"
+KIT_TEMPLATE = "approval_workflow.ir.json"  # pauses for a person: the kits keep paused runs (DEV-11)
 
 
 def with_knowledge(wf: Workflow, data: bytes) -> bytes:
@@ -59,7 +62,7 @@ def main(out: Path) -> None:
                 zipfile.ZipFile(io.BytesIO(with_knowledge(wf, data))).extractall(
                     out / target / f.name.removesuffix(".ir.json")
                 )
-    counts = {}
+    counts: dict[str, int] = {}
     frameworks = (
         "openai_agents",
         "crewai",
@@ -83,6 +86,7 @@ def main(out: Path) -> None:
                 out / framework / f.name.removesuffix(".ir.json")
             )
             counts[framework] += 1
+        kit_targets(adapter, framework, files, out)
     print(
         f"exported {len(files)} templates to {len(TARGETS)} targets, {counts['openai_agents']} to the OpenAI Agents "
         f"SDK, {counts['crewai']} to CrewAI, {counts['google_adk']} to Google ADK, {counts['pydantic_ai']} to Pydantic "
@@ -90,6 +94,26 @@ def main(out: Path) -> None:
         f"{counts['strands']} to Strands, {counts['llamaindex']} to LlamaIndex and {counts['mastra']} to Mastra, "
         f"in {out}"
     )
+
+
+def kit_targets(adapter, framework: str, files: list[Path], out: Path) -> None:
+    """DEV-11: the framework's deploy kit for every target but your computer (its projects above carry that one)."""
+    first = sorted(files, key=lambda f: f.name != KIT_TEMPLATE)  # the approval workflow first, then the others
+    for f in first:
+        wf = Workflow.model_validate({**json.loads(f.read_text()), "framework": framework})
+        try:
+            adapter.package(wf, default_registry(), version="1.0.0")
+        except WorkflowHasErrors:
+            continue
+        for target in TARGETS:
+            if target == "local":
+                continue
+            _, data = adapter.package(wf, default_registry(), target=target, version="1.0.0")
+            zipfile.ZipFile(io.BytesIO(with_knowledge(wf, data))).extractall(
+                out / target / f"{framework}-{f.name.removesuffix('.ir.json')}"
+            )
+        return
+    raise SystemExit(f"{framework} can run no template: no deploy kit to check")
 
 
 if __name__ == "__main__":

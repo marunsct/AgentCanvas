@@ -99,7 +99,9 @@ class OpenAIAgentsAdapter:
     ) -> tuple[str, bytes]:
         from agentcanvas.adapters.openai_agents.packager import package
 
-        return package(wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version)
+        return package(
+            wf, self.generate(wf, registry), workspace=workspace, test_cases=test_cases, version=version, target=target
+        )
 
     # ------------------------------------------------------------ runtime ----
     @asynccontextmanager
