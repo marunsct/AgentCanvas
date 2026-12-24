@@ -899,14 +899,15 @@ class SpendArchive(Base):
 
 class ModelSpend(Base):
     """What model calls outside runs spent, per project, UTC hour and kind: the Copilot's answers ("copilot"), AI
-    judges scoring runs, experiments and evaluator tests ("judge"), and model rerankers of knowledge searches outside
-    runs ("rerank", AIQ-07). Spending caps and the spending report count it with the runs; it goes with its project."""
+    judges scoring runs, experiments and evaluator tests ("judge"), model rerankers of knowledge searches outside
+    runs ("rerank", AIQ-07) and models writing dataset examples ("dataset", AIQ-08c). Spending caps and the spending
+    report count it with the runs; it goes with its project."""
 
     __tablename__ = "model_spend"
     __table_args__ = (Index("model_spend_hour_idx", "hour"),)
     project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"), primary_key=True)
     hour: Mapped[datetime] = mapped_column(UtcDateTime(), primary_key=True)
-    kind: Mapped[str] = mapped_column(String, primary_key=True)  # "copilot" | "judge" | "rerank"
+    kind: Mapped[str] = mapped_column(String, primary_key=True)  # "copilot" | "judge" | "rerank" | "dataset"
     calls: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
     tokens_in: Mapped[int] = mapped_column(BigInteger, server_default=text("0"), default=0)
     tokens_out: Mapped[int] = mapped_column(BigInteger, server_default=text("0"), default=0)

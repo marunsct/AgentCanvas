@@ -14,7 +14,7 @@ const daysAgo = (n: number) => isoDay(new Date(Date.now() - n * DAY));
 export const usd = (v: number) => `$${v >= 1 ? v.toFixed(2) : v === 0 ? "0.00" : v.toFixed(4)}`;
 const count = (n: number) => n.toLocaleString("en-US");
 
-const KIND: Record<string, string> = { copilot: "The Copilot", judge: "AI judges", rerank: "Knowledge rerankers" };
+const KIND: Record<string, string> = { copilot: "The Copilot", judge: "AI judges", rerank: "Knowledge rerankers", dataset: "Dataset generation" };
 
 export function SpendingSettings() {
   const [from, setFrom] = useState(daysAgo(29));
@@ -77,12 +77,12 @@ function Totals({ total }: { total: SpendTotal }) {
   );
 }
 
-/** The Copilot's answers, AI judges and knowledge rerankers outside runs: not runs, so not in the totals above, but counted by the spending caps. */
+/** The Copilot's answers, AI judges, knowledge rerankers and dataset generation outside runs: not runs, so not in the totals above, but counted by the spending caps. */
 function Outside({ rows }: { rows: SpendOutsideRuns[] }) {
   return (
     <div>
       <h3>Outside runs</h3>
-      {rows.length === 0 ? <p className="muted small">No Copilot answers, AI judges or knowledge rerankers in this range.</p> : (
+      {rows.length === 0 ? <p className="muted small">No Copilot answers, AI judges, knowledge rerankers or dataset generation in this range.</p> : (
         <table className="table" data-testid="spend-outside">
           <thead><tr><th>What</th><th>Cost</th><th>Model calls</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
           <tbody>

@@ -1695,6 +1695,18 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Generate Examples (`POST /v1/datasets/{ds_id}/generate`).
+   *
+   * A model writes new examples from the workflow's description, a knowledge base, the dataset's examples or past
+   * runs (personal data redacted), checked like any other and saved as a new version, marked synthetic and pending
+   * review: experiments and release gates leave them out until approved (`…/examples/review`). At most 50 a request;
+   * the calls are refused at a spending cap and counted against the caps (`model_spend` kind "dataset").
+   */
+  generateExamples(dsId: string, body: S.GenerateIn, options: CallOptions = {}): Promise<S.GeneratedOut> {
+    return this.request("POST", "/v1/datasets/{ds_id}/generate", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Get App (`GET /v1/deployments/{dep_id}/app`).
    *
    * The deployment's app settings (an app starts switched off; reading them creates nothing).
@@ -4003,6 +4015,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   retiringModelsReport(options: CallOptions = {}): Promise<S.RetiringReportOut> {
     return this.request("GET", "/v1/org/models/retiring", { ...options });
+  }
+
+  /**
+   * Review Examples (`POST /v1/datasets/{ds_id}/examples/review`).
+   *
+   * Approve generated examples (experiments and release gates use them from then on) and remove rejected ones,
+   * as one new version.
+   */
+  reviewExamples(dsId: string, body: S.ReviewIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
+    return this.request("POST", "/v1/datasets/{ds_id}/examples/review", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
   }
 
   /**
