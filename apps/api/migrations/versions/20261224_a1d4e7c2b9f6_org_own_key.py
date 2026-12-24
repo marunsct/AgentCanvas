@@ -31,9 +31,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    if bind.dialect.name == "postgresql":  # every organisation's rows, whatever the tenant policy
-        bind.execute(sa.text("SET LOCAL agentcanvas.all_tenants = 'on'"))
+    bind = op.get_bind()  # migrations see every organisation's rows (migrations/env.py)
     own = bind.execute(sa.text("SELECT count(*) FROM org_data_key WHERE master_spec IS NOT NULL")).scalar()
     if own:
         raise RuntimeError(
