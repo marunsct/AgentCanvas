@@ -169,7 +169,7 @@ describe("retries", () => {
 
   test("only what is safe to repeat is sent again", async () => {
     let s = scripted([problem(503, "unavailable")]);
-    await expect(s.client.createWorkflow("prj", { name: "x" })).rejects.toMatchObject({ status: 503, code: "unavailable" });
+    await expect(s.client.renameProject("prj", { name: "x" })).rejects.toMatchObject({ status: 503, code: "unavailable" });
     expect(s.seen.length).toBe(1);
 
     s = scripted([problem(503, "unavailable"), new TypeError("fetch failed"), json(200, { id: "wf" })]);
@@ -177,7 +177,14 @@ describe("retries", () => {
     expect(s.seen.length).toBe(3);
 
     s = scripted([new TypeError("fetch failed")]);
-    await expect(s.client.createWorkflow("prj", { name: "x" })).rejects.toThrow("fetch failed");
+    await expect(s.client.renameProject("prj", { name: "x" })).rejects.toThrow("fetch failed");
+
+    // creating something carries an Idempotency-Key, so it is safe too: sent again with the same one
+    s = scripted([problem(503, "unavailable"), json(201, { id: "wf" })]);
+    expect(await s.client.createWorkflow("prj", { name: "x" })).toEqual({ id: "wf" });
+    const keys = s.seen.map((r) => r.headers.get("idempotency-key"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
   });
 
   test("retries stop at their limit and at a Retry-After longer than the longest wait", async () => {
