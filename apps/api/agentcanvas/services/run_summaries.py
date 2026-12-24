@@ -52,7 +52,7 @@ AI_NOTICE = "Made with an AI assistant: check the result before you rely on it."
 Audience = Literal["org", "anyone"]
 
 
-class LinkIn(BaseModel):
+class SummaryLinkIn(BaseModel):
     audience: Audience = Field(
         "org", description="org: members of the organisation, signed in; anyone: whoever has the link"
     )
@@ -61,7 +61,7 @@ class LinkIn(BaseModel):
     expires_in_days: int = Field(30, ge=1, le=365)
 
 
-class LinkOut(BaseModel):
+class SummaryLinkOut(BaseModel):
     id: str
     run_id: str
     audience: Audience
@@ -74,7 +74,7 @@ class LinkOut(BaseModel):
     active: bool = Field(description="it still opens: not revoked and not expired")
 
 
-class LinkMade(LinkOut):
+class SummaryLinkMade(SummaryLinkOut):
     token: str = Field(description="shown once: the page is at /r/<token> of the web app")
     path: str = Field(description="the page, relative to the web app")
 
@@ -83,9 +83,9 @@ def _aware(at: datetime) -> datetime:
     return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
-def link_out(row: RunSummaryLink) -> LinkOut:
+def link_out(row: RunSummaryLink) -> SummaryLinkOut:
     now = datetime.now(UTC)
-    return LinkOut(
+    return SummaryLinkOut(
         id=row.id, run_id=row.run_id, audience=row.audience, hidden=list(row.hidden or []),  # type: ignore[arg-type]
         show_steps=bool(row.show_steps), created_by=row.created_by, created_at=row.created_at,
         expires_at=row.expires_at, revoked_at=row.revoked_at,
@@ -107,7 +107,7 @@ async def _workflow_of(s: AsyncSession, run: Run, thread: Thread) -> Workflow:
     return Workflow.model_validate(ir)
 
 
-async def create(s: AsyncSession, run_id: str, body: LinkIn, user_id: str) -> tuple[RunSummaryLink, str]:
+async def create(s: AsyncSession, run_id: str, body: SummaryLinkIn, user_id: str) -> tuple[RunSummaryLink, str]:
     """A new link to the run's summary (committed), and its token (shown once)."""
     run = await s.get(Run, run_id)
     if run is None:

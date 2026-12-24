@@ -1,7 +1,7 @@
 /** Bulk runs of an app (HELP-7): a CSV file, one run a row, and links to one run's summary page. Everything here is
  * under `/apps/{id}`, so the run-only `user` role may use it; each person sees only their own bulk runs. */
 import { API_BASE, apiDownload, apiFetch, authFetch, failed } from "../api/client";
-import type { BatchOut, BatchPreview, LinkMade } from "../api/generated";
+import type { BatchOut, BatchPreview, SummaryLinkMade } from "../api/generated";
 
 const path = (id: string) => `/apps/${encodeURIComponent(id)}`;
 
@@ -37,8 +37,8 @@ export function downloadResults(id: string, b: BatchOut): Promise<void> {
 }
 
 /** A link to one of the person's runs' summary page, for their organisation. */
-export function shareRun(id: string, runId: string): Promise<LinkMade> {
-  return apiFetch<LinkMade>(`${path(id)}/runs/${encodeURIComponent(runId)}/summary-links`, { method: "POST", json: {} });
+export function shareRun(id: string, runId: string): Promise<SummaryLinkMade> {
+  return apiFetch<SummaryLinkMade>(`${path(id)}/runs/${encodeURIComponent(runId)}/summary-links`, { method: "POST", json: {} });
 }
 
 export function resultsName(name: string): string {

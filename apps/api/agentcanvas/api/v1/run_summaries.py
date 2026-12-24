@@ -17,32 +17,34 @@ from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.apps import _own_result
 from agentcanvas.errors import Forbidden, NotFound, Unauthorized
 from agentcanvas.services import run_summaries
-from agentcanvas.services.run_summaries import LinkIn, LinkMade, LinkOut, RunSummaryOut
+from agentcanvas.services.run_summaries import SummaryLinkIn, SummaryLinkMade, SummaryLinkOut, RunSummaryOut
 
 router = APIRouter(tags=["runs"])
 public_router = APIRouter(tags=["runs"])  # the page itself: the token is the capability
 GONE = "this link does not open: it was revoked or it expired, or it never existed"
 
 
-def _made(row, token: str) -> LinkMade:
-    return LinkMade(**run_summaries.link_out(row).model_dump(), token=token, path=f"/r/{token}")
+def _made(row, token: str) -> SummaryLinkMade:
+    return SummaryLinkMade(**run_summaries.link_out(row).model_dump(), token=token, path=f"/r/{token}")
 
 
-async def _create(request: Request, session: AsyncSession, run_id: str, body: LinkIn, user: CurrentUser) -> LinkMade:
+async def _create(
+    request: Request, session: AsyncSession, run_id: str, body: SummaryLinkIn, user: CurrentUser
+) -> SummaryLinkMade:
     row, token = await run_summaries.create(session, run_id, body, user.id)
     note(request, link=row.id, audience=row.audience, hidden=row.hidden, expires_at=row.expires_at.isoformat())
     return _made(row, token)
 
 
 # ------------------------------------------------------------------------------------ builders ----
-@router.post("/runs/{run_id}/summary-links", response_model=LinkMade, status_code=201)
+@router.post("/runs/{run_id}/summary-links", response_model=SummaryLinkMade, status_code=201)
 async def create_summary_link(
     run_id: str,
-    body: LinkIn,
+    body: SummaryLinkIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> LinkMade:
+) -> SummaryLinkMade:
     """A link to the run's summary page: its input, result, steps in words and approvals, without the fields you
     hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
     project's deployments. The token is shown once."""
@@ -51,8 +53,8 @@ async def create_summary_link(
     return await _create(request, session, run_id, body, user)
 
 
-@router.get("/runs/{run_id}/summary-links", response_model=list[LinkOut])
-async def list_summary_links(run_id: str, session: AsyncSession = Depends(get_session)) -> list[LinkOut]:
+@router.get("/runs/{run_id}/summary-links", response_model=list[SummaryLinkOut])
+async def list_summary_links(run_id: str, session: AsyncSession = Depends(get_session)) -> list[SummaryLinkOut]:
     """The run's summary links, newest first (their tokens are not kept, so not shown)."""
     return [run_summaries.link_out(r) for r in await run_summaries.of_run(session, run_id)]
 
@@ -68,15 +70,15 @@ async def revoke_summary_link(
 
 
 # ------------------------------------------------------------------------- people using apps ----
-@router.post("/apps/{app_id}/runs/{app_run_id}/summary-links", response_model=LinkMade, status_code=201)
+@router.post("/apps/{app_id}/runs/{app_run_id}/summary-links", response_model=SummaryLinkMade, status_code=201)
 async def create_app_summary_link(
     app_id: str,
     app_run_id: str,
-    body: LinkIn,
+    body: SummaryLinkIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> LinkMade:
+) -> SummaryLinkMade:
     """A link to the summary of one of your runs of this app, for members of your organisation (signed in)."""
     await _own_result(request, session, user, app_id, app_run_id)
     if body.audience != "org":
@@ -84,14 +86,14 @@ async def create_app_summary_link(
     return await _create(request, session, app_run_id, body, user)
 
 
-@router.get("/apps/{app_id}/runs/{app_run_id}/summary-links", response_model=list[LinkOut])
+@router.get("/apps/{app_id}/runs/{app_run_id}/summary-links", response_model=list[SummaryLinkOut])
 async def list_app_summary_links(
     app_id: str,
     app_run_id: str,
     request: Request,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
-) -> list[LinkOut]:
+) -> list[SummaryLinkOut]:
     """The summary links of one of your runs of this app."""
     await _own_result(request, session, user, app_id, app_run_id)
     return [run_summaries.link_out(r) for r in await run_summaries.of_run(session, app_run_id)]

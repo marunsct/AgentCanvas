@@ -13687,59 +13687,29 @@
         "title": "LinkDecision",
         "type": "object"
       },
-      "LinkMade": {
+      "LinkIn": {
         "properties": {
-          "active": {
-            "description": "it still opens: not revoked and not expired",
-            "title": "Active",
-            "type": "boolean"
-          },
-          "audience": {
-            "enum": [
-              "org",
-              "anyone"
-            ],
-            "title": "Audience",
+          "token": {
+            "description": "the link's token (after `#` in its address)",
+            "maxLength": 2048,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "LinkIn",
+        "type": "object"
+      },
+      "LinkOut": {
+        "properties": {
+          "action": {
+            "description": "approve or deny",
+            "title": "Action",
             "type": "string"
           },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "hidden": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Hidden",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "path": {
-            "description": "the page, relative to the web app",
-            "title": "Path",
-            "type": "string"
-          },
-          "revoked_at": {
+          "decided_at": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -13749,35 +13719,91 @@
                 "type": "null"
               }
             ],
-            "title": "Revoked At"
+            "title": "Decided At"
           },
-          "run_id": {
-            "title": "Run Id",
+          "deciders": {
+            "title": "Deciders",
             "type": "string"
           },
-          "show_steps": {
-            "title": "Show Steps",
+          "expires_at": {
+            "description": "when the link stops working",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "inbox_path": {
+            "title": "Inbox Path",
+            "type": "string"
+          },
+          "interrupt_id": {
+            "title": "Interrupt Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "recipient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the e-mail address the link was sent to; null: a channel",
+            "title": "Recipient"
+          },
+          "sign_in": {
+            "description": "the link cannot decide by itself: open the item in the Inbox and sign in",
+            "title": "Sign In",
             "type": "boolean"
           },
-          "token": {
-            "description": "shown once: the page is at /r/<token> of the web app",
-            "title": "Token",
+          "status": {
+            "description": "the item's: pending, decided, expired or cancelled",
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "why_sign_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Sign In"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "run_id",
-          "audience",
-          "hidden",
-          "show_steps",
-          "created_at",
+          "interrupt_id",
+          "action",
+          "kind",
+          "status",
+          "workflow_name",
+          "project_name",
+          "step",
+          "deciders",
+          "recipient",
           "expires_at",
-          "active",
-          "token",
-          "path"
+          "sign_in",
+          "inbox_path"
         ],
-        "title": "LinkMade",
+        "title": "LinkOut",
         "type": "object"
       },
       "LintItem": {
@@ -28805,6 +28831,218 @@
         "title": "SummaryField",
         "type": "object"
       },
+      "SummaryLinkIn": {
+        "properties": {
+          "audience": {
+            "default": "org",
+            "description": "org: members of the organisation, signed in; anyone: whoever has the link",
+            "enum": [
+              "org",
+              "anyone"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "expires_in_days": {
+            "default": 30,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Expires In Days",
+            "type": "integer"
+          },
+          "hidden": {
+            "description": "fields the page leaves out",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Hidden",
+            "type": "array"
+          },
+          "show_steps": {
+            "default": true,
+            "description": "show the steps the run took, in words",
+            "title": "Show Steps",
+            "type": "boolean"
+          }
+        },
+        "title": "SummaryLinkIn",
+        "type": "object"
+      },
+      "SummaryLinkMade": {
+        "properties": {
+          "active": {
+            "description": "it still opens: not revoked and not expired",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "audience": {
+            "enum": [
+              "org",
+              "anyone"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "hidden": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hidden",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "the page, relative to the web app",
+            "title": "Path",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "show_steps": {
+            "title": "Show Steps",
+            "type": "boolean"
+          },
+          "token": {
+            "description": "shown once: the page is at /r/<token> of the web app",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "audience",
+          "hidden",
+          "show_steps",
+          "created_at",
+          "expires_at",
+          "active",
+          "token",
+          "path"
+        ],
+        "title": "SummaryLinkMade",
+        "type": "object"
+      },
+      "SummaryLinkOut": {
+        "properties": {
+          "active": {
+            "description": "it still opens: not revoked and not expired",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "audience": {
+            "enum": [
+              "org",
+              "anyone"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "hidden": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hidden",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "show_steps": {
+            "title": "Show Steps",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "audience",
+          "hidden",
+          "show_steps",
+          "created_at",
+          "expires_at",
+          "active"
+        ],
+        "title": "SummaryLinkOut",
+        "type": "object"
+      },
       "SummaryStep": {
         "properties": {
           "step": {
@@ -33819,125 +34057,6 @@
         "title": "ToolCall",
         "type": "object"
       },
-      "agentcanvas__api__v1__approval_links__LinkIn": {
-        "properties": {
-          "token": {
-            "description": "the link's token (after `#` in its address)",
-            "maxLength": 2048,
-            "title": "Token",
-            "type": "string"
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "title": "LinkIn",
-        "type": "object"
-      },
-      "agentcanvas__api__v1__approval_links__LinkOut": {
-        "properties": {
-          "action": {
-            "description": "approve or deny",
-            "title": "Action",
-            "type": "string"
-          },
-          "decided_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decided At"
-          },
-          "deciders": {
-            "title": "Deciders",
-            "type": "string"
-          },
-          "expires_at": {
-            "description": "when the link stops working",
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "inbox_path": {
-            "title": "Inbox Path",
-            "type": "string"
-          },
-          "interrupt_id": {
-            "title": "Interrupt Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "project_name": {
-            "title": "Project Name",
-            "type": "string"
-          },
-          "recipient": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the e-mail address the link was sent to; null: a channel",
-            "title": "Recipient"
-          },
-          "sign_in": {
-            "description": "the link cannot decide by itself: open the item in the Inbox and sign in",
-            "title": "Sign In",
-            "type": "boolean"
-          },
-          "status": {
-            "description": "the item's: pending, decided, expired or cancelled",
-            "title": "Status",
-            "type": "string"
-          },
-          "step": {
-            "title": "Step",
-            "type": "string"
-          },
-          "why_sign_in": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Why Sign In"
-          },
-          "workflow_name": {
-            "title": "Workflow Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "interrupt_id",
-          "action",
-          "kind",
-          "status",
-          "workflow_name",
-          "project_name",
-          "step",
-          "deciders",
-          "recipient",
-          "expires_at",
-          "sign_in",
-          "inbox_path"
-        ],
-        "title": "LinkOut",
-        "type": "object"
-      },
       "agentcanvas__api__v1__datasets__PushIn": {
         "properties": {
           "version": {
@@ -34129,125 +34248,6 @@
           "name"
         ],
         "title": "ToolCall",
-        "type": "object"
-      },
-      "agentcanvas__services__run_summaries__LinkIn": {
-        "properties": {
-          "audience": {
-            "default": "org",
-            "description": "org: members of the organisation, signed in; anyone: whoever has the link",
-            "enum": [
-              "org",
-              "anyone"
-            ],
-            "title": "Audience",
-            "type": "string"
-          },
-          "expires_in_days": {
-            "default": 30,
-            "maximum": 365.0,
-            "minimum": 1.0,
-            "title": "Expires In Days",
-            "type": "integer"
-          },
-          "hidden": {
-            "description": "fields the page leaves out",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 50,
-            "title": "Hidden",
-            "type": "array"
-          },
-          "show_steps": {
-            "default": true,
-            "description": "show the steps the run took, in words",
-            "title": "Show Steps",
-            "type": "boolean"
-          }
-        },
-        "title": "LinkIn",
-        "type": "object"
-      },
-      "agentcanvas__services__run_summaries__LinkOut": {
-        "properties": {
-          "active": {
-            "description": "it still opens: not revoked and not expired",
-            "title": "Active",
-            "type": "boolean"
-          },
-          "audience": {
-            "enum": [
-              "org",
-              "anyone"
-            ],
-            "title": "Audience",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "hidden": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Hidden",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "revoked_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Revoked At"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "show_steps": {
-            "title": "Show Steps",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "run_id",
-          "audience",
-          "hidden",
-          "show_steps",
-          "created_at",
-          "expires_at",
-          "active"
-        ],
-        "title": "LinkOut",
         "type": "object"
       }
     },
@@ -35882,7 +35882,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/agentcanvas__api__v1__approval_links__LinkIn"
+                "$ref": "#/components/schemas/LinkIn"
               }
             }
           },
@@ -35893,7 +35893,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/agentcanvas__api__v1__approval_links__LinkOut"
+                  "$ref": "#/components/schemas/LinkOut"
                 }
               }
             },
@@ -37222,7 +37222,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/agentcanvas__services__run_summaries__LinkOut"
+                    "$ref": "#/components/schemas/SummaryLinkOut"
                   },
                   "title": "Response List App Summary Links V1 Apps  App Id  Runs  App Run Id  Summary Links Get",
                   "type": "array"
@@ -37307,7 +37307,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/agentcanvas__services__run_summaries__LinkIn"
+                "$ref": "#/components/schemas/SummaryLinkIn"
               }
             }
           },
@@ -37318,7 +37318,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LinkMade"
+                  "$ref": "#/components/schemas/SummaryLinkMade"
                 }
               }
             },
@@ -68032,7 +68032,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/agentcanvas__services__run_summaries__LinkOut"
+                    "$ref": "#/components/schemas/SummaryLinkOut"
                   },
                   "title": "Response List Summary Links V1 Runs  Run Id  Summary Links Get",
                   "type": "array"
@@ -68108,7 +68108,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/agentcanvas__services__run_summaries__LinkIn"
+                "$ref": "#/components/schemas/SummaryLinkIn"
               }
             }
           },
@@ -68119,7 +68119,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LinkMade"
+                  "$ref": "#/components/schemas/SummaryLinkMade"
                 }
               }
             },
