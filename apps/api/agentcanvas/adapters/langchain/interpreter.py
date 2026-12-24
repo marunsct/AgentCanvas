@@ -10,6 +10,7 @@ from typing import Any
 
 from langgraph.cache.base import BaseCache
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import CachePolicy
 
 from agentcanvas import designs
 from agentcanvas.adapters.langchain import interop
@@ -18,6 +19,7 @@ from agentcanvas.adapters.langchain.actions import is_action
 from agentcanvas.adapters.langchain.plan import Plan, PlannedResource, lower
 from agentcanvas.connectors.blocks import writes as connector_writes
 from agentcanvas.ir.models import Workflow
+from agentcanvas.runtime.identity import CURRENT
 from agentcanvas.validation.blast import stubbed_in_dry_run
 
 _SPECIAL = {"START": START, "END": END}
@@ -200,12 +202,42 @@ def _dry_run_step(n: Any) -> Any:
     )  # fmt: skip
 
 
+def _per_caller(policy: CachePolicy) -> CachePolicy:
+    """A step's cache, kept apart for each organisation and person a run acts for: one compiled graph serves every
+    run of a workflow, and what a step finds may depend on who asked (knowledge mirrored with its permissions, COMP-8;
+    a person's own app connection, G-7). Runs no person started share one cache, as before."""
+    inner = policy.key_func
+
+    def key(*args: Any, **kwargs: Any) -> bytes:
+        who = CURRENT.get()
+        scope = f"{who.org_id or ''}|{who.user_id or ''}" if who is not None else ""
+        found = inner(*args, **kwargs)
+        return scope.encode() + b"\0" + (found if isinstance(found, bytes) else str(found).encode())
+
+    return CachePolicy(key_func=key, ttl=policy.ttl)
+
+
+def _options(options: dict[str, Any]) -> dict[str, Any]:
+    opts = ac.node_options(**options)
+    if opts.get("cache_policy") is not None:
+        opts["cache_policy"] = _per_caller(opts["cache_policy"])
+    return opts
+
+
+def _node_defaults(builder: Any, defaults: dict[str, Any] | None) -> None:
+    """`ac.apply_node_defaults`, with each step's cache kept per caller (`_per_caller`)."""
+    opts = _options({"policies": defaults} if defaults else {})
+    kw = {k: opts[k] for k in ("retry_policy", "cache_policy", "timeout") if k in opts}
+    if kw:
+        builder.set_node_defaults(**kw)
+
+
 def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, store=None, cache: BaseCache | None = None):
     State = ac.make_state_type("State", plan.channels)
     Input, Output = ac.make_io_types(plan.channels, plan.settings)
     Context = ac.make_context_type(plan.context_fields)
     builder: Any = StateGraph(State, context_schema=Context, input_schema=Input, output_schema=Output)
-    ac.apply_node_defaults(builder, plan.settings.get("node_defaults"))
+    _node_defaults(builder, plan.settings.get("node_defaults"))
     routes: dict[str, Any] = {}
     objs: dict[str, Any] = {}
     registry = _registry(resources) if resources.dry_run is not None else None
@@ -397,7 +429,7 @@ def build_from_plan(plan: Plan, resources: ac.Resources, checkpointer=None, stor
             fn = _dry_run_step(n)  # a remote agent: a dry run (a test run, the Copilot's too) never calls it
         # (a step that acts previews by itself in a dry run: it says what it would send and writes its output; so does
         # a business app step that changes something)
-        builder.add_node(n.name, fn, metadata={"canvas_node_id": n.id}, **ac.node_options(**p.options))
+        builder.add_node(n.name, fn, metadata={"canvas_node_id": n.id}, **_options(p.options))
 
     for src, dst in plan.plain_edges:
         builder.add_edge(_SPECIAL.get(src, src), _SPECIAL.get(dst, dst))
