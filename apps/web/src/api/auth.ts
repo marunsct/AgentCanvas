@@ -283,6 +283,19 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
  * user was on); never resolves while the browser is being redirected to the identity provider. In Matura mode an
  * address naming another organisation than the session's signs in for that one. */
 export async function initAuth(cfg: AuthConfig): Promise<string | null> {
+  try {
+    return await settle(cfg);
+  } catch (e) {
+    // the browser says only "Failed to fetch" (in its own words) when the identity provider is down or unreachable
+    if (!cfg.issuer || !(e instanceof TypeError) || !/fetch|network|load failed/i.test(e.message)) throw e;
+    throw new Error(
+      `The sign-in server (${new URL(cfg.issuer).host}) does not answer. Try again in a minute; if it stays like this, ` +
+      "tell the person who runs it. Your work in AgentCanvas is not affected.", { cause: e },
+    );
+  }
+}
+
+async function settle(cfg: AuthConfig): Promise<string | null> {
   config = cfg;
   if (config.mode === "dev") return null;
   if (config.session === "cookie") {

@@ -567,6 +567,7 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   input, with a valid address for e-mail steps. Export again to get both.
 - A backup restores when the Postgres client is newer than the server. The framework badge counts a block once.
 - Security updates: pypdf 7.4.2, wcmatch 13.0.2, bracex 3.4.
+- When the sign-in server is down, the page says so and names it, instead of "Failed to fetch".
 - Text made to be slow no longer stalls the server: the checks for personal data and prompt injection (one held it for
   14 seconds on 20,000 characters), red-team scoring, and a `requirements.txt` line in an export.
 - The personal-data check finds e-mail addresses that directly follow non-Latin letters.

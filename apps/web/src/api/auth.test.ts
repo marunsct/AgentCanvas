@@ -9,6 +9,7 @@ const idp = vi.hoisted(() => ({
   redirects: [] as unknown[],
   removed: 0,
   callback: async (): Promise<unknown> => null,
+  down: null as Error | null,
 }));
 
 vi.mock("oidc-client-ts", () => ({
@@ -16,7 +17,10 @@ vi.mock("oidc-client-ts", () => ({
   UserManager: class {
     events = { addUserLoaded: () => {}, addUserUnloaded: () => {} };
     getUser = async () => idp.stored;
-    signinRedirect = async (args: unknown) => { idp.redirects.push(args); };
+    signinRedirect = async (args: unknown) => {
+      if (idp.down) throw idp.down;
+      idp.redirects.push(args);
+    };
     signinCallback = () => idp.callback();
     removeUser = async () => { idp.removed++; idp.stored = null; };
   },
@@ -33,6 +37,18 @@ describe("sign-in", () => {
     await apiFetch("/projects");
     const headers = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Headers;
     expect(headers.has("Authorization")).toBe(false);
+  });
+
+  it("says that the sign-in server does not answer, and keeps any other error", async () => {
+    const cfg: AuthConfig = { mode: "oidc", issuer: "https://idp.test:6002/realms/a", client_id: "web" };
+    try {
+      idp.down = new TypeError("Failed to fetch");
+      await expect(initAuth(cfg)).rejects.toThrow("The sign-in server (idp.test:6002) does not answer");
+      idp.down = new Error("invalid_client");
+      await expect(initAuth(cfg)).rejects.toThrow("invalid_client");
+    } finally {
+      idp.down = null;
+    }
   });
 
   it("refuses an OIDC configuration without a client", async () => {
