@@ -32,14 +32,15 @@ choice, a picker or a short text; there is nothing to write in a template langua
 | **Approve requests** | the request form's title, the rules a request must meet, who approves, the mail server to answer from | a form, a workflow that checks each request against the rules and asks an approver, a table of every decision, a sample test |
 | **Handle form or lead submissions** | a form of ours or another tool that posts them, who gets each result | a form or a secret web address, a workflow that rates each lead and suggests the next step, result e-mails, a sample test |
 
-A connection the job needs (a mailbox, a mail server, Slack) is picked from the ones in **Settings › Connections**,
+A connection the job needs (a mailbox, a mail server, Slack) is picked from the ones in **Settings › Mailboxes and webhooks**,
 or added in place with **+ Add a new one**. Who hears when it stops working starts with your own address. A job
 that takes outside text (an e-mail, a question, a form) first checks it for prompt injection.
 
 **Set it up** makes everything at once, or nothing if a part fails. Its trigger is made switched **off**: nothing
 runs on its own until you go live. The next page shows what was made, the form's link or the secret address to copy
-(shown once), and **Try the sample**, which runs the saved test case with your model; nothing is sent, a test only
-shows what it would send. **Go live: open the checklist** opens the workflow with the
+(shown once), and **Try the sample**, which runs the saved test case with your model and shows in plain words what
+came of it: what a person would be asked to approve, and the e-mail, message or table row it would send. Nothing is
+sent, not even when somebody approves the sample in the Inbox. **Go live: open the checklist** opens the workflow with the
 [Go-live checklist](publish.md#the-go-live-checklist).
 
 ## Option A: the guided build
@@ -112,7 +113,7 @@ A workflow that only answers in the Run tab is a start. These make it part of ho
 1. **Make it act.** Add a **Send email**, **Post message** (Slack, Teams or a webhook), **Add row** or **HTTP
    request** step from the palette's **Actions** ([Steps that act](actions.md)). ▶ Run sends for real; tick **Dry
    run**, or save a test case, to see only what it would send.
-2. **Connect what it uses.** A mail server, a web API's sign-in, Slack or Teams go in **Settings › Connections**
+2. **Connect what it uses.** A mail server, a web API's sign-in, Slack or Teams go in **Settings › Mailboxes and webhooks**
    ([Connections](actions.md#connections)). Gmail, Google Sheets, Google Drive, Jira, HubSpot, Slack, GitHub, Outlook,
    Excel, Teams, SharePoint, Salesforce, ServiceNow and Zendesk are [business connectors](agents-and-connectors.md#business-connectors): an admin switches them on in **Settings › Connectors**, then each
    person connects their own account.

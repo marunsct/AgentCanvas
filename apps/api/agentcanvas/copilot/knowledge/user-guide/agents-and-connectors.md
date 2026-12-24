@@ -229,7 +229,7 @@ list a server, and shows the remote servers an App connector block can use (stre
   them. A server that is also in the gallery says so: use the gallery's entry, which was checked.
 - **Add** first asks the server how it signs in, sending no credentials. A server that needs a sign-in becomes a block
   with **Sign in with OAuth**, ready for **Connect** (or, when the server cannot register AgentCanvas itself, it says
-  that an admin enters an OAuth app's client in **Settings › Connections** first). A server that wants a key gets a
+  that an admin enters an OAuth app's client in **Settings › My app sign-ins** first). A server that wants a key gets a
   header that reads a secret, such as `PAYPAL_AUTHORIZATION`: add it in **Settings › Secrets**.
 - **Nothing runs by itself.** Listing or adding a server starts nothing; the block is an ordinary App connector.
   **Browse tools** shows its tools, and publishing pins them ([Published tools are pinned](#published-tools-are-pinned)).
@@ -311,7 +311,7 @@ A connector that has the **Sign in with OAuth** setting (the apps above that acc
 one shared key. Each person connects their own account, once:
 
 1. Select the connector's block and click **Connect**. You go to the app's own sign-in page and come back; the block then
-   shows *connected as you*. **Settings › You › Connections** lists your connections and lets you disconnect them.
+   shows *connected as you*. **Settings › You › My app sign-ins** lists your connections and lets you disconnect them.
 2. Set **Acts as** on the block, which says whose connection a run uses:
    - **starter** (the default): the connection of the person who starts the run, or resumes it after an approval. A run
      nobody started (a schedule, a webhook, a deployment call or a share link) has no connection of its own and stops
@@ -330,7 +330,7 @@ the server's sign-in settings itself, uses the server's client-metadata-document
 server, and signs in with PKCE. Tokens are stored encrypted with the organisation's key and renewed as needed; if the app
 revokes access, the connection shows *expired* and runs say to connect it again. A provider that supports neither client
 metadata documents nor dynamic registration (GitHub and Slack style) needs an app made at the provider: an admin registers the
-redirect address shown under **Settings › Connections › Sign-in credentials** there, then enters the client id and secret with
+redirect address shown under **Settings › My app sign-ins › Sign-in credentials** there, then enters the client id and secret with
 the connector's server address. The secret is stored encrypted and never shown again, and entered credentials are used before
 the other two ways, for that server only: another connector whose server names the same sign-in server cannot use them
 (it would receive tokens made with your app). To use them for another server too, enter the same client id with that

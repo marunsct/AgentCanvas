@@ -23,7 +23,7 @@ text goes out.
 
 - **The card says what it needs.** "Does: sends an e-mail (after a person approves)", and under **Set up first** the
   connection it names, for example *'Status channel': a Slack, Teams or webhook connection*, with a link to
-  **Settings › Connections**. Add a connection with exactly that name and the template uses it. A Send email step
+  **Settings › Mailboxes and webhooks**. Add a connection with exactly that name and the template uses it. A Send email step
   with no connection sends through the server's mail server, which an operator sets up.
 - **It opens without errors.** A step whose connection does not exist yet shows a warning (**W132**), not an error,
   so you can open and try the template first. Publishing waits until the connection is there.

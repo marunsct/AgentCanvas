@@ -193,6 +193,7 @@ Run the saved cases against the draft (or a version) and report pass/fail per ca
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ids` | array of string or null |  | run only these cases (default: all) |
+| `outcome` | boolean |  | also go on past each approval, as if it was approved, and say what the case would send (`outcome` of its result). Nothing is sent, and pass or fail stays what the case expects Default `false`. |
 | `version` | string or null |  | run against a version instead of the draft |
 
 | Answer | Meaning | Body |

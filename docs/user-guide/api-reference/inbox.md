@@ -2,12 +2,13 @@
 
 # API reference: inbox
 
-The 2 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 3 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
 | [`POST /v1/approval-links/decision`](#decide_by_link) | `decide_by_link` |
 | [`POST /v1/approval-links/inspect`](#inspect_approval_link) | `inspect_approval_link` |
+| [`GET /v1/inbox/notices`](#inbox_notices) | `inbox_notices` |
 
 ## `POST /v1/approval-links/decision` { #decide_by_link }
 
@@ -46,4 +47,16 @@ of the address): opening a link never decides.
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | [`LinkOut`](schemas.md#linkout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/inbox/notices` { #inbox_notices }
+
+Whether anybody is told when something waits for you: by the organisation, or because you asked.
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `inbox_notices`, TypeScript `inboxNotices`
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`InboxNotices`](schemas.md#inboxnotices) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

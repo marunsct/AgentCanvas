@@ -566,6 +566,8 @@ An audio part.
 | `mapping` | object of string | yes | field -&gt; column: the columns named like a field |
 | `rows` | integer | yes | how many runs the file makes |
 | `sample` | array of object of string | yes | its first rows, as read |
+| `sheet` | string or null |  | the sheet these rows are from (its first, or the one named) |
+| `sheets` | array of string |  | an Excel workbook's sheets, by name |
 
 ## BatchRowOut { #batchrowout }
 
@@ -638,7 +640,8 @@ An audio part.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `file` | string | yes | a CSV file: its first row names the columns, each next row is a run |
+| `file` | string | yes | a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run |
+| `sheet` | string or null |  | which sheet of an Excel workbook (default: its first not hidden) |
 
 ## BodyShareUploadV1ShareTokenFilesPost { #bodyshareuploadv1sharetokenfilespost }
 
@@ -652,8 +655,9 @@ An audio part.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `concurrency` | integer or null |  | rows at once (at most the server's) |
-| `file` | string | yes | a CSV file: its first row names the columns, each next row is a run |
+| `file` | string | yes | a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run |
 | `mapping` | string or null |  | JSON: field -&gt; column, e.g. {"email": "E-mail address"} |
+| `sheet` | string or null |  | which sheet of an Excel workbook (default: its first not hidden) |
 
 ## BodyUploadDocumentsV1KnowledgeKbIdDocumentsPost { #bodyuploaddocumentsv1knowledgekbiddocumentspost }
 
@@ -801,6 +805,7 @@ How often the evaluator agreed with people on the same runs (AIQ-08b).
 | `failures` | array of string |  |  |
 | `id` | string | yes |  |
 | `name` | string | yes |  |
+| `outcome` | [`Outcome`](#outcome) or null |  | what it would really do, when asked for (`outcome`) |
 | `passed` | boolean | yes |  |
 | `route` | array of string |  |  |
 | `run_id` | string or null |  |  |
@@ -1401,6 +1406,31 @@ Debug-run aids; never part of the workflow or its exported code.
 | `dry_run` | boolean |  | Default `false`. |
 | `mocks` | object of array of any or null |  |  |
 | `pins` | object of object or null |  |  |
+
+## DecidedItem { #decideditem }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `error` | string or null |  | why this one was not decided; it still waits unless it says otherwise |
+| `id` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `run_id` | string or null |  | the run that goes on |
+
+## DecidedTogether { #decidedtogether }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `decided` | integer | yes |  |
+| `failed` | integer | yes |  |
+| `results` | array of [`DecidedItem`](#decideditem) | yes | one for each item asked, in the order asked |
+
+## DecideTogether { #decidetogether }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `decision` | one of `"approve"`, `"reject"` | yes | approve each as asked, without edits, or reject each |
+| `interrupt_ids` | array of string | yes | the waiting items: all of one approval step |
+| `message` | string |  | why they are rejected, told to the agent (tool calls only) Default `""`. |
 
 ## Decision { #decision }
 
@@ -2790,6 +2820,16 @@ An image part.
 | `mapping` | [`Mapping`](#mapping) or null |  | CSV only: columns -&gt; fields |
 | `split` | string or null |  | split for examples that name none |
 
+## InboxNotices { #inboxnotices }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `address` | string or null | yes | where your own e-mail goes; none: your account has no address |
+| `mail` | boolean | yes | the server can send e-mail |
+| `may_set_organisation` | boolean | yes | you may change where the organisation sends it |
+| `mine` | boolean | yes | you asked for an e-mail yourself |
+| `organisation` | array of string | yes | where the organisation sends what waits: email, slack, teams, webhook |
+
 ## IncidentBrief { #incidentbrief }
 
 | Field | Type | Required | Description |
@@ -2883,6 +2923,9 @@ What changes; fields left out stay.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `batch_id` | string or null |  | the bulk run it belongs to, when it is a row of one |
+| `batch_name` | string or null |  | the bulk run's file |
+| `batch_row` | integer or null |  | its row in the file (1 is the first after the header) |
 | `canvas_node_id` | string | yes |  |
 | `created_at` | string (date-time) | yes |  |
 | `decided_at` | string (date-time) or null | yes |  |
@@ -3683,7 +3726,7 @@ A runtime step in the graph.
 
 ## NotificationsIn { #notificationsin }
 
-Only what is sent changes; `null` removes the Slack address or the webhook.
+Only what is sent changes; `null` removes the Slack address, the Teams address or the webhook.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -3692,6 +3735,7 @@ Only what is sent changes; `null` removes the Slack address or the webhook.
 | `email` | boolean or null |  |  |
 | `email_to` | array of string or null |  |  |
 | `slack_url` | string or null |  |  |
+| `teams_url` | string or null |  |  |
 | `webhook_secret` | string or null |  |  |
 | `webhook_url` | string or null |  |  |
 
@@ -3703,6 +3747,7 @@ Only what is sent changes; `null` removes the Slack address or the webhook.
 | `digest` | boolean |  | each project's weekly run digest also goes to these channels Default `false`. |
 | `email` | [`EmailOut`](#emailout) | yes |  |
 | `slack` | boolean | yes | a Slack incoming webhook is set (its address is never shown) |
+| `teams` | boolean |  | a Teams workflow webhook is set (its address is never shown) Default `false`. |
 | `updated_at` | string (date-time) or null |  |  |
 | `webhook_secret_set` | boolean | yes |  |
 | `webhook_url` | string or null | yes |  |
@@ -3715,6 +3760,7 @@ Only what is sent changes; `null` removes the Slack address or the webhook.
 | `digest` | boolean |  | each project's weekly run digest also goes to these channels Default `false`. |
 | `email` | [`EmailOut`](#emailout) | yes |  |
 | `slack` | boolean | yes | a Slack incoming webhook is set (its address is never shown) |
+| `teams` | boolean |  | a Teams workflow webhook is set (its address is never shown) Default `false`. |
 | `updated_at` | string (date-time) or null |  |  |
 | `webhook_secret` | string or null |  | the webhook's signing secret, shown this once when the server made it |
 | `webhook_secret_set` | boolean | yes |  |
@@ -4171,6 +4217,16 @@ Fields left out keep their value; `retention_days: null` returns to the server d
 | `projects` | integer | yes |  |
 | `status` | one of `"active"`, `"suspended"`, `"deleting"`, `"deleted"`, `"closed_in_matura"` | yes | suspended: by an operator; deleting: its admin asked for its deletion (grace period) |
 
+## Outcome { #outcome }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `answer` | string |  | what the run answered, when it sends nothing Default `""`. |
+| `result` | array of [`ResultItem`](#resultitem) |  |  |
+| `sends` | array of [`WouldSend`](#wouldsend) |  | what it would send or save; nothing was |
+| `stopped` | string or null |  | why the sample could not be followed to its end |
+| `waits_for` | array of [`WaitsFor`](#waitsfor) |  | what a person would be asked, in order |
+
 ## OwnValues { #ownvalues }
 
 What the organisation's entry itself says (null: the catalogue's value applies), for editing it.
@@ -4386,6 +4442,7 @@ What follows a person from browser to browser. Fields left out of a PUT keep the
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `approval_email` | boolean or null |  | e-mail me when something waits for my decision in the Inbox, whatever the organisation's own notifications say; none: only what the organisation sends |
 | `locale` | one of `"en"`, `"de"` or null |  | the web app's language; none: the organisation's default |
 | `simple_mode` | boolean or null |  | the editor opens in Simple mode |
 | `theme` | one of `"system"`, `"light"`, `"medium"`, `"dark"` or null |  |  |
@@ -4414,7 +4471,7 @@ What follows a person from browser to browser. Fields left out of a PUT keep the
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `auth` | one of `"none"`, `"oauth"`, `"header"` | yes | none: it answers without credentials; oauth: each person signs in (Connect); header: it wants a key in a header |
-| `client` | one of `"automatic"`, `"admin"` or null |  | oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings &gt; Connections first |
+| `client` | one of `"automatic"`, `"admin"` or null |  | oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings &gt; My app sign-ins first |
 | `headers` | array of string |  | the headers to fill when auth is header |
 | `issuer` | string or null |  | the sign-in server, when auth is oauth |
 | `note` | string |  | Default `""`. |
@@ -6777,7 +6834,7 @@ Instructions from the system.
 | `actions` | array of string |  | what its steps that act do, e.g. 'sends an e-mail (after a person approves)'; test runs only preview them |
 | `approvals` | integer |  | steps that pause for a person: approvals, questions, tools Default `0`. |
 | `apps` | array of string |  | business apps to switch on and connect (Settings &gt; Connectors) |
-| `connections` | array of string |  | connections to add in Settings &gt; Connections first, e.g. "'Team channel': a Slack, Teams or webhook connection" |
+| `connections` | array of string |  | connections to add in Settings &gt; Mailboxes and webhooks first, e.g. "'Team channel': a Slack, Teams or webhook connection" |
 | `connectors` | array of string |  | app connectors (MCP servers) it connects to |
 | `knowledge` | array of string |  | 'a knowledge base', 'memory' |
 | `models` | array of string |  | the chat models it comes with (provider:model) |
@@ -6831,6 +6888,7 @@ Instructions from the system.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ids` | array of string or null |  | run only these cases (default: all) |
+| `outcome` | boolean |  | also go on past each approval, as if it was approved, and say what the case would send (`outcome` of its result). Nothing is sent, and pass or fail stays what the case expects Default `false`. |
 | `version` | string or null |  | run against a version instead of the draft |
 
 ## TestRunOut { #testrunout }
@@ -7367,6 +7425,14 @@ A video part.
 | `source` | [`DataSource`](#datasource) or [`UrlSource`](#urlsource) or [`FileSource`](#filesource) | yes |  |
 | `type` | `"video"` |  | Default `"video"`. |
 
+## WaitsFor { #waitsfor }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | string | yes | approval, tool_approval or input |
+| `step` | string | yes | the step's label |
+| `value` | any |  | what the person would see: the text, fields or tool calls |
+
 ## WebhookDeliveryOut { #webhookdeliveryout }
 
 | Field | Type | Required | Description |
@@ -7525,3 +7591,12 @@ Only what is sent changes.
 | `id` | string | yes |  |
 | `is_default` | boolean | yes |  |
 | `name` | string | yes |  |
+
+## WouldSend { #wouldsend }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `fields` | object |  | what it would send, by field |
+| `kind` | string | yes | email, message, row, http, connector, or tool for an agent's own tool |
+| `step` | string | yes |  |
+| `summary` | string | yes |  |

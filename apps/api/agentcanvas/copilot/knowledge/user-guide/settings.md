@@ -49,7 +49,7 @@ the Project sections that is your role in the project, which can differ from you
 | Project › **Secrets** | API keys and passwords workflows use; values are write-only. A secret can have its own value in an environment ([A value per environment](workspace.md#a-value-per-environment)). Deleting one asks first | builders |
 | Project › **Variables** | Plain settings that differ between environments (a CRM's address, a region), as a table with a column per environment; workflows use them as `{"$var": "NAME"}` ([Variables](workspace.md#variables)) | builders (everyone in the project sees them) |
 | Project › **Prompts** | The project's [saved prompts](prompts.md): their versions, labels, the changes between versions and where each is used | builders (everyone in the project sees them) |
-| Project › **Connections** | The mail servers Send email steps send through, how HTTP request steps sign in to a web service, and the Slack, Teams and webhook addresses Post message and Add row steps send to, each for every environment or one only; keys, passwords and addresses are write-only; **Test** tries one without sending ([Steps that act](actions.md#connections)) | builders (everyone in the project sees the list) |
+| Project › **Mailboxes and webhooks** | The project's connections: the mail servers Send email steps send through, how HTTP request steps sign in to a web service, and the Slack, Teams and webhook addresses Post message and Add row steps send to, each for every environment or one only; keys, passwords and addresses are write-only; **Test** tries one without sending ([Steps that act](actions.md#connections)) | builders (everyone in the project sees the list) |
 | Project › **Sandbox** | Time and memory limits for workspace code, and the hosts it may reach, where the server can enforce that ([Workspace › Sandbox](workspace.md#sandbox)) | builders |
 | Project › **Knowledge** | How new knowledge bases split their documents (by heading, paragraph, sentence or fixed windows; passage size; overlap). Existing knowledge bases keep their own ([Knowledge](knowledge.md#chunking-and-embeddings)) | builders |
 | Project › **Observability** | Sending traces to Langfuse, Phoenix or any OpenTelemetry collector | organisation admins |
@@ -64,11 +64,14 @@ the Project sections that is your role in the project, which can differ from you
 | Organisation › **AI incidents** | The organisation's AI incident register: incidents people wrote down, and drafts the server made when a high-risk system was rolled back, an online evaluator's alert opened or its guards blocked far more than usual ([The AI incident register](ai-act.md#the-ai-incident-register)) | admins (everyone in the organisation sees it) |
 | Organisation › **Roles** | What each role may do; the ready-made auditor and publisher; the organisation's own roles ([Permissions and custom roles](accounts.md#permissions-and-custom-roles)) | everyone reads; who manages members defines |
 | Organisation › **Service accounts** | Identities for CI and workloads that are not people: their role and limits, their tokens, and the identity providers (GitHub Actions, Kubernetes) whose tokens they trust ([Service accounts](accounts.md#service-accounts)) | admins |
-| Organisation › **Notifications** | Who is told that an approval or a question waits in the Inbox ([Notifications](#approval-notifications)): e-mail to the people who may decide, a Slack channel, a signed webhook; and whether each project's weekly run digest goes there too. **Send a test** tries each one | admins |
+| Organisation › **Notifications** | Who is told that an approval or a question waits in the Inbox ([Notifications](#approval-notifications)): e-mail to the people who may decide, a Slack or Teams channel, a signed webhook; and whether each project's weekly run digest goes there too. **Send a test** tries each one | admins |
+| Organisation › **Business connectors** | The business apps (Slack, Gmail, Jira…) workflows can read from and act in: switching each on, what it needs, and connecting it ([Business connectors](agents-and-connectors.md#business-connectors)) | admins switch apps on; everyone connects their own account |
 | Organisation › **Event webhooks** | Addresses of your own systems that get signed events as they happen (a run failed, a version was published, an approval waits…), with each delivery's log, **Send test** and **Send again** ([Event webhooks](events.md)) | admins |
 | Organisation › **Server** | How this server is set up (sign-in, where workspace code runs, frameworks offered, limits, retention), each with the environment variable an operator sets it with. Read-only | admins can read |
 | You › **Appearance** | Your colour theme, and whether the editor opens in Simple or Full mode (both saved with your account) | you |
 | You › **Keyboard shortcuts** | Every shortcut of the editor and the canvas (Ctrl/⌘+K opens the command palette) | read only |
+| You › **My notices** | Whether you get an e-mail when an approval or a question you may decide waits, whatever the organisation chose; and a line that says how the organisation tells people ([Approval notifications](#approval-notifications)) | you |
+| You › **My app sign-ins** | The accounts you connected to business apps, and disconnecting them; an admin also enters the credentials some providers need ([App connectors](agents-and-connectors.md)) | you; credentials: admins |
 | You › **Your data** | **Download my data**: what the organisation holds about you, as one JSON file ([Your data](security.md#your-data)) | you |
 | You › **About** | The release the server runs and the commit its image was built from, and the same for the web app; quote them when you report a problem. If the two releases differ, reload the page; if they still differ, an upgrade is not finished. The same is `GET /v1/version` | everyone |
 
@@ -211,6 +214,12 @@ in the Inbox. Each message names the workflow, its project, the step, who may de
 server's approval expiry), with a link to the item in the Inbox. It never contains what the run asks, which can hold
 personal data. A conversation is announced once, whatever the number of API servers.
 
+In an organisation made on this version or later, e-mail is on from the start; it is sent once the server has a mail
+server. An organisation that already existed keeps what its admin chose. **Your own notices** need no admin: under
+**Settings › You › My notices** (the Inbox offers it too) anyone who may decide switches e-mail on for themselves. The
+[Go-live checklist](publish.md#the-go-live-checklist) says when nobody would be told of an approval, and switches e-mail on in one
+click.
+
 - **E-mail** goes to the people who may decide: those the step names ([Who may decide](run-and-debug.md#who-may-decide)),
   or, for a step that names nobody, the addresses you list (a team mailbox), else every reviewer, builder and admin of
   the organisation (at most 100). Each person is in Bcc. It needs the server's mail server: the operator sets
@@ -220,6 +229,9 @@ personal data. A conversation is announced once, whatever the number of API serv
 - **Slack**: paste a Slack [incoming webhook](https://api.slack.com/messaging/webhooks) address
   (`https://hooks.slack.com/services/…`). Every waiting item is posted to its channel. The address holds Slack's
   token: it is stored encrypted with the organisation's key and never shown again; paste a new one to replace it.
+- **Microsoft Teams**: in the channel's **… › Workflows**, add *Post to a channel when a webhook request is received* and
+  paste the address it shows. Every waiting item is posted there as a card with a button that opens it in the Inbox.
+  The address is kept like Slack's. Requests to approve a release are not posted to Teams.
 - **Webhook**: an `https` address of your own gets a JSON `POST` for every waiting item:
   `{"type": "approval.waiting", "id", "interrupt_id", "kind", "organisation_id", "project": {"id", "name"},
   "workflow": {"id", "name"}, "step", "thread_id", "run_id", "deciders", "created_at", "expires_at", "escalates_at",

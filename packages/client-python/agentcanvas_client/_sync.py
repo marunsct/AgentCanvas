@@ -857,6 +857,15 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/workflows/{wf_id}/copilot/proposals/{proposal_id}", path={"wf_id": wf_id, "proposal_id": proposal_id}, json=body)
 
+    def decide_together(self, wf_id: str, body: m.DecideTogether) -> m.DecidedTogether:
+        r"""Decide Together (`POST /v1/workflows/{wf_id}/inbox/decisions`).
+
+        Approve or reject several waiting items of one approval step. Each is checked and decided on its own, exactly
+        as `POST /inbox/{id}/decision` does (who the step names, four eyes, whether it still waits), and has its own
+        `decide` entry in the audit log: one that is refused is reported in its result and holds back none of the others.
+        """
+        return self._request("POST", "/v1/workflows/{wf_id}/inbox/decisions", path={"wf_id": wf_id}, json=body)
+
     def decline_invitation(self, org_id: str) -> None:
         r"""Decline Invitation (`DELETE /v1/me/invitations/{org_id}`)."""
         return self._request("DELETE", "/v1/me/invitations/{org_id}", path={"org_id": org_id})
@@ -1409,7 +1418,9 @@ class SyncOperations(SyncBase):
         r"""Fix Go Live (`POST /v1/workflows/{wf_id}/go-live/{check_id}/fix`).
 
         Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),
-        `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list.
+        `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test, `approver_notices`
+        e-mails the people who may decide (an admin of the organisation: everyone, for every workflow; anyone else:
+        themselves). Answers the new list.
         """
         return self._request("POST", "/v1/workflows/{wf_id}/go-live/{check_id}/fix", path={"wf_id": wf_id, "check_id": check_id})
 
@@ -1476,13 +1487,13 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}", path={"app_id": app_id, "app_batch_id": app_batch_id})
 
-    def get_batch_results(self, app_id: str, app_batch_id: str) -> str:
+    def get_batch_results(self, app_id: str, app_batch_id: str, *, format: Literal["csv", "xlsx"] | None = None) -> bytes | str:
         r"""Get Batch Results (`GET /v1/apps/{app_id}/batches/{app_batch_id}/results`).
 
-        The results of one of your bulk runs as a CSV file: a line a row, with its state, its input and its result
-        (as it is now: rows decided later show their result once they have one).
+        The results of one of your bulk runs as a CSV file or an Excel workbook: a line a row, with its state, its
+        input and its result (as it is now: rows decided later show their result once they have one).
         """
-        return self._request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/results", path={"app_id": app_id, "app_batch_id": app_batch_id})
+        return self._request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/results", path={"app_id": app_id, "app_batch_id": app_batch_id}, query={"format": format})
 
     def get_blast_radius(self, wf_id: str) -> m.BlastRadius:
         r"""Get Blast Radius (`GET /v1/workflows/{wf_id}/blast-radius`).
@@ -1678,12 +1689,12 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/batches/{batch_id}", path={"batch_id": batch_id})
 
-    def get_project_batch_results(self, batch_id: str) -> str:
+    def get_project_batch_results(self, batch_id: str, *, format: Literal["csv", "xlsx"] | None = None) -> bytes | str:
         r"""Get Project Batch Results (`GET /v1/batches/{batch_id}/results`).
 
-        A bulk run's results as a CSV file, as its starter downloads them.
+        A bulk run's results as a CSV file or an Excel workbook, as its starter downloads them.
         """
-        return self._request("GET", "/v1/batches/{batch_id}/results", path={"batch_id": batch_id})
+        return self._request("GET", "/v1/batches/{batch_id}/results", path={"batch_id": batch_id}, query={"format": format})
 
     def get_project_run_limit(self, project_id: str) -> m.RunLimit:
         r"""Get Project Run Limit (`GET /v1/projects/{project_id}/run-limit`).
@@ -1904,13 +1915,20 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/projects/import", json=body, keyed=True, idempotency_key=idempotency_key)
 
-    def inbox(self, *, status: Literal["pending", "decided", "expired", "withdrawn"] | None = None, workflow_id: str | None = None, limit: int | None = None) -> list[m.InterruptOut]:
+    def inbox(self, *, status: Literal["pending", "decided", "expired", "withdrawn"] | None = None, workflow_id: str | None = None, batch_id: str | None = None, limit: int | None = None) -> list[m.InterruptOut]:
         r"""Inbox (`GET /v1/inbox`).
 
         What waits for a person (or was decided, expired, or withdrawn because the conversation moved past it), of
         the projects the caller sees, with whether they may decide each: by their role in its project.
         """
-        return self._request("GET", "/v1/inbox", query={"status": status, "workflow_id": workflow_id, "limit": limit})
+        return self._request("GET", "/v1/inbox", query={"status": status, "workflow_id": workflow_id, "batch_id": batch_id, "limit": limit})
+
+    def inbox_notices(self) -> m.InboxNotices:
+        r"""Inbox Notices (`GET /v1/inbox/notices`).
+
+        Whether anybody is told when something waits for you: by the organisation, or because you asked.
+        """
+        return self._request("GET", "/v1/inbox/notices")
 
     def index_runs(self, project_id: str) -> dict[str, int]:
         r"""Index Runs (`POST /v1/projects/{project_id}/runs/search/index`).
@@ -2845,8 +2863,8 @@ class SyncOperations(SyncBase):
     def preview_batch(self, app_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None) -> m.BatchPreview:
         r"""Preview Batch (`POST /v1/apps/{app_id}/batches/preview`).
 
-        What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of
-        the app's fields (columns named like a field). Starts nothing.
+        What a CSV file or an Excel workbook's sheet would run: its columns, how many rows, its first rows and which
+        column would fill which of the app's fields (columns named like a field). Starts nothing.
         """
         return self._request("POST", "/v1/apps/{app_id}/batches/preview", path={"app_id": app_id}, files=files, data=data)
 
@@ -3784,9 +3802,9 @@ class SyncOperations(SyncBase):
     def start_batch(self, app_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None, idempotency_key: str | None = None) -> m.BatchOut:
         r"""Start Batch (`POST /v1/apps/{app_id}/batches`).
 
-        Run the app once for every row of a CSV file, a few rows at a time. Each row's run is yours as the app's
-        end user: the organisation's policies and holds, the app's limits and your own limits hold for each. Every row
-        is checked before any starts (422 lists the first problems).
+        Run the app once for every row of a CSV file or of an Excel workbook's sheet, a few rows at a time. Each row's
+        run is yours as the app's end user: the organisation's policies and holds, the app's limits and your own
+        limits hold for each. Every row is checked before any starts (422 lists the first problems).
         """
         return self._request("POST", "/v1/apps/{app_id}/batches", path={"app_id": app_id}, files=files, data=data, keyed=True, idempotency_key=idempotency_key)
 

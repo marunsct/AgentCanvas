@@ -537,6 +537,7 @@ Change where approval notifications go. Setting a webhook without a secret makes
 | `email` | boolean or null |  |  |
 | `email_to` | array of string or null |  |  |
 | `slack_url` | string or null |  |  |
+| `teams_url` | string or null |  |  |
 | `webhook_secret` | string or null |  |  |
 | `webhook_url` | string or null |  |  |
 

@@ -69,7 +69,9 @@ What is left before the workflow does its job on its own: each check with why an
 ## `POST /v1/workflows/{wf_id}/go-live/{check_id}/fix` { #fix_go_live }
 
 Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),
-`alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list.
+`alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test, `approver_notices`
+e-mails the people who may decide (an admin of the organisation: everyone, for every workflow; anyone else:
+themselves). Answers the new list.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `fix_go_live`, TypeScript `fixGoLive`

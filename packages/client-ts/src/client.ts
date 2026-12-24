@@ -1054,6 +1054,17 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/workflows/{wf_id}/copilot/proposals/{proposal_id}", { ...options, path: { wf_id: wfId, proposal_id: proposalId }, body, bodyKind: "json" });
   }
 
+  /**
+   * Decide Together (`POST /v1/workflows/{wf_id}/inbox/decisions`).
+   *
+   * Approve or reject several waiting items of one approval step. Each is checked and decided on its own, exactly
+   * as `POST /inbox/{id}/decision` does (who the step names, four eyes, whether it still waits), and has its own
+   * `decide` entry in the audit log: one that is refused is reported in its result and holds back none of the others.
+   */
+  decideTogether(wfId: string, body: S.DecideTogether, options: CallOptions = {}): Promise<S.DecidedTogether> {
+    return this.request("POST", "/v1/workflows/{wf_id}/inbox/decisions", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  }
+
   /** Decline Invitation (`DELETE /v1/me/invitations/{org_id}`). */
   declineInvitation(orgId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/me/invitations/{org_id}", { ...options, path: { org_id: orgId } });
@@ -1747,7 +1758,9 @@ export class AgentCanvasClient extends BaseClient {
    * Fix Go Live (`POST /v1/workflows/{wf_id}/go-live/{check_id}/fix`).
    *
    * Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),
-   * `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list.
+   * `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test, `approver_notices`
+   * e-mails the people who may decide (an admin of the organisation: everyone, for every workflow; anyone else:
+   * themselves). Answers the new list.
    */
   fixGoLive(wfId: string, checkId: string, options: CallOptions = {}): Promise<S.GoLiveOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/go-live/{check_id}/fix", { ...options, path: { wf_id: wfId, check_id: checkId } });
@@ -1835,10 +1848,10 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Get Batch Results (`GET /v1/apps/{app_id}/batches/{app_batch_id}/results`).
    *
-   * The results of one of your bulk runs as a CSV file: a line a row, with its state, its input and its result
-   * (as it is now: rows decided later show their result once they have one).
+   * The results of one of your bulk runs as a CSV file or an Excel workbook: a line a row, with its state, its
+   * input and its result (as it is now: rows decided later show their result once they have one).
    */
-  getBatchResults(appId: string, appBatchId: string, options: CallOptions = {}): Promise<string> {
+  getBatchResults(appId: string, appBatchId: string, options: CallOptions & { query?: { format?: "csv" | "xlsx" } } = {}): Promise<Blob | string> {
     return this.request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/results", { ...options, path: { app_id: appId, app_batch_id: appBatchId } });
   }
 
@@ -2094,9 +2107,9 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Get Project Batch Results (`GET /v1/batches/{batch_id}/results`).
    *
-   * A bulk run's results as a CSV file, as its starter downloads them.
+   * A bulk run's results as a CSV file or an Excel workbook, as its starter downloads them.
    */
-  getProjectBatchResults(batchId: string, options: CallOptions = {}): Promise<string> {
+  getProjectBatchResults(batchId: string, options: CallOptions & { query?: { format?: "csv" | "xlsx" } } = {}): Promise<Blob | string> {
     return this.request("GET", "/v1/batches/{batch_id}/results", { ...options, path: { batch_id: batchId } });
   }
 
@@ -2381,8 +2394,17 @@ export class AgentCanvasClient extends BaseClient {
    * What waits for a person (or was decided, expired, or withdrawn because the conversation moved past it), of
    * the projects the caller sees, with whether they may decide each: by their role in its project.
    */
-  inbox(options: CallOptions & { query?: { status?: "pending" | "decided" | "expired" | "withdrawn"; workflow_id?: string | null; limit?: number } } = {}): Promise<S.InterruptOut[]> {
+  inbox(options: CallOptions & { query?: { status?: "pending" | "decided" | "expired" | "withdrawn"; workflow_id?: string | null; batch_id?: string | null; limit?: number } } = {}): Promise<S.InterruptOut[]> {
     return this.request("GET", "/v1/inbox", { ...options });
+  }
+
+  /**
+   * Inbox Notices (`GET /v1/inbox/notices`).
+   *
+   * Whether anybody is told when something waits for you: by the organisation, or because you asked.
+   */
+  inboxNotices(options: CallOptions = {}): Promise<S.InboxNotices> {
+    return this.request("GET", "/v1/inbox/notices", { ...options });
   }
 
   /**
@@ -3563,8 +3585,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Preview Batch (`POST /v1/apps/{app_id}/batches/preview`).
    *
-   * What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of
-   * the app's fields (columns named like a field). Starts nothing.
+   * What a CSV file or an Excel workbook's sheet would run: its columns, how many rows, its first rows and which
+   * column would fill which of the app's fields (columns named like a field). Starts nothing.
    */
   previewBatch(appId: string, body: FormData, options: CallOptions = {}): Promise<S.BatchPreview> {
     return this.request("POST", "/v1/apps/{app_id}/batches/preview", { ...options, path: { app_id: appId }, body, bodyKind: "multipart" });
@@ -4738,9 +4760,9 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Start Batch (`POST /v1/apps/{app_id}/batches`).
    *
-   * Run the app once for every row of a CSV file, a few rows at a time. Each row's run is yours as the app's
-   * end user: the organisation's policies and holds, the app's limits and your own limits hold for each. Every row
-   * is checked before any starts (422 lists the first problems).
+   * Run the app once for every row of a CSV file or of an Excel workbook's sheet, a few rows at a time. Each row's
+   * run is yours as the app's end user: the organisation's policies and holds, the app's limits and your own
+   * limits hold for each. Every row is checked before any starts (422 lists the first problems).
    */
   startBatch(appId: string, body: FormData, options: KeyedOptions = {}): Promise<S.BatchOut> {
     return this.request("POST", "/v1/apps/{app_id}/batches", { ...options, path: { app_id: appId }, body, bodyKind: "multipart", keyed: true });

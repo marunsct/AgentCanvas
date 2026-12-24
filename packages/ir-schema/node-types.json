@@ -1188,7 +1188,7 @@
           "title": "Or send the row to",
           "format": "action_connection",
           "maxLength": 100,
-          "description": "Instead of a table here: a webhook connection (Settings \u203a Connections) that takes the row as JSON, e.g. a Zapier, Make or Power Automate address that adds it to Google Sheets, Excel or Airtable."
+          "description": "Instead of a table here: a webhook connection (Settings \u203a Mailboxes and webhooks) that takes the row as JSON, e.g. a Zapier, Make or Power Automate address that adds it to Google Sheets, Excel or Airtable."
         },
         "values": {
           "type": "object",
@@ -1298,7 +1298,7 @@
           "title": "Sign in with",
           "format": "action_connection",
           "maxLength": 100,
-          "description": "A connection that holds the service's key or password (Settings \u203a Connections). Leave empty for a service that needs no sign-in."
+          "description": "A connection that holds the service's key or password (Settings \u203a Mailboxes and webhooks). Leave empty for a service that needs no sign-in."
         },
         "body": {
           "type": "object",
@@ -1455,7 +1455,7 @@
           "title": "Post to",
           "format": "action_connection",
           "maxLength": 100,
-          "description": "A Slack, Teams or webhook connection (Settings \u203a Connections)."
+          "description": "A Slack, Teams or webhook connection (Settings \u203a Mailboxes and webhooks)."
         },
         "channel": {
           "type": "string",
@@ -1594,7 +1594,7 @@
           "title": "Send from",
           "format": "action_connection",
           "maxLength": 100,
-          "description": "An e-mail connection (Settings \u203a Connections). Leave empty to send through the server's own mail server."
+          "description": "An e-mail connection (Settings \u203a Mailboxes and webhooks). Leave empty to send through the server's own mail server."
         },
         "to": {
           "type": "string",

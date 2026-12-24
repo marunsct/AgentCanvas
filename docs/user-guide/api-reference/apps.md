@@ -78,9 +78,9 @@ Your bulk runs of this app, newest first: nobody else's.
 
 ## `POST /v1/apps/{app_id}/batches` { #start_batch }
 
-Run the app once for every row of a CSV file, a few rows at a time. Each row's run is yours as the app's
-end user: the organisation's policies and holds, the app's limits and your own limits hold for each. Every row
-is checked before any starts (422 lists the first problems).
+Run the app once for every row of a CSV file or of an Excel workbook's sheet, a few rows at a time. Each row's
+run is yours as the app's end user: the organisation's policies and holds, the app's limits and your own
+limits hold for each. Every row is checked before any starts (422 lists the first problems).
 
 - **Sign-in:** permission `apps.use` (built-in roles from user up)
 - **Clients:** Python `start_batch`, TypeScript `startBatch`
@@ -96,8 +96,9 @@ is checked before any starts (422 lists the first problems).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `concurrency` | integer or null |  | rows at once (at most the server's) |
-| `file` | string | yes | a CSV file: its first row names the columns, each next row is a run |
+| `file` | string | yes | a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run |
 | `mapping` | string or null |  | JSON: field -&gt; column, e.g. {"email": "E-mail address"} |
+| `sheet` | string or null |  | which sheet of an Excel workbook (default: its first not hidden) |
 
 | Answer | Meaning | Body |
 |---|---|---|
@@ -106,8 +107,8 @@ is checked before any starts (422 lists the first problems).
 
 ## `POST /v1/apps/{app_id}/batches/preview` { #preview_batch }
 
-What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of
-the app's fields (columns named like a field). Starts nothing.
+What a CSV file or an Excel workbook's sheet would run: its columns, how many rows, its first rows and which
+column would fill which of the app's fields (columns named like a field). Starts nothing.
 
 - **Sign-in:** permission `apps.use` (built-in roles from user up)
 - **Clients:** Python `preview_batch`, TypeScript `previewBatch`
@@ -120,7 +121,8 @@ the app's fields (columns named like a field). Starts nothing.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `file` | string | yes | a CSV file: its first row names the columns, each next row is a run |
+| `file` | string | yes | a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run |
+| `sheet` | string or null |  | which sheet of an Excel workbook (default: its first not hidden) |
 
 | Answer | Meaning | Body |
 |---|---|---|
@@ -164,8 +166,8 @@ stay in the Inbox.
 
 ## `GET /v1/apps/{app_id}/batches/{app_batch_id}/results` { #get_batch_results }
 
-The results of one of your bulk runs as a CSV file: a line a row, with its state, its input and its result
-(as it is now: rows decided later show their result once they have one).
+The results of one of your bulk runs as a CSV file or an Excel workbook: a line a row, with its state, its
+input and its result (as it is now: rows decided later show their result once they have one).
 
 - **Sign-in:** permission `apps.use` (built-in roles from user up)
 - **Clients:** Python `get_batch_results`, TypeScript `getBatchResults`
@@ -174,10 +176,11 @@ The results of one of your bulk runs as a CSV file: a line a row, with its state
 |---|---|---|---|---|
 | `app_id` | path | string | yes |  |
 | `app_batch_id` | path | string | yes |  |
+| `format` | query | one of `"csv"`, `"xlsx"` |  | a CSV file or an Excel workbook |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | any (`text/csv`) |
+| `200` | Successful Response | any (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`); any (`text/csv`) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/apps/{app_id}/batches/{app_batch_id}/rows` { #list_batch_rows }
@@ -364,7 +367,7 @@ stop.
 
 ## `GET /v1/batches/{batch_id}/results` { #get_project_batch_results }
 
-A bulk run's results as a CSV file, as its starter downloads them.
+A bulk run's results as a CSV file or an Excel workbook, as its starter downloads them.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `get_project_batch_results`, TypeScript `getProjectBatchResults`
@@ -372,10 +375,11 @@ A bulk run's results as a CSV file, as its starter downloads them.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `batch_id` | path | string | yes |  |
+| `format` | query | one of `"csv"`, `"xlsx"` |  | a CSV file or an Excel workbook |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | any (`text/csv`) |
+| `200` | Successful Response | any (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`); any (`text/csv`) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/deployments/{dep_id}/app` { #get_app }

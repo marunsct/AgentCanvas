@@ -1698,7 +1698,8 @@ CREATE TABLE public.org_notifier (
     updated_by character varying,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     digest boolean DEFAULT false NOT NULL,
-    actions boolean DEFAULT false NOT NULL
+    actions boolean DEFAULT false NOT NULL,
+    teams_url bytea
 );
 
 ALTER TABLE ONLY public.org_notifier FORCE ROW LEVEL SECURITY;
@@ -3762,6 +3763,12 @@ CREATE INDEX auth_session_user_idx ON public.auth_session USING btree (user_id);
 --
 
 CREATE INDEX batch_item_status_idx ON public.batch_item USING btree (batch_id, status);
+
+--
+-- Name: batch_item_thread_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX batch_item_thread_idx ON public.batch_item USING btree (thread_id);
 
 --
 -- Name: batch_run_deployment_idx; Type: INDEX; Schema: public; Owner: -
