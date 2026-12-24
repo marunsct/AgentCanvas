@@ -418,6 +418,8 @@ class DeploymentShare(Base):
     frame_origins: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)  # [] = any site
     # what the page says to tell visitors they chat with an AI (AI Act Art. 50(1)); '' = the default wording
     ai_notice: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    # the chat page offers voice (the browser's speech recognition and read-aloud): off until a builder switches it on
+    voice: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     updated_by: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = mapped_column(

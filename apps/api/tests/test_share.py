@@ -58,7 +58,7 @@ async def test_enable_share_and_chat(api_client):
     assert info.json() == {
         "title": "Say hi", "greeting": "Tell me your name.", "suggestions": ["Ada", "Bo"],
         "input": {"field": "who", "chat": False}, "attachments": None, "frame_origins": [],
-        "ai_notice": DEFAULT_AI_NOTICE,
+        "ai_notice": DEFAULT_AI_NOTICE, "voice": False,
     }  # fmt: skip
     # nothing internal: no workflow, deployment, key or version
     assert all(s not in info.text for s in ("wf_", "dep_", "ac_", "ver_", "n_g", "core.set"))
@@ -390,6 +390,19 @@ async def test_a_link_says_which_sites_may_frame_its_chat_page(api_client):
         "frame_origins"
     ] == []
     assert await ancestors(token) == "*"
+
+
+async def test_voice_is_off_until_a_builder_switches_it_on(api_client):
+    """COMP-12: the chat page offers speaking and hearing only on links whose builder chose it; leaving it out of a
+    save keeps it."""
+    _, dep, _ = await publish(api_client)
+    share = await share_on(api_client, dep)
+    assert share["voice"] is False and (await api_client.get(f"/v1/share/{share['token']}")).json()["voice"] is False
+    assert (await share_on(api_client, dep, voice=True))["voice"] is True
+    assert (await share_on(api_client, dep, title="Hi"))["voice"] is True  # left out: kept
+    assert (await api_client.get(f"/v1/share/{share['token']}")).json()["voice"] is True
+    assert (await share_on(api_client, dep, voice=False))["voice"] is False
+    assert (await api_client.put(f"/v1/deployments/{dep}/share", json={"voice": "loud"})).status_code == 422
 
 
 async def test_the_chat_page_always_tells_visitors_they_are_chatting_with_an_ai(api_client):

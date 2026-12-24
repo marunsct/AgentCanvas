@@ -99,6 +99,7 @@ class ShareOut(BaseModel):
     inputs: list[str] = Field(description="what `input_field` may name: the text inputs and the message list")
     frame_origins: list[str] = Field(description="sites allowed to show the chat page in a frame; empty: any site")
     ai_notice: str = Field(description="what the chat page says to tell visitors they are chatting with an AI")
+    voice: bool = Field(False, description="the chat page offers speaking a message and hearing the answers")
     updated_at: datetime | None = None
 
 
@@ -112,7 +113,8 @@ async def _share_out(session: AsyncSession, share: DeploymentShare | None, dep: 
         path=f"/s/{share.token}" if share.token else None,
         title=share.title or wf.name, greeting=share.greeting, suggestions=list(share.suggestions or []),
         input_field=share.input_field, input=input_shape(wf, share.input_field), inputs=text_inputs(wf),
-        frame_origins=list(share.frame_origins or []), ai_notice=ai_notice(share, dep), updated_at=share.updated_at,
+        frame_origins=list(share.frame_origins or []), ai_notice=ai_notice(share, dep), voice=bool(share.voice),
+        updated_at=share.updated_at,
     )  # fmt: skip
 
 
@@ -178,6 +180,9 @@ class ShareInfo(BaseModel):
         description="sites allowed to frame the page; the page's postMessage API answers only these (none: any)",
     )
     ai_notice: str = Field(DEFAULT_AI_NOTICE, description="always shown: tells visitors they are chatting with an AI")
+    voice: bool = Field(
+        False, description="offer a microphone button and reading answers aloud (the browser's own speech services)"
+    )
 
 
 MAX_VISITOR_FILES = 30  # files one visitor keeps on one link
@@ -249,7 +254,7 @@ async def share_info(token: str, request: Request, session: AsyncSession = Depen
     return ShareInfo(
         title=share.title or wf.name, greeting=share.greeting, suggestions=list(share.suggestions or []),
         input=input_shape(wf, share.input_field), attachments=attach_shape(wf),
-        frame_origins=list(share.frame_origins or []), ai_notice=ai_notice(share, dep),
+        frame_origins=list(share.frame_origins or []), ai_notice=ai_notice(share, dep), voice=bool(share.voice),
     )  # fmt: skip
 
 
