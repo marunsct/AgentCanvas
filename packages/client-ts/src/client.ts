@@ -39,6 +39,17 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Abort Rollout (`POST /v1/deployments/{dep_id}/rollout/abort`).
+   *
+   * Stop the rollout: new conversations get the live version again (it never stopped serving), and shadow runs
+   * stop. Conversations that began on the candidate continue on the live version when it can resume them. A pending
+   * rollout's release request is withdrawn with it.
+   */
+  abortRollout(depId: string, body?: S.AbortIn | null, options: CallOptions = {}): Promise<S.RolloutOut> {
+    return this.request("POST", "/v1/deployments/{dep_id}/rollout/abort", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Accept Invitation (`POST /v1/me/invitations/{org_id}/accept`).
    *
    * Join the organisation; it becomes your default.
@@ -124,6 +135,17 @@ export class AgentCanvasClient extends BaseClient {
    */
   addUrl(kbId: string, body: S.UrlIn, options: CallOptions = {}): Promise<S.DocumentOut> {
     return this.request("POST", "/v1/knowledge/{kb_id}/documents/url", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Advance Rollout (`POST /v1/deployments/{dep_id}/rollout/advance`).
+   *
+   * Move a canary to its next step; at its last step (and for a shadow rollout) complete it: the candidate is
+   * released to the deployment and serves everyone (the quick checks run once more; a rollout an environment's
+   * approvers approved is released with their approvals).
+   */
+  advanceRollout(depId: string, body?: S.AdvanceIn | null, options: CallOptions = {}): Promise<S.RolloutOut> {
+    return this.request("POST", "/v1/deployments/{dep_id}/rollout/advance", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
   }
 
   /**
@@ -1919,6 +1941,15 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Get Rollout (`GET /v1/deployments/{dep_id}/rollout`).
+   *
+   * The deployment's latest rollout, with how its candidate compares with the live version now.
+   */
+  getRollout(depId: string, options: CallOptions = {}): Promise<S.RolloutOut> {
+    return this.request("GET", "/v1/deployments/{dep_id}/rollout", { ...options, path: { dep_id: depId } });
+  }
+
+  /**
    * Get Rule (`GET /v1/org/environments/{name}/rule`).
    *
    * An environment's rule (`configured` false: the defaults, no approval needed).
@@ -2669,6 +2700,20 @@ export class AgentCanvasClient extends BaseClient {
    */
   listRoles(options: CallOptions = {}): Promise<S.RoleOut[]> {
     return this.request("GET", "/v1/org/roles", { ...options });
+  }
+
+  /**
+   * List Rollouts (`GET /v1/deployments/{dep_id}/rollouts`).
+   *
+   * The deployment's rollouts, newest first (without comparisons), a page at a time.
+   */
+  listRollouts(depId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.RolloutPage> {
+    return this.request("GET", "/v1/deployments/{dep_id}/rollouts", { ...options, path: { dep_id: depId } });
+  }
+
+  /** Every item of `listRollouts`, a page (`limit` items) at a time. */
+  iterListRollouts(depId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.RolloutOut> {
+    return this.paginate("GET", "/v1/deployments/{dep_id}/rollouts", { ...options, path: { dep_id: depId } }, true);
   }
 
   /**
@@ -4358,6 +4403,18 @@ export class AgentCanvasClient extends BaseClient {
    */
   startRedTeam(wfId: string, body: S.RedTeamIn, options: CallOptions = {}): Promise<S.ExperimentOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/red-team", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Start Rollout (`POST /v1/deployments/{dep_id}/rollout`).
+   *
+   * Try a version on part of the deployment's traffic before it serves everyone: `canary` sends a share of new
+   * conversations to it, moving through `steps`; `shadow` runs a share of live runs again on it as dry runs nobody
+   * sees. The version is checked like a promotion (the environment's rule, policies, secrets, tests, release gate).
+   * Where the rule asks for approvals, the rollout waits (`status: pending`) for its release request to be approved.
+   */
+  startRollout(depId: string, body: S.RolloutIn, options: KeyedOptions = {}): Promise<S.RolloutOut> {
+    return this.request("POST", "/v1/deployments/{dep_id}/rollout", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true });
   }
 
   /**

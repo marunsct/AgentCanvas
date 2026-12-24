@@ -2,5 +2,5 @@
 
 # Generated from packages/ir-schema/openapi.json by apps/api/scripts/gen_clients.py (make clients). Do not edit.
 __version__ = "0.32.3"
-OPERATIONS = 535
-SCHEMAS = 625
+OPERATIONS = 540
+SCHEMAS = 633

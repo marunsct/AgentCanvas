@@ -673,6 +673,40 @@ CREATE TABLE public.deployment_release (
 ALTER TABLE ONLY public.deployment_release FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: deployment_rollout; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.deployment_rollout (
+    id character varying NOT NULL,
+    deployment_id character varying NOT NULL,
+    candidate_version_id character varying NOT NULL,
+    live_version_id text NOT NULL,
+    mode text NOT NULL,
+    percent integer NOT NULL,
+    steps jsonb NOT NULL,
+    step integer DEFAULT 0 NOT NULL,
+    rules jsonb NOT NULL,
+    status text NOT NULL,
+    reason text,
+    stats jsonb,
+    request_id text,
+    message text DEFAULT ''::text NOT NULL,
+    started_by text,
+    started_at timestamp with time zone,
+    step_started_at timestamp with time zone,
+    ended_by text,
+    ended_at timestamp with time zone,
+    lease_until timestamp with time zone,
+    checked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT deployment_rollout_mode CHECK ((mode = ANY (ARRAY['canary'::text, 'shadow'::text]))),
+    CONSTRAINT deployment_rollout_percent CHECK (((percent >= 0) AND (percent <= 100))),
+    CONSTRAINT deployment_rollout_status CHECK ((status = ANY (ARRAY['pending'::text, 'active'::text, 'completed'::text, 'aborted'::text, 'rolled_back'::text, 'cancelled'::text])))
+);
+
+ALTER TABLE ONLY public.deployment_rollout FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: deployment_share; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -901,6 +935,7 @@ CREATE TABLE public.experiment_result (
     repetition integer DEFAULT 0 NOT NULL,
     CONSTRAINT experiment_result_status CHECK ((status = ANY (ARRAY['pending'::text, 'running'::text, 'done'::text])))
 );
+
 ALTER TABLE ONLY public.experiment_result FORCE ROW LEVEL SECURITY;
 
 --
@@ -1831,7 +1866,7 @@ CREATE TABLE public.release_request (
     noticed_at timestamp with time zone,
     expires_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    CONSTRAINT release_request_action CHECK ((action = ANY (ARRAY['publish'::text, 'promote'::text]))),
+    CONSTRAINT release_request_action CHECK ((action = ANY (ARRAY['publish'::text, 'promote'::text, 'rollout'::text]))),
     CONSTRAINT release_request_status CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'withdrawn'::text, 'expired'::text])))
 );
 
@@ -2631,6 +2666,13 @@ ALTER TABLE ONLY public.deployment
 
 ALTER TABLE ONLY public.deployment_release
     ADD CONSTRAINT deployment_release_pkey PRIMARY KEY (id);
+
+--
+-- Name: deployment_rollout deployment_rollout_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deployment_rollout
+    ADD CONSTRAINT deployment_rollout_pkey PRIMARY KEY (id);
 
 --
 -- Name: deployment_share deployment_share_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3609,6 +3651,30 @@ CREATE INDEX deployment_key_deployment_idx ON public.deployment_key USING btree 
 CREATE INDEX deployment_release_deployment_idx ON public.deployment_release USING btree (deployment_id, created_at);
 
 --
+-- Name: deployment_rollout_candidate_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX deployment_rollout_candidate_idx ON public.deployment_rollout USING btree (candidate_version_id);
+
+--
+-- Name: deployment_rollout_deployment_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX deployment_rollout_deployment_idx ON public.deployment_rollout USING btree (deployment_id, created_at);
+
+--
+-- Name: deployment_rollout_once; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX deployment_rollout_once ON public.deployment_rollout USING btree (deployment_id) WHERE (status = ANY (ARRAY['pending'::text, 'active'::text]));
+
+--
+-- Name: deployment_rollout_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX deployment_rollout_status_idx ON public.deployment_rollout USING btree (status);
+
+--
 -- Name: deployment_version_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4576,6 +4642,20 @@ ALTER TABLE ONLY public.deployment_release
 
 ALTER TABLE ONLY public.deployment_release
     ADD CONSTRAINT deployment_release_version_id_fkey FOREIGN KEY (version_id) REFERENCES public.workflow_version(id) ON DELETE SET NULL;
+
+--
+-- Name: deployment_rollout deployment_rollout_candidate_version_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deployment_rollout
+    ADD CONSTRAINT deployment_rollout_candidate_version_id_fkey FOREIGN KEY (candidate_version_id) REFERENCES public.workflow_version(id) ON DELETE CASCADE;
+
+--
+-- Name: deployment_rollout deployment_rollout_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deployment_rollout
+    ADD CONSTRAINT deployment_rollout_deployment_id_fkey FOREIGN KEY (deployment_id) REFERENCES public.deployment(id) ON DELETE CASCADE;
 
 --
 -- Name: deployment_share deployment_share_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5739,6 +5819,14 @@ CREATE POLICY agentcanvas_tenant ON public.deployment_release USING (((current_s
   WHERE ((p.id)::text = (deployment_release.deployment_id)::text)))));
 
 --
+-- Name: deployment_rollout agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.deployment_rollout USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.deployment p
+  WHERE ((p.id)::text = (deployment_rollout.deployment_id)::text)))));
+
+--
 -- Name: deployment_share agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -6379,6 +6467,12 @@ ALTER TABLE public.deployment_key ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.deployment_release ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: deployment_rollout; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.deployment_rollout ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: deployment_share; Type: ROW SECURITY; Schema: public; Owner: -

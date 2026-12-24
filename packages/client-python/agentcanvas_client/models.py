@@ -4,6 +4,11 @@
 from typing import Any, Literal, NotRequired, TypedDict
 
 
+class AbortIn(TypedDict):
+    #: why it is stopped (the rollout and audit log keep it)
+    reason: NotRequired[str]
+
+
 class AcceptIn(TypedDict):
     #: the indices of the changes to apply; null = all
     commands: NotRequired[list[int] | None]
@@ -99,6 +104,11 @@ class AddToDataset(TypedDict):
     dataset_id: str
     #: the corrected output: channel -> expected value
     reference: dict[str, Any]
+
+
+class AdvanceIn(TypedDict):
+    #: said in the release history when it completes
+    message: NotRequired[str]
 
 
 class AgUiToolCall(TypedDict):
@@ -386,6 +396,19 @@ class ApproveOut(TypedDict):
     #: the deployment, once the last approval released it
     deployment: NotRequired['DeploymentOut | None']
     request: 'ReleaseRequestOut'
+
+
+class ArmStats(TypedDict):
+    error_rate: float | None
+    errors: int
+    guard_block_rate: float | None
+    #: runs a guard or safety block stopped
+    guard_blocked: int
+    mean_score: float | None
+    #: finished runs (success or error)
+    runs: int
+    #: online scores
+    scored: int
 
 
 class AssistantMessage(TypedDict):
@@ -903,6 +926,16 @@ class CommandResult(TypedDict):
     project_id: str
     updated_at: str
     version: int
+
+
+class Comparison(TypedDict):
+    at: str
+    #: the rule the candidate breaks (none: healthy, or too early)
+    breach: NotRequired[str | None]
+    candidate: 'ArmStats'
+    #: the candidate has enough runs for the rules to be judged
+    judged: bool
+    live: 'ArmStats'
 
 
 class Connect(TypedDict):
@@ -4496,7 +4529,8 @@ class ReleasePendingOut(TypedDict):
 
 
 class ReleaseRequestOut(TypedDict):
-    action: Literal["publish", "promote"]
+    #: rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it
+    action: Literal["publish", "promote", "rollout"]
     allow_self: bool
     approvals: 'list[ApprovalOut]'
     #: project roles that may approve besides admins
@@ -4705,6 +4739,77 @@ class RollbackIn(TypedDict):
 class RollbackOut(TypedDict):
     deployment: 'DeploymentOut'
     release: 'DeploymentReleaseOut'
+
+
+class RolloutIn(TypedDict):
+    message: NotRequired[str]
+    mode: NotRequired[Literal["canary", "shadow"]]
+    #: admins: start although the release gate fails (audited)
+    override_reason: NotRequired[str | None]
+    #: shadow: the share of live runs mirrored (100)
+    percent: NotRequired[int | None]
+    rules: NotRequired['RolloutRules']
+    #: canary: the percentages of new conversations it moves through, rising (default 5, 25, 50, 100)
+    steps: NotRequired[list[int] | None]
+    #: the candidate, by version id or semver
+    version: str
+
+
+class RolloutOut(TypedDict):
+    candidate_semver: str
+    candidate_version_id: str
+    #: the candidate against the live version, now
+    comparison: NotRequired['Comparison | None']
+    created_at: str
+    deployment_id: str
+    ended_at: str | None
+    #: who ended it (none: the controller, by a rule)
+    ended_by: str | None
+    environment: str
+    id: str
+    live_semver: str | None
+    live_version_id: str
+    message: str
+    mode: Literal["canary", "shadow"]
+    #: canary: the share of new conversations on the candidate; shadow: of runs mirrored
+    percent: int
+    #: why it ended
+    reason: str | None
+    #: the release request its approvers decide (pending)
+    release_request_id: str | None
+    rules: 'RolloutRules'
+    started_at: str | None
+    started_by: str | None
+    status: Literal["pending", "active", "completed", "aborted", "rolled_back", "cancelled"]
+    #: where it is in `steps` (from 0)
+    step: int
+    step_started_at: str | None
+    steps: list[int]
+
+
+class RolloutPage(TypedDict):
+    items: 'list[RolloutOut]'
+    #: where the next page starts (none: this is the last)
+    next_cursor: str | None
+
+
+class RolloutRules(TypedDict):
+    r"""When the controller rolls a rollout back on its own, and when a healthy canary moves on."""
+
+    #: canary: roll back when an online evaluator's alert opens on the deployment
+    abort_on_eval_alert: NotRequired[bool]
+    #: canary: move on to the next step after this long when healthy (not past the last; null: by hand)
+    advance_after_minutes: NotRequired[int | None]
+    #: roll back when the candidate's error rate is this much above live's (null: off)
+    max_error_rate_increase: NotRequired[float | None]
+    #: roll back when the share of runs a guard stopped is this much above live's (null: off)
+    max_guard_block_rate_increase: NotRequired[float | None]
+    #: roll back when the online evaluators' mean is this much below live's (null: off)
+    max_score_drop: NotRequired[float | None]
+    #: finished candidate runs before any rule is judged
+    min_runs: NotRequired[int]
+    #: online scores each side needs before scores count
+    min_scores: NotRequired[int]
 
 
 class RotateIn(TypedDict):
@@ -6185,7 +6290,7 @@ class ThreadOut(TypedDict):
     last_run_id: NotRequired[str | None]
     last_started_at: NotRequired[str | None]
     runs: NotRequired[int]
-    #: where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack or teams (the Runs page's From column)
+    #: where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column)
     source: NotRequired[str]
     status: str
     title: str | None
@@ -6805,6 +6910,7 @@ class WorkspaceOut(TypedDict):
 
 
 __all__ = [
+    "AbortIn",
     "AcceptIn",
     "AcceptOut",
     "ActionConnectionIn",
@@ -6815,6 +6921,7 @@ __all__ = [
     "AddNode",
     "AddResource",
     "AddToDataset",
+    "AdvanceIn",
     "AgUiToolCall",
     "AgentCodeOut",
     "AgentFrameworkOut",
@@ -6842,6 +6949,7 @@ __all__ = [
     "ApprovalIn",
     "ApprovalOut",
     "ApproveOut",
+    "ArmStats",
     "AssistantMessage",
     "AttachShape",
     "AudioPart",
@@ -6901,6 +7009,7 @@ __all__ = [
     "CodeHelpOut",
     "CommandBatch",
     "CommandResult",
+    "Comparison",
     "Connect",
     "ConnectionOut",
     "ConnectorCatalogueOut",
@@ -7245,6 +7354,10 @@ __all__ = [
     "RoleOut",
     "RollbackIn",
     "RollbackOut",
+    "RolloutIn",
+    "RolloutOut",
+    "RolloutPage",
+    "RolloutRules",
     "RotateIn",
     "RotationDue",
     "RotationItem",

@@ -50,6 +50,11 @@ webhook is added or its secret replaced (**New secret**, or `PATCH` with `"new_s
 | `deployment.unpublished` | a deployment was unpublished | `workflow_id`, `deployment_id`, `version_id`, `environment` |
 | `release.requested` | someone asked for a release to be approved | `release_request_id`, `workflow_id`, `version_id`, `environment`, `action`, `from_environment`, `requested_by` |
 | `release.approved` | a release request was approved, and the version released | as `release.requested`, plus `decided_by` and `deployment_id` |
+| `rollout.started` | a staged rollout began trying a candidate version on part of a deployment's traffic | `rollout_id`, `workflow_id`, `deployment_id`, `environment`, `mode`, `candidate_version_id`, `live_version_id`, `percent`, `status` |
+| `rollout.advanced` | a staged rollout moved on to its next step | as `rollout.started`, plus `by` (none: it moved on by itself) |
+| `rollout.completed` | a staged rollout finished: its candidate serves everyone | as `rollout.started`, plus `reason` |
+| `rollout.rolled_back` | a staged rollout broke one of its rules and was rolled back on its own | as `rollout.completed` (`reason` names the rule) |
+| `rollout.aborted` | a staged rollout was stopped by a person, or because its deployment changed | as `rollout.completed` |
 | `gate.failed` | a release gate stopped a publish | `workflow_id`, `environment`, `gate_id`, `requested_by` |
 | `approval.requested` | a run waits for a person's approval or answer in the Inbox | `interrupt_id`, `kind`, `thread_id`, `run_id`, `deployment_id` |
 | `approval.decided` | someone decided an Inbox item | `interrupt_id`, `kind`, `thread_id`, `run_id`, `decision`, `decided_by` |
