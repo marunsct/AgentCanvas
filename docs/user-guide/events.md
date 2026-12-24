@@ -59,7 +59,8 @@ webhook is added or its secret replaced (**New secret**, or `PATCH` with `"new_s
 | `run.refused` | a run was refused when it started because it breaks an organisation policy | `workflow_id`, `deployment_id`, `origin`, `policies` |
 | `runs.held` | an admin held new runs of the organisation, a workflow or a deployment | `hold_id`, `scope`, `target_id`, `until` |
 | `runs.released` | a hold on new runs was released | `hold_id`, `scope`, `target_id` |
-| `trigger.skipped` | a schedule or webhook did not start its run because new runs are held | `trigger_id`, `workflow_id`, `kind`, `minute` (schedules) |
+| `trigger.skipped` | a schedule or webhook did not start its run because new runs are held | `trigger_id`, `workflow_id`, `kind`, `minute` (schedules), `item_id` (app triggers) |
+| `trigger.disabled` | an app trigger was switched off: its connection to the app needs to be made again | `trigger_id`, `workflow_id`, `kind`, `connector` |
 | `webhook.test` | **Send test** | `subscription_id`, `message` |
 
 `*` subscribes to every type, including ones added later. `GET /v1/org/webhook-event-types` lists them.

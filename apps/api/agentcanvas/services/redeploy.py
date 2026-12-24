@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import observability
 from agentcanvas.adapters.spi import supports
-from agentcanvas.db.models import InterruptTask, Run, Thread, WorkflowVersion
+from agentcanvas.db.models import InterruptTask, Run, Thread, Trigger, WorkflowVersion
 from agentcanvas.errors import (
     Conflict,
     DomainError,
@@ -48,6 +48,8 @@ from agentcanvas.log import get_logger
 from agentcanvas.runtime.admission import NAMES
 from agentcanvas.runtime.runner import STOPPED_BY_ADMIN, TEST_NOT_CONTINUED
 from agentcanvas.runtime.types import ResumeSpec
+from agentcanvas.services.run_hold import RunsHeld
+from agentcanvas.services.triggers import mark_skipped, note_skipped, skipped
 
 log = get_logger(__name__)
 
@@ -161,6 +163,25 @@ class HandoverJob:
             run_id, thread_id, f"its server stopped and it could not continue: {reason}; start the run again"
         )
 
+    async def _skipped(self, trigger_id: str, text: str, run_id: str) -> None:
+        await mark_skipped(self.db, trigger_id, text)
+        async with self.db.sessionmaker() as s:
+            trig = await s.get(Trigger, trigger_id)
+        if trig is not None:
+            await note_skipped(self.db, trig, {"run_id": run_id})
+
+    async def _trigger_failed(self, trigger_id: str, text: str) -> None:
+        try:
+            async with self.db.sessionmaker() as s:
+                await s.execute(
+                    update(Trigger)
+                    .where(Trigger.id == trigger_id)
+                    .values(last_error=text[:500], failures=Trigger.failures + 1)
+                )
+                await s.commit()
+        except Exception:  # the run's own error says it
+            log.warning("handover.trigger_outcome_not_saved", trigger=trigger_id, exc_info=True)
+
     async def _again(self, pending: dict[str, Any], thread_id: str) -> dict[str, Any]:
         """Runner.start arguments that start a waiting run again as it was asked. The Inbox items it answered go
         back to waiting for that answer (a server that died did not put them back), so it can answer them again."""
@@ -255,13 +276,14 @@ class HandoverJob:
                         func.coalesce(Run.queue_key, Run.id),
                         Run.origin,
                         Run.event_depth,
+                        Run.trigger_id,
                     )
                     # `running` ones were dispatched by an API server: services/dispatch.py takes them
                     .where(Run.handover.is_(True), Run.stop_requested.is_(False), Run.status != "running")
                     .limit(min(room or BATCH, BATCH))
                 )
             ).all()
-        for run_id, thread_id, version_id, priority, queued, pending, queue_key, origin, depth in rows:
+        for run_id, thread_id, version_id, priority, queued, pending, queue_key, origin, depth, trigger_id in rows:
             if self.runner.room() == 0:
                 break
             if self.runner.draining or not await self._mark(run_id, False):  # another instance claimed it
@@ -286,8 +308,15 @@ class HandoverJob:
                     kw["input"] = None  # it continues from its last checkpoint
                 h = await self.runner.start(  # in the queue, it keeps the place its run had
                     wf, thread_id=thread_id, origin=origin or "user", priority=NAMES.get(priority),
-                    queue_key=queue_key, event_depth=depth, handed_over=True, **kw,
+                    queue_key=queue_key, event_depth=depth, handed_over=True, trigger_id=trigger_id,
+                    readmit=bool(queued),  # a trigger's run that never began: would its trigger start it now?
+                    **kw,
                 )  # fmt: skip
+            except RunsHeld as exc:  # a trigger's waiting run, and new runs are held now: skipped, as its trigger's are
+                await self._fail(run_id, thread_id, skipped(exc), "cancelled")
+                if trigger_id:
+                    await self._skipped(trigger_id, skipped(exc), run_id)
+                continue
             except Conflict:  # someone already continued the conversation
                 continue
             except Unavailable:  # this instance began draining meanwhile: leave it to the next one
@@ -296,6 +325,8 @@ class HandoverJob:
             except Exception as exc:
                 log.exception("handover.failed", run_id=run_id, thread_id=thread_id)
                 await self._failed(run_id, thread_id, exc)
+                if trigger_id and queued and isinstance(exc, LASTING):  # a policy refused it: its trigger shows why
+                    await self._trigger_failed(trigger_id, str(exc))
                 continue
             log.info("handover.resumed", run_id=run_id, thread_id=thread_id, new_run_id=h.run_id)
             started.append(h.run_id)

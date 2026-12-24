@@ -5,6 +5,7 @@ the token is the capability)."""
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -70,6 +71,10 @@ class TriggerOut(BaseModel):
     last_run_status: str | None = Field(default=None, description="cron: the status of the run it last started")
     next_runs: list[datetime] = Field(
         default_factory=list, description="cron: the next three times (UTC) its schedule fires, whether or not it is on"
+    )
+    polled_at: datetime | None = Field(default=None, description="app triggers: when the app was last polled")
+    primed: bool = Field(
+        default=False, description="app triggers: its first poll was made (it starts runs for what is new since)"
     )
 
 
@@ -140,6 +145,8 @@ def _out(t: Trigger, now: datetime | None = None) -> dict[str, Any]:
         "last_fired": datetime.strptime(t.last_fired, MINUTE).replace(tzinfo=UTC) if cron and t.last_fired else None,
         "next_runs": next_runs(str(t.config.get("schedule", "")), t.config.get("timezone"), now or datetime.now(UTC))
         if cron else [],
+        "polled_at": t.polled_at if t.kind == "app" else None,
+        "primed": t.kind == "app" and bool((t.state or {}).get("primed")),
     }  # fmt: skip
 
 
@@ -242,6 +249,30 @@ async def trigger_sample(trigger_id: str, s: TriggerService = Depends(svc)) -> S
     trig = await s.require(trigger_id)
     out = _out(trig)
     return SampleOut(listening_until=out["listening_until"], **(await s.sample(trig) or {}))
+
+
+class PollNowOut(BaseModel):
+    polled: bool = Field(description="true: a poll as the schedule makes it (runs started for what is new); false: the "
+                         "trigger is off, so only a sample was fetched")  # fmt: skip
+    started: list[str] = Field(default_factory=list, description="the runs it started")
+    found: int = Field(0, description="new items found (a switched-off trigger: items the app has now)")
+    primed: bool = Field(False, description="it was the trigger's first poll: it noted where the app is, ran nothing")
+    sample: bool = Field(False, description="the newest item was kept as the trigger's sample (GET .../sample)")
+    skipped: list[str] = Field(default_factory=list, description="items not run, and why")
+    error: str | None = Field(None, description="why the poll stopped, if it did")
+    disabled: bool = Field(False, description="the trigger was switched off: its connection needs a person")
+
+
+@router.post("/triggers/{trigger_id}/poll-now", response_model=PollNowOut)
+async def poll_trigger_now(trigger_id: str, request: Request, s: TriggerService = Depends(svc)) -> PollNowOut:
+    """An app trigger: poll its app now instead of waiting for the next poll (409 within seconds of the last). A
+    switched-off trigger only fetches what the app has now and keeps the newest item as its sample, for mapping."""
+    trig = await s.require(trigger_id)
+    if trig.kind != "app":
+        raise InvalidInput("only app triggers are polled")
+    enabled = trig.enabled
+    out = await request.app.state.app_triggers.poll_now(trigger_id)
+    return PollNowOut(polled=enabled, **asdict(out))
 
 
 @router.delete("/triggers/{trigger_id}", status_code=204)

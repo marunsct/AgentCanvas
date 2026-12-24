@@ -116,6 +116,8 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_PUBLIC_URL` |  | where people reach the web app, e.g. https://canvas.example.com: OAuth sign-ins to app connectors return to <public_url>/oauth/callback and (https only) authorization servers fetch our client metadata document from <public_url>/api/v1/oauth/client-metadata.json. Unset: the first CORS origin (the development server). |
 | `AGENTCANVAS_CONNECTORS_ENABLED` | `True` | business connectors (Slack, GitHub...: Settings > Connectors). False hides the catalogue and refuses every connector call on this server; each organisation's admin still switches on each connector it uses |
 | `AGENTCANVAS_CONNECTOR_HTTP_TIMEOUT_S` | `20` | one request to a connector's provider |
+| `AGENTCANVAS_APP_TRIGGER_INTERVAL_S` | `60` | app triggers (a new e-mail, row, issue or deal in a connected app): how often each is polled, in seconds (at least 30: one replica polls it each round); 0 = app triggers are not polled |
+| `AGENTCANVAS_APP_TRIGGER_MAX_ITEMS` | `25` | the most new items one poll of an app trigger starts runs for; the rest are started in the polls after |
 | `AGENTCANVAS_REFUSE_CLIENTS` | `[]` | networks whose requests get 403: the one the API shares with the sandbox service (compose: sandbox-control), so workspace code there cannot call the API from inside |
 | `AGENTCANVAS_IGNORE_ORG_NETWORKS` | `False` | an emergency switch: true ignores every organisation's IP allow-list, for an admin locked out by their own (say, their address changed). Switch it off again once the list is fixed. |
 | `AGENTCANVAS_LOG_JSON` | `False` | one JSON object per log line (for a log collector) instead of readable text |

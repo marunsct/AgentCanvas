@@ -23,7 +23,7 @@ from agentcanvas.api.v1.connections import AuthorizeOut
 from agentcanvas.connectors import auth
 from agentcanvas.connectors.manifest import Manifest, OAuth2
 from agentcanvas.db.models import OrgConnector
-from agentcanvas.errors import Forbidden, InvalidInput, Unavailable
+from agentcanvas.errors import Forbidden, InvalidInput, NotFound, Unavailable
 from agentcanvas.services import oauth
 
 router = APIRouter(tags=["connectors"])
@@ -361,3 +361,36 @@ async def browse_connector(
     with connectors.acting_as(user.org_id, user.id, service_ok=True):
         found = await connectors.browse(connector_id, path or None)
     return [FolderOut(**f) for f in found]
+
+
+class TriggerSampleOut(BaseModel):
+    connector: str
+    trigger: str
+    title: str
+    description: str
+    input_schema: dict[str, Any] = Field(description="the trigger's settings (an app trigger's `params`)")
+    sample: dict[str, Any] = Field(
+        description="one item as the app sends it: what an app trigger's mapping reads as `body`"
+    )
+
+
+@router.get("/connectors/{connector_id}/triggers/{trigger_name}/sample", response_model=TriggerSampleOut)
+async def connector_trigger_sample(
+    connector_id: str,
+    trigger_name: str,
+    request: Request,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> TriggerSampleOut:
+    """A connector trigger's settings and one item as its app sends it (from the connector's manifest, no call to the
+    app), to pick which of its fields fill a workflow's input before any real item arrived. A trigger's own newest
+    item is `GET /triggers/{trigger_id}/sample` once it polled."""
+    _settings_on(request)
+    m = _manifest(connector_id, await session.get(OrgConnector, (user.org_id, connector_id)))
+    t = m.trigger(trigger_name)
+    if t is None:
+        raise NotFound(f"{m.title} has no trigger '{trigger_name[:100]}'")
+    return TriggerSampleOut(
+        connector=m.id, trigger=t.name, title=t.title, description=t.description, input_schema=t.input_schema,
+        sample=t.sample,
+    )  # fmt: skip

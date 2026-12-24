@@ -2880,7 +2880,7 @@ class LiveTriggerOut(TypedDict):
     enabled: bool
     failures: NotRequired[int]
     id: str
-    kind: Literal["webhook", "cron"]
+    kind: Literal["webhook", "cron", "email", "form", "app"]
     #: cron: why its last run could not start
     last_error: NotRequired[str | None]
     #: cron: the minute it last fired for
@@ -3949,6 +3949,25 @@ class PolicyOut(TypedDict):
     #: what each check is about: every step, every resource, or the workflow once
     scope: Literal["node", "resource", "workflow"]
     severity: Literal["error", "warning"]
+
+
+class PollNowOut(TypedDict):
+    #: the trigger was switched off: its connection needs a person
+    disabled: NotRequired[bool]
+    #: why the poll stopped, if it did
+    error: NotRequired[str | None]
+    #: new items found (a switched-off trigger: items the app has now)
+    found: NotRequired[int]
+    #: true: a poll as the schedule makes it (runs started for what is new); false: the trigger is off, so only a sample was fetched
+    polled: bool
+    #: it was the trigger's first poll: it noted where the app is, ran nothing
+    primed: NotRequired[bool]
+    #: the newest item was kept as the trigger's sample (GET .../sample)
+    sample: NotRequired[bool]
+    #: items not run, and why
+    skipped: NotRequired[list[str]]
+    #: the runs it started
+    started: NotRequired[list[str]]
 
 
 class PortSpec(TypedDict):
@@ -6412,6 +6431,10 @@ class TriggerCreated(TypedDict):
     listening_until: NotRequired[str | None]
     #: cron: the next three times (UTC) its schedule fires, whether or not it is on
     next_runs: NotRequired[list[str]]
+    #: app triggers: when the app was last polled
+    polled_at: NotRequired[str | None]
+    #: app triggers: its first poll was made (it starts runs for what is new since)
+    primed: NotRequired[bool]
     #: webhooks: when the kept sample delivery arrived
     sample_at: NotRequired[str | None]
     secret: NotRequired[str | None]
@@ -6443,7 +6466,7 @@ class TriggerFormField(TypedDict):
 class TriggerIn(TypedDict):
     config: NotRequired[dict[str, Any]]
     deployment_id: NotRequired[str | None]
-    kind: Literal["webhook", "cron", "email", "form"]
+    kind: Literal["webhook", "cron", "email", "form", "app"]
     #: webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's public key); never shown again
     secret: NotRequired[str | None]
 
@@ -6473,6 +6496,10 @@ class TriggerOut(TypedDict):
     listening_until: NotRequired[str | None]
     #: cron: the next three times (UTC) its schedule fires, whether or not it is on
     next_runs: NotRequired[list[str]]
+    #: app triggers: when the app was last polled
+    polled_at: NotRequired[str | None]
+    #: app triggers: its first poll was made (it starts runs for what is new since)
+    primed: NotRequired[bool]
     #: webhooks: when the kept sample delivery arrived
     sample_at: NotRequired[str | None]
     #: webhooks: it has what it checks deliveries with
@@ -6484,15 +6511,26 @@ class TriggerOut(TypedDict):
 
 
 class TriggerPatch(TypedDict):
-    #: e-mail: senders, folder, skip_automatic; forms: the page's wording and fields (each given setting replaces the one kept)
+    #: e-mail: senders, folder, skip_automatic; forms: the page's wording and fields; app triggers: params (each given setting replaces the one kept)
     config: NotRequired[dict[str, Any] | None]
     enabled: NotRequired[bool | None]
-    #: webhooks and e-mail: replace the mapping (null: the body or e-mail is the input)
+    #: webhooks, e-mail and app triggers: replace the mapping (null: the body, e-mail or item is the input)
     input_mapping: NotRequired[dict[str, str] | None]
     #: webhooks: make a new secret, token or password (shown once); forms: a new link
     rotate_secret: NotRequired[bool]
     #: webhooks: set the app's signing secret
     secret: NotRequired[str | None]
+
+
+class TriggerSampleOut(TypedDict):
+    connector: str
+    description: str
+    #: the trigger's settings (an app trigger's `params`)
+    input_schema: dict[str, Any]
+    #: one item as the app sends it: what an app trigger's mapping reads as `body`
+    sample: dict[str, Any]
+    title: str
+    trigger: str
 
 
 class Unanswered(TypedDict):
@@ -7176,6 +7214,7 @@ __all__ = [
     "PolicyIn",
     "PolicyInForce",
     "PolicyOut",
+    "PollNowOut",
     "PortSpec",
     "PortabilityOut",
     "Preferences",
@@ -7398,6 +7437,7 @@ __all__ = [
     "TriggerIn",
     "TriggerOut",
     "TriggerPatch",
+    "TriggerSampleOut",
     "Unanswered",
     "UpdateMeta",
     "UpdateNode",

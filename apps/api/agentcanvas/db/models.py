@@ -769,6 +769,9 @@ class Run(Base):
     event_depth: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"), default=0)
     # how many times continuing it failed for a passing reason (the hand-over gives up after a few)
     handover_attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"), default=0)
+    # the trigger that started it (no foreign key: deleting a trigger keeps its runs): a hand-over keeps it, so the run
+    # is still its trigger's (its result messages; a waiting run is admitted again as the trigger would be now)
+    trigger_id: Mapped[str | None] = mapped_column(String)
     # S12: refreshed while the run's instance is alive; a running run without a fresh heartbeat lost its instance
     heartbeat_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     # S13: what the deployment API caller tagged the run with (online evaluator filters, annotation rules)
@@ -1730,6 +1733,10 @@ class Trigger(Base):
     sample_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
     # form (HELP-4): the SHA-256 of the token in the form's link (`/f/{token}`); its encrypted copy is config.token_enc
     token_hash: Mapped[str | None] = mapped_column(String(64))
+    # app (COMP-5, services/app_triggers.py): where its app's items were read up to ({"cursor", "primed"}), and when it
+    # was last polled (claimed in one conditional UPDATE, so one replica polls it at a time)
+    state: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
+    polled_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
 class RunNotifyRule(Base):

@@ -213,6 +213,7 @@ CHILD_PARAMS = {
     "delivery_id": "a delivery looked up within {hook_id}, which is checked first (DEV-4)",
     "connector_id": "a gallery manifest, or the OrgConnector row keyed by the caller's organisation (COMP-1)",
     "action": "an action name of {connector_id}'s manifest, not a stored object (COMP-1)",
+    "trigger_name": "a trigger name of {connector_id}'s manifest, not a stored object (COMP-5)",
     "conn_id": "an action connection looked up within {project_id} (HELP-1a), or a guard connection whose organisation"
     " org_guards._conn_row compares with the caller's (AIQ-02b)",
     "guard_id": "org_guards._guard_row compares the guard's organisation with the caller's (AIQ-02b)",

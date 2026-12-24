@@ -642,6 +642,17 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Connector Trigger Sample (`GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample`).
+   *
+   * A connector trigger's settings and one item as its app sends it (from the connector's manifest, no call to the
+   * app), to pick which of its fields fill a workflow's input before any real item arrived. A trigger's own newest
+   * item is `GET /triggers/{trigger_id}/sample` once it polled.
+   */
+  connectorTriggerSample(connectorId: string, triggerName: string, options: CallOptions = {}): Promise<S.TriggerSampleOut> {
+    return this.request("GET", "/v1/connectors/{connector_id}/triggers/{trigger_name}/sample", { ...options, path: { connector_id: connectorId, trigger_name: triggerName } });
+  }
+
+  /**
    * Continue Thread (`POST /v1/threads/{thread_id}/continue`).
    *
    * Continue after a breakpoint (input None).
@@ -3204,6 +3215,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   planManifest(projectId: string, body: S.ManifestPlanIn, options: CallOptions = {}): Promise<S.ManifestPlanOut> {
     return this.request("POST", "/v1/projects/{project_id}/manifest/plan", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Poll Trigger Now (`POST /v1/triggers/{trigger_id}/poll-now`).
+   *
+   * An app trigger: poll its app now instead of waiting for the next poll (409 within seconds of the last). A
+   * switched-off trigger only fetches what the app has now and keeps the newest item as its sample, for mapping.
+   */
+  pollTriggerNow(triggerId: string, options: CallOptions = {}): Promise<S.PollNowOut> {
+    return this.request("POST", "/v1/triggers/{trigger_id}/poll-now", { ...options, path: { trigger_id: triggerId } });
   }
 
   /**

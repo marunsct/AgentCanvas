@@ -54,7 +54,7 @@ ROUTINE = {
     "app_run_stream", "app_resume", "app_upload",  # people running the apps shared with them (HELP-6)
     "preview_batch", "start_batch", "cancel_batch", "cancel_project_batch",  # bulk runs of an app (HELP-7)
     "send_event", "ask_about_runs",
-    "delete_trigger", "listen_trigger", "chat", "chat_stream", "make_workflow",
+    "delete_trigger", "listen_trigger", "poll_trigger_now", "chat", "chat_stream", "make_workflow",
     # evaluation: datasets, test cases, evaluators, experiments, annotation, red team
     "create_dataset", "update_dataset", "delete_dataset", "add_examples", "add_runs", "add_test_cases",
     "import_examples", "update_example", "delete_example", "pull_from_langsmith", "push_to_langsmith",

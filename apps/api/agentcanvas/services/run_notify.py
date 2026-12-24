@@ -217,6 +217,8 @@ def started_by(origin: str | None, trigger_kind: str | None, environment: str | 
         return "its schedule"
     if trigger_kind == "webhook":
         return "a webhook"
+    if trigger_kind == "app":
+        return "an app trigger"
     if origin == "event":
         return "an event"
     if environment:

@@ -13964,7 +13964,10 @@
           "kind": {
             "enum": [
               "webhook",
-              "cron"
+              "cron",
+              "email",
+              "form",
+              "app"
             ],
             "title": "Kind",
             "type": "string"
@@ -19600,6 +19603,72 @@
           "created_at"
         ],
         "title": "PolicyOut",
+        "type": "object"
+      },
+      "PollNowOut": {
+        "properties": {
+          "disabled": {
+            "default": false,
+            "description": "the trigger was switched off: its connection needs a person",
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the poll stopped, if it did",
+            "title": "Error"
+          },
+          "found": {
+            "default": 0,
+            "description": "new items found (a switched-off trigger: items the app has now)",
+            "title": "Found",
+            "type": "integer"
+          },
+          "polled": {
+            "description": "true: a poll as the schedule makes it (runs started for what is new); false: the trigger is off, so only a sample was fetched",
+            "title": "Polled",
+            "type": "boolean"
+          },
+          "primed": {
+            "default": false,
+            "description": "it was the trigger's first poll: it noted where the app is, ran nothing",
+            "title": "Primed",
+            "type": "boolean"
+          },
+          "sample": {
+            "default": false,
+            "description": "the newest item was kept as the trigger's sample (GET .../sample)",
+            "title": "Sample",
+            "type": "boolean"
+          },
+          "skipped": {
+            "description": "items not run, and why",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "started": {
+            "description": "the runs it started",
+            "items": {
+              "type": "string"
+            },
+            "title": "Started",
+            "type": "array"
+          }
+        },
+        "required": [
+          "polled"
+        ],
+        "title": "PollNowOut",
         "type": "object"
       },
       "PortSpec": {
@@ -32139,6 +32208,25 @@
             "title": "Next Runs",
             "type": "array"
           },
+          "polled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "app triggers: when the app was last polled",
+            "title": "Polled At"
+          },
+          "primed": {
+            "default": false,
+            "description": "app triggers: its first poll was made (it starts runs for what is new since)",
+            "title": "Primed",
+            "type": "boolean"
+          },
           "sample_at": {
             "anyOf": [
               {
@@ -32307,7 +32395,8 @@
               "webhook",
               "cron",
               "email",
-              "form"
+              "form",
+              "app"
             ],
             "title": "Kind",
             "type": "string"
@@ -32468,6 +32557,25 @@
             "title": "Next Runs",
             "type": "array"
           },
+          "polled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "app triggers: when the app was last polled",
+            "title": "Polled At"
+          },
+          "primed": {
+            "default": false,
+            "description": "app triggers: its first poll was made (it starts runs for what is new since)",
+            "title": "Primed",
+            "type": "boolean"
+          },
           "sample_at": {
             "anyOf": [
               {
@@ -32531,7 +32639,7 @@
                 "type": "null"
               }
             ],
-            "description": "e-mail: senders, folder, skip_automatic; forms: the page's wording and fields (each given setting replaces the one kept)",
+            "description": "e-mail: senders, folder, skip_automatic; forms: the page's wording and fields; app triggers: params (each given setting replaces the one kept)",
             "title": "Config"
           },
           "enabled": {
@@ -32557,7 +32665,7 @@
                 "type": "null"
               }
             ],
-            "description": "webhooks and e-mail: replace the mapping (null: the body or e-mail is the input)",
+            "description": "webhooks, e-mail and app triggers: replace the mapping (null: the body, e-mail or item is the input)",
             "title": "Input Mapping"
           },
           "rotate_secret": {
@@ -32581,6 +32689,48 @@
           }
         },
         "title": "TriggerPatch",
+        "type": "object"
+      },
+      "TriggerSampleOut": {
+        "properties": {
+          "connector": {
+            "title": "Connector",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "input_schema": {
+            "additionalProperties": true,
+            "description": "the trigger's settings (an app trigger's `params`)",
+            "title": "Input Schema",
+            "type": "object"
+          },
+          "sample": {
+            "additionalProperties": true,
+            "description": "one item as the app sends it: what an app trigger's mapping reads as `body`",
+            "title": "Sample",
+            "type": "object"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector",
+          "trigger",
+          "title",
+          "description",
+          "input_schema",
+          "sample"
+        ],
+        "title": "TriggerSampleOut",
         "type": "object"
       },
       "Unanswered": {
@@ -33600,7 +33750,7 @@
               "maxLength": 64,
               "type": "string"
             },
-            "maxItems": 19,
+            "maxItems": 20,
             "minItems": 1,
             "title": "Types",
             "type": "array"
@@ -33730,7 +33880,7 @@
                   "maxLength": 64,
                   "type": "string"
                 },
-                "maxItems": 19,
+                "maxItems": 20,
                 "minItems": 1,
                 "type": "array"
               },
@@ -39754,6 +39904,91 @@
           }
         ],
         "summary": "Test Connector",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{connector_id}/triggers/{trigger_name}/sample": {
+      "get": {
+        "description": "A connector trigger's settings and one item as its app sends it (from the connector's manifest, no call to the\napp), to pick which of its fields fill a workflow's input before any real item arrived. A trigger's own newest\nitem is `GET /triggers/{trigger_id}/sample` once it polled.",
+        "operationId": "connector_trigger_sample_v1_connectors__connector_id__triggers__trigger_name__sample_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "trigger_name",
+            "required": true,
+            "schema": {
+              "title": "Trigger Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerSampleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Connector Trigger Sample",
         "tags": [
           "connectors"
         ]
@@ -70977,6 +71212,82 @@
           }
         ],
         "summary": "Listen Trigger",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/poll-now": {
+      "post": {
+        "description": "An app trigger: poll its app now instead of waiting for the next poll (409 within seconds of the last). A\nswitched-off trigger only fetches what the app has now and keeps the newest item as its sample, for mapping.",
+        "operationId": "poll_trigger_now_v1_triggers__trigger_id__poll_now_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PollNowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Poll Trigger Now",
         "tags": [
           "triggers"
         ]

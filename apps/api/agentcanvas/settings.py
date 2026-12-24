@@ -249,6 +249,11 @@ class Settings(BaseSettings):
     # connector call on this server; each organisation's admin still switches on each connector it uses
     connectors_enabled: bool = True
     connector_http_timeout_s: float = Field(default=20, gt=0, le=300)  # one request to a connector's provider
+    # app triggers (a new e-mail, row, issue or deal in a connected app): how often each is polled, in seconds (at least
+    # 30: one replica polls it each round); 0 = app triggers are not polled
+    app_trigger_interval_s: float = Field(default=60, ge=0)
+    # the most new items one poll of an app trigger starts runs for; the rest are started in the polls after
+    app_trigger_max_items: int = Field(default=25, ge=1, le=500)
     # networks whose requests get 403: the one the API shares with the sandbox service (compose: sandbox-control), so
     # workspace code there cannot call the API from inside
     refuse_clients: list[str] = []
