@@ -1,4 +1,4 @@
-"""Generate the Python and TypeScript API clients from the OpenAPI document (DEV-6a, docs/user-guide/api-clients.md).
+"""Generate the Python and TypeScript API clients from the OpenAPI document (DEV-6a, docs/user-guide/api.md).
 
     uv run python scripts/gen_clients.py          # writes packages/client-python and packages/client-ts (make clients)
     uv run python scripts/gen_clients.py --check  # exits 1 and names the files that differ, writing nothing
@@ -25,6 +25,7 @@ import json
 import keyword
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -391,7 +392,7 @@ def _doc_lines(o: Operation) -> list[str]:
     return lines
 
 
-def _py_doc(lines: list[str], indent: str) -> str:
+def _py_doc(lines: Sequence[str], indent: str) -> str:
     safe = [ln.rstrip().replace('"""', '\\"\\"\\"') for ln in lines]
     if len(safe) == 1:
         return f'{indent}r"""{safe[0].rstrip(chr(92))}"""'
@@ -399,7 +400,7 @@ def _py_doc(lines: list[str], indent: str) -> str:
     return f'{indent}r"""{safe[0]}\n{body}\n{indent}"""'
 
 
-def _ts_doc(lines: list[str], indent: str) -> str:
+def _ts_doc(lines: Sequence[str], indent: str) -> str:
     safe = [ln.replace("*/", "*\\/") for ln in lines]
     if len(safe) == 1:
         return f"{indent}/** {safe[0]} */"
@@ -744,9 +745,9 @@ def ts_files(doc: dict[str, Any]) -> dict[str, str]:
 # ---------------------------------------------------------------------------------------------- main ----
 def render(doc: dict[str, Any] | None = None) -> dict[Path, str]:
     """Every generated file and its text, from the document (the committed one by default)."""
-    doc = doc if doc is not None else json.loads(OPENAPI.read_text())
-    files = {PY_DIR / k: v for k, v in py_files(doc).items()}
-    files |= {TS_DIR / k: v for k, v in ts_files(doc).items()}
+    source: dict[str, Any] = doc if doc is not None else json.loads(OPENAPI.read_text())
+    files = {PY_DIR / k: v for k, v in py_files(source).items()}
+    files |= {TS_DIR / k: v for k, v in ts_files(source).items()}
     return files
 
 
