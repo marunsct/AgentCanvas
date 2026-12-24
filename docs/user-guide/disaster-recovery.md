@@ -176,8 +176,9 @@ dump is lost.
 Every quarter, restore the newest backup into a scratch installation: another namespace with an empty database of its
 own, a copy of the Secret that points at it, and `helm install` with `restore.enabled=true` and the backup's target:
 check `/readyz`, sign in, open a recent conversation, run a workflow that uses workspace code and a project secret.
-Write down how long it took and compare it with the RTO above. CI restores a compose backup on every change; that
-proves the scripts, not your copies or your keys.
+Write down how long it took and compare it with the RTO above. CI restores a Compose backup and a Helm
+one on every change (`scripts/restore-drill.sh` damages the data on a kind cluster, and restores it with the chart's
+Job); that proves the scripts, not your copies or your keys.
 
 ## Upgrading Compose with the shortest gap
 
