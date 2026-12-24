@@ -1168,6 +1168,95 @@ export type PassRate1 = number;
 export type Runs2 = number;
 export type Scored1 = number;
 export type Start = string;
+/**
+ * its rubric criterion that matches this evaluator
+ */
+export type Criterion = string | null;
+/**
+ * labels given in the last this many days
+ */
+export type Days1 = number;
+/**
+ * annotation: reviewers' points on one criterion of a queue; feedback: end users' thumbs up/down
+ */
+export type Labels = "annotation" | "feedback";
+/**
+ * the annotation queue (labels: annotation)
+ */
+export type QueueId = string | null;
+/**
+ * the newest labelled runs to score (each is one judge call)
+ */
+export type Runs3 = number;
+/**
+ * share of runs with the same verdict, 0-1
+ */
+export type Agreement = number | null;
+export type At1 = string;
+export type By = string | null;
+export type BothFail = number;
+export type BothPass = number;
+/**
+ * the evaluator passed, people failed
+ */
+export type JudgeOnly = number;
+/**
+ * people passed, the evaluator failed
+ */
+export type PeopleOnly = number;
+export type Criterion1 = string | null;
+/**
+ * the evaluator's score
+ */
+export type Judge = number;
+/**
+ * people's mean score, 0-1
+ */
+export type People = number;
+export type RunId4 = string;
+export type ThreadId5 = string;
+/**
+ * where they disagreed most
+ */
+export type Disagreements = Disagreement[];
+export type JudgeCostUsd1 = number;
+export type JudgeTokens = number;
+/**
+ * Cohen's kappa: agreement beyond chance (null: one verdict only)
+ */
+export type Kappa = number | null;
+export type Labels1 = "annotation" | "feedback";
+/**
+ * good: kappa >= 0.6; fair: >= 0.4; one_sided: kappa undefined; too_few: under 20 runs
+ */
+export type Level = "good" | "fair" | "poor" | "one_sided" | "too_few";
+/**
+ * mean absolute difference of the scores, 0-1
+ */
+export type MeanError = number | null;
+export type MinRuns = number;
+/**
+ * the judge's model when it was calibrated
+ */
+export type Model = string | null;
+export type Queue = string | null;
+export type QueueId1 = string | null;
+/**
+ * labelled runs both scored
+ */
+export type Runs4 = number;
+/**
+ * runs left out because the reviewers split evenly
+ */
+export type Split = number;
+/**
+ * why it no longer describes the evaluator (its settings changed); null: fresh
+ */
+export type Stale = string | null;
+/**
+ * labelled runs the evaluator could not score
+ */
+export type Unscored = number;
 export type Code2 = string;
 /**
  * the server's issuer, when it sent one
@@ -1227,9 +1316,9 @@ export type Id30 = string;
 export type Name20 = string;
 export type Passed = boolean;
 export type Route = string[];
-export type RunId4 = string | null;
+export type RunId5 = string | null;
 export type Status9 = string | null;
-export type ThreadId5 = string | null;
+export type ThreadId6 = string | null;
 export type Handlers = {
   [k: string]: unknown;
 }[];
@@ -1286,7 +1375,7 @@ export type Role2 = "user" | "assistant";
 /**
  * provider:model; omitted: the project's default
  */
-export type Model = string | null;
+export type Model1 = string | null;
 export type SystemPrompt = string;
 export type Temperature = number | null;
 /**
@@ -1430,8 +1519,8 @@ export type Tools1 =
 /**
  * provider:model for this conversation; null: the project's
  */
-export type Model1 = string | null;
-export type Model2 = string;
+export type Model2 = string | null;
+export type Model3 = string;
 export type Reply = string;
 export type Name22 = string;
 export type Result2 = string;
@@ -1505,7 +1594,7 @@ export type Selection = string | null;
  * the whole proposed file, to show as a diff; never saved here
  */
 export type Code3 = string | null;
-export type Model3 = string;
+export type Model4 = string;
 /**
  * the Copilot's explanation, in plain words
  */
@@ -1551,7 +1640,7 @@ export type Commands1 = [
     | UpdateMeta
   )[]
 ];
-export type At1 = string;
+export type At2 = string;
 /**
  * the rule the candidate breaks (none: healthy, or too early)
  */
@@ -1716,7 +1805,7 @@ export type Id34 = string | null;
 export type Messages1 = {
   [k: string]: unknown;
 }[];
-export type Model4 = string | null;
+export type Model5 = string | null;
 export type Origin = string | null;
 /**
  * why the Copilot cannot answer yet, in plain words
@@ -1760,7 +1849,7 @@ export type Enabled6 = boolean;
 /**
  * provider:model when separate
  */
-export type Model5 = string | null;
+export type Model6 = string | null;
 /**
  * project conventions the Copilot always reads
  */
@@ -1790,7 +1879,7 @@ export type LimitUsd1 = number;
 export type Message9 = string;
 export type Period1 = string;
 export type PeriodStart1 = string;
-export type RunId5 = string | null;
+export type RunId6 = string | null;
 export type Share = number;
 export type SpentUsd1 = number;
 export type Name25 = string;
@@ -1872,7 +1961,7 @@ export type Pins = {
     [k: string]: unknown;
   };
 } | null;
-export type Split = string;
+export type Split1 = string;
 /**
  * expected tool calls, in order: a name, or {"name", "args"} to check arguments
  */
@@ -1931,7 +2020,7 @@ export type ApiKey3 = {
   [k: string]: string;
 } | null;
 export type BaseUrl1 = string | null;
-export type Model6 = string;
+export type Model7 = string;
 /**
  * the organisation's name, typed exactly as it is shown
  */
@@ -2031,7 +2120,7 @@ export type Failed = number;
  * the error, with what differs between runs (numbers, quoted values) taken out
  */
 export type Reason2 = string;
-export type Runs3 = number;
+export type Runs5 = number;
 /**
  * the workflows it happened in (at most 5)
  */
@@ -2042,8 +2131,8 @@ export type FailureRate = number | null;
  * failing scores (evaluators, thumbs-down) and review queue items
  */
 export type Flags = number;
-export type RunId6 = string;
-export type ThreadId6 = string;
+export type RunId7 = string;
+export type ThreadId7 = string;
 export type Why1 = string[];
 export type WorkflowId3 = string;
 export type WorkflowName1 = string;
@@ -2064,13 +2153,13 @@ export type Name37 = string;
  * the project's secrets and deployment keys due for rotation (SEC-7b)
  */
 export type RotationDue = RotationDue1[];
-export type Runs4 = number;
+export type Runs6 = number;
 export type Tokens = number;
 export type CostUsd2 = number;
 export type Failed1 = number;
 export type Id45 = string;
 export type Name38 = string;
-export type Runs5 = number;
+export type Runs7 = number;
 /**
  * the busiest workflows (at most 5)
  */
@@ -2127,7 +2216,7 @@ export type BaseUrl2 = string | null;
 /**
  * 'builtin' (offline) or '<provider>:<model>'
  */
-export type Model7 = string;
+export type Model8 = string;
 /**
  * aws:arn:aws:kms:<region>:<account>:key/<id>, gcp:projects/…/cryptoKeys/<name>, azure:https://<vault>.vault.azure.net/keys/<name> or vault:<transit mount>/<key>
  */
@@ -2317,7 +2406,7 @@ export type Spread = number | null;
 /**
  * completed examples this evaluator gave no score (it failed, or the example lacks a reference): not in the mean, and a release gate fails on them
  */
-export type Unscored = number;
+export type Unscored1 = number;
 export type Type11 = string;
 export type CreatedAt22 = string;
 export type Id49 = string;
@@ -2339,7 +2428,7 @@ export type Metadata10 = {
 export type Reference2 = {
   [k: string]: unknown;
 } | null;
-export type Split1 = string | null;
+export type Split2 = string | null;
 export type Trajectory1 = (string | ToolCall2)[] | null;
 export type Args3 = {
   [k: string]: unknown;
@@ -2381,7 +2470,7 @@ export type MaxTurns = number;
 /**
  * catalog model that plays the user (default: the project's, Settings > Models)
  */
-export type Model8 = string | null;
+export type Model9 = string | null;
 /**
  * who the user is and how they write
  */
@@ -2390,7 +2479,7 @@ export type StopPhrase = string;
 /**
  * only the examples of this split
  */
-export type Split2 = string | null;
+export type Split3 = string | null;
 /**
  * @minItems 1
  * @maxItems 10
@@ -2429,7 +2518,7 @@ export type Name46 = string;
  */
 export type Pairwise = string[];
 export type Repetitions1 = number;
-export type Split3 = string | null;
+export type Split4 = string | null;
 export type Status12 = string;
 /**
  * runs that finished
@@ -2461,7 +2550,7 @@ export type Examples5 = string[];
  * what they have in common: the evaluator's comment or the run's error
  */
 export type Reason5 = string;
-export type Runs6 = number;
+export type Runs8 = number;
 /**
  * one failed run's full comment, for evaluators that write their own
  */
@@ -2477,7 +2566,7 @@ export type Flaky = string[];
 /**
  * what the AI judges cost scoring this target (not in cost_usd)
  */
-export type JudgeCostUsd1 = number;
+export type JudgeCostUsd2 = number;
 /**
  * judge models without a price: their calls are not in judge_cost_usd
  */
@@ -2501,7 +2590,7 @@ export type Repetitions2 = number;
 /**
  * runs in all: examples x repetitions
  */
-export type Runs7 = number;
+export type Runs9 = number;
 export type Target1 = number;
 export type Tokens2 = number;
 export type Summary6 = TargetSummary[];
@@ -2523,7 +2612,7 @@ export type Position1 = number;
  * which run of the example (0 to repetitions - 1)
  */
 export type Repetition = number;
-export type RunId7 = string | null;
+export type RunId8 = string | null;
 export type RunStatus = string | null;
 export type Comment4 = string;
 export type Evaluator5 = string;
@@ -2532,7 +2621,7 @@ export type Score1 = number | null;
 export type Scores2 = Score[];
 export type Status13 = string;
 export type Target2 = number;
-export type ThreadId7 = string | null;
+export type ThreadId8 = string | null;
 export type TokensIn = number;
 export type TokensOut = number;
 export type Trajectory2 = string[] | null;
@@ -2648,7 +2737,7 @@ export type Source8 = "runs" | "dataset";
 /**
  * dataset: only this split
  */
-export type Split4 = string | null;
+export type Split5 = string | null;
 /**
  * the system message; default the workflow's own prompt
  */
@@ -2694,7 +2783,7 @@ export type Website = string;
 export type CostUsd5 = number;
 export type DurationMs1 = number | null;
 export type Error9 = string | null;
-export type RunId8 = string;
+export type RunId9 = string;
 /**
  * with `text`: how well it matches, 0-1
  */
@@ -2705,7 +2794,7 @@ export type Score2 = number | null;
 export type Snippet = string | null;
 export type StartedAt1 = string | null;
 export type Status16 = string;
-export type ThreadId8 = string;
+export type ThreadId9 = string;
 export type Tokens3 = number;
 export type WorkflowId6 = string;
 export type WorkflowName2 = string | null;
@@ -2856,6 +2945,10 @@ export type DatasetId6 = string;
  */
 export type DatasetVersion5 = number | null;
 /**
+ * AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)
+ */
+export type JudgeMinKappa = number | null;
+/**
  * largest allowed drop in pass rate against the live version
  */
 export type MaxRegression1 = number | null;
@@ -2878,6 +2971,10 @@ export type Environment9 = string;
  */
 export type Evaluators5 = string[] | null;
 export type Id57 = string;
+/**
+ * AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)
+ */
+export type JudgeMinKappa1 = number | null;
 /**
  * largest allowed drop in pass rate against the live version
  */
@@ -3100,7 +3197,7 @@ export type Guard = string;
 export type Outcome = "pass" | "flagged" | "redacted" | "blocked" | "error";
 export type Source10 = string;
 export type Stage = string;
-export type At2 = string;
+export type At3 = string;
 /**
  * what kinds of problem it found (never the text)
  */
@@ -3116,7 +3213,7 @@ export type LatencyMs1 = number | null;
 export type Outcome1 = "pass" | "flagged" | "redacted" | "blocked" | "error";
 export type ProjectId3 = string | null;
 export type Provider6 = string;
-export type RunId9 = string | null;
+export type RunId10 = string | null;
 /**
  * org: an organisation guard; block: a workflow's safety block
  */
@@ -3224,7 +3321,7 @@ export type UserId4 = string;
 export type Version13 = number | null;
 export type Peers = Peer[];
 export type Action4 = string;
-export type At3 = string;
+export type At4 = string;
 export type Detail6 = string;
 export type Environment10 = string | null;
 export type Version14 = string | null;
@@ -3248,11 +3345,11 @@ export type Name58 = string | null;
  */
 export type Content7 = string;
 export type Format1 = "csv" | "jsonl";
-export type Split5 = string | null;
+export type Split6 = string | null;
 /**
  * split for examples that name none
  */
-export type Split6 = string | null;
+export type Split7 = string | null;
 export type CreatedAt27 = string;
 export type Diagnostics3 = Diagnostic[];
 /**
@@ -3365,9 +3462,9 @@ export type NodeLabel = string | null;
  */
 export type ProjectId5 = string | null;
 export type ProjectName1 = string | null;
-export type RunId10 = string;
+export type RunId11 = string;
 export type Status22 = string;
-export type ThreadId9 = string;
+export type ThreadId10 = string;
 /**
  * why you may not decide it
  */
@@ -3387,39 +3484,39 @@ export type Input7 = {
 export type Output3 = {
   [k: string]: unknown;
 } | null;
-export type QueueId = string;
+export type QueueId2 = string;
 export type Reason7 = string;
 export type ReviewedByMe = boolean;
 export type Reviews = number;
-export type RunId11 = string;
+export type RunId12 = string;
 export type RunStatus1 = string;
 export type Comment6 = string;
 export type CreatedAt31 = string;
 export type CreatedBy4 = string | null;
 export type Evaluator6 = string;
 export type Id68 = string;
-export type JudgeCostUsd2 = number;
-export type JudgeTokens = number;
+export type JudgeCostUsd3 = number;
+export type JudgeTokens1 = number;
 export type Passed2 = boolean;
-export type RunId12 = string;
+export type RunId13 = string;
 export type Score3 = number | null;
 export type Source15 = string;
-export type ThreadId10 = string;
+export type ThreadId11 = string;
 /**
  * every score the run has: online evaluators, feedback, reviewers
  */
 export type Scores3 = ScoreOut[];
 export type Status23 = string;
-export type ThreadId11 = string;
+export type ThreadId12 = string;
 export type CreatedAt32 = string;
 export type Id69 = string;
-export type QueueId1 = string;
+export type QueueId3 = string;
 export type Reason8 = string;
 export type ReviewedByMe1 = boolean;
 export type Reviews1 = number;
-export type RunId13 = string;
+export type RunId14 = string;
 export type Status24 = string;
-export type ThreadId12 = string;
+export type ThreadId13 = string;
 /**
  * @minItems 1
  * @maxItems 100
@@ -3480,7 +3577,7 @@ export type Name63 = string;
 export type ProjectId6 = string;
 export type EveryHours = number | null;
 export type Added3 = number;
-export type At4 = string;
+export type At5 = string;
 /**
  * [{url, error}]: pages that could not be fetched or added
  */
@@ -3505,7 +3602,7 @@ export type Kind19 = "model" | "http";
 /**
  * model: '<provider>:<model>'; http: the service's model name, if any
  */
-export type Model9 = string | null;
+export type Model10 = string | null;
 /**
  * http: the service's /rerank address
  */
@@ -3513,7 +3610,7 @@ export type Url4 = string | null;
 /**
  * settings changed since the documents were indexed: reindex
  */
-export type Stale = boolean;
+export type Stale1 = boolean;
 export type UpdatedAt12 = string;
 export type Version16 = number;
 export type Description29 = string | null;
@@ -3901,12 +3998,12 @@ export type Mode8 = string;
  */
 export type Models2 = string[];
 export type Embedding2 = string | null;
-export type Judge = string | null;
+export type Judge1 = string | null;
 export type SimulatedUser = string | null;
 /**
  * provider:model, or null when nothing is chosen
  */
-export type Model10 = string | null;
+export type Model11 = string | null;
 /**
  * where the choice comes from, in the person's words
  */
@@ -3932,7 +4029,7 @@ export type Local2 = boolean;
 /**
  * provider:model; None when the project has no model yet
  */
-export type Model11 = string | null;
+export type Model12 = string | null;
 /**
  * the provider's name, e.g. LM Studio (local)
  */
@@ -3970,7 +4067,7 @@ export type Compared = string[];
  * the average timed call, in milliseconds
  */
 export type LatencyMs4 = number | null;
-export type Model12 = string;
+export type Model13 = string;
 /**
  * the share of those scores that passed
  */
@@ -4011,7 +4108,7 @@ export type ApiKey8 = {
   [k: string]: string;
 } | null;
 export type BaseUrl4 = string | null;
-export type Model13 = string;
+export type Model14 = string;
 /**
  * the model server's address when the block sets one
  */
@@ -4023,7 +4120,7 @@ export type Block = string;
 /**
  * provider:model
  */
-export type Model14 = string;
+export type Model15 = string;
 export type Provider10 = string;
 export type ProviderLabel1 = string;
 export type Role8 = "model" | "backup" | "cheapest of" | "project default";
@@ -4246,7 +4343,7 @@ export type UpdatedAt15 = string | null;
 export type WebhookSecret1 = string | null;
 export type WebhookSecretSet1 = boolean;
 export type WebhookUrl2 = string | null;
-export type At5 = string;
+export type At6 = string;
 export type Error14 = string | null;
 export type Event = string;
 export type Status28 = string;
@@ -5182,11 +5279,11 @@ export type Exports = number;
  * files attached to runs
  */
 export type Files10 = number;
-export type At6 = string;
+export type At7 = string;
 /**
  * the operator's email
  */
-export type By = string | null;
+export type By1 = string | null;
 export type Reason12 = string | null;
 /**
  * block: stop it; redact: hide what was found; flag: note it and go on
@@ -6071,7 +6168,7 @@ export type Label28 = string;
 /**
  * the weakest built-in role that has it
  */
-export type Level = "admin" | "builder" | "reviewer" | "viewer" | "user";
+export type Level1 = "admin" | "builder" | "reviewer" | "viewer" | "user";
 /**
  * the hash recorded when its tools were browsed; none: by name only
  */
@@ -6355,190 +6452,201 @@ export type ReviewersPerItem = number;
  * @maxItems 20
  */
 export type Rubric =
-  | [Criterion]
-  | [Criterion, Criterion]
-  | [Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
+  | [Criterion2]
+  | [Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
+    ]
+  | [
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ];
 /**
  * production runs that failed
@@ -6558,190 +6666,201 @@ export type ReviewersPerItem1 = number;
  * @maxItems 20
  */
 export type Rubric1 =
-  | [Criterion]
-  | [Criterion, Criterion]
-  | [Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
-  | [Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion, Criterion]
+  | [Criterion2]
+  | [Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
+  | [Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2, Criterion2]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ]
   | [
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion,
-      Criterion
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
+    ]
+  | [
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2,
+      Criterion2
     ];
 export type WorkflowId13 = string;
 export type Instructions2 = string | null;
@@ -7133,7 +7252,7 @@ export type UpdatedBy1 = string | null;
 /**
  * the retiring model
  */
-export type Model15 = string;
+export type Model16 = string;
 /**
  * the model to use instead; default: the one the registry names
  */
@@ -7150,7 +7269,7 @@ export type Blocks2 = number;
  * blocks left as they are: they follow their project's model
  */
 export type Following = number;
-export type Model16 = string;
+export type Model17 = string;
 export type Replacement5 = string;
 export type Reason15 = string;
 export type WorkflowId15 = string;
@@ -7179,7 +7298,7 @@ export type Pins2 = {
 } | null;
 export type Stream1 = boolean;
 export type Label35 = string;
-export type Model17 = string;
+export type Model18 = string;
 export type Name99 = string;
 export type ProjectId9 = string;
 /**
@@ -7307,7 +7426,7 @@ export type MaxScoreDrop = number | null;
 /**
  * finished candidate runs before any rule is judged
  */
-export type MinRuns = number;
+export type MinRuns1 = number;
 /**
  * online scores each side needs before scores count
  */
@@ -7405,14 +7524,14 @@ export type WorkflowName6 = string | null;
 /**
  * the organisation's rotation_reminder_days (0: no reminders but secrets' own)
  */
-export type Days1 = number;
+export type Days2 = number;
 export type Items9 = RotationItem[];
 export type CreatedAt49 = string;
 export type Id98 = string;
 /**
  * the run that added it
  */
-export type RunId14 = string | null;
+export type RunId15 = string | null;
 /**
  * the step that added it
  */
@@ -7502,11 +7621,11 @@ export type Answer1 = string;
  */
 export type CostUsd6 = number | null;
 export type Error19 = string | null;
-export type Model18 = string;
+export type Model19 = string;
 /**
  * the runs its searches returned, in the order they were found
  */
-export type Runs8 = FoundRun[];
+export type Runs10 = FoundRun[];
 /**
  * each search's filters and how many runs matched them
  */
@@ -7539,14 +7658,14 @@ export type WeekEnd = string;
  * Monday 00:00 UTC
  */
 export type WeekStart = string;
-export type RunId15 = string;
+export type RunId16 = string;
 /**
  * 0-1, best first
  */
 export type Score4 = number;
 export type Snippet1 = string;
 export type StartedAt4 = string | null;
-export type ThreadId13 = string;
+export type ThreadId14 = string;
 export type WorkflowId18 = string;
 export type WorkflowName7 = string | null;
 /**
@@ -7596,7 +7715,7 @@ export type Mode12 = string;
 export type Queued2 = boolean;
 export type StartedAt5 = string;
 export type Status36 = string;
-export type ThreadId14 = string;
+export type ThreadId15 = string;
 export type TokensIn1 = number;
 export type TokensOut1 = number;
 export type Traced = boolean;
@@ -7685,7 +7804,7 @@ export type Pins3 = {
  */
 export type Priority = ("high" | "normal" | "low") | null;
 export type Stream2 = boolean;
-export type ThreadId15 = string | null;
+export type ThreadId16 = string | null;
 export type Hits = RunHit[];
 /**
  * runs of the project this search could rank
@@ -7694,11 +7813,11 @@ export type Indexed = number;
 /**
  * the embedding model that ranked them
  */
-export type Model19 = string;
+export type Model20 = string;
 /**
  * runs indexed with another model or not yet: reindex to include them
  */
-export type Stale1 = number;
+export type Stale2 = number;
 export type AiNotice2 = string;
 export type DecidedAt3 = string | null;
 /**
@@ -7787,10 +7906,10 @@ export type Question1 = {
   [k: string]: unknown;
 } | null;
 export type Role17 = string;
-export type RunId16 = string | null;
+export type RunId17 = string | null;
 export type Text10 = string;
 export type Messages4 = SavedMessage[];
-export type ThreadId16 = string | null;
+export type ThreadId17 = string | null;
 export type Diagnostics5 = LintItem[];
 export type Modified1 = number;
 export type Path10 = string;
@@ -7913,11 +8032,11 @@ export type Prefix4 = string | null;
  */
 export type Id107 = string | null;
 export type Name108 = string;
-export type RunId17 = string;
+export type RunId18 = string;
 export type Scores5 = ScoreOut[];
 export type StartedAt7 = string;
 export type Status38 = string;
-export type ThreadId17 = string;
+export type ThreadId18 = string;
 /**
  * only documents whose metadata matches: {field: value or [values]}
  */
@@ -8225,7 +8344,7 @@ export type Enabled23 = boolean;
 /**
  * provider:model when separate
  */
-export type Model20 = string | null;
+export type Model21 = string | null;
 /**
  * project conventions the Copilot always reads
  */
@@ -8247,7 +8366,7 @@ export type BaseUrl8 = string | null;
 /**
  * provider:model, e.g. ollama:llama3.3
  */
-export type Model21 = string;
+export type Model22 = string;
 export type Done2 = boolean;
 /**
  * the project secret the default model's key is read from
@@ -8367,7 +8486,7 @@ export type Message22 = string;
 /**
  * continue one of this visitor's conversations
  */
-export type ThreadId18 = string | null;
+export type ThreadId19 = string | null;
 /**
  * a random secret the visitor's browser keeps; only it continues the conversations it started
  */
@@ -8479,7 +8598,7 @@ export type EveryHours3 = number | null;
 export type Id113 = string;
 export type KbId = string;
 export type Added4 = number;
-export type At7 = string;
+export type At8 = string;
 /**
  * why the sync stopped (nothing was removed then)
  */
@@ -8546,7 +8665,7 @@ export type Fallbacks = number;
  */
 export type Id114 = string | null;
 export type Name119 = string;
-export type Runs9 = number;
+export type Runs11 = number;
 export type TokensIn2 = number;
 export type TokensOut2 = number;
 /**
@@ -8559,7 +8678,7 @@ export type Fallbacks1 = number;
 export type LimitUsd3 = number | null;
 export type Period3 = string;
 export type PeriodStart3 = string;
-export type Runs10 = number;
+export type Runs12 = number;
 export type SpentUsd3 = number;
 export type Tokens4 = number;
 export type Calls2 = number;
@@ -8585,7 +8704,7 @@ export type Fallbacks2 = number;
  */
 export type Id115 = string | null;
 export type Name120 = string;
-export type Runs11 = number;
+export type Runs13 = number;
 export type TokensIn4 = number;
 export type TokensOut4 = number;
 /**
@@ -8602,7 +8721,7 @@ export type Fallbacks3 = number;
  */
 export type Id116 = string | null;
 export type Name121 = string;
-export type Runs12 = number;
+export type Runs14 = number;
 export type TokensIn5 = number;
 export type TokensOut5 = number;
 /**
@@ -8614,7 +8733,7 @@ export type CostUsd12 = number;
  * model calls a backup model answered
  */
 export type Fallbacks4 = number;
-export type Runs13 = number;
+export type Runs15 = number;
 export type TokensIn6 = number;
 export type TokensOut6 = number;
 /**
@@ -8632,7 +8751,7 @@ export type Fallbacks5 = number;
 export type Id117 = string | null;
 export type Name122 = string;
 export type ProjectId14 = string;
-export type Runs14 = number;
+export type Runs16 = number;
 export type TokensIn7 = number;
 export type TokensOut7 = number;
 /**
@@ -8728,7 +8847,7 @@ export type Id118 = string;
  */
 export type Path12 = string;
 export type RevokedAt5 = string | null;
-export type RunId18 = string;
+export type RunId19 = string;
 export type ShowSteps1 = boolean;
 /**
  * shown once: the page is at /r/<token> of the web app
@@ -8745,7 +8864,7 @@ export type ExpiresAt12 = string;
 export type Hidden3 = string[];
 export type Id119 = string;
 export type RevokedAt6 = string | null;
-export type RunId19 = string;
+export type RunId20 = string;
 export type ShowSteps2 = boolean;
 /**
  * how long the seat lasts
@@ -8945,7 +9064,7 @@ export type LastEndedAt = string | null;
 export type LastError5 = string | null;
 export type LastRunId1 = string | null;
 export type LastStartedAt = string | null;
-export type Runs15 = number;
+export type Runs17 = number;
 /**
  * where the conversation came from, by its first run: editor, api, trigger, event, test, share, ag-ui, mcp, a2a, app, slack, teams or shadow (a staged rollout's dry run of its candidate) (the Runs page's From column)
  */
@@ -8987,8 +9106,8 @@ export type Tokens6 = number;
 /**
  * one per run of the conversation, oldest first
  */
-export type Runs16 = TrajectoryNode[];
-export type ThreadId19 = string;
+export type Runs18 = TrajectoryNode[];
+export type ThreadId20 = string;
 export type WorkflowId25 = string;
 export type CreatedAt68 = string;
 export type Email10 = string;
@@ -9277,7 +9396,7 @@ export type Query1 = string;
 /**
  * the latest run that asked it
  */
-export type RunId20 = string;
+export type RunId21 = string;
 export type Url13 = string;
 export type GroupBy = "org" | "project" | "day";
 /**
@@ -9299,7 +9418,7 @@ export type OtherTokensIn = number;
 export type OtherTokensOut = number;
 export type ProjectId15 = string | null;
 export type ProjectName5 = string | null;
-export type Runs17 = number;
+export type Runs19 = number;
 export type TokensIn8 = number;
 export type TokensOut8 = number;
 export type TotalCostUsd = number;
@@ -9424,7 +9543,7 @@ export type Secret10 = string | null;
 export type Types4 = string[];
 export type UpdatedAt28 = string;
 export type Url17 = string;
-export type Model22 = string | null;
+export type Model23 = string | null;
 export type Name135 = string;
 export type SystemPrompt1 = string;
 export type Temperature1 = number | null;
@@ -9692,6 +9811,8 @@ export interface ApiSchemas {
   BridgesOut?: BridgesOut;
   BucketOut?: BucketOut;
   CachePolicySpec?: CachePolicySpec;
+  CalibrateIn?: CalibrateIn;
+  CalibrationOut?: CalibrationOut;
   CallbackIn?: CallbackIn;
   CallbackOut?: CallbackOut;
   CallbackSecretOut?: CallbackSecretOut;
@@ -9720,6 +9841,7 @@ export interface ApiSchemas {
   CommandBatch?: CommandBatch;
   CommandResult?: CommandResult;
   Comparison?: Comparison;
+  Confusion?: Confusion;
   Connect?: Connect;
   ConnectionOut?: ConnectionOut;
   ConnectorCatalogueOut?: ConnectorCatalogueOut;
@@ -9746,7 +9868,7 @@ export interface ApiSchemas {
   CopilotThreadPatch?: CopilotThreadPatch;
   CostAlertOut?: CostAlertOut;
   CreateWorkflow?: CreateWorkflow;
-  Criterion?: Criterion;
+  Criterion?: Criterion2;
   DataHandling?: DataHandling;
   DataSource?: DataSource;
   DatasetDetail?: DatasetDetail;
@@ -9769,6 +9891,7 @@ export interface ApiSchemas {
   DiffEvidence?: DiffEvidence;
   DiffOut?: DiffOut;
   DigestSummary?: DigestSummary;
+  Disagreement?: Disagreement;
   Disconnect?: Disconnect;
   DocumentOut?: DocumentOut;
   DocumentPart?: DocumentPart;
@@ -11833,6 +11956,65 @@ export interface BucketOut {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "CalibrateIn".
+ */
+export interface CalibrateIn {
+  criterion?: Criterion;
+  days?: Days1;
+  labels?: Labels;
+  queue_id?: QueueId;
+  runs?: Runs3;
+}
+/**
+ * How often the evaluator agreed with people on the same runs (AIQ-08b).
+ *
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "CalibrationOut".
+ */
+export interface CalibrationOut {
+  agreement: Agreement;
+  at: At1;
+  by?: By;
+  confusion: Confusion;
+  criterion?: Criterion1;
+  disagreements?: Disagreements;
+  judge_cost_usd?: JudgeCostUsd1;
+  judge_tokens?: JudgeTokens;
+  kappa: Kappa;
+  labels: Labels1;
+  level: Level;
+  mean_error: MeanError;
+  min_runs?: MinRuns;
+  model?: Model;
+  queue?: Queue;
+  queue_id?: QueueId1;
+  runs: Runs4;
+  split?: Split;
+  stale: Stale;
+  unscored: Unscored;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Confusion".
+ */
+export interface Confusion {
+  both_fail: BothFail;
+  both_pass: BothPass;
+  judge_only: JudgeOnly;
+  people_only: PeopleOnly;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "Disagreement".
+ */
+export interface Disagreement {
+  judge: Judge;
+  people: People;
+  run_id: RunId4;
+  thread_id: ThreadId5;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "CallbackIn".
  */
 export interface CallbackIn {
@@ -11899,9 +12081,9 @@ export interface CaseResult {
   name: Name20;
   passed: Passed;
   route?: Route;
-  run_id?: RunId4;
+  run_id?: RunId5;
   status?: Status9;
-  thread_id?: ThreadId5;
+  thread_id?: ThreadId6;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -11947,7 +12129,7 @@ export interface Changes {
  */
 export interface ChatIn {
   messages: Messages;
-  model?: Model;
+  model?: Model1;
   system_prompt?: SystemPrompt;
   temperature?: Temperature;
   tools?: Tools1;
@@ -11965,14 +12147,14 @@ export interface Message7 {
  * via the `definition` "ChatModelIn".
  */
 export interface ChatModelIn {
-  model?: Model1;
+  model?: Model2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "ChatOut".
  */
 export interface ChatOut {
-  model: Model2;
+  model: Model3;
   reply: Reply;
   tools?: Tools2;
   usage?: Usage;
@@ -12067,7 +12249,7 @@ export interface CodeHelpIn {
  */
 export interface CodeHelpOut {
   code: Code3;
-  model: Model3;
+  model: Model4;
   text: Text4;
   usage: Usage1;
 }
@@ -12086,7 +12268,7 @@ export interface CommandBatch {
  * via the `definition` "Comparison".
  */
 export interface Comparison {
-  at: At1;
+  at: At2;
   breach?: Breach;
   candidate: ArmStats;
   judged: Judged;
@@ -12328,7 +12510,7 @@ export interface ConversationOut {
  * via the `definition` "ModelInfoOut".
  */
 export interface ModelInfoOut {
-  model?: Model4;
+  model?: Model5;
   origin?: Origin;
   problem?: Problem;
 }
@@ -12356,7 +12538,7 @@ export interface CopilotSettings {
   base_url?: BaseUrl;
   context_tokens?: ContextTokens;
   enabled?: Enabled6;
-  model?: Model5;
+  model?: Model6;
   notes?: Notes1;
   privacy?: Privacy;
   source?: Source3;
@@ -12392,7 +12574,7 @@ export interface CostAlertOut {
   message: Message9;
   period: Period1;
   period_start: PeriodStart1;
-  run_id: RunId5;
+  run_id: RunId6;
   share: Share;
   spent_usd: SpentUsd1;
 }
@@ -12408,7 +12590,7 @@ export interface CreateWorkflow {
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "Criterion".
  */
-export interface Criterion {
+export interface Criterion2 {
   description?: Description13;
   name: Name26;
   pass_at?: PassAt;
@@ -12478,7 +12660,7 @@ export interface Example1 {
    * how its run goes: mocks, pins, a dry run
    */
   run?: ExampleRun | null;
-  split?: Split;
+  split?: Split1;
   trajectory?: Trajectory;
 }
 export interface Input4 {
@@ -12622,7 +12804,7 @@ export interface DecisionIn {
 export interface DefaultModel {
   api_key?: ApiKey3;
   base_url?: BaseUrl1;
-  model: Model6;
+  model: Model7;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -12755,7 +12937,7 @@ export interface DigestSummary {
   latency_p50_ms: LatencyP50Ms;
   latency_p95_ms: LatencyP95Ms;
   rotation_due?: RotationDue;
-  runs: Runs4;
+  runs: Runs6;
   tokens: Tokens;
   workflows: Workflows1;
 }
@@ -12766,7 +12948,7 @@ export interface DigestSummary {
 export interface FailureGroupOut {
   example: Example2;
   reason: Reason2;
-  runs: Runs3;
+  runs: Runs5;
   workflows: Workflows;
 }
 /**
@@ -12781,8 +12963,8 @@ export interface Example2 {
  */
 export interface FlaggedRun {
   flags: Flags;
-  run_id: RunId6;
-  thread_id: ThreadId6;
+  run_id: RunId7;
+  thread_id: ThreadId7;
   why: Why1;
   workflow_id: WorkflowId3;
   workflow_name: WorkflowName1;
@@ -12806,7 +12988,7 @@ export interface WorkflowLine {
   failed: Failed1;
   id: Id45;
   name: Name38;
-  runs: Runs5;
+  runs: Runs7;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -12866,7 +13048,7 @@ export interface EmailOut {
 export interface Embedding {
   api_key?: ApiKey4;
   base_url?: BaseUrl2;
-  model?: Model7;
+  model?: Model8;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13021,6 +13203,10 @@ export interface ConfigSchema {
  * via the `definition` "EvaluatorOut".
  */
 export interface EvaluatorOut {
+  /**
+   * its last calibration against people
+   */
+  calibration?: CalibrationOut | null;
   config?: Config6;
   created_at: CreatedAt21;
   effective_threshold: EffectiveThreshold;
@@ -13053,7 +13239,7 @@ export interface EvaluatorSummary {
   pass_rate: PassRate3;
   scored: Scored3;
   spread?: Spread;
-  unscored?: Unscored;
+  unscored?: Unscored1;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -13092,7 +13278,7 @@ export interface ExamplePatch {
   metadata?: Metadata10;
   reference?: Reference2;
   run?: ExampleRun | null;
-  split?: Split1;
+  split?: Split2;
   trajectory?: Trajectory1;
 }
 /**
@@ -13143,7 +13329,7 @@ export interface ExperimentIn {
    * chat workflows: a simulated user holds a conversation per example
    */
   simulation?: Simulation | null;
-  split?: Split2;
+  split?: Split3;
   targets?: Targets2;
 }
 /**
@@ -13153,7 +13339,7 @@ export interface ExperimentIn {
 export interface Simulation {
   goal?: Goal;
   max_turns?: MaxTurns;
-  model?: Model8;
+  model?: Model9;
   persona: Persona;
   stop_phrase?: StopPhrase;
 }
@@ -13192,7 +13378,7 @@ export interface ExperimentOut {
   pairwise?: Pairwise;
   repetitions?: Repetitions1;
   simulation?: Simulation | null;
-  split: Split3;
+  split: Split4;
   status: Status12;
   summary: Summary6;
   targets: Targets3;
@@ -13211,7 +13397,7 @@ export interface TargetSummary {
   failure_summary?: FailureSummary;
   failures?: Failures1;
   flaky?: Flaky;
-  judge_cost_usd?: JudgeCostUsd1;
+  judge_cost_usd?: JudgeCostUsd2;
   judge_unpriced?: JudgeUnpriced;
   label: Label14;
   latency_p50_ms: LatencyP50Ms1;
@@ -13220,7 +13406,7 @@ export interface TargetSummary {
   pass_at_k?: PassAtK;
   pass_rate: PassRate4;
   repetitions?: Repetitions2;
-  runs?: Runs7;
+  runs?: Runs9;
   target: Target1;
   tokens: Tokens2;
 }
@@ -13232,7 +13418,7 @@ export interface FailureGroup {
   evaluator: Evaluator4;
   examples: Examples5;
   reason: Reason5;
-  runs: Runs6;
+  runs: Runs8;
   sample?: Sample2;
 }
 /**
@@ -13263,12 +13449,12 @@ export interface ExperimentResultOut {
   output: Output2;
   position: Position1;
   repetition?: Repetition;
-  run_id: RunId7;
+  run_id: RunId8;
   run_status: RunStatus;
   scores: Scores2;
   status: Status13;
   target: Target2;
-  thread_id: ThreadId7;
+  thread_id: ThreadId8;
   tokens_in: TokensIn;
   tokens_out: TokensOut;
   trajectory: Trajectory2;
@@ -13453,7 +13639,7 @@ export interface FinetuneIn {
   min_score?: MinScore;
   run_ids?: RunIds;
   source?: Source8;
-  split?: Split4;
+  split?: Split5;
   system?: System;
 }
 /**
@@ -13550,18 +13736,18 @@ export interface FoundRun {
   cost_usd: CostUsd5;
   duration_ms?: DurationMs1;
   error?: Error9;
-  labels?: Labels;
-  run_id: RunId8;
+  labels?: Labels2;
+  run_id: RunId9;
   score?: Score2;
   snippet?: Snippet;
   started_at?: StartedAt1;
   status: Status16;
-  thread_id: ThreadId8;
+  thread_id: ThreadId9;
   tokens: Tokens3;
   workflow_id: WorkflowId6;
   workflow_name?: WorkflowName2;
 }
-export interface Labels {
+export interface Labels2 {
   [k: string]: unknown;
 }
 /**
@@ -13686,6 +13872,7 @@ export interface GalleryOut {
 export interface GateIn {
   dataset_id: DatasetId6;
   dataset_version?: DatasetVersion5;
+  judge_min_kappa?: JudgeMinKappa;
   max_regression?: MaxRegression1;
   min_scores?: MinScores1;
   red_team_days?: RedTeamDays;
@@ -13707,6 +13894,7 @@ export interface GateOut {
   environment: Environment9;
   evaluators: Evaluators5;
   id: Id57;
+  judge_min_kappa?: JudgeMinKappa1;
   max_regression?: MaxRegression2;
   min_scores?: MinScores2;
   red_team_days?: RedTeamDays1;
@@ -13938,7 +14126,7 @@ export interface GuardCount {
  * via the `definition` "GuardEventOut".
  */
 export interface GuardEventOut {
-  at: At2;
+  at: At3;
   categories: Categories;
   deployment_id: DeploymentId5;
   guard: Guard1;
@@ -13948,7 +14136,7 @@ export interface GuardEventOut {
   outcome: Outcome1;
   project_id: ProjectId3;
   provider: Provider6;
-  run_id: RunId9;
+  run_id: RunId10;
   source: Source11;
   stage: Stage1;
   workflow_id: WorkflowId9;
@@ -14087,7 +14275,7 @@ export interface Peer {
  */
 export interface HistoryEntry {
   action: Action4;
-  at: At3;
+  at: At4;
   detail?: Detail6;
   environment?: Environment10;
   version?: Version14;
@@ -14126,7 +14314,7 @@ export interface ImportIn {
    * CSV only: columns -> fields
    */
   mapping?: Mapping2 | null;
-  split?: Split6;
+  split?: Split7;
 }
 /**
  * Which CSV column fills which field. Without one: columns named like an input field fill it,
@@ -14138,7 +14326,7 @@ export interface ImportIn {
 export interface Mapping2 {
   input?: Input6;
   reference?: Reference3;
-  split?: Split5;
+  split?: Split6;
 }
 /**
  * input field -> column
@@ -14285,9 +14473,9 @@ export interface InterruptOut {
   payload: Payload;
   project_id?: ProjectId5;
   project_name?: ProjectName1;
-  run_id: RunId10;
+  run_id: RunId11;
   status: Status22;
-  thread_id: ThreadId9;
+  thread_id: ThreadId10;
   why_not?: WhyNot1;
   workflow_id?: WorkflowId11;
   workflow_name?: WorkflowName3;
@@ -14315,15 +14503,15 @@ export interface ItemDetail {
   id: Id67;
   input: Input7;
   output: Output3;
-  queue_id: QueueId;
+  queue_id: QueueId2;
   reason: Reason7;
   reviewed_by_me: ReviewedByMe;
   reviews: Reviews;
-  run_id: RunId11;
+  run_id: RunId12;
   run_status: RunStatus1;
   scores: Scores3;
   status: Status23;
-  thread_id: ThreadId11;
+  thread_id: ThreadId12;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -14335,13 +14523,13 @@ export interface ScoreOut {
   created_by: CreatedBy4;
   evaluator: Evaluator6;
   id: Id68;
-  judge_cost_usd: JudgeCostUsd2;
-  judge_tokens: JudgeTokens;
+  judge_cost_usd: JudgeCostUsd3;
+  judge_tokens: JudgeTokens1;
   passed: Passed2;
-  run_id: RunId12;
+  run_id: RunId13;
   score: Score3;
   source: Source15;
-  thread_id: ThreadId10;
+  thread_id: ThreadId11;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -14350,13 +14538,13 @@ export interface ScoreOut {
 export interface ItemOut {
   created_at: CreatedAt32;
   id: Id69;
-  queue_id: QueueId1;
+  queue_id: QueueId3;
   reason: Reason8;
   reviewed_by_me: ReviewedByMe1;
   reviews: Reviews1;
-  run_id: RunId13;
+  run_id: RunId14;
   status: Status24;
-  thread_id: ThreadId12;
+  thread_id: ThreadId13;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -14430,7 +14618,7 @@ export interface KnowledgeBaseOut {
    * the reranker its searches use (AIQ-07)
    */
   rerank?: RerankSpec | null;
-  stale: Stale;
+  stale: Stale1;
   updated_at: UpdatedAt12;
   version: Version16;
 }
@@ -14452,7 +14640,7 @@ export interface RecrawlOut {
  */
 export interface RecrawlResult {
   added: Added3;
-  at: At4;
+  at: At5;
   failed: Failed2;
   removed: Removed3;
   unchanged: Unchanged;
@@ -14466,7 +14654,7 @@ export interface RerankSpec {
   api_key?: ApiKey7;
   format?: Format3;
   kind: Kind19;
-  model?: Model9;
+  model?: Model10;
   url?: Url4;
 }
 /**
@@ -14904,7 +15092,7 @@ export interface ModelApprovalOut {
  */
 export interface ModelDefaultsIn {
   embedding?: Embedding2;
-  judge?: Judge;
+  judge?: Judge1;
   simulated_user?: SimulatedUser;
 }
 /**
@@ -14926,7 +15114,7 @@ export interface Defaults {
  * via the `definition` "Resolved".
  */
 export interface Resolved1 {
-  model: Model10;
+  model: Model11;
   origin: Origin1;
   problem?: Problem1;
   purpose: Purpose;
@@ -14939,7 +15127,7 @@ export interface ModelHealth {
   base_url?: BaseUrl3;
   detail: Detail7;
   local?: Local2;
-  model?: Model11;
+  model?: Model12;
   provider?: Provider7;
   status: Status27;
 }
@@ -14977,7 +15165,7 @@ export interface ModelMeasureOut {
   calls: Calls;
   compared: Compared;
   latency_ms: LatencyMs4;
-  model: Model12;
+  model: Model13;
   pass_rate: PassRate5;
   scores: Scores4;
   timed: Timed;
@@ -15010,7 +15198,7 @@ export interface ModelOption {
 export interface ModelTestIn {
   api_key?: ApiKey8;
   base_url?: BaseUrl4;
-  model: Model13;
+  model: Model14;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -15019,7 +15207,7 @@ export interface ModelTestIn {
 export interface ModelUse {
   address?: Address;
   block: Block;
-  model: Model14;
+  model: Model15;
   provider: Provider10;
   provider_label: ProviderLabel1;
   role?: Role8;
@@ -15146,7 +15334,7 @@ export interface NotificationsSaved {
  * via the `definition` "NotifyLastMessage".
  */
 export interface NotifyLastMessage {
-  at: At5;
+  at: At6;
   error: Error14;
   event: Event;
   status: Status28;
@@ -15424,8 +15612,8 @@ export interface StorageBytes {
  * via the `definition` "Suspension".
  */
 export interface Suspension {
-  at: At6;
-  by: By;
+  at: At7;
+  by: By1;
   reason: Reason12;
 }
 /**
@@ -15881,7 +16069,7 @@ export interface PermissionOut {
   description: Description37;
   key: Key3;
   label: Label28;
-  level: Level;
+  level: Level1;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -16268,7 +16456,7 @@ export interface ScoresBelow {
  * via the `definition` "QueueOut".
  */
 export interface QueueOut {
-  agreement?: Agreement;
+  agreement?: Agreement1;
   created_at: CreatedAt47;
   id: Id93;
   instructions?: Instructions1;
@@ -16282,7 +16470,7 @@ export interface QueueOut {
 /**
  * per criterion, 0-1, over items two or more people reviewed
  */
-export interface Agreement {
+export interface Agreement1 {
   [k: string]: number | null;
 }
 /**
@@ -16621,7 +16809,7 @@ export interface Ir4 {
  * via the `definition` "ReplaceModelIn".
  */
 export interface ReplaceModelIn {
-  model: Model15;
+  model: Model16;
   replacement?: Replacement4;
   workflow_ids?: WorkflowIds;
 }
@@ -16632,7 +16820,7 @@ export interface ReplaceModelIn {
 export interface ReplaceModelOut {
   blocks: Blocks2;
   following: Following;
-  model: Model16;
+  model: Model17;
   replacement: Replacement5;
   skipped: Skipped7;
   workflows: Workflows2;
@@ -16679,7 +16867,7 @@ export interface Value11 {
  */
 export interface RetiringModelOut {
   label: Label35;
-  model: Model17;
+  model: Model18;
   projects: Projects4;
   replacement: Replacement6;
   retired: Retired1;
@@ -16793,7 +16981,7 @@ export interface RolloutRules {
   max_error_rate_increase?: MaxErrorRateIncrease;
   max_guard_block_rate_increase?: MaxGuardBlockRateIncrease;
   max_score_drop?: MaxScoreDrop;
-  min_runs?: MinRuns;
+  min_runs?: MinRuns1;
   min_scores?: MinScores4;
 }
 /**
@@ -16868,7 +17056,7 @@ export interface RotationItem {
  * via the `definition` "RotationOut".
  */
 export interface RotationOut {
-  days: Days1;
+  days: Days2;
   items: Items9;
 }
 /**
@@ -16878,7 +17066,7 @@ export interface RotationOut {
 export interface RowOut {
   created_at: CreatedAt49;
   id: Id98;
-  run_id: RunId14;
+  run_id: RunId15;
   step: Step3;
   values: Values2;
 }
@@ -17034,8 +17222,8 @@ export interface RunAskOut {
   answer: Answer1;
   cost_usd?: CostUsd6;
   error?: Error19;
-  model: Model18;
-  runs: Runs8;
+  model: Model19;
+  runs: Runs10;
   searches: Searches;
   usage: Usage3;
 }
@@ -17071,11 +17259,11 @@ export interface RunDigestOut {
  * via the `definition` "RunHit".
  */
 export interface RunHit {
-  run_id: RunId15;
+  run_id: RunId16;
   score: Score4;
   snippet: Snippet1;
   started_at?: StartedAt4;
-  thread_id: ThreadId13;
+  thread_id: ThreadId14;
   workflow_id: WorkflowId18;
   workflow_name?: WorkflowName7;
 }
@@ -17129,7 +17317,7 @@ export interface RunOut {
   queued?: Queued2;
   started_at: StartedAt5;
   status: Status36;
-  thread_id: ThreadId14;
+  thread_id: ThreadId15;
   tokens_in?: TokensIn1;
   tokens_out?: TokensOut1;
   traced?: Traced;
@@ -17196,7 +17384,7 @@ export interface RunRequest {
   pins?: Pins3;
   priority?: Priority;
   stream?: Stream2;
-  thread_id?: ThreadId15;
+  thread_id?: ThreadId16;
 }
 export interface Context6 {
   [k: string]: unknown;
@@ -17211,8 +17399,8 @@ export interface Input9 {
 export interface RunSearchResult {
   hits: Hits;
   indexed: Indexed;
-  model: Model19;
-  stale: Stale1;
+  model: Model20;
+  stale: Stale2;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -17314,7 +17502,7 @@ export interface SandboxPolicy {
 export interface SavedConversation {
   busy?: Busy;
   messages?: Messages4;
-  thread_id?: ThreadId16;
+  thread_id?: ThreadId17;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -17325,7 +17513,7 @@ export interface SavedMessage {
   error?: Error23;
   question?: Question1;
   role: Role17;
-  run_id?: RunId16;
+  run_id?: RunId17;
   text: Text10;
 }
 /**
@@ -17432,11 +17620,11 @@ export interface Own {
  * via the `definition` "ScoredRunOut".
  */
 export interface ScoredRunOut {
-  run_id: RunId17;
+  run_id: RunId18;
   scores: Scores5;
   started_at: StartedAt7;
   status: Status38;
-  thread_id: ThreadId17;
+  thread_id: ThreadId18;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -17650,7 +17838,7 @@ export interface SettingsOut {
   base_url?: BaseUrl7;
   context_tokens?: ContextTokens1;
   enabled?: Enabled23;
-  model?: Model20;
+  model?: Model21;
   notes?: Notes10;
   privacy?: Privacy1;
   resolved?: ModelInfoOut | null;
@@ -17664,7 +17852,7 @@ export interface SettingsOut {
 export interface SetupIn {
   api_key?: ApiKey12;
   base_url?: BaseUrl8;
-  model: Model21;
+  model: Model22;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -17747,7 +17935,7 @@ export interface ShareRunIn {
   files?: Files13;
   input?: Input11;
   message?: Message22;
-  thread_id?: ThreadId18;
+  thread_id?: ThreadId19;
   visitor: Visitor3;
 }
 /**
@@ -17852,7 +18040,7 @@ export interface Config14 {
  */
 export interface SyncResult {
   added: Added4;
-  at: At7;
+  at: At8;
   error: Error25;
   failed: Failed4;
   more: More;
@@ -17894,7 +18082,7 @@ export interface SpendDeployment {
   fallbacks: Fallbacks;
   id: Id114;
   name: Name119;
-  runs: Runs9;
+  runs: Runs11;
   tokens_in: TokensIn2;
   tokens_out: TokensOut2;
   workflow_id: WorkflowId21;
@@ -17918,7 +18106,7 @@ export interface SpendPeriod {
   limit_usd: LimitUsd3;
   period: Period3;
   period_start: PeriodStart3;
-  runs: Runs10;
+  runs: Runs12;
   spent_usd: SpentUsd3;
   tokens: Tokens4;
 }
@@ -17944,7 +18132,7 @@ export interface SpendPerson {
   fallbacks: Fallbacks2;
   id: Id115;
   name: Name120;
-  runs: Runs11;
+  runs: Runs13;
   tokens_in: TokensIn4;
   tokens_out: TokensOut4;
 }
@@ -17958,7 +18146,7 @@ export interface SpendProject {
   fallbacks: Fallbacks3;
   id: Id116;
   name: Name121;
-  runs: Runs12;
+  runs: Runs14;
   tokens_in: TokensIn5;
   tokens_out: TokensOut5;
 }
@@ -17970,7 +18158,7 @@ export interface SpendTotal {
   cache_hits: CacheHits4;
   cost_usd: CostUsd12;
   fallbacks: Fallbacks4;
-  runs: Runs13;
+  runs: Runs15;
   tokens_in: TokensIn6;
   tokens_out: TokensOut6;
 }
@@ -17985,7 +18173,7 @@ export interface SpendWorkflow {
   id: Id117;
   name: Name122;
   project_id: ProjectId14;
-  runs: Runs14;
+  runs: Runs16;
   tokens_in: TokensIn7;
   tokens_out: TokensOut7;
 }
@@ -18027,7 +18215,7 @@ export interface SpendTotal1 {
   cache_hits: CacheHits4;
   cost_usd: CostUsd12;
   fallbacks: Fallbacks4;
-  runs: Runs13;
+  runs: Runs15;
   tokens_in: TokensIn6;
   tokens_out: TokensOut6;
 }
@@ -18113,7 +18301,7 @@ export interface SummaryLinkMade {
   id: Id118;
   path: Path12;
   revoked_at?: RevokedAt5;
-  run_id: RunId18;
+  run_id: RunId19;
   show_steps: ShowSteps1;
   token: Token5;
 }
@@ -18130,7 +18318,7 @@ export interface SummaryLinkOut {
   hidden: Hidden3;
   id: Id119;
   revoked_at?: RevokedAt6;
-  run_id: RunId19;
+  run_id: RunId20;
   show_steps: ShowSteps2;
 }
 /**
@@ -18420,7 +18608,7 @@ export interface ThreadOut {
   last_error?: LastError5;
   last_run_id?: LastRunId1;
   last_started_at?: LastStartedAt;
-  runs?: Runs15;
+  runs?: Runs17;
   source?: Source21;
   status: Status43;
   title: Title28;
@@ -18442,8 +18630,8 @@ export interface ThreadPage {
  * via the `definition` "ThreadTrajectory".
  */
 export interface ThreadTrajectory {
-  runs: Runs16;
-  thread_id: ThreadId19;
+  runs: Runs18;
+  thread_id: ThreadId20;
   workflow_id: WorkflowId25;
 }
 /**
@@ -18697,7 +18885,7 @@ export interface Unanswered {
   count: Count1;
   last_at: LastAt;
   query: Query1;
-  run_id: RunId20;
+  run_id: RunId21;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -18731,7 +18919,7 @@ export interface UsageRow {
   other_tokens_out: OtherTokensOut;
   project_id?: ProjectId15;
   project_name?: ProjectName5;
-  runs: Runs17;
+  runs: Runs19;
   tokens_in: TokensIn8;
   tokens_out: TokensOut8;
   total_cost_usd: TotalCostUsd;
@@ -18896,7 +19084,7 @@ export interface WebhookSaved {
  * via the `definition` "WorkflowIn".
  */
 export interface WorkflowIn {
-  model?: Model22;
+  model?: Model23;
   name?: Name135;
   system_prompt?: SystemPrompt1;
   temperature?: Temperature1;

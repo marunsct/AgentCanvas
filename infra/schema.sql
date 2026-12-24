@@ -828,7 +828,8 @@ CREATE TABLE public.evaluator (
     config jsonb NOT NULL,
     threshold double precision,
     created_by character varying,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    calibration jsonb
 );
 
 ALTER TABLE ONLY public.evaluator FORCE ROW LEVEL SECURITY;
@@ -1895,7 +1896,8 @@ CREATE TABLE public.release_gate (
     dataset_version integer,
     evaluators jsonb,
     red_team_min double precision,
-    red_team_days integer
+    red_team_days integer,
+    judge_min_kappa double precision
 );
 
 ALTER TABLE ONLY public.release_gate FORCE ROW LEVEL SECURITY;

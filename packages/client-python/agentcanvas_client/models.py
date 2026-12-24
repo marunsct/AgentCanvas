@@ -692,6 +692,54 @@ class CachePolicySpec(TypedDict):
     ttl: NotRequired[int | None]
 
 
+class CalibrateIn(TypedDict):
+    #: its rubric criterion that matches this evaluator
+    criterion: NotRequired[str | None]
+    #: labels given in the last this many days
+    days: NotRequired[int]
+    #: annotation: reviewers' points on one criterion of a queue; feedback: end users' thumbs up/down
+    labels: NotRequired[Literal["annotation", "feedback"]]
+    #: the annotation queue (labels: annotation)
+    queue_id: NotRequired[str | None]
+    #: the newest labelled runs to score (each is one judge call)
+    runs: NotRequired[int]
+
+
+class CalibrationOut(TypedDict):
+    r"""How often the evaluator agreed with people on the same runs (AIQ-08b)."""
+
+    #: share of runs with the same verdict, 0-1
+    agreement: float | None
+    at: str
+    by: NotRequired[str | None]
+    confusion: 'Confusion'
+    criterion: NotRequired[str | None]
+    #: where they disagreed most
+    disagreements: NotRequired['list[Disagreement]']
+    judge_cost_usd: NotRequired[float]
+    judge_tokens: NotRequired[int]
+    #: Cohen's kappa: agreement beyond chance (null: one verdict only)
+    kappa: float | None
+    labels: Literal["annotation", "feedback"]
+    #: good: kappa >= 0.6; fair: >= 0.4; one_sided: kappa undefined; too_few: under 20 runs
+    level: Literal["good", "fair", "poor", "one_sided", "too_few"]
+    #: mean absolute difference of the scores, 0-1
+    mean_error: float | None
+    min_runs: NotRequired[int]
+    #: the judge's model when it was calibrated
+    model: NotRequired[str | None]
+    queue: NotRequired[str | None]
+    queue_id: NotRequired[str | None]
+    #: labelled runs both scored
+    runs: int
+    #: runs left out because the reviewers split evenly
+    split: NotRequired[int]
+    #: why it no longer describes the evaluator (its settings changed); null: fresh
+    stale: str | None
+    #: labelled runs the evaluator could not score
+    unscored: int
+
+
 class CallbackIn(TypedDict):
     code: str
     #: the server's issuer, when it sent one
@@ -936,6 +984,15 @@ class Comparison(TypedDict):
     #: the candidate has enough runs for the rules to be judged
     judged: bool
     live: 'ArmStats'
+
+
+class Confusion(TypedDict):
+    both_fail: int
+    both_pass: int
+    #: the evaluator passed, people failed
+    judge_only: int
+    #: people passed, the evaluator failed
+    people_only: int
 
 
 class Connect(TypedDict):
@@ -1457,6 +1514,15 @@ class DigestSummary(TypedDict):
     workflows: 'list[WorkflowLine]'
 
 
+class Disagreement(TypedDict):
+    #: the evaluator's score
+    judge: float
+    #: people's mean score, 0-1
+    people: float
+    run_id: str
+    thread_id: str
+
+
 class Disconnect(TypedDict):
     id: str
     op: NotRequired[Literal["Disconnect"]]
@@ -1654,6 +1720,8 @@ class EvaluatorKindOut(TypedDict):
 
 
 class EvaluatorOut(TypedDict):
+    #: its last calibration against people
+    calibration: NotRequired['CalibrationOut | None']
     config: NotRequired[dict[str, Any]]
     created_at: str
     effective_threshold: float
@@ -2188,6 +2256,8 @@ class GateIn(TypedDict):
     dataset_id: str
     #: the dataset version to gate on (default: latest)
     dataset_version: NotRequired[int | None]
+    #: AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)
+    judge_min_kappa: NotRequired[float | None]
     #: largest allowed drop in pass rate against the live version
     max_regression: NotRequired[float | None]
     #: evaluator name -> minimum mean score (none: each evaluator's threshold)
@@ -2206,6 +2276,8 @@ class GateOut(TypedDict):
     #: the evaluators the gate measures with, as saved (null: a gate saved before they were kept)
     evaluators: list[str] | None
     id: str
+    #: AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)
+    judge_min_kappa: NotRequired[float | None]
     #: largest allowed drop in pass rate against the live version
     max_regression: NotRequired[float | None]
     #: evaluator name -> minimum mean score (none: each evaluator's threshold)
@@ -7241,6 +7313,8 @@ __all__ = [
     "BridgesOut",
     "BucketOut",
     "CachePolicySpec",
+    "CalibrateIn",
+    "CalibrationOut",
     "CallbackIn",
     "CallbackOut",
     "CallbackSecretOut",
@@ -7269,6 +7343,7 @@ __all__ = [
     "CommandBatch",
     "CommandResult",
     "Comparison",
+    "Confusion",
     "Connect",
     "ConnectionOut",
     "ConnectorCatalogueOut",
@@ -7319,6 +7394,7 @@ __all__ = [
     "DiffEvidence",
     "DiffOut",
     "DigestSummary",
+    "Disagreement",
     "Disconnect",
     "DocumentOut",
     "DocumentPart",
