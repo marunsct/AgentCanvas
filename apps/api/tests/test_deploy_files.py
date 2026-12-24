@@ -74,7 +74,8 @@ def test_every_page_location_sends_hsts_over_https_and_a_permissions_policy():
         # a share link's chat page may use the microphone itself (voice, COMP-12); no other page may
         share = block.startswith("~ ^/s/")
         mic = r"microphone=\(self\)" if share else r"microphone=\(\)"
-        assert re.search(r'add_header Permissions-Policy "camera=\(\), ' + mic + r', geolocation=\(\)', block), block[:40]
+        policy = r'add_header Permissions-Policy "camera=\(\), ' + mic + r", geolocation=\(\)"
+        assert re.search(policy, block), block[:40]
     assert sum(b.startswith("~ ^/s/") for b in pages) == 1
 
 
