@@ -372,3 +372,23 @@ async def test_a_dispatched_run_keeps_the_environment_it_runs_as(settings):
         assert worker.state.runner.handles[run_id].environment == "staging"
         await worker.state.runner.cancel(run_id)
         await asyncio.wait_for(worker.state.runner.wait(run_id), 20)
+
+
+@pg
+async def test_a_dispatched_run_keeps_the_organisations_model_prices(settings):
+    """A run a worker adopts prices its model calls with the organisation's registry (AIQ-06a), as one the api
+    server ran itself would: the start check that loads the prices runs again on the worker."""
+    async with server(settings, role="api") as (api, a), server(settings, role="worker") as (worker, _):
+        r = await a.put(
+            "/v1/org/models", json={"model_id": "ollama:house-model", "price_in_per_mtok": 1.5, "price_out_per_mtok": 3}
+        )
+        assert r.status_code in (200, 201), r.text
+        wf = await make(a, SLOW)
+        r = await a.post(f"/v1/workflows/{wf}/runs/stream", json={"input": {"seconds": 2}, "stream": False})
+        assert r.status_code == 202, r.text
+        run_id = r.json()["run_id"]
+        assert await worker.state.dispatch.tick() == [run_id]
+        models = worker.state.runner.handles[run_id].models
+        assert models is not None and "ollama:house-model" in models.models, models
+        await worker.state.runner.cancel(run_id)
+        await asyncio.wait_for(worker.state.runner.wait(run_id), 20)
