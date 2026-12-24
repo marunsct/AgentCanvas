@@ -275,7 +275,6 @@ EXEMPT: dict[str, str] = {
     "deployment_rollout.rules": "a rollout's rollback thresholds (AIQ-03)",
     "deployment_rollout.stats": "error and guard-block rates and mean scores of a rollout's runs, no content (AIQ-03)",
     "trigger.state": "an app trigger's poll cursor and primed flag; its sample item is kept apart, encrypted (COMP-5)",
-    "run.trigger_id": "the id of the trigger that started the run (COMP-5)",
     # encrypted elsewhere
     "org_data_key.wrapped_key": "the data key itself, wrapped by the master key",
     "deployment_share.token_enc": ENCRYPTED,
@@ -404,7 +403,7 @@ EXEMPT: dict[str, str] = {
 RUN_TABLES = {"run", "thread", "run_event", "interrupt_task", "share_thread", "batch_item", "a2a_reply"}
 RUN_TEXT = {
     "run.id": IDS, "run.thread_id": IDS, "run.ir_hash": IDS, "run.mode": IDS, "run.status": IDS,
-    "run.trace_url": IDS, "run.stop_reason": IDS, "run.queue_key": IDS, "run.origin": IDS,
+    "run.trace_url": IDS, "run.stop_reason": IDS, "run.queue_key": IDS, "run.origin": IDS, "run.trigger_id": IDS,
     "run.workflow_version_id": IDS,
     "run.error": "the engine's error message (secrets masked): what support reads in the run list",
     "thread.id": IDS, "thread.workflow_id": IDS, "thread.deployment_id": IDS, "thread.status": IDS,
