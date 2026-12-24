@@ -56,17 +56,15 @@ test("an approval, the bar that decides several and its summary have none", asyn
   const ir = {
     ...wf.ir, state: { channels: [{ name: "ask" }, { name: "decision" }] },
     nodes: [
-      { id: "n_s", type: "core.set", name: "ask", config: { values: { ask: { who: "Ada", cost: 180, urgent: true } } } },
       { id: "n_ok", type: "core.approval", name: "check", config: { show: "ask", output: "decision" } },
     ],
     edges: [
-      { id: "e1", kind: "flow", source: { node: "START" }, target: { node: "n_s" } },
-      { id: "e2", kind: "flow", source: { node: "n_s" }, target: { node: "n_ok" } },
-      { id: "e3", kind: "flow", source: { node: "n_ok" }, target: { node: "END" } },
+      { id: "e1", kind: "flow", source: { node: "START" }, target: { node: "n_ok" } },
+      { id: "e2", kind: "flow", source: { node: "n_ok" }, target: { node: "END" } },
     ],
   };
   expect((await page.request.put(`/api/v1/workflows/${wf.id}`, { data: { ir }, headers: { "If-Match": "1" } })).ok()).toBeTruthy();
-  for (let i = 0; i < 2; i++) expect((await page.request.post(`/api/v1/workflows/${wf.id}/runs/stream`, { data: { input: {} } })).ok()).toBeTruthy();
+  for (let i = 0; i < 2; i++) expect((await page.request.post(`/api/v1/workflows/${wf.id}/runs/stream`, { data: { input: { ask: { who: "Ada", cost: 180, urgent: true } } } })).ok()).toBeTruthy();
   await page.goto("/inbox");
   const items = page.getByTestId("inbox-item").filter({ has: page.locator(`a[href="/workflows/${wf.id}"]`) });
   await expect(items).toHaveCount(2);

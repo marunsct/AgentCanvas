@@ -99,7 +99,9 @@ test("publish from the Publish drawer, then call the endpoint with the key", asy
 
 test("add a webhook and a cron trigger", async ({ page }) => {
   const api = page.request;
-  const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name: `Triggers ${Date.now()}` } })).json();
+  // a project of its own: a release gate another journey leaves in the shared one asks every new trigger for an environment
+  const project = await (await api.post("/api/v1/projects", { data: { name: `Triggers ${Date.now()}` } })).json();
+  const wf = await (await api.post(`/api/v1/projects/${project.id}/workflows`, { data: { name: "Triggers" } })).json();
   await page.goto(`/workflows/${wf.id}`);
   await openPublish(page, "Triggers & schedules");
   await page.getByRole("button", { name: "+ Webhook" }).click();

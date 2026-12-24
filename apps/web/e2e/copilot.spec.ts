@@ -86,10 +86,10 @@ test("the person keeps part of a proposal: unticking a step drops its wires, and
   await expect(card.getByLabel("Connect Start to “Greet”")).not.toBeChecked(); // its wires go with it
   await expect(page.getByTestId("node-greet")).toHaveCount(0); // and the preview no longer has it
   await card.getByRole("button", { name: "Accept the ticked changes" }).click();
-  await expect(page.locator(".save-state")).toHaveText("Saved");
-  const saved = await (await page.request.get(`/api/v1/workflows/${wf.id}`)).json();
-  expect(saved.ir.nodes).toEqual([]);
-  expect(saved.ir.resources.map((r: { name: string }) => r.name)).toEqual(["demo_model"]);
+  // "Saved" also stands there before the accepted changes are sent: ask the server until it has them
+  const saved = async () => (await (await page.request.get(`/api/v1/workflows/${wf.id}`)).json()).ir;
+  await expect.poll(async () => (await saved()).resources.map((r: { name: string }) => r.name)).toEqual(["demo_model"]);
+  expect((await saved()).nodes).toEqual([]);
 });
 
 test("New chat keeps the conversation under History, and it can be reopened", async ({ page }) => {
