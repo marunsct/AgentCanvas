@@ -22,6 +22,9 @@ list, two ways to change it, never two lists that disagree.
   may call one is refused when it starts (422 `policy-refused`, code E100), and so are a Copilot answer and an AI
   judge under a spending cap.
 
+A server in the enterprise profile (security/profile.py) counts every call somewhere: where the organisation chose no
+price, a model without one is refused as with `refuse`, and `ignore` cannot be chosen.
+
 What is read: the organisation's rows and settings, at most every `ttl` seconds per organisation (a change on this
 server is seen at once; on the others within `ttl`). Pricing reads the result (`registry.ModelOverlay`) through the
 run's task (`registry.MODEL_OVERLAY`), so every place a model call is priced uses the organisation's prices
@@ -78,6 +81,22 @@ def settings_of(org_settings: dict[str, Any] | None) -> RegistrySettings:
         return RegistrySettings()
 
 
+def ignore_allowed() -> bool:
+    """Whether calls of a model without a price may go uncounted here: not in the enterprise profile."""
+    from agentcanvas.security import profile
+    from agentcanvas.services import projects
+
+    server = getattr(projects.CURRENT, "settings", None)
+    return server is None or not profile.enforced(server)
+
+
+def in_force(org_settings: dict[str, Any] | None) -> RegistrySettings:
+    """An organisation's settings as this server applies them."""
+    own = settings_of(org_settings)
+    counted = own.unpriced == "refuse" or (own.unpriced == "price" and own.unpriced_price is not None)
+    return own if counted or ignore_allowed() else own.model_copy(update={"unpriced": "refuse"})
+
+
 def provider_of(model_id: str) -> str:
     return model_id.partition(":")[0]
 
@@ -94,7 +113,7 @@ def info_of(row: OrgModel) -> ModelInfo:
 
 
 def overlay_of(rows: list[OrgModel], org_settings: dict[str, Any] | None) -> ModelOverlay:
-    own = settings_of(org_settings)
+    own = in_force(org_settings)
     models = {r.model_id: info_of(r) for r in rows}
     dump = json.dumps(
         [[m.model_dump(mode="json") for m in models.values()], own.model_dump(mode="json")], sort_keys=True

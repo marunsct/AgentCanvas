@@ -138,6 +138,9 @@ class OrgModelsOut(BaseModel):
     models: list[OrgModelOut]
     approval: ModelApprovalOut
     settings: org_models.RegistrySettings
+    ignore_allowed: bool = Field(
+        True, description="false: this server lets no call of a model without a price go uncounted (enterprise profile)"
+    )
 
 
 def _out(info: ModelInfo, row: OrgModel | None, lists: allow_lists.AllowLists) -> OrgModelOut:
@@ -183,7 +186,8 @@ async def _page(session: AsyncSession, org_id: str) -> OrgModelsOut:
         approval=ModelApprovalOut(
             listed=bool(lists.models), models=lists.models, blocked=lists.blocked, mode=lists.mode
         ),
-        settings=org_models.settings_of(org.settings),
+        settings=org_models.in_force(org.settings),
+        ignore_allowed=org_models.ignore_allowed(),
     )
 
 
@@ -327,6 +331,9 @@ async def put_model_registry_settings(
     if "unpriced_price" in body.model_fields_set and body.unpriced_price is None:
         changes["unpriced_price"] = None
     own = own.model_copy(update=changes)
+    if own.unpriced == "ignore" and "unpriced" in changes and not org_models.ignore_allowed():
+        raise InvalidInput("this server runs in the enterprise profile, which counts every model call: choose price "
+                           "(with unpriced_price) or refuse")  # fmt: skip
     if own.unpriced == "price" and own.unpriced_price is None:
         raise InvalidInput("charging a price for models without one needs that price: unpriced_price [input, output]")
     rest = {k: v for k, v in (org.settings or {}).items() if k != org_models.KEY}

@@ -18,7 +18,8 @@ These help you meet the Act; they are not a conformity assessment, and they do n
 
 A high-risk deployment's conversations (with their runs and checkpoints) are deleted no sooner than 183 days after
 their last activity, and its guard decisions no sooner than 183 days after they were made. A longer retention still
-applies; an organisation that keeps conversations forever keeps these too. The system record shows the floor under
+applies; an organisation that keeps conversations forever keeps these too. The floor also holds on a server in the
+[enterprise profile](security.md#the-enterprise-profile), whose retention setting ends at 180 days. The system record shows the floor under
 **Retention and data handling**.
 
 The floor holds back only the automatic deletion. Erasing a person's data on request (Settings › Your data, or an

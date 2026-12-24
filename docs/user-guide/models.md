@@ -323,7 +323,8 @@ A model with no price, from the catalogue or from you, adds nothing to a run's c
 a model is counted:
 
 - **Count nothing for it (as before)**: a cost budget and the spending caps do not see its calls. The editor warns
-  (`W015`) when a workflow with a cost budget uses one.
+  (`W015`) when a workflow with a cost budget uses one. Not on a server in the
+  [enterprise profile](security.md#the-enterprise-profile): there a run is refused, as below, until you give a price.
 - **Charge it a price of its own**: every call to a model without a price is charged the price you give (USD per
   million tokens in and out).
 - **Refuse a run under a cost limit that may call it**: a run whose workflow has a cost budget, or that a spending

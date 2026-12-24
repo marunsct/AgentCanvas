@@ -23,6 +23,7 @@ const OWN = {
   price_in_per_mtok: null, price_out_per_mtok: null, region: "eu",
   own: { label: "Acme", region: "eu", price_cache_read_per_mtok: 0.1, notes: "ours" },
 };
+let page: Record<string, unknown> | null = null;
 const PAGE = {
   models: [MODEL, OWN], approval: { listed: false, models: [], blocked: [], mode: "block" },
   settings: { unpriced: "ignore", unpriced_price: null },
@@ -45,7 +46,7 @@ const RETIRING_REPORT = {
 const calls: { path: string; method?: string; json?: unknown }[] = [];
 apiFetch.mockImplementation(async (path: string, init?: { method?: string; json?: unknown }) => {
   calls.push({ path, ...init });
-  if (path === "/org/models" && !init?.method) return PAGE;
+  if (path === "/org/models" && !init?.method) return page ?? PAGE;
   if (path === "/org/models" && init?.method === "PUT") return { ...OWN, ...(init.json as object) };
   if (path === "/org/models/approval" || path === "/org/models/settings") return PAGE;
   if (path === "/org/models/stats") return STATS;
@@ -113,6 +114,15 @@ describe("Settings › Organisation › Models", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Save" }).at(-1)!);
     await waitFor(() => expect(calls.some((c) => c.path === "/org/models/settings")).toBe(true));
     expect(calls.find((c) => c.path === "/org/models/settings")?.json).toEqual({ unpriced: "price", unpriced_price: [1, 3] });
+  });
+
+  it("in the enterprise profile, uncounted calls cannot be chosen, and it says why", async () => {
+    page = { ...PAGE, settings: { unpriced: "refuse", unpriced_price: null }, ignore_allowed: false };
+    renderIt();
+    const choice = await screen.findByLabelText("a model without a price");
+    expect([...choice.querySelectorAll("option")].map((o) => o.value)).toEqual(["price", "refuse"]);
+    expect(screen.getByText(/counts every model call/)).toBeTruthy();
+    page = null;
   });
 
   it("shows the registry read-only to a role that cannot change it", async () => {
