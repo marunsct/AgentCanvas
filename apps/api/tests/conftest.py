@@ -30,6 +30,7 @@ TABLES = [
     "matura_workspace",
     "matura_tenant",
     "rate_window",
+    "saml_replay",
     "release_gate",
     "experiment_result",
     "experiment",

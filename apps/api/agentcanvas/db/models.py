@@ -1949,6 +1949,17 @@ class AuthSession(Base):
     revoked_reason: Mapped[str | None] = mapped_column(Text)  # signed out, everywhere, admin, idp
 
 
+class SamlReplay(Base):
+    """A SAML assertion that signed someone in (`auth_mode = saml`, security/saml.py), kept until its time limits have
+    passed so the same assertion cannot sign in twice. Only a hash of the provider and the assertion's id: no
+    organisation data, so no tenant policy (like `rate_window`). The retention job deletes expired rows."""
+
+    __tablename__ = "saml_replay"
+    __table_args__ = (Index("saml_replay_expires_idx", "expires_at"),)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)  # SHA-256 of the issuer and the assertion's ID
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
 class ScimGroup(Base):
     """A group the identity provider provisions over SCIM (G-13). Its `display_name` is looked up in the organisation's
     groups table (`organization.sso_groups`) for the role its members get."""

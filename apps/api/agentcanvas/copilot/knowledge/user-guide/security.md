@@ -101,8 +101,10 @@ security.
 
 ## Sign-in, roles and access
 
-- **Single sign-on** through any OpenID Connect provider (Keycloak, Okta, Entra ID, Auth0, Google...), or through
-  Matura. A production server refuses to run without sign-in ([Sign-in](deploy.md#sign-in)).
+- **Single sign-on** through any OpenID Connect provider (Keycloak, Okta, Entra ID, Auth0, Google...), a SAML 2.0
+  provider (ADFS, Okta, Entra ID, Shibboleth...: signed assertions only, each used once, for this service and this
+  browser's request; [Sign-in with SAML 2.0](deploy.md#sign-in-with-saml-20)), or through Matura. A production server
+  refuses to run without sign-in ([Sign-in](deploy.md#sign-in)).
 - **Roles**: user (runs shared apps only), viewer, reviewer, builder and admin, per organisation and per project,
   given by an admin or by your directory's groups; every request needs one **permission**, and an organisation may
   define **custom roles** (a built-in base plus or minus permissions) beside the ready-made auditor and publisher.

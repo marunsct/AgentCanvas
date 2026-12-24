@@ -1,5 +1,5 @@
 /** Settings › Organisation › General › Single sign-on groups (G-13): which role each group of the identity provider
- * gives, applied at every sign-in. Shown only where people sign in with OpenID Connect. */
+ * gives, applied at every sign-in. Shown only where people sign in with OpenID Connect or SAML. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";

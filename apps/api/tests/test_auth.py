@@ -270,6 +270,10 @@ PUBLIC = {
     ("POST", "/v1/auth/backchannel-logout"),
     # SEC-5: a workload trades its platform's signed identity token for a service account's (untrusted: 401)
     ("POST", "/v1/auth/token-exchange"),
+    # SEC-3: SAML sign-in (404 unless AUTH_MODE=saml): our metadata and the start are public by nature; the provider's
+    # answer and its logout requests carry its XML signature, checked against its metadata's certificates
+    ("GET", "/v1/auth/saml/metadata"), ("GET", "/v1/auth/saml/login"), ("POST", "/v1/auth/saml/acs"),
+    ("GET", "/v1/auth/saml/slo"), ("POST", "/v1/auth/saml/slo"),
 }  # fmt: skip
 OWN_CREDENTIALS = (
     "/v1/deployments/{dep_id}/runs/", "/v1/deployments/{dep_id}/threads/", "/v1/hooks/",

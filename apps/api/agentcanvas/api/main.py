@@ -178,7 +178,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.seed_dev_data:
             async with db.sessionmaker() as s:
                 await seed_dev(s)
-        if settings.auth_mode in ("oidc", "matura"):
+        if settings.auth_mode in ("oidc", "matura", "saml"):
             async with db.sessionmaker() as s:
                 await retire_dev_user(s)
         if await bypasses_policies(db.engine):

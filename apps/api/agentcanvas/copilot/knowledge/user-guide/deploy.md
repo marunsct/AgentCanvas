@@ -367,8 +367,77 @@ Every change the web app makes carries the `X-CSRF-Token` header, whose value is
 cookie (an HMAC of the session cookie, so another site cannot forge the pair). The web app and the API must share one
 address, as the web image serves them (`/` and `/api`): its nginx passes cookies to the API and back unchanged, run
 streams included. Over plain `http` (local development only) the cookies
-lose `Secure` and the `__Host-` prefix. The mode needs `AGENTCANVAS_AUTH_MODE=oidc` (not Matura); the API refuses
-to start without the client secret.
+lose `Secure` and the `__Host-` prefix. The mode needs `AGENTCANVAS_AUTH_MODE=oidc` or `saml` (not Matura); with
+OIDC the API refuses to start without the client secret.
+
+### Sign-in with SAML 2.0
+
+For a directory that speaks SAML only (ADFS, Shibboleth) or where SAML is the rule, AgentCanvas is a SAML service
+provider. People sign in to the web app with the provider; scripts, CI and the command line use
+[API tokens](accounts.md#api-tokens) and [service accounts](accounts.md#service-accounts), as no token of the provider
+reaches the API.
+
+1. Set `AGENTCANVAS_AUTH_MODE=saml`, `AGENTCANVAS_SESSION_MODE=cookie` (SAML always keeps the session on the server,
+   see [Cookie sessions](#cookie-sessions)), `AGENTCANVAS_PUBLIC_URL` (`https://<your app>`) and
+   `AGENTCANVAS_BOOTSTRAP_ADMIN_EMAILS`.
+2. Give the provider this service's metadata, `https://<your app>/api/v1/auth/saml/metadata`, or enter by hand:
+   entity id (audience) `https://<your app>/api/v1/auth/saml/metadata`, assertion consumer service (ACS, HTTP-POST)
+   `https://<your app>/api/v1/auth/saml/acs`, single logout `https://<your app>/api/v1/auth/saml/slo`.
+3. Give AgentCanvas the provider's metadata: `AGENTCANVAS_SAML_IDP_METADATA_URL` (https; fetched again after an
+   hour, the last good copy used while it cannot be reached) or `AGENTCANVAS_SAML_IDP_METADATA_FILE`.
+4. Have the provider send a persistent (or email) NameID, an email attribute and, for
+   [Roles from groups](accounts.md#roles-from-groups), a groups attribute.
+
+`python -m agentcanvas.doctor` reads the provider's metadata and warns when its signing certificate ends within 30
+days.
+
+What a sign-in must be:
+
+- **Signed**: the assertion, or the whole response, by a certificate in the provider's metadata, with SHA-256 or
+  stronger (SHA-1 is refused). AgentCanvas reads only what the signature covers, so a signed assertion wrapped in
+  forged XML gives nothing. The certificate must be within its validity dates; during a rollover the metadata may name
+  two.
+- **For this service**: its audience is the entity id, its recipient the ACS address.
+- **In time**: within its `NotBefore` and `NotOnOrAfter`, give or take `AGENTCANVAS_SAML_LEEWAY_S` (60 seconds).
+- **New**: each assertion signs in once, on any server.
+- **Asked for here**: the answer names the request this browser sent. A sign-in started at the provider (an app tile
+  in its portal) is refused unless `AGENTCANVAS_SAML_ALLOW_IDP_INITIATED=true`. Such an answer cannot be tied to the
+  browser it arrives in, so someone could sign another person in to the first one's account: turn it on only when
+  people need the tiles.
+
+Not supported: encrypted assertions and encrypted NameIDs (turn encryption off at the provider: the answer travels
+over https), the artifact binding, and transient NameIDs (they change at every sign-in, and people are keyed by
+theirs: `saml:<NameID>`, apart from OpenID Connect subjects). A server that switches from OpenID Connect to SAML
+gives people new accounts: invite them again, or keep OpenID Connect through a broker (below).
+
+| Setting | Effect |
+|---|---|
+| `AGENTCANVAS_SAML_EMAIL_ATTR` | the attribute that holds the email. Default: `email`, `mail`, the Entra ID / ADFS claim `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress` or `urn:oid:0.9.2342.19200300.100.1.3`, then a NameID in the email format. The provider is your directory, so its email counts as verified for invitations and the first admins |
+| `AGENTCANVAS_SAML_GROUPS_ATTR` | the attribute whose values are groups (`groups`). An organisation maps them under the claim `groups`; every other attribute can be named by its own name too |
+| `AGENTCANVAS_SAML_SP_KEY`, `AGENTCANVAS_SAML_SP_CERT` | an RSA key (PEM, or `file:<path>`) and its certificate: our sign-in and sign-out requests are signed, and the metadata names the certificate. Needed by providers that want signed requests (Okta's single logout) |
+
+**Multi-factor.** `AGENTCANVAS_OIDC_REQUIRED_ACR` and `AGENTCANVAS_OIDC_MFA_ACR` hold `AuthnContextClassRef` values in
+SAML mode (for example `urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorContract`, or Entra ID's
+`http://schemas.microsoft.com/claims/multipleauthn`). A sign-in without the required one is asked once again with
+`ForceAuthn` and those classes as `RequestedAuthnContext`. Entra ID and ADFS also say `multipleauthn` in their
+`authnmethodsreferences` claim, which counts as the `amr` `mfa`.
+
+**Signing out.** Signing out of the web app sends the browser to the provider's single logout with a LogoutRequest
+(naming the person and the provider's session), when its metadata names an HTTP-Redirect endpoint. A LogoutRequest
+from the provider, signed, on the HTTP-Redirect or HTTP-POST binding, ends that person's sessions from that provider
+session at once, and the browser goes back with the answer.
+
+| Provider | Setup |
+|---|---|
+| Okta | Applications > Create App Integration > SAML 2.0. Single sign-on URL: the ACS address; Audience URI: the entity id; Name ID format: Persistent (or EmailAddress); attribute statements `email` → `user.email`, `displayName` → `user.displayName`; a group attribute statement `groups` (filter: matches regex `.*`, or your prefix). Metadata URL: the app's "Metadata URL" (Sign On tab). For single logout, upload `AGENTCANVAS_SAML_SP_CERT` and enter the SLO address. |
+| Entra ID | Enterprise applications > New application > your own, then Single sign-on > SAML. Identifier (Entity ID): the entity id; Reply URL: the ACS address; Logout URL: the SLO address. Add a group claim (Security groups, sent as group ids or names) and set `AGENTCANVAS_SAML_GROUPS_ATTR=http://schemas.microsoft.com/ws/2008/06/identity/claims/groups`. Metadata URL: the "App Federation Metadata Url". Leave token encryption off. |
+| ADFS | Add Relying Party Trust > import data from `https://<your app>/api/v1/auth/saml/metadata`. Claim issuance: send LDAP attributes `E-Mail-Addresses` → E-Mail Address, `Display-Name` → Name, `Token-Groups - Unqualified Names` → Group; transform E-Mail Address to Name ID (Email) or a persistent id. Set `AGENTCANVAS_SAML_GROUPS_ATTR=http://schemas.xmlsoap.org/claims/Group`. Metadata URL: `https://<adfs>/FederationMetadata/2007-06/FederationMetadata.xml`. Make sure the relying party signs with SHA-256. |
+| Keycloak | Clients > Create > SAML; client id: the entity id; valid redirect URIs: the ACS address; sign assertions on; "encrypt assertions" off; Name ID format persistent (or email); mappers for `email` and a group list `groups`. Metadata URL: `https://<host>/realms/<realm>/protocol/saml/descriptor`. |
+
+**Through a broker instead.** If you would rather keep OpenID Connect (bearer tokens for scripts, the same accounts as
+before), put Keycloak or Dex in between: the broker signs people in with your SAML provider (Keycloak: Identity
+providers > SAML v2.0; Dex: the `saml` connector) and AgentCanvas signs in with the broker over OpenID Connect as
+above. The groups travel as the broker's groups claim.
 
 ### Sign-in through Matura
 

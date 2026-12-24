@@ -33,6 +33,12 @@ class Identity:
     name: str | None
     email_verified: bool
     claims: dict[str, Any] = field(default_factory=dict, repr=False)  # all of them (Matura reads `tid`, `perms`)
+    kind: str = "oidc"  # the kind of identity provider: oidc, or saml (security/saml.py); people are keyed by both
+
+
+# sign-in modes in which people sign in through the server's own identity provider (not dev, not Matura): invitations,
+# groups mapped to roles and SCIM provisioning work in both
+PROVIDER_MODES = ("oidc", "saml")
 
 
 DEV_SECRET_KEY = "dev-only-change-me"
@@ -49,12 +55,20 @@ def check_auth_settings(settings: Settings) -> None:
         raise RuntimeError(
             f"AGENTCANVAS_AUTH_MODE={settings.auth_mode} needs AGENTCANVAS_OIDC_ISSUER and AGENTCANVAS_OIDC_AUDIENCE"
         )
-    if settings.session_mode == "cookie" and settings.auth_mode != "oidc":
+    if settings.session_mode == "cookie" and settings.auth_mode not in PROVIDER_MODES:
         raise RuntimeError(
             "AGENTCANVAS_SESSION_MODE=cookie signs people in through an identity provider: it needs "
-            f"AGENTCANVAS_AUTH_MODE=oidc (it is {settings.auth_mode})"
+            f"AGENTCANVAS_AUTH_MODE=oidc or saml (it is {settings.auth_mode})"
         )
-    if settings.session_mode == "cookie" and not (settings.oidc_client_id and settings.oidc_client_secret):
+    if settings.auth_mode == "saml":
+        from agentcanvas.security import saml
+
+        saml.check_settings(settings)
+    if (
+        settings.session_mode == "cookie"
+        and settings.auth_mode == "oidc"
+        and not (settings.oidc_client_id and settings.oidc_client_secret)
+    ):
         raise RuntimeError(
             "AGENTCANVAS_SESSION_MODE=cookie signs people in as a confidential client: set AGENTCANVAS_OIDC_CLIENT_ID "
             "and AGENTCANVAS_OIDC_CLIENT_SECRET (a client whose redirect URI is <public URL>/api/v1/auth/callback)"
@@ -175,6 +189,15 @@ class Authenticator:
         if s.auth_mode == "matura":
             check_access_token(jwt.get_unverified_header(token), claims)
         return identity_of(s, claims)
+
+
+def identity_for(settings: Settings, method: str, claims: dict[str, Any]) -> Identity:
+    """Who a web session's claims say the person is: by how they signed in (`auth_session.method`)."""
+    if method == "saml":
+        from agentcanvas.security import saml
+
+        return saml.identity(claims)
+    return identity_of(settings, claims)
 
 
 def identity_of(settings: Settings, claims: dict[str, Any]) -> Identity:

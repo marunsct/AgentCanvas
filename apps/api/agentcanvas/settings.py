@@ -41,7 +41,9 @@ class Settings(BaseSettings):
     # oidc = bearer JWTs from the identity provider, checked against its JWKS.
     # matura = bearer JWTs from Matura (oidc_issuer = its realm, oidc_audience = this app's client id): the token
     # names the organisation (`tid`) and its permissions (`perms`); members and roles are managed in Matura.
-    auth_mode: Literal["dev", "oidc", "matura"] = "dev"
+    # saml = SAML 2.0 sign-in to the web app (the saml_* settings below; needs session_mode cookie); scripts and CI use
+    # API tokens, as no identity provider token reaches the API
+    auth_mode: Literal["dev", "oidc", "matura", "saml"] = "dev"
     oidc_issuer: str | None = None  # e.g. https://login.example.com/realms/acme (the token's `iss`)
     oidc_audience: str | None = None  # the token's `aud` the API accepts
     oidc_client_id: str | None = None  # public SPA client id, handed to the web app by /v1/auth/config
@@ -63,16 +65,36 @@ class Settings(BaseSettings):
     # acr level configured (and listed here)
     oidc_mfa_acr: list[str] = []
     oidc_mfa_amr: list[str] = ["mfa"]
-    # how the web app stays signed in (auth_mode oidc). token: the browser holds the identity provider's tokens and
-    # sends them as bearer tokens (as before). cookie: the API signs people in itself, as a confidential client (code
-    # flow with PKCE and oidc_client_secret), and keeps a server-side session behind an HttpOnly cookie: no token in
-    # the browser, sign-out everywhere and an admin's sign-out end it at once, and the timeouts below apply
+    # how the web app stays signed in (auth_mode oidc; saml needs cookie). token: the browser holds the identity
+    # provider's tokens and sends them as bearer tokens (as before). cookie: the API signs people in itself, as a
+    # confidential client (code flow with PKCE and oidc_client_secret), and keeps a server-side session behind an
+    # HttpOnly cookie: no token in the browser, sign-out everywhere and an admin's sign-out end it at once, and the
+    # timeouts below apply
     session_mode: Literal["token", "cookie"] = "token"
     oidc_client_secret: str | None = None  # session_mode cookie: the client secret of oidc_client_id at the provider
     # session_mode cookie: a session nobody used for this many minutes ends (0: never); an organisation may set less
     session_idle_minutes: int = Field(default=480, ge=0, le=525_600)
     # session_mode cookie: every session ends this many hours after sign-in (0: never); an organisation may set less
     session_max_hours: int = Field(default=24, ge=0, le=8_760)
+    # SAML 2.0 (auth_mode = saml). The identity provider's metadata: an https address, fetched again after an hour
+    # (the copy fetched last stays in use while it cannot be reached), or a file. One of the two
+    saml_idp_metadata_url: str | None = None
+    saml_idp_metadata_file: str | None = None
+    # this service's entity id at the identity provider; default <public URL>/api/v1/auth/saml/metadata
+    saml_sp_entity_id: str | None = None
+    # the attribute that holds the person's email; default: email, mail or the Entra ID / ADFS claim, then a NameID
+    # in the emailAddress format. The provider is the directory you chose, so the email counts as verified
+    saml_email_attr: str | None = None
+    # the attribute whose values are the person's groups: organisations map them to roles under the claim "groups"
+    saml_groups_attr: str = "groups"
+    # accept sign-ins started at the identity provider (its app tile) as well as those started here. Off: such an
+    # answer cannot be tied to this browser, so a stranger could sign someone in to the stranger's own account
+    saml_allow_idp_initiated: bool = False
+    # optional: a private key (PEM, or file:<path>) that signs our sign-in and sign-out requests, and its certificate,
+    # published in our metadata. Some providers (Okta's single logout) need signed requests
+    saml_sp_key: str | None = None
+    saml_sp_cert: str | None = None
+    saml_leeway_s: int = Field(default=60, ge=0, le=600)  # clock skew tolerated on the assertion's time limits
     # Matura (auth_mode = matura). The API URL, app slug and client secret read the change feed; the webhook
     # secret checks POST /v1/matura/events; the portal is where admins manage members and roles.
     matura_url: str | None = None  # e.g. https://matura.example.com

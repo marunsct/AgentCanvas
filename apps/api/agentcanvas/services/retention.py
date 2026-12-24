@@ -17,7 +17,7 @@ The same job deletes audit-log rows older than `AGENTCANVAS_AUDIT_RETENTION_DAYS
 Files people attached to runs (G-5) follow conversations: one no run has used for the organisation's conversation
 retention is deleted. So does the event log, which holds what other systems sent (webhook bodies, customer records);
 an event handler's dedup values go after `AGENTCANVAS_EVENT_DEDUP_DAYS` (30), never later than the event log. Web
-sessions (cookie sessions) that ended go after 30 days.
+sessions (cookie sessions) that ended go after 30 days, and SAML assertions once their time limits passed.
 
 Every API replica runs the job. Each conversation is claimed before it is deleted (its row locked, skipping one
 another replica holds, on Postgres) and the age and status are checked again under that lock, so replicas share the
@@ -220,10 +220,12 @@ class RetentionJob:
     async def expire_sessions(self, now: datetime) -> int:
         """Delete web sessions (cookie sessions) that ended or expired a month ago: Settings > Sessions lists the
         recent ones, and the audit log keeps each sign-in."""
-        from agentcanvas.services import sessions
+        from agentcanvas.services import saml_replay, sessions
 
         async with self.db.sessionmaker() as s:
-            return await sessions.purge(s, now)
+            ended = await sessions.purge(s, now)
+            await saml_replay.purge(s, now)  # SAML assertions past their time limits (they are refused anyway)
+            return ended
 
     async def expire_trigger_samples(self, now: datetime) -> int:
         """Drop the sample deliveries webhooks kept for mapping (HELP-3) once they are a day old: a delivery can

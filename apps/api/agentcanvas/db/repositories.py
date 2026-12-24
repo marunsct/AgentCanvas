@@ -71,33 +71,35 @@ class UserRepo:
         return await self.s.scalar(select(AppUser).where(AppUser.oidc_subject == subject))
 
     async def provision(
-        self, subject: str, email: str, name: str | None, email_verified: bool = False
+        self, subject: str, email: str, name: str | None, email_verified: bool = False, kind: str = "oidc"
     ) -> tuple[AppUser, bool]:
-        """The user of an OIDC subject and whether this sign-in is its first with a verified email (it created the
-        user, or the user had none stored: only verified emails are). Email and name follow the latest token.
+        """The user of an identity provider's subject and whether this sign-in is its first with a verified email (it
+        created the user, or the user had none stored: only verified emails are). Email and name follow the latest
+        token.
 
-        Provider subjects are stored as `oidc:<sub>`, apart from the seeded `dev` user and `pending:<email>`
-        invitations, so no token can take over either. A verified email claims the invitation an admin made for
-        it (see `MemberRepo.set_role`): a first sign-in takes over the placeholder, a returning user (who signed
-        in before being invited) gets its memberships moved over.
+        Provider subjects are stored as `oidc:<sub>` (SAML: `saml:<NameID>`, `kind`), apart from the seeded `dev`
+        user and `pending:<email>` invitations, so no token can take over either, nor a SAML NameID an OIDC subject.
+        A verified email claims the invitation an admin made for it (see `MemberRepo.set_role`): a first sign-in takes
+        over the placeholder, a returning user (who signed in before being invited) gets its memberships moved over.
         """
-        user = await self.by_subject(oidc_subject(subject))
+        stored = provider_subject(kind, subject)
+        user = await self.by_subject(stored)
         pending = await self.by_subject(pending_subject(email)) if email and email_verified else None
         created = False
         if user is None and pending is not None:
-            pending.oidc_subject, user, created = oidc_subject(subject), pending, True
+            pending.oidc_subject, user, created = stored, pending, True
             await self.s.commit()
         elif user is not None and pending is not None:
             await self._merge_invitation(pending, user)
         if user is None:
-            user = AppUser(id=new_id("usr"), oidc_subject=oidc_subject(subject), email=email, display_name=name)
+            user = AppUser(id=new_id("usr"), oidc_subject=stored, email=email, display_name=name)
             self.s.add(user)
             try:
                 await self.s.commit()
                 created = True
             except IntegrityError:  # a parallel first request created it
                 await self.s.rollback()
-                user = await self.by_subject(oidc_subject(subject))
+                user = await self.by_subject(stored)
                 assert user is not None
         first_verified = created or (not user.email and bool(email) and email_verified)
         if (email and user.email != email) or (name and user.display_name != name):
@@ -193,9 +195,20 @@ class UserRepo:
         return await self.memberships(user_id)
 
 
+PROVIDER_KINDS = ("oidc", "saml")
+
+
+def provider_subject(kind: str, sub: str) -> str:
+    """How an identity provider's subject is stored: `oidc:<sub>`, or `saml:<NameID>` for a SAML sign-in (apart from
+    `dev` and `pending:` placeholders). Each kind has its own prefix, so one cannot name a person of the other."""
+    if kind not in PROVIDER_KINDS:
+        raise ValueError(f"unknown kind of identity provider {kind!r}")
+    return f"{kind}:{sub}"
+
+
 def oidc_subject(sub: str) -> str:
-    """How an identity provider's subject is stored (apart from `dev` and `pending:` placeholders)."""
-    return f"oidc:{sub}"
+    """How an OpenID Connect provider's subject is stored."""
+    return provider_subject("oidc", sub)
 
 
 async def retire_dev_user(session: AsyncSession) -> None:

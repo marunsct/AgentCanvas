@@ -52,6 +52,7 @@ dependencies = [
   "pypdfium2>=5.15.0",
   "pillow>=11",
   "ag-ui-protocol>=1.0,<2",
+  "signxml>=5.4", # SAML sign-in (SEC-3): XML signature checks of the identity provider's answers
 ]
 
 [project.optional-dependencies]

@@ -183,6 +183,8 @@ async def check_egress(settings: Settings) -> Check:
 async def check_sign_in(settings: Settings, client: httpx.AsyncClient) -> Check:
     if settings.auth_mode == "dev":
         return Check("sign-in", "skip", "dev: every request is the built-in admin")
+    if settings.auth_mode == "saml":
+        return await check_saml(settings, client)
     if not settings.oidc_issuer:
         return Check("sign-in", "error", f"{settings.auth_mode} needs AGENTCANVAS_OIDC_ISSUER")
     issuer = settings.oidc_issuer.rstrip("/")
@@ -208,6 +210,33 @@ async def check_sign_in(settings: Settings, client: httpx.AsyncClient) -> Check:
     if problem:  # the API reads the keys from AGENTCANVAS_OIDC_JWKS_URL and does not need the document
         return Check("sign-in", "warn", f"{keys} signing key(s) at {jwks}; {problem}")
     return Check("sign-in", "ok", f"{issuer}: discovery and {keys} signing key(s)")
+
+
+async def check_saml(settings: Settings, client: httpx.AsyncClient) -> Check:
+    """SAML: the identity provider's metadata reads, and its signing certificates are within their dates."""
+    from datetime import UTC, datetime, timedelta
+
+    from agentcanvas.security import saml
+
+    try:
+        if settings.saml_idp_metadata_file:
+            data = Path(settings.saml_idp_metadata_file).read_bytes()
+        else:
+            r = await client.get(settings.saml_idp_metadata_url or "")
+            r.raise_for_status()
+            data = r.content
+        idp = saml.read_metadata(data)
+    except Exception as exc:  # noqa: BLE001
+        return Check("sign-in", "error", f"the SAML identity provider's metadata: {_short(exc)}")
+    now = datetime.now(UTC)
+    valid = [c for c in idp.certs if c.not_valid_before_utc <= now < c.not_valid_after_utc]
+    if not valid:
+        return Check("sign-in", "error", f"{idp.entity_id}: no signing certificate is within its validity dates")
+    ends = max(c.not_valid_after_utc for c in valid)
+    detail = f"{idp.entity_id}: {len(idp.certs)} signing certificate(s), valid until {ends:%Y-%m-%d}"
+    if ends - now < timedelta(days=30):
+        return Check("sign-in", "warn", detail + ": renew it at the provider soon")
+    return Check("sign-in", "ok", detail)
 
 
 def _smtp(settings: Settings) -> str:
