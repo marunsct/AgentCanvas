@@ -198,6 +198,29 @@ def context_window(model: ResolvedModel, registry: Any) -> int:
     return model.context_tokens or DEFAULT_WINDOW
 
 
+def is_local(model: ResolvedModel, registry: Any) -> bool:
+    """A model on this machine or network: its server queues requests, so a call may wait long for its turn."""
+    provider = registry.provider(model.model.partition(":")[0]) if registry is not None else None
+    base_url = model.config.get("base_url")
+    return bool(provider and provider.local) or (isinstance(base_url, str) and local_address(base_url))
+
+
+def call_limit(model: ResolvedModel, registry: Any) -> float:
+    """How long one model call may take, in seconds: a local server's queue gets much longer than a cloud model."""
+    return LOCAL_CALL_TIMEOUT_S if is_local(model, registry) else CALL_TIMEOUT_S
+
+
+def late(limit: float, local: bool) -> str:
+    """What the person is told when a model call did not answer within `limit` seconds."""
+    minutes = f"{limit / 60:g} minute{'s' if limit != 60 else ''}"
+    if local:
+        return (
+            f"the model did not answer within {minutes}; a local server may still be busy with other requests: "
+            "try again in a while"
+        )
+    return f"the model did not answer within {minutes}; try again, or choose another model"
+
+
 SMALL_WINDOW = 16_000  # tokens: the instructions, the slim guide and the tools alone fill most of such a window
 
 
@@ -317,10 +340,7 @@ class CopilotTurn:
         self._start = 0  # where this turn's own messages (model replies, tool results) start
         self._partial = ""  # the text of the reply being written, kept if the person stops the turn
         self._on_text: Callable[[str], None] = lambda piece: None
-        provider = ctx.registry.provider(model.model.partition(":")[0]) if ctx.registry is not None else None
-        base_url = model.config.get("base_url")
-        # a model on this machine or network: its server queues requests, so a call may wait long for its turn
-        self.local = bool(provider and provider.local) or (isinstance(base_url, str) and local_address(base_url))
+        self.local = is_local(model, ctx.registry)  # its server queues requests: a call may wait long for its turn
 
     def _context(self, mode: Mode) -> str:
         """Per-turn facts: the workflow as data, its problems, the brief and the earlier proposals' outcomes."""
@@ -581,13 +601,7 @@ class CopilotTurn:
             except TimeoutError:
                 if self.local or self._partial or attempt == 2:
                     break
-        minutes = f"{limit / 60:g} minute{'s' if limit != 60 else ''}"
-        if self.local:
-            raise CallTimeout(
-                f"the model did not answer within {minutes}; a local server may still be busy with other requests: "
-                "try again in a while"
-            )
-        raise CallTimeout(f"the model did not answer within {minutes}; try again, or choose another model")
+        raise CallTimeout(late(limit, self.local))
 
     def _heard(self, piece: str) -> None:
         self._partial += piece

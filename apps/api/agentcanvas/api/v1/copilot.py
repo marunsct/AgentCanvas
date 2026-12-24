@@ -33,6 +33,7 @@ from agentcanvas.api.v1.runs import _context as run_context
 from agentcanvas.api.v1.workflows import CommandResult
 from agentcanvas.api.v1.workflows import _out as _workflow_out
 from agentcanvas.api.v1.workspace import _off_loop
+from agentcanvas.copilot import service as copilot_service
 from agentcanvas.copilot import settings as copilot_settings
 from agentcanvas.copilot.ask_runs import ask_runs
 from agentcanvas.copilot.pack import Pack, build_pack
@@ -1148,7 +1149,9 @@ async def code_help(
     caps = request.app.state.spend_caps
     await caps.refuse(view.row.project_id)
     model = await _model(svc, view, project.settings or {}, cs, "ask" if body.action == "explain" else "build")
-    model = sized(model, svc.registry(view.row.project_id) or default_registry())  # Ollama: the whole window
+    registry = svc.registry(view.row.project_id) or default_registry()
+    model = sized(model, registry)  # Ollama: the whole window
+    limit, local = copilot_service.call_limit(model, registry), copilot_service.is_local(model, registry)
     overlay = await _pricing(request, svc, view.row.project_id, model.model)
     factory = getattr(request.app.state, "resources_factory", None)
     resources = (
@@ -1159,9 +1162,14 @@ async def code_help(
     usage: dict[str, int] = {}
     try:
         with use_models(overlay):
-            reply = await request.app.state.models.chat(
-                resources, model.model, code_prompt(body), [], usage=usage, config=model.config
+            reply = await asyncio.wait_for(
+                request.app.state.models.chat(
+                    resources, model.model, code_prompt(body), [], usage=usage, config=model.config
+                ),
+                limit,
             )
+    except TimeoutError as exc:  # a model that never answers no longer holds the request (and a worker) for ever
+        raise InvalidInput(copilot_service.late(limit, local)) from exc
     except Exception as exc:
         raise InvalidInput(safe_failure(exc, where="code_help", model=model.model)) from exc
     finally:  # a failed call may have used tokens too
@@ -1243,7 +1251,8 @@ async def ask_about_runs(
         with use_models(overlay):
             out = await ask_runs(
                 request.app.state.models, resources, model, finder, body.question.strip(), usage=usage,
-                token_cap=cs.token_cap, workflow=workflow,
+                token_cap=cs.token_cap, workflow=workflow, timeout=copilot_service.call_limit(model, registry),
+                local=copilot_service.is_local(model, registry),
             )  # fmt: skip
     finally:  # a failed call may have used tokens too
         cost = usage_cost(model.model, usage, overlay) if usage else None

@@ -8,10 +8,12 @@ tools would only cost tokens.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
 from agentcanvas.copilot.runs import RunFinder
+from agentcanvas.copilot.service import late
 from agentcanvas.copilot.settings import ResolvedModel
 from agentcanvas.copilot.tools import MAX_CALLS_PER_REPLY, TOO_MANY_CALLS, TOOLS, result_text
 from agentcanvas.model_errors import safe_failure
@@ -38,9 +40,12 @@ async def ask_runs(
     usage: dict[str, int],
     token_cap: int,
     workflow: tuple[str, str] | None = None,
+    timeout: float | None = None,
+    local: bool = False,
 ) -> dict[str, Any]:
     """{answer, searches (each search's filters), error}; the runs found are in `finder.found`. `workflow`: (id,
-    name) of the workflow the Runs page is filtered to: the searches keep to it."""
+    name) of the workflow the Runs page is filtered to: the searches keep to it. `timeout`: seconds one model call
+    may take (`local`: the model's server is on this machine or network, which the message says)."""
     now = finder.clock()
     context = f"Now: {now.astimezone(UTC):%A %Y-%m-%d %H:%M} UTC (for dates the person names, as in last week)."
     if workflow:
@@ -58,7 +63,8 @@ async def ask_runs(
             if billed_tokens(usage) >= token_cap:
                 error = "the Copilot's token limit was reached"
                 break
-            reply = await models.chat(resources, model.model, messages, tools, usage=usage, config=model.config)
+            call = models.chat(resources, model.model, messages, tools, usage=usage, config=model.config)
+            reply = await (asyncio.wait_for(call, timeout) if timeout else call)
             if text := str(reply.get("content") or "").strip():
                 said.append(text)
             calls = reply.get("tool_calls") or []
@@ -81,6 +87,8 @@ async def ask_runs(
         else:
             if not said:
                 error = "the Copilot stopped after too many searches; ask a narrower question"
+    except TimeoutError:
+        error = late(timeout or 0, local)
     except Exception as exc:  # noqa: BLE001 - a provider error is the answer's error, in plain words (the log has it)
         error = safe_failure(exc, where="runs_ask", model=model.model)
     answer = said[-1] if said else ""

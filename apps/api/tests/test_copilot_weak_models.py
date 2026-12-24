@@ -317,6 +317,32 @@ async def test_a_local_model_is_given_long_and_never_asked_twice(app, api_client
     assert len(model.calls) == 1 and "busy with other requests" in of(events, "error")[0]["message"]
 
 
+class Sleeper(ToolFakeModel):
+    """Answers only after `delay` seconds."""
+
+    delay: float
+
+    async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+        await asyncio.sleep(self.delay)
+        return await super()._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
+async def test_code_help_and_ask_about_runs_end_a_call_that_does_not_answer(app, api_client, monkeypatch):
+    """AIQ-12: they had no time limit, so a model that never answered held the request (and a server worker)."""
+    monkeypatch.setattr(service, "CALL_TIMEOUT_S", 0.2)
+    wf_id = (await new_workflow(api_client, template="ticket_triage"))["id"]
+    model = Sleeper(messages=iter([AIMessage(content="late")] * 4), delay=5)
+    app.state.resources_factory = lambda thread_id, wf: DemoResources(overrides={"copilot": model})
+    started = asyncio.get_running_loop().time()
+    r = await api_client.post(
+        f"/v1/workflows/{wf_id}/copilot/code", json={"action": "explain", "path": "scripts/a.py", "content": "x=1"}
+    )
+    assert r.status_code == 422 and "did not answer within" in r.json()["detail"], r.text
+    r = await api_client.post("/v1/projects/prj_default/runs/ask", json={"question": "failed runs"})
+    assert r.status_code == 200 and "did not answer within" in r.json()["error"], r.text
+    assert asyncio.get_running_loop().time() - started < 4  # neither waited for the model
+
+
 async def test_a_long_turn_keeps_renewing_its_lease(app, api_client, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
