@@ -10,6 +10,10 @@ It is idempotent: an existing role gets its password and attributes reset and it
 
 The role may read and add audit entries but never change or delete them (ASVS V16.4.2): retention deletes old ones
 through `audit_expire`, a function that runs as the owner and can do only that (migration d32911f9085f).
+
+The run store (LangGraph) makes and upgrades its own tables, so they are the API's role's. The owner becomes a member
+of that role: without it an owner that is no superuser (a managed Postgres's) could not read those tables, and every
+`pg_dump` failed on them. A restore as the owner makes every table the owner's; the run store's are given back here.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from typing import LiteralString, cast
+from typing import Any, LiteralString, cast
 
 from agentcanvas.db.rls import ALL_TENANTS
 
@@ -27,6 +31,9 @@ NO_DEFAULT = (
     "startup option, which a connection pooler such as PgBouncer refuses or drops: have a superuser run "
     f"ALTER ROLE {{role}} SET {ALL_TENANTS} = 'on', or see the operations guide's PgBouncer advice"
 )
+
+
+ATTRIBUTES = ("SUPERUSER", "BYPASSRLS", "CREATEDB", "CREATEROLE")  # what the API's role never has
 
 
 def statements(role: str) -> list[str]:
@@ -59,6 +66,15 @@ AUDIT_READY = (
     " AND to_regprocedure('public.audit_expire(text, timestamptz)') IS NOT NULL"
     " AND to_regprocedure('public.audit_purge_org(text)') IS NOT NULL"
 )
+# the run store's tables (langgraph-checkpoint-postgres), which the API's role makes, and must own to upgrade them
+RUN_STORE = (
+    "checkpoint_migrations", "checkpoints", "checkpoint_blobs", "checkpoint_writes",
+    "store_migrations", "store", "vector_migrations", "store_vectors",
+)  # fmt: skip
+OWNED = (
+    "SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"
+    " AND c.relname = ANY(%s) AND pg_get_userbyid(c.relowner) = current_user AND current_user <> %s ORDER BY c.relname"
+)
 NOT_MIGRATED = (
     "app_role: the audit log's tables are not there yet (an empty database): its privileges for '{role}' are set when "
     "this runs again after the migrations"
@@ -73,7 +89,12 @@ def ensure(url: str, role: str, password: str) -> None:
         raise ValueError("APP_DB_PASSWORD is empty")
     url = url.replace("postgresql+psycopg://", "postgresql://")
     with psycopg.connect(url, autocommit=True) as conn:
-        exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
+        has = conn.execute(
+            "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = %s", (role,)
+        ).fetchone()
+        # an existing role loses only the attributes it has: an owner that is no superuser may not even say
+        # NOSUPERUSER of a role that is none
+        lose = " ".join(f"NO{a}" for a, on in zip(ATTRIBUTES, has or (), strict=False) if on)
         audit_ready = bool((conn.execute(AUDIT_READY).fetchone() or (False,))[0])
         if not audit_ready:
             print(NOT_MIGRATED.format(role=role), file=sys.stderr)
@@ -81,8 +102,8 @@ def ensure(url: str, role: str, password: str) -> None:
             if "audit_" in template and not audit_ready:
                 continue
             query = template
-            if exists and query.startswith("CREATE ROLE"):
-                query = query.replace("CREATE ROLE {role} LOGIN", "ALTER ROLE {role} WITH LOGIN")
+            if has and query.startswith("CREATE ROLE"):
+                query = f"ALTER ROLE {{role}} WITH LOGIN {lose} PASSWORD {{pw}}"
             # the statements are this module's own constants; psycopg fills in only the identifier and the literal
             statement = sql.SQL(cast(LiteralString, query)).format(role=sql.Identifier(role), pw=sql.Literal(password))
             if query.startswith(f"ALTER ROLE {{role}} SET {ALL_TENANTS}"):
@@ -92,6 +113,25 @@ def ensure(url: str, role: str, password: str) -> None:
                     print(NO_DEFAULT.format(role=role), file=sys.stderr)
                 continue
             conn.execute(statement)
+            if template.startswith("CREATE ROLE"):
+                _join(conn, role)  # first: the grants below cover the tables the role made itself
+        for (table,) in conn.execute(OWNED, (list(RUN_STORE), role)).fetchall():
+            conn.execute(
+                sql.SQL("ALTER TABLE public.{} OWNER TO {}").format(sql.Identifier(table), sql.Identifier(role))
+            )
+
+
+def _join(conn: Any, role: str) -> None:
+    """The owner has the role's rights (a superuser has them already)."""
+    from psycopg import sql
+
+    has = conn.execute(
+        "SELECT rolsuper OR rolname = %s OR pg_has_role(current_user, %s, 'USAGE') FROM pg_roles"
+        " WHERE rolname = current_user",
+        (role, role),
+    ).fetchone()
+    if not (has and has[0]):
+        conn.execute(sql.SQL("GRANT {} TO CURRENT_USER").format(sql.Identifier(role)))
 
 
 def main() -> int:

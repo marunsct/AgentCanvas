@@ -1,9 +1,12 @@
-{{- /* restore.enabled (OPS-6): put a backup back. The API and worker Deployments render with 0 replicas (and no
-autoscaler), then after the upgrade this Job: (1) fetches restore.from (a backup's name, or latest) from backup.target
-and checks each file's sha256, the database revision and that this release's keys can read it (python -m
-agentcanvas.ops.restore fetch; a refusal changes nothing); (2) waits until no other session uses the database, then
-pg_restore --clean as the owner, in one transaction; (3) migrations, the API's role, and the workspaces. Then upgrade
-again with restore.enabled=false to start the API. docs/user-guide/disaster-recovery.md. */}}
+{{- /* restore.enabled (OPS-6): put a backup back, then migrate, then (the next upgrade) start. The API and worker
+Deployments render with 0 replicas and no autoscaler, the nightly backup is suspended, and the hooks that would come
+first do not run: no pre-upgrade dump (it would back up the damaged data and be the newest) and no migrate Job (a
+migration that fails would stop the upgrade before this Job exists). After the upgrade this Job: (1) fetches
+restore.from (a backup's name, or latest: the newest made before this upgrade began) from backup.target and checks
+each file's sha256, the database revision and that this release's keys can read it (python -m agentcanvas.ops.restore
+fetch; a refusal changes nothing); (2) waits until no other session uses the database, then replaces it as the owner,
+in one transaction; (3) migrations, the API's role, and the workspaces. Then upgrade again with restore.enabled=false
+to start the API. docs/user-guide/disaster-recovery.md. */}}
 {{- if .Values.restore.enabled }}
 {{- $target := include "agentcanvas.backupTarget" . }}
 {{- $claim := include "agentcanvas.workspacesClaim" . }}
@@ -48,7 +51,7 @@ spec:
           image: {{ include "agentcanvas.image" (dict "root" . "component" "api") }}
           imagePullPolicy: {{ .Values.image.api.pullPolicy }}
           command: ["python", "-m", "agentcanvas.ops.restore", "fetch", "--from", {{ .Values.restore.from | quote }},
-                    "--into", "/work/backup"{{ if .Values.restore.ignoreKeys }}, "--ignore-keys"{{ end }}]
+                    "--before", {{ dateInZone "20060102T150405Z" now "UTC" | quote }}, "--into", "/work/backup"{{ if .Values.restore.ignoreKeys }}, "--ignore-keys"{{ end }}]
           env:
             {{- include "agentcanvas.apiEnv" . | nindent 12 }}
             {{- include "agentcanvas.backupEnv" . | nindent 12 }}
@@ -78,22 +81,9 @@ spec:
             - |
               set -eu
               {{- include "agentcanvas.pgUrl" . | nindent 14 }}
-              # the API and workers are scaled to 0: wait for their connections to end
-              others=1; waited=0
-              while [ "$waited" -le "$WAIT_S" ]; do
-                others=$(psql "$url" -tAc "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'")
-                [ "$others" = 0 ] && break
-                sleep 2; waited=$((waited + 2))
-              done
-              if [ "$others" != 0 ]; then
-                echo "$others other connection(s) still use the database after ${WAIT_S}s: nothing was restored" >&2; exit 1
-              fi
-              dump=$(ls /work/backup/*.dump)
-              # extensions (vector) stay as they are: the owner of a managed database may not drop them
-              pg_restore --list "$dump" | grep -v ' EXTENSION ' > /tmp/toc.list
-              pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --exit-on-error \
-                --use-list=/tmp/toc.list --dbname="$url" "$dump"
-              echo "restored the database from $dump"
+              # the script came from the API image with the backup: it waits for the old pods' connections to end, then
+              # replaces everything in one transaction (agentcanvas/ops/restore-database.sh)
+              sh /work/backup/restore-database.sh "$(ls /work/backup/*.dump)" "$url"
           resources:
             {{- toYaml .Values.backup.resources | nindent 12 }}
           securityContext:
@@ -106,11 +96,20 @@ spec:
         - name: finish
           image: {{ include "agentcanvas.image" (dict "root" . "component" "api") }}
           imagePullPolicy: {{ .Values.image.api.pullPolicy }}
-          # an older backup is brought up to this release, the API's role gets its grants back, then the workspaces
+          # an older backup is brought up to this release (the migrate hook does not run with restore.enabled), the
+          # API's role gets its grants back, then the workspaces
           command:
             - sh
             - -c
-            - export DATABASE_URL="${MIGRATE_DATABASE_URL:-$DATABASE_URL}" && python -m agentcanvas.db.migrate && python -m agentcanvas.db.app_role && python -m agentcanvas.ops.restore workspaces --dir /work/backup --yes
+            - |
+              set -eu
+              export DATABASE_URL="${MIGRATE_DATABASE_URL:-$DATABASE_URL}"
+              python -m agentcanvas.db.migrate || {
+                echo "the database is restored, but this release's migrations fail on it: restore the backup with the chart and images of the release that made it" >&2
+                exit 1
+              }
+              python -m agentcanvas.db.app_role
+              python -m agentcanvas.ops.restore workspaces --dir /work/backup --yes
           env:
             {{- include "agentcanvas.apiEnv" . | nindent 12 }}
             {{- include "agentcanvas.backupEnv" . | nindent 12 }}

@@ -1,7 +1,7 @@
 # AgentCanvas monorepo tasks. Run `make help`.
 .PHONY: help setup crewai framework mastra infra dev-api dev-fake dev-web docker-up docker-matura docker-matura-down \
   docker-matura-logs docker-matura-backup docker-matura-restore docker-down docker-logs docker-doctor backup restore \
-  docker-dumps test test-api test-web e2e copilot-evals framework-versions framework-bump screenshots demo lint fmt \
+  docker-support-bundle docker-dumps test test-api test-web e2e copilot-evals framework-versions framework-bump screenshots demo lint fmt \
   schema clients migrate check ci ci-full hooks docs connector-check
 
 help:       ## show targets
@@ -78,6 +78,11 @@ docker-logs: ## follow the Docker app's logs
 
 docker-doctor: ## check what the running Docker app's settings name: database, sandbox, egress, models (agentcanvas.doctor)
 	$(LOCAL_COMPOSE) exec api python -m agentcanvas.doctor
+
+docker-support-bundle: ## one archive for a request for help: versions, settings, state and errors; no content, names or keys
+	@$(LOCAL_COMPOSE) logs --no-color --since 24h api | $(LOCAL_COMPOSE) exec -T api \
+		python -m agentcanvas.support_bundle --logs - --out - > agentcanvas-support.zip
+	@echo "agentcanvas-support.zip: look through it before you send it"
 
 STAMP = $(shell date -u +%Y%m%dT%H%M%SZ)
 backup:     ## back up the Docker app (database, workspaces, a manifest) into backups/; BACKUP=backups/<name>.dump to choose

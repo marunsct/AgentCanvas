@@ -39,7 +39,8 @@ NAME = re.compile(r"^agentcanvas-\d{8}T\d{6}Z(-[a-z0-9][a-z0-9-]{0,40})?$")
 DUMP, WORKSPACES, MANIFEST = ".dump", ".workspaces.tar.gz", ".manifest.json"
 SUFFIXES = (MANIFEST, WORKSPACES, DUMP)
 KEY_CHECK = b"agentcanvas backup key check v1"
-SKIP = re.compile(r"^\.(?:.*\.lock|doctor-.*|readyz-.*)$")  # lock files and probes beside the workspaces
+# beside the workspaces: lock files, probes, a restore that was cut off, and what a disk's file system keeps for itself
+SKIP = re.compile(r"^(?:\.(?:.*\.lock|doctor-.*|readyz-.*|restore-.*)|lost\+found)$")
 
 
 class BackupError(Exception):
@@ -55,6 +56,15 @@ def new_name(label: str = "", now: datetime | None = None) -> str:
     if not NAME.match(name):
         raise BackupError(f"'{label}' cannot label a backup: lower-case letters, digits and dashes")
     return name
+
+
+def taken_at(name: str) -> str:
+    """When a backup was made, from its name (UTC, 20261224T031700Z: later times compare greater)."""
+    return name.split("-")[1]
+
+
+def label_of(name: str) -> str:
+    return name.partition("Z-")[2]
 
 
 def key_check(key: str | None) -> str | None:

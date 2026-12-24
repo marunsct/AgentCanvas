@@ -53,9 +53,10 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 async def get_read_session(request: Request) -> AsyncIterator[AsyncSession]:
     """A session on the database's read-only copy (AGENTCANVAS_DATABASE_READ_URL; the database itself when unset),
-    for the lists and reports that may lag a little behind (OPS-12): never write with it."""
+    for the lists and reports that may lag a little behind (OPS-12): never write with it. While the copy does not
+    answer it is a session on the database."""
     db: Database = request.app.state.db
-    async with db.read_sessionmaker() as s:
+    async with db.read_session() as s:
         request.state.sessions = [*getattr(request.state, "sessions", []), s]
         yield s
 

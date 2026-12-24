@@ -25,7 +25,8 @@ class Settings(BaseSettings):
     database_url: str = Field(default="sqlite+aiosqlite:///./agentcanvas.db", validation_alias="DATABASE_URL")
     # a read-only copy of the database (a streaming replica's Postgres URL) for reads that may lag a little behind:
     # the run and conversation lists, the run search, the spending report and the operator's usage. "" (default) =
-    # the database itself. Writes and everything else always use DATABASE_URL
+    # the database itself. Writes and everything else always use DATABASE_URL. While it does not answer, those reads go
+    # to the database
     database_read_url: str = ""
     # LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only)
     persistence_url: str | None = None
@@ -489,7 +490,8 @@ class Settings(BaseSettings):
     backup_dir: str = "./backups"
     backup_s3_bucket: str = ""
     backup_s3_prefix: str = "backups"
-    backup_keep: int = Field(default=7, ge=1)  # the newest backups kept; older ones are deleted after each backup
+    # the newest backups kept of each label (the nightly ones have none); older ones are deleted after each backup
+    backup_keep: int = Field(default=7, ge=1)
     # safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep
     # 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs
     # to continue

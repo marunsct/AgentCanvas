@@ -49,7 +49,7 @@ _PROCESSORS: list[structlog.types.Processor] = []
 
 
 def configure_logging(json: bool = False, level: int = logging.INFO) -> None:
-    from agentcanvas.observability import add_trace_ids
+    from agentcanvas.observability import add_trace_ids, count_log_event
 
     access = logging.getLogger("uvicorn.access")
     if not any(isinstance(f, RedactPaths) for f in access.filters):
@@ -64,7 +64,7 @@ def configure_logging(json: bool = False, level: int = logging.INFO) -> None:
     # Tracebacks are plain text in both forms, made before the secrets are masked. The console renderer's own (rich)
     # prints every frame's local variables: they can hold keys and people's data, and formatting them blocked the
     # event loop for minutes when a large object was among them.
-    processors = [*shared, structlog.processors.format_exc_info, hide_secret_values]
+    processors = [*shared, count_log_event, structlog.processors.format_exc_info, hide_secret_values]
     console = structlog.dev.ConsoleRenderer(exception_formatter=structlog.dev.plain_traceback)
     processors.append(structlog.processors.JSONRenderer() if json else console)
     _PROCESSORS[:] = processors

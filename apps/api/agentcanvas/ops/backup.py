@@ -7,7 +7,8 @@
 Reads the same settings as the API; connect it as the database's owner (`MIGRATE_DATABASE_URL` is used when set),
 which sees every organisation's rows. Postgres is dumped with `pg_dump --format=custom` (on the PATH, at least as
 new as the server) unless `--dump` names one already made. Then the workspaces (agentcanvas/ops/archive.py), the
-manifest last, and the oldest backups past `AGENTCANVAS_BACKUP_KEEP` are deleted. Prints what it wrote as JSON;
+manifest last, and the oldest backups past `AGENTCANVAS_BACKUP_KEEP` of the same label are deleted: backups made
+before upgrades never push out the nightly ones, which have no label. Prints what it wrote as JSON;
 exits 1 when anything failed (the backup is then incomplete: no manifest, and the next run deletes its files).
 
 The dump and the workspaces are taken one after the other, not at one instant: a workspace saved in between may be
@@ -161,7 +162,7 @@ async def run(
             for f in files:
                 await target.put_file(f.name, f)
             await target.store.put(f"{name}{MANIFEST}", manifest.render().encode())  # last: the backup is whole
-        deleted = await prune(target, keep or settings.backup_keep)
+        deleted = await prune(target, keep or settings.backup_keep, label, known["revision"])
         return {
             "backup": name, "target": target.where, "database": kind, "alembic_revision": known["revision"],
             "workspaces": ws_kind, "projects": projects, "bytes": sum(int(f["bytes"]) for f in manifest.files.values()),
@@ -174,15 +175,26 @@ async def run(
         await db.dispose()
 
 
-async def prune(target: Target, keep: int) -> list[str]:
-    """Delete backups past the newest `keep` complete ones, and incomplete ones older than the newest kept (one being
-    written now is newer, and stays)."""
-    complete = await target.names()
+PRE_UPGRADE = "pre-upgrade"  # the label of the backup the Helm chart makes before an upgrade's migrations
+
+
+async def prune(target: Target, keep: int, label: str = "", revision: str = "") -> list[str]:
+    """Delete the backups labelled `label` (none: the nightly ones) past their newest `keep` complete ones, and their
+    incomplete ones older than the newest kept (one being written now is newer, and stays). Other labels' backups are
+    left alone. Of the pre-upgrade ones, the newest from before the database reached `revision` is kept as well:
+    upgrades that only change values make one each, and must not push out the one from before the last migration."""
+    complete = [n for n in await target.names() if archive.label_of(n) == label]
     kept = set(complete[:keep])
     if not kept:
         return []
+    if label == PRE_UPGRADE:
+        for n in complete:
+            manifest = Manifest.parse(n, (await target.store.get(f"{n}{MANIFEST}")).decode())
+            if manifest.alembic_revision != revision:
+                kept.add(n)
+                break
     newest = max(kept)
-    gone = sorted(n for n in await target.all_names() if n not in kept and n < newest)
+    gone = sorted(n for n in await target.all_names() if archive.label_of(n) == label and n not in kept and n < newest)
     for n in gone:
         for suffix in archive.SUFFIXES:  # the manifest first: what is left of it is incomplete, never "whole"
             await target.store.delete(f"{n}{suffix}")
@@ -199,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--to", help="fs:<folder> or s3 (default AGENTCANVAS_BACKUP_TARGET)")
     parser.add_argument("--label", default="", help="added to the backup's name, e.g. pre-upgrade")
     parser.add_argument("--dump", type=Path, help="a pg_dump --format=custom file made already, instead of pg_dump")
-    parser.add_argument("--keep", type=int, help="backups kept (default AGENTCANVAS_BACKUP_KEEP)")
+    parser.add_argument("--keep", type=int, help="backups of this label kept (default AGENTCANVAS_BACKUP_KEEP)")
     args = parser.parse_args(argv)
     configure_logging(json=os.getenv("AGENTCANVAS_LOG_JSON", "").lower() in ("1", "true", "yes", "on"))
     try:

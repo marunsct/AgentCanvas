@@ -1,7 +1,7 @@
 """What GET /readyz checks besides the database and the run store: the workspaces folder takes a file, the sandbox
 service answers (when workspace code runs there), and the blob store answers (when there is one). Each result is
 kept for a few seconds, so a probe every second (or anyone calling the public endpoint in a loop) costs one file and
-one request per interval."""
+one request per interval. (The database's read-only copy is checked by itself: db/replica.py.)"""
 
 from __future__ import annotations
 

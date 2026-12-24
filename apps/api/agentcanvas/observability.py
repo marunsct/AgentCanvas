@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 import threading
 import time
@@ -103,6 +104,15 @@ COST_ALERTS = Counter("agentcanvas_cost_alerts_total", "Workflow cost alerts rai
 SPEND_CAP_ALERTS = Counter(
     "agentcanvas_spend_cap_alerts_total", "Spending cap alerts raised (organisation or project)", ["scope", "share"]
 )
+# the read-only copy of the database (db/replica.py); both 0 without one
+READ_REPLICA_DOWN = Gauge(
+    "agentcanvas_read_replica_down",
+    "1 while AGENTCANVAS_DATABASE_READ_URL is set and not read: its reads go to the database",
+)
+READ_REPLICA_LAG = Gauge("agentcanvas_read_replica_lag_seconds", "How far the read replica is behind (NaN: not known)")
+READ_FALLBACKS = Counter(
+    "agentcanvas_read_replica_fallbacks_total", "Reads for the read replica that the database answered instead"
+)
 SSE_CLIENTS = Gauge("agentcanvas_sse_clients", "Open run event streams")
 HTTP_REQUESTS = Counter("agentcanvas_http_requests_total", "HTTP requests", ["method", "route", "status"])
 HTTP_DURATION = Histogram(
@@ -161,6 +171,10 @@ AUDIT_CHECKPOINTS = Counter(
     "agentcanvas_audit_checkpoints_total", "Audit chain checkpoints written to the bucket, or that failed", ["outcome"]
 )
 # what runs: which pods run which release, during an upgrade or after a rollback
+# every warning and error the process logged, by the event's name: what went wrong lately, for whoever has the metrics
+# and not the log (a support bundle)
+LOG_EVENTS = Counter("agentcanvas_log_events_total", "Warnings and errors logged, by event", ["level", "event"])
+_EVENT = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")
 BUILD_INFO = Gauge("agentcanvas_build_info", "The release and commit this process runs (1)", ["version", "commit"])
 BUILD_INFO.labels(version=VERSION, commit=COMMIT_LABEL).set(1)
 
@@ -405,6 +419,14 @@ def tag_current_span(**attributes: Any) -> None:
     span = trace.get_current_span()
     for key, value in attributes.items():
         span.set_attribute(key, value)
+
+
+def count_log_event(_logger: Any, _method: str, event: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
+    """structlog processor: counts a warning or an error by its event's name (a fixed word of the code)."""
+    name = event.get("event")
+    if event.get("level") in ("warning", "error", "critical") and isinstance(name, str) and _EVENT.fullmatch(name):
+        LOG_EVENTS.labels(level=event["level"], event=name).inc()
+    return event
 
 
 def add_trace_ids(_logger: Any, _method: str, event: MutableMapping[str, Any]) -> MutableMapping[str, Any]:

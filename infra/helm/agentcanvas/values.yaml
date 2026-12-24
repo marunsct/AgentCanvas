@@ -30,6 +30,14 @@ secrets:
   # get them too (they are not used there, but are readable by anyone who can exec into or read the pods' environment).
   migrateExistingSecret: ""
 
+# A streaming replica of the database for the reads that may lag a few seconds (the conversation list, the run search,
+# the spending reports): put its URL in secrets.existingSecret under `secretKey`, with the role DATABASE_URL has. While
+# it does not answer those reads go to the database; /readyz says `degraded: ["replica"]` and
+# agentcanvas_read_replica_down is 1. The chart creates no replica.
+readReplica:
+  enabled: false
+  secretKey: AGENTCANVAS_DATABASE_READ_URL
+
 config:
   env: prod                       # AGENTCANVAS_ENV; staging and prod refuse AUTH_MODE=dev
   # AGENTCANVAS_EDITION: dev = one company's own server, whose builders may reach its private network (a step with
@@ -145,8 +153,11 @@ worker:
   # for room moves to another worker. 0 = no limit (then scale on CPU)
   maxRunsPerServer: 8
   # replicas follow the runs waiting for a worker and going (runsPerWorker each) and the workers' CPU: a
-  # HorizontalPodAutoscaler on the external metric agentcanvas_run_queue_depth (served by an adapter such as
-  # prometheus-adapter), or with keda.enabled a KEDA ScaledObject reading Prometheus itself (needs KEDA)
+  # HorizontalPodAutoscaler on the external metric agentcanvas_run_queue_depth and the pods metric
+  # agentcanvas_runs_active (served by an adapter such as prometheus-adapter: docs/user-guide/operations.md has its
+  # rules), or with keda.enabled a KEDA ScaledObject reading Prometheus itself (needs KEDA). Keep runsPerWorker below
+  # maxRunsPerServer (about half to two thirds): with the HorizontalPodAutoscaler, workers that are full ask for more
+  # only then
   autoscaling:
     enabled: false
     minReplicas: 2
@@ -267,7 +278,10 @@ backup:
     bucket: ""                    # "" = blobStore.s3.bucket
     prefix: backups
   schedule: "17 3 * * *"          # daily at 03:17 (the cluster's time zone, usually UTC)
-  keep: 7                         # the newest backups kept; older ones are deleted
+  keep: 7                         # the newest nightly backups kept; older ones are deleted
+  # the newest pre-upgrade backups kept (migrations.preDump), counted apart from the nightly ones; the newest from
+  # before the last migration is always kept too
+  keepPreUpgrade: 5
   image: postgres:17-alpine       # pg_dump and pg_restore at least as new as the server
   activeDeadlineSeconds: 3600
   workSizeLimit: 20Gi             # the pod's scratch space: the dump and the workspaces archive on their way
@@ -294,10 +308,14 @@ blobStore:
     virtualHosted: false          # <bucket>.<endpoint host> instead of <endpoint>/<bucket>
 
 # Put a backup back (restore-job.yaml): helm upgrade with restore.enabled=true and restore.from; the API and workers
-# run 0 replicas while the Job restores, then upgrade again with restore.enabled=false. Backups come from backup.target
+# run 0 replicas while the Job restores and then migrates, then upgrade again with restore.enabled=false. No
+# pre-upgrade dump is made and no migration runs before it. Use the chart and images of the release that made the
+# backup when a newer release's migration is what failed. Backups come from backup.target
 restore:
   enabled: false
-  from: latest                    # a backup's name (python -m agentcanvas.ops.restore list), or latest
+  # a backup's name (python -m agentcanvas.ops.restore list), or latest: the newest made before this upgrade began.
+  # After damage, name the last good one: the newest may be a backup of the damaged data
+  from: latest
   ignoreKeys: false               # restore although this release lacks a key the backup's data was encrypted with
   waitIdleSeconds: 180            # how long the old pods' connections may take to end
   activeDeadlineSeconds: 7200

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -269,6 +270,10 @@ def test_the_worker_tier_runs_the_runs_the_api_pods_start():
     external = next(m for m in hpa["spec"]["metrics"] if m["type"] == "External")
     assert external["external"]["metric"]["name"] == "agentcanvas_run_queue_depth"
     assert external["external"]["target"]["averageValue"] == "3"
+    # full of runs that wait for a model: no queue, little CPU. The runs going keep those workers, as KEDA's query does
+    going = next(m for m in hpa["spec"]["metrics"] if m["type"] == "Pods")
+    assert going["pods"]["metric"]["name"] == "agentcanvas_runs_active"
+    assert going["pods"]["target"] == {"type": "AverageValue", "averageValue": "3"}
     assert find(docs, "PodDisruptionBudget", "-worker")
 
 
@@ -279,6 +284,7 @@ def test_keda_scales_the_workers_on_the_queue():
     assert scaled and not find(docs, "HorizontalPodAutoscaler", "-worker")  # KEDA makes its own
     (trigger,) = scaled["spec"]["triggers"]
     assert trigger["type"] == "prometheus" and "agentcanvas_run_queue_depth" in trigger["metadata"]["query"]
+    assert "agentcanvas_runs_active" in trigger["metadata"]["query"]
     assert find(docs, "PodMonitor", "-worker")
     api = find(docs, "Deployment", "-api")
     assert api and _env(api)["AGENTCANVAS_ROLE"] == "all" and _env(api)["AGENTCANVAS_MAX_RUNS_PER_SERVER"] == "4"
@@ -362,7 +368,7 @@ def test_backups_go_to_a_bucket_and_one_is_made_before_each_upgrades_migrations(
     hook = before["metadata"]["annotations"]
     assert hook["helm.sh/hook"] == "pre-upgrade"
     assert int(hook["helm.sh/hook-weight"]) < int(migrate["metadata"]["annotations"]["helm.sh/hook-weight"])
-    for doc, label in ((nightly, []), (before, ["--label", "pre-upgrade"])):
+    for doc, label in ((nightly, []), (before, ["--label", "pre-upgrade", "--keep", "5"])):
         pod = _pod(doc)
         (container,) = pod["containers"]
         assert container["command"] == ["python", "-m", "agentcanvas.ops.backup", "--dump", "/work/db.dump", *label]
@@ -395,9 +401,12 @@ def test_a_restore_stops_the_api_and_workers_then_checks_restores_and_migrates()
     assert fetch["command"][:6] == [
         "python", "-m", "agentcanvas.ops.restore", "fetch", "--from", "agentcanvas-20261224T031700Z-pre-upgrade",
     ]  # fmt: skip
+    # latest is never a backup made since this upgrade began
+    at = fetch["command"].index("--before")
+    assert abs(datetime.now(UTC) - datetime.strptime(fetch["command"][at + 1], "%Y%m%dT%H%M%S%z")) < timedelta(hours=1)
     script = database["command"][2]
-    assert "pg_stat_activity" in script and "pg_restore --clean --if-exists --no-owner" in script
-    assert "--single-transaction" in script and "grep -v ' EXTENSION '" in script
+    assert "sh /work/backup/restore-database.sh" in script  # tests/test_ops_restore_postgres.py runs it
+    assert {"name": "WAIT_S", "value": "120"} in database["env"]
     done = subprocess.run(["sh", "-n", "-c", script], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     (finish,) = pod["containers"]
@@ -410,6 +419,27 @@ def test_a_restore_stops_the_api_and_workers_then_checks_restores_and_migrates()
     assert not find(off, "Job", "-restore-1") and find(off, "Deployment", "-api")["spec"]["replicas"] == 2  # type: ignore[index]
     done = template(CI_VALUES, sets=("restore.enabled=true", "restore.from=yesterday"))
     assert done.returncode != 0 and "restore.from" in done.stderr
+
+
+@needs_helm
+def test_nothing_runs_before_a_restore_that_could_spoil_or_stop_it():
+    """The pre-upgrade dump would back up the damaged data and be the newest backup, which `latest` then restored; the
+    migrate hook would run the migration that failed again, and Helm would stop before the restore Job exists."""
+    files = (CI_VALUES, CHART / "ci" / "restore-values.yaml")
+    docs = docs_of(*files, sets=("migrations.preDump=true",))
+    before = [
+        d["metadata"]["name"] for d in docs if "pre-" in d["metadata"].get("annotations", {}).get("helm.sh/hook", "")
+    ]
+    assert before == []
+    normal = docs_of(*files, sets=("migrations.preDump=true", "restore.enabled=false"))
+    assert find(normal, "Job", "-predump-1") and find(normal, "Job", "-migrate-1")
+    # everything that writes to the database is at 0 or suspended, whatever else is on
+    for d in docs:
+        if d["kind"] in ("Deployment", "StatefulSet") and "agentcanvas-secrets" in yaml.safe_dump(d["spec"]):
+            env = _pod(d)["containers"][0].get("envFrom")
+            assert not env or d["spec"]["replicas"] == 0, d["metadata"]["name"]
+    keda = docs_of(*files, sets=("worker.keda.enabled=true", "worker.keda.serverAddress=http://p:9090"))
+    assert not [d for d in keda if d["kind"] == "ScaledObject" and "worker" in d["metadata"]["name"]]
 
 
 def _sandbox(docs: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
@@ -511,3 +541,24 @@ def test_the_charts_seccomp_profile_is_the_one_the_docker_sandbox_uses():
     from agentcanvas.sandbox.runners import SECCOMP_PROFILE
 
     assert (CHART / "files" / "sandbox-seccomp.json").read_text() == SECCOMP_PROFILE.read_text()
+
+
+@needs_helm
+def test_the_read_replicas_url_comes_from_the_secret_and_is_off_by_default():
+    """It holds a password: as a plain value (config.extraEnv) it would be in the release and the pod's spec."""
+    values = CHART / "ci" / "test-values.yaml"
+    name = "AGENTCANVAS_DATABASE_READ_URL"
+
+    def refs(*sets: str) -> dict[str, Any]:
+        found = {}
+        for kind, spec in pods(docs_of(values, sets=("worker.enabled=true", *sets))):
+            for container in spec["containers"]:
+                for env in container.get("env", []):
+                    if env["name"] == name:
+                        found[kind] = env["valueFrom"]["secretKeyRef"]
+        return found
+
+    assert refs() == {}
+    on = refs("readReplica.enabled=true", "readReplica.secretKey=REPLICA_URL")
+    assert {"Deployment/agentcanvas-api", "Deployment/agentcanvas-worker"} <= set(on)
+    assert all(ref == {"name": "agentcanvas-secrets", "key": "REPLICA_URL"} for ref in on.values())

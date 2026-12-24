@@ -132,8 +132,10 @@ spec:
         threshold: {{ $scale.runsPerWorker | quote }}
 {{- else if $scale.enabled }}
 ---
-# the workers follow the runs waiting for one (agentcanvas_run_queue_depth, served as an external metric by an adapter
-# such as prometheus-adapter) and their CPU
+# the workers follow the runs waiting for one (agentcanvas_run_queue_depth, an external metric), the runs going on each
+# (agentcanvas_runs_active, a pods metric), both served by an adapter such as prometheus-adapter, and their CPU. The
+# runs going keep workers whose runs wait for a model: no queue and little CPU, and still full. The largest of the
+# three figures wins, so runsPerWorker must be below maxRunsPerServer: full workers then ask for more
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -152,6 +154,10 @@ spec:
     - type: External
       external:
         metric: { name: agentcanvas_run_queue_depth }
+        target: { type: AverageValue, averageValue: {{ $scale.runsPerWorker | quote }} }
+    - type: Pods
+      pods:
+        metric: { name: agentcanvas_runs_active }
         target: { type: AverageValue, averageValue: {{ $scale.runsPerWorker | quote }} }
     - type: Resource
       resource:
