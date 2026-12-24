@@ -119,6 +119,7 @@ nav:
       - Handover: developer/handover.md
       - Status and roadmap (hardening.md): developer/hardening.md
       - Decisions log: developer/decisions.md
+      - Owner checklist (2026-12-24): developer/owner-items-2026-12-24.md
       - Pack and gallery format: developer/gallery-format.md
       - Writing a business connector: developer/connector-authoring.md
       - Build guide:

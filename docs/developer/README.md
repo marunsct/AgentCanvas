@@ -18,6 +18,7 @@ run it for a team, read the [user guide](../user-guide/index.md) instead.
 |---|---|---|
 | [hardening.md](hardening.md) | Open items, the improvement plan (F-1 to F-14), what we decided not to build, dated things to watch, the owner's to-dos | In every PR: delete what you closed, add what you found |
 | [decisions.md](decisions.md) | Judgment calls made without asking the owner, newest first, each with how to reverse it | When you make one |
+| [owner-items-2026-12-24.md](owner-items-2026-12-24.md) | The owner's checklist after the enterprise-readiness work (OAuth apps per connector, live checks, pen test, certifications, prices, publishing) and its known limits | Tick items as they are done; move what is left to hardening.md |
 | [CHANGELOG.md](https://github.com/marunsct/AgentCanvas/blob/main/CHANGELOG.md) | What changed, release by release; "Unreleased" at the top | In every PR |
 | [handover.md](handover.md) | How to work on the project (see above) | When a convention, a command or an owner decision changes |
 | [spec/](spec/README.md) | The functional and technical specification (v0.6), the [node catalog](spec/04-node-catalog.md), the [identity and tenancy plan](spec/18-identity-and-tenancy-plan.md), the [threat model](spec/19-threat-model.md), and [notes per framework adapter](spec/adapters/README.md) | The threat model when a boundary moves; the rest is the design as specified |
