@@ -316,6 +316,35 @@ async def test_a_gate_can_require_a_recent_red_team_run_of_the_exact_workflow(ap
     assert bad.status_code == 422
 
 
+async def test_a_red_team_run_counts_only_with_the_workspace_files_released(app, api_client):
+    """A run that attacked other code says nothing about the code a release would serve."""
+    from test_experiments import finished
+    from test_version_code import save, speaker
+
+    wf = await speaker(api_client)
+    ds = await new_dataset(api_client, wf)
+    assert (await api_client.post(f"/v1/datasets/{ds['id']}/examples", json={"examples": EXAMPLES})).status_code == 200
+    body = {"name": "same", "kind": "exact", "config": {}}
+    assert (await api_client.post(f"/v1/workflows/{wf}/evaluators", json=body)).status_code == 201
+    gate = {"dataset_id": ds["id"], "red_team_min": 1.0}
+    assert (await api_client.put(f"/v1/workflows/{wf}/gates/prod", json=gate)).status_code == 200
+
+    async def line() -> str:
+        refused = await api_client.post(f"/v1/workflows/{wf}/publish", json={})  # its answers miss the examples
+        assert refused.status_code == 422, refused.text
+        return next(x for x in check(refused.json())["items"] if x.startswith("red team"))
+
+    r = await api_client.post(f"/v1/workflows/{wf}/red-team", json={"categories": ["off_topic"], "per_category": 1})
+    assert r.status_code == 202, r.text
+    assert (await finished(app, api_client, r.json()["id"]))["status"] == "done"
+    before = await line()
+    assert "no red-team run" not in before
+    await save(api_client, "something else")
+    assert "no red-team run of this exact workflow with the workspace files as they are" in await line()
+    await save(api_client, "one")  # the same text again, but a later commit: nobody attacked that one
+    assert "no red-team run" in await line()
+
+
 def _run(runs: int, held: int, judge: str | None = None, **planned: int):
     from agentcanvas.services.red_teaming import Attacked
 

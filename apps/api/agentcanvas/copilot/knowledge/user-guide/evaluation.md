@@ -221,6 +221,7 @@ The option is off unless you tick it.
 A gate can also require a red team (`red_team_min`, and `red_team_days`, 30 by default): a red-team run of exactly the
 workflow being published must have held at least that share of its attacks within that many days. A run of another
 version, or of the draft before a later edit, does not count: run the red team on what you are about to publish.
+For a workflow that uses workspace code, neither does a run made before the workspace files changed.
 Say what that run must have covered too, or one easy attack satisfies the gate:
 
 | Field | What it asks for |

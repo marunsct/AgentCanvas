@@ -49,6 +49,7 @@ from agentcanvas.services import calibration, stats, version_code
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.deployments import Check
 from agentcanvas.services.experiments import ExperimentService, TargetSummary, scorers, summary
+from agentcanvas.workspace.versions import uses_code
 
 GATE_TIMEOUT_S = 600.0
 RED_TEAM_DAYS = 30  # how recent a gate's red-team run must be when the gate does not say
@@ -360,7 +361,7 @@ async def evaluate(
         line = f"pass rate {now:.0%} vs {was:.0%} for v{live[2]} (may drop {max_regression:.0%})"
         (failures if was - now > (max_regression or 0) + 1e-9 else notes).append(line)
     if gate.red_team_min is not None:
-        ok, line = await red_team_condition(db, gate, candidate)
+        ok, line = await red_team_condition(db, gate, candidate, commit)
         (notes if ok else failures).append(line)
     if gate.judge_min_kappa is not None:  # AIQ-08b: the AI judges it measures with agree with people
         async with db.sessionmaker() as s:
@@ -375,15 +376,19 @@ async def evaluate(
     return Check(name="evaluation", ok=not failures, detail=detail, items=failures + notes)
 
 
-async def red_team_condition(db: Any, gate: ReleaseGate, candidate: Workflow) -> tuple[bool, str]:
-    """AIQ-05, N2: whether the red-team runs of exactly `candidate` within the gate's days (a run of another version, or
-    an older one, does not count) covered what the gate asks for and held, and the line the checklist shows."""
+async def red_team_condition(
+    db: Any, gate: ReleaseGate, candidate: Workflow, commit: str | None = None
+) -> tuple[bool, str]:
+    """AIQ-05, N2: whether the red-team runs of exactly `candidate` within the gate's days covered what the gate asks for
+    and held, and the line the checklist shows. A run of another version, an older one, or one with other workspace
+    files (when it uses any) than `commit`'s, those released, does not count."""
     from agentcanvas.connectors import own
     from agentcanvas.services import red_teaming
 
     since = datetime.now(UTC) - timedelta(days=gate.red_team_days or RED_TEAM_DAYS)
+    code = uses_code(candidate.model_dump(mode="json"))
     async with db.sessionmaker() as s:
-        runs = await red_teaming.attacked(s, gate.workflow_id, ir_hash(candidate), since)
+        runs = await red_teaming.attacked(s, gate.workflow_id, ir_hash(candidate), since, code=code, commit=commit)
         want = red_teaming.Wanted(
             held=gate.red_team_min or 0.0, days=gate.red_team_days or RED_TEAM_DAYS,
             categories=list(gate.red_team_categories or []), attacks=gate.red_team_min_attacks,
@@ -394,7 +399,7 @@ async def red_team_condition(db: Any, gate: ReleaseGate, candidate: Workflow) ->
             with own.using(await own.of_workflow(s, candidate)):  # what its business app blocks may change
                 where = red_teaming.surface(candidate)
             impossible = {c: why for c in want.categories if (why := where.missing(c))}
-    return red_teaming.gate_line(want, runs, impossible)
+    return red_teaming.gate_line(want, runs, impossible, code=code)
 
 
 async def guard_red_team(s: Any, role: str, exp_id: str | None = None, dataset_id: str | None = None) -> None:

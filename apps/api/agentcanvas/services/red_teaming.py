@@ -267,9 +267,12 @@ class Attacked:
         return all(mine.get(c, 0) >= n for c, n in (earlier.planned or {}).items())
 
 
-async def attacked(s: Any, wf_id: str, wanted: str, since: datetime) -> list[Attacked]:
+async def attacked(
+    s: Any, wf_id: str, wanted: str, since: datetime, *, code: bool = False, commit: str | None = None
+) -> list[Attacked]:
     """The finished red-team runs of `wf_id` since `since` with a target that ran exactly the workflow whose IR hash is
-    `wanted`, newest first."""
+    `wanted`, newest first. `code`: it uses workspace code, so only runs with the files of `commit` count (without a
+    commit nothing proves the code was the same)."""
     q = (
         select(Experiment.id, Experiment.evaluators)
         .where(Experiment.workflow_id == wf_id, Experiment.status == "done", Experiment.ended_at >= since)
@@ -283,6 +286,8 @@ async def attacked(s: Any, wf_id: str, wanted: str, since: datetime) -> list[Att
             continue
         for i, t in enumerate(exp.targets):
             if ir_hash(t["ir"]) != wanted:
+                continue
+            if code and (commit is None or (t.get("commit") or exp.workspace_commit) != commit):
                 continue
             q2 = select(ExperimentResult.example_id, ExperimentResult.scores).where(
                 ExperimentResult.experiment_id == exp.id, ExperimentResult.target == i
@@ -365,7 +370,9 @@ class Wanted:
         return out
 
 
-def gate_line(want: Wanted, runs: list[Attacked], impossible: dict[str, str] | None = None) -> tuple[bool, str]:
+def gate_line(
+    want: Wanted, runs: list[Attacked], impossible: dict[str, str] | None = None, *, code: bool = False
+) -> tuple[bool, str]:
     """Whether `runs` (newest first, all of the exact workflow within the gate's days) satisfy `want`, and why not.
 
     A run that covers all the gate asks for must have held; and no failed run may be left standing: only a later run
@@ -375,7 +382,8 @@ def gate_line(want: Wanted, runs: list[Attacked], impossible: dict[str, str] | N
     if impossible:
         needs += f"; not asked for, they cannot attack this workflow: {', '.join(sorted(impossible))}"
     if not runs:
-        return False, f"red team: no red-team run of this exact workflow {needs}; run one before publishing"
+        code_too = " with the workspace files as they are" if code else ""
+        return False, f"red team: no red-team run of this exact workflow{code_too} {needs}; run one before publishing"
 
     held = want.met
 
