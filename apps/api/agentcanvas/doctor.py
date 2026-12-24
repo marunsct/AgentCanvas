@@ -2,6 +2,7 @@
 
     python -m agentcanvas.doctor              # in the image: docker compose exec api python -m agentcanvas.doctor
     python -m agentcanvas.doctor --json       # the same, one JSON object per check
+    python -m agentcanvas.doctor --security   # the hardening checklist instead (docs/trust/hardening.md)
 
 Reads the same settings the API reads (environment variables, `.env`) and checks, each within a few seconds: the
 settings themselves (refused combinations, misspelt AGENTCANVAS_* names, SMTP without a sender), the database
@@ -11,6 +12,11 @@ and matura sign-in), the mail server, and the default model of every project (a 
 provider's key is in the server's environment). It changes nothing (but for the blob store's probe, deleted at once)
 and sends no credentials except the sandbox token, to the sandbox service it belongs to, and the blob store's
 signature, to the blob store.
+
+With --security it checks the server's security posture instead: the settings, the database's role (row-level
+security), and each item of the hardening checklist the settings show (sign-in, multi-factor, sessions, keys,
+encryption, the sandbox, the audit log's forwarding, checkpoints, reads and retention, four eyes, token lifetime,
+rotation, https, allow-lists, local connectors, spending caps). It reaches only the database.
 
 Prints a table; exits 1 when a check failed ("error"), 0 otherwise ("warn" is worth reading, not fatal).
 """
@@ -321,6 +327,236 @@ async def check_model(dm: dict[str, Any], environ: Mapping[str, str], client: ht
     return Check(name, "skip", f"{provider.label}: credentials come from the cloud account, not checked here")
 
 
+# --security: the hardening checklist (docs/trust/hardening.md) as far as the server's settings show it. Each check
+# reads settings only (no network); "warn" names the setting that would close the gap. What a server refuses to start
+# with is the settings check's "error", not repeated here.
+
+
+def _web_url(settings: Settings) -> str:
+    return (settings.public_url or next(iter(settings.cors_origins), "")).rstrip("/")
+
+
+def sec_environment(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.env in ("staging", "prod"):
+        return Check("environment", "ok", f"AGENTCANVAS_ENV={settings.env}: development defaults are refused")
+    return Check("environment", "warn", f"AGENTCANVAS_ENV={settings.env} lets development defaults through: set prod")
+
+
+def sec_identity(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.auth_mode == "dev":
+        return Check("identity", "warn", "AGENTCANVAS_AUTH_MODE=dev makes every request the built-in admin")
+    return Check("identity", "ok", f"people sign in through an identity provider ({settings.auth_mode})")
+
+
+def sec_multi_factor(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.auth_mode == "dev":
+        return Check("multi-factor", "skip", "no identity provider (AGENTCANVAS_AUTH_MODE=dev)")
+    if settings.oidc_required_acr or settings.oidc_required_amr:
+        return Check("multi-factor", "ok", "every sign-in must show AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR")
+    return Check(
+        "multi-factor", "warn",
+        "no server-wide requirement (AGENTCANVAS_OIDC_REQUIRED_ACR or _AMR); an organisation may still require a "
+        "second factor of its members",
+    )  # fmt: skip
+
+
+def sec_sessions(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.auth_mode == "dev":
+        return Check("sessions", "skip", "no identity provider (AGENTCANVAS_AUTH_MODE=dev)")
+    if settings.session_mode != "cookie":
+        return Check(
+            "sessions", "warn",
+            "the browser holds the identity provider's tokens: AGENTCANVAS_SESSION_MODE=cookie keeps them on the "
+            "server, with idle and absolute timeouts",
+        )  # fmt: skip
+    idle, most = settings.session_idle_minutes, settings.session_max_hours
+    if not idle or not most:
+        endless = "AGENTCANVAS_SESSION_IDLE_MINUTES" if not idle else "AGENTCANVAS_SESSION_MAX_HOURS"
+        return Check("sessions", "warn", f"server-side sessions, but {endless}=0: they never end on that count")
+    return Check("sessions", "ok", f"server-side sessions end after {idle} idle minutes and {most} hours at most")
+
+
+def sec_master_key(settings: Settings, environ: Mapping[str, str]) -> Check:
+    kind = settings.kms_key.partition(":")[0]
+    if not settings.kms_key:
+        return Check(
+            "master key", "warn",
+            "the master key is derived from AGENTCANVAS_SECRET_KEY: set AGENTCANVAS_KMS_KEY (a KMS, an HSM or a file)",
+        )  # fmt: skip
+    where = {"file": "a key file", "aws": "AWS KMS", "gcp": "Google Cloud KMS", "azure": "Azure Key Vault",
+             "vault": "Vault Transit"}.get(kind, kind)  # fmt: skip
+    return Check("master key", "ok", f"organisations' data keys are wrapped by {where} (AGENTCANVAS_KMS_KEY)")
+
+
+def sec_checkpoints(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if len(environ.get("LANGGRAPH_AES_KEY", "")) in (16, 24, 32):
+        return Check("checkpoints", "ok", "conversation checkpoints are encrypted (LANGGRAPH_AES_KEY)")
+    return Check("checkpoints", "warn", "conversation checkpoints are stored plain: set LANGGRAPH_AES_KEY (32 chars)")
+
+
+def sec_run_content(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.encrypt_run_content:
+        return Check("run content", "ok", "run content is encrypted with each organisation's data key")
+    return Check(
+        "run content", "warn",
+        "runs' inputs, answers and events are plain in the database unless an organisation switches encryption on: "
+        "AGENTCANVAS_ENCRYPT_RUN_CONTENT",
+    )  # fmt: skip
+
+
+def sec_workspace_code(settings: Settings, environ: Mapping[str, str]) -> Check:
+    mode = settings.script_execution
+    if mode in ("remote", "docker", "langsmith"):
+        return Check("workspace code", "ok", f"workspace code runs in a sandbox ({mode})")
+    return Check(
+        "workspace code", "warn",
+        f"workspace code runs as the API's own user ({mode}): AGENTCANVAS_SCRIPT_EXECUTION=remote",
+    )  # fmt: skip
+
+
+def sec_sandbox_network(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.script_execution not in ("remote", "docker"):
+        return Check("sandbox network", "skip", f"no sandbox container ({settings.script_execution})")
+    if settings.egress_allow_private:
+        return Check(
+            "sandbox network", "warn",
+            "AGENTCANVAS_EGRESS_ALLOW_PRIVATE lets sandboxed code reach private addresses (the database's network too)",
+        )  # fmt: skip
+    return Check("sandbox network", "ok", "sandboxed code reaches only listed public hosts, through the egress proxy")
+
+
+def sec_row_level_security(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.database_url.startswith("sqlite"):
+        return Check("row-level security", "warn", "SQLite has no row-level security: use Postgres (DATABASE_URL)")
+    return Check(
+        "row-level security", "ok",
+        "Postgres: every tenant table has a policy (the database check says whether the API's role skips them)",
+    )  # fmt: skip
+
+
+def sec_audit_forwarding(settings: Settings, environ: Mapping[str, str]) -> Check:
+    sinks = {
+        "CloudEvents webhook": settings.audit_sink_url, "Splunk": settings.audit_splunk_hec_url,
+        "syslog": settings.audit_syslog_address, "Sentinel": settings.audit_sentinel_endpoint,
+        "Datadog": settings.audit_datadog_api_key, "S3": settings.audit_s3_bucket, "Matura": settings.matura_audit_url,
+    }  # fmt: skip
+    named = [name for name, value in sinks.items() if value]
+    if not named:
+        return Check(
+            "audit forwarding", "warn",
+            "the audit log is only in the database: forward security events to a SIEM "
+            "(AGENTCANVAS_AUDIT_SYSLOG_ADDRESS, _SENTINEL_ENDPOINT, _DATADOG_API_KEY, _S3_BUCKET, "
+            "_SPLUNK_HEC_URL or _SINK_URL)",
+        )  # fmt: skip
+    return Check("audit forwarding", "ok", "security events are forwarded to " + ", ".join(named))
+
+
+def sec_audit_checkpoints(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if not settings.audit_checkpoint_s3_bucket:
+        return Check(
+            "audit checkpoints", "warn",
+            "no signed checkpoints outside the database: AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET (under Object Lock)",
+        )  # fmt: skip
+    signed = "HMAC and Ed25519" if settings.audit_checkpoint_ed25519_key else "HMAC"
+    return Check("audit checkpoints", "ok", f"each chain head is signed ({signed}) into an Object Lock bucket")
+
+
+def sec_audit_reads(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.audit_reads == "off":
+        return Check(
+            "audit reads", "warn",
+            "reads are not in the audit log unless an organisation asks: AGENTCANVAS_AUDIT_READS=sensitive",
+        )  # fmt: skip
+    return Check("audit reads", "ok", f"the audit log records {settings.audit_reads} reads")
+
+
+def sec_audit_retention(settings: Settings, environ: Mapping[str, str]) -> Check:
+    days = settings.audit_retention_days
+    if days and days < 365:
+        return Check("audit retention", "warn", f"audit entries go after {days} days: AGENTCANVAS_AUDIT_RETENTION_DAYS")
+    return Check("audit retention", "ok", f"audit entries are kept {f'{days} days' if days else 'forever'}")
+
+
+def sec_four_eyes(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.approve_own_runs:
+        return Check(
+            "four eyes", "warn",
+            "people may approve what their own runs ask (an organisation may forbid it): AGENTCANVAS_APPROVE_OWN_RUNS",
+        )  # fmt: skip
+    return Check("four eyes", "ok", "nobody approves what a run they started asks")
+
+
+def sec_token_lifetime(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if not settings.max_token_days:
+        return Check("token lifetime", "warn", "API tokens may never expire: AGENTCANVAS_MAX_TOKEN_DAYS")
+    return Check("token lifetime", "ok", f"API tokens live at most {settings.max_token_days} days")
+
+
+def sec_rotation_reminders(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if not settings.rotation_reminder_days:
+        return Check(
+            "rotation reminders", "warn", "no reminder to rotate secrets and keys: AGENTCANVAS_ROTATION_REMINDER_DAYS"
+        )
+    return Check(
+        "rotation reminders", "ok", f"secrets, tokens and keys are due after {settings.rotation_reminder_days} days"
+    )
+
+
+def sec_https(settings: Settings, environ: Mapping[str, str]) -> Check:
+    web = _web_url(settings)
+    if web.startswith("https://"):
+        return Check("https", "ok", f"people reach {web}")
+    return Check("https", "warn", f"people reach {web or 'the web app'} without TLS: AGENTCANVAS_PUBLIC_URL on https")
+
+
+def sec_network_lists(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.ignore_org_networks:
+        return Check(
+            "network allow-lists", "warn",
+            "AGENTCANVAS_IGNORE_ORG_NETWORKS ignores every organisation's IP allow-list: switch it off again",
+        )  # fmt: skip
+    return Check("network allow-lists", "ok", "organisations' IP allow-lists apply")
+
+
+def sec_local_connectors(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if not settings.allow_local_mcp:
+        return Check("local connectors", "ok", "no app connector starts a process (AGENTCANVAS_ALLOW_LOCAL_MCP)")
+    if settings.sandbox_mcp:
+        return Check("local connectors", "ok", "local app connectors run in the sandbox")
+    return Check(
+        "local connectors", "warn",
+        "local app connectors start processes on the API server: AGENTCANVAS_SANDBOX_MCP runs them in the sandbox",
+    )  # fmt: skip
+
+
+def sec_spending_caps(settings: Settings, environ: Mapping[str, str]) -> Check:
+    if settings.max_cost_usd_day or settings.max_cost_usd_month:
+        return Check("spending caps", "ok", "every organisation has a server-wide spending cap")
+    return Check(
+        "spending caps", "warn",
+        "no server-wide cap on model spending (organisations may set their own): "
+        "AGENTCANVAS_MAX_COST_USD_DAY or _MONTH",
+    )  # fmt: skip
+
+
+SECURITY_CHECKS = (
+    sec_environment, sec_identity, sec_multi_factor, sec_sessions, sec_master_key, sec_checkpoints, sec_run_content,
+    sec_workspace_code, sec_sandbox_network, sec_row_level_security, sec_audit_forwarding, sec_audit_checkpoints,
+    sec_audit_reads, sec_audit_retention, sec_four_eyes, sec_token_lifetime, sec_rotation_reminders, sec_https,
+    sec_network_lists, sec_local_connectors, sec_spending_caps,
+)  # fmt: skip
+
+
+def security_checks(settings: Settings, environ: Mapping[str, str]) -> list[Check]:
+    return [check(settings, environ) for check in SECURITY_CHECKS]
+
+
+async def run_security_checks(settings: Settings, environ: Mapping[str, str]) -> list[Check]:
+    """`--security`: the settings check, the database (its role must not skip row-level security), then the
+    hardening checklist."""
+    return [*check_settings(settings, environ), await check_database(settings), *security_checks(settings, environ)]
+
+
 async def run_checks(
     settings: Settings, environ: Mapping[str, str], transport: httpx.AsyncBaseTransport | None = None
 ) -> list[Check]:
@@ -355,6 +591,9 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         prog="python -m agentcanvas.doctor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--json", action="store_true", help="one JSON object per check, one per line")
+    parser.add_argument(
+        "--security", action="store_true", help="the hardening checklist: security posture from the settings"
+    )
     args = parser.parse_args(argv)
     environ = os.environ if environ is None else environ
     try:
@@ -362,7 +601,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     except Exception as exc:  # noqa: BLE001 - a value of the wrong type: the API would not start either
         checks = [Check("settings", "error", " ".join(str(exc).split())[:500])]
     else:
-        checks = asyncio.run(run_checks(settings, environ))
+        checks = asyncio.run((run_security_checks if args.security else run_checks)(settings, environ))
     if args.json:
         print("\n".join(json.dumps(asdict(c)) for c in checks))
     else:

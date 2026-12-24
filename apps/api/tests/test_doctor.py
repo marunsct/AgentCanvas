@@ -147,3 +147,67 @@ async def test_a_database_role_that_bypasses_row_level_security_is_a_warning_in_
     monkeypatch.setattr("agentcanvas.db.rls.bypasses_policies", _superuser)
     check = await doctor.check_database(settings.model_copy(update={"auth_mode": mode}))
     assert check.status == "warn" and "BYPASSRLS" in check.detail and "agentcanvas.db.app_role" in check.detail
+
+
+HARDENED = {
+    "env": "prod", "auth_mode": "oidc", "oidc_issuer": ISSUER, "oidc_audience": "agentcanvas",
+    "oidc_client_id": "agentcanvas", "oidc_client_secret": "s" * 32, "secret_key": "k" * 64,
+    "public_url": "https://canvas.example.com", "session_mode": "cookie", "oidc_required_amr": ["mfa"],
+    "kms_key": "aws:arn:aws:kms:eu-west-1:111122223333:key/abc", "encrypt_run_content": True,
+    "script_execution": "remote", "sandbox_url": "http://sandbox:8090", "sandbox_token": TOKEN,
+    "database_url": "postgresql://agentcanvas:pw@db:5432/agentcanvas", "audit_syslog_address": "tls://siem:6514",
+    "audit_checkpoint_s3_bucket": "audit-checkpoints", "audit_checkpoint_hmac_key": "h" * 32,
+    "audit_reads": "sensitive", "approve_own_runs": False, "max_token_days": 90, "rotation_reminder_days": 90,
+    "max_cost_usd_month": 500.0,
+}  # fmt: skip
+
+
+def test_a_hardened_server_passes_every_security_check():
+    """`--security`: the hardening checklist (docs/trust/hardening.md) as the settings show it."""
+    checks = doctor.security_checks(Settings(**HARDENED), {"LANGGRAPH_AES_KEY": "a" * 32})
+    assert [c.name for c in checks if c.status != "ok"] == []
+    assert len({c.name for c in checks}) == len(doctor.SECURITY_CHECKS)  # one check each, each its own name
+
+
+def test_the_defaults_are_named_with_the_setting_that_closes_each_gap():
+    named = by_name(doctor.security_checks(Settings(), {}))
+    assert named["environment"][0] == named["identity"][0] == "warn"
+    assert named["multi-factor"][0] == named["sessions"][0] == "skip"  # dev sign-in: no identity provider
+    for name, setting in [
+        ("master key", "AGENTCANVAS_KMS_KEY"), ("checkpoints", "LANGGRAPH_AES_KEY"),
+        ("run content", "AGENTCANVAS_ENCRYPT_RUN_CONTENT"), ("workspace code", "AGENTCANVAS_SCRIPT_EXECUTION"),
+        ("row-level security", "DATABASE_URL"), ("audit forwarding", "AGENTCANVAS_AUDIT_SYSLOG_ADDRESS"),
+        ("audit checkpoints", "AGENTCANVAS_AUDIT_CHECKPOINT_S3_BUCKET"), ("audit reads", "AGENTCANVAS_AUDIT_READS"),
+        ("four eyes", "AGENTCANVAS_APPROVE_OWN_RUNS"), ("token lifetime", "AGENTCANVAS_MAX_TOKEN_DAYS"),
+        ("rotation reminders", "AGENTCANVAS_ROTATION_REMINDER_DAYS"), ("https", "AGENTCANVAS_PUBLIC_URL"),
+        ("spending caps", "AGENTCANVAS_MAX_COST_USD_DAY"),
+    ]:  # fmt: skip
+        assert named[name][0] == "warn" and setting in named[name][1], (name, named[name])
+    assert named["audit retention"] == ("ok", "audit entries are kept 400 days")
+    assert named["network allow-lists"][0] == named["local connectors"][0] == "ok"
+    assert named["sandbox network"][0] == "skip"
+
+
+def test_each_security_check_sees_its_own_gap():
+    hardened = Settings(**HARDENED)
+    for update, name in [
+        ({"session_mode": "token"}, "sessions"), ({"session_idle_minutes": 0}, "sessions"),
+        ({"egress_allow_private": True}, "sandbox network"), ({"audit_retention_days": 90}, "audit retention"),
+        ({"ignore_org_networks": True}, "network allow-lists"), ({"allow_local_mcp": True}, "local connectors"),
+        ({"oidc_required_amr": []}, "multi-factor"),
+    ]:  # fmt: skip
+        named = by_name(doctor.security_checks(hardened.model_copy(update=update), {"LANGGRAPH_AES_KEY": "a" * 32}))
+        assert named[name][0] == "warn", (update, named[name])
+    sandboxed = hardened.model_copy(update={"allow_local_mcp": True, "sandbox_mcp": True})
+    assert by_name(doctor.security_checks(sandboxed, {}))["local connectors"][0] == "ok"
+    assert by_name(doctor.security_checks(hardened, {"LANGGRAPH_AES_KEY": "short"}))["checkpoints"][0] == "warn"
+
+
+def test_the_security_mode_prints_the_checklist_and_reaches_only_the_database(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/missing/folder/x.db")
+    monkeypatch.setenv("AGENTCANVAS_WORKSPACES_DIR", str(tmp_path / "ws"))
+    assert doctor.main(["--security", "--json"], environ={}) == 1  # the database cannot be reached: an error
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    names = [line["name"] for line in lines]
+    assert names[:2] == ["settings", "database"] and "sandbox" not in names and "models" not in names
+    assert set(names[2:]) == {c(Settings(), {}).name for c in doctor.SECURITY_CHECKS}
