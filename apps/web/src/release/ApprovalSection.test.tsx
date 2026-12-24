@@ -84,7 +84,7 @@ it("a staged rollout's request says what approving it starts, not that the versi
   const said = screen.getByTestId("release-rollout").textContent ?? "";
   expect(said).toContain("Approving starts a canary rollout: 5 % of new conversations get v1.2.0 first, then 25, 100 %");
   expect(said).toContain("v1.1.0 keeps serving the rest");
-  expect(said).toContain("after 20 finished runs, when its error rate is 5 % above live's, or an online evaluation alert opens");
+  expect(said).toContain("after 20 finished runs, when its error rate is 5 % above live's, or its own scores break an online evaluator's alert rules");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
   expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.stringContaining("the staged rollout starts at once") }));
   expect(toast).toHaveBeenLastCalledWith("Approved: the rollout of v1.2.0 to prod has started");
