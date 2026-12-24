@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import type { TemplateInfo } from "../api/types";
 import { categories, categoryOf, filterTemplates, type Level, LEVELS } from "./gallery";
+import { setupNote } from "./TemplatePreview";
 
 export function TemplateGallery({ templates, busy, onPick }: {
   templates: TemplateInfo[];
@@ -57,6 +58,7 @@ export function TemplateGallery({ templates, busy, onPick }: {
                 <span className="muted">{t.description}</span>
                 {!!t.tags?.length && <span className="card-tags">{t.tags.map((tag) => <span key={tag}>#{tag}</span>)}</span>}
                 {!!t.kit?.length && <span className="card-kit small" data-testid={`template-kit-${t.id}`}>Also adds {t.kit.join(", ")}</span>}
+                {setupNote(t) && <span className="card-kit small" data-testid={`template-setup-${t.id}`}>{setupNote(t)}</span>}
                 <span className="card-meta">
                   <small>{t.block_count || t.node_count} blocks</small>
                   {t.difficulty && <small className={`level ${t.difficulty}`}>{t.difficulty}</small>}
