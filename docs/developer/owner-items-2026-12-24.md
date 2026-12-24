@@ -218,6 +218,8 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   set it); the Deep Agents engine lacks the broken-JSON retry and the empty-reply nudge.
 
 ### Connectors and knowledge
+- Bursts of run starts were measured on one API process only, not across several or with the worker tier. Accepting a
+  Copilot proposal that has files still takes a second database connection while it holds a lock.
 - An organisation's own connectors work as canvas blocks (FIX-4), but an OpenAPI import never declares triggers or
   knowledge sources, and the Copilot does not suggest them. Confluence browsing lists spaces only.
 - Triggers: "Read now" runs inside the request; items that tie at the `max_items` boundary or share a timestamp can

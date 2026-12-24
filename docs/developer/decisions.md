@@ -108,6 +108,18 @@ stands in when the binary is missing. A run's archive is one gzipped JSON-lines 
 `runs/<org>/<yyyy>/<mm>/`; an object that cannot be read answers 503, never an empty run. Checkpoint pruning uses
 LangGraph's `aprune`, so it is Postgres-only. Reverse: set the three settings back to 0 or empty.
 
+### FIX-5: database connections are given back in one place, not in each endpoint
+`Runner.start` and the connection pool give back what the calling task holds before taking another (`db/held.py`), so a
+new endpoint cannot forget it. Only transactions that did nothing but read are ended; a caller's writes are never
+committed or dropped for it. Starting a run with unsaved changes or a lock raises in the tests (`held.STRICT`) and is
+logged in production. Start checks run with no session held and the conversation is claimed after them, so a start that
+loses the race to another server may already have run its checks. Development logs use plain tracebacks, never ones with
+local values. Reverse: use the plain `AsyncAdaptedQueuePool` in `db/session.py`.
+
+### FIX-3: 36 reviewed findings join the security baseline
+35 are false positives, given by group in the commit (5cd5a88b); the other is the S3 answer parser, still flagged after
+it was made to refuse document types. Reverse: remove their entries from the bandit baseline.
+
 ### OPS-10: SLO targets are defaults from one machine; chaos runs on Compose
 The published targets come from runs on one developer machine with demo models, and say so; each lives in one rule the
 alerts read. Time to first event counts from the run's slot, and queue wait is an objective of its own. Chaos tests run on

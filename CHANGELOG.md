@@ -491,6 +491,12 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   row's input.
 - The browser-agent warning (W028) showed the help of the cloud-credentials warning, which had the same code; that
   warning is now W030.
+- Many runs started at the same moment no longer use up the database connections and fail with a 500: they wait briefly
+  and start. When no connection comes free in time the API answers 503 with `Retry-After`, and a bulk run's row waits.
+- Readable (development) logs no longer print local variables in tracebacks: they could contain secrets, and formatting
+  them could block the server for minutes.
+- Two publishes of one draft at the same moment both succeed with the same version instead of one answering 409.
+- An S3 answer that contains a document type is refused.
 
 #### Upgrading
 - The new migrations run at start-up, in one chain ending at `e7d2b9f4a6c3` (the run archive); take a backup
