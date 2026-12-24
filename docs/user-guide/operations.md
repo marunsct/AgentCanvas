@@ -133,6 +133,8 @@ The settings to decide first are in [Deploy and operate](deploy.md#essential-set
   `settings.smtp_without_sender`). `--security` checks the server's security posture instead: the settings, whether
   the database role skips row-level security, and each item of the
   [hardening checklist](../trust/hardening.md) the settings show, each `WARN` naming the setting that closes the gap.
+- **Support bundle (`python -m agentcanvas.support_bundle`).** One archive for whoever helps you: see
+  [Support bundle](#support-bundle).
 - **Blob store (attached files and export archives).** By default the bytes of files people attach to runs and of
   organisation export archives are kept in the database, as before. `AGENTCANVAS_BLOB_STORE=fs` keeps them as files
   under `AGENTCANVAS_BLOB_FS_DIR` (every replica must see the same folder); `s3` keeps them in an S3-compatible bucket:
@@ -194,6 +196,7 @@ The settings to decide first are in [Deploy and operate](deploy.md#essential-set
   | `agentcanvas_eval_alert_open` | `deployment`, `evaluator`, `kind` (below, drop) | 1 while a drift alert is open; every pod refreshes it from the database once a minute |
   | `agentcanvas_eval_alerts_total` | `kind` | drift alerts opened |
   | `agentcanvas_build_info` | `version`, `commit` | always 1: the release and commit this pod runs (`unknown` commit when the image was built without `GIT_SHA`) |
+  | `agentcanvas_log_events_total` | `level` (warning, error, critical), `event` | warnings and errors this pod logged, by the event's name |
   | `agentcanvas_job_failures_total` | `job` (handover, dispatch, cron, timers, retention, knowledge_crawl, experiments, online_metrics, online_eval, secrets, matura_feed, notifier, run_digest, audit_forward, audit_checkpoint) | background job rounds that failed |
   | `agentcanvas_approvals_escalated_total` | | Inbox items handed to their step's escalation role because nobody decided them in time |
   | `agentcanvas_approval_notifications_total` | `channel` (email, slack, webhook), `outcome` (sent, retry, failed, dropped) | approval notifications ([Settings](settings.md#approval-notifications)): `retry` is a failed attempt that will be tried again, `failed` one given up after six attempts, `dropped` an item decided before its notice went out |
@@ -259,6 +262,41 @@ restore Job, the recovery point and time of each arrangement and a warm standby 
   2. Check `GET /readyz`, sign in, and open a recent conversation.
   3. Runs that were in progress when the backup was taken show as running; cancel or resume them from the Run panel.
 - **Drill** quarterly: restore into a scratch environment, run the smoke checks above and record how long it took.
+
+## Support bundle
+
+`python -m agentcanvas.support_bundle` collects what somebody helping with this server needs to know. It changes nothing
+and sends nothing: you get a zip of a few text files, look through it, and attach it to your request. The API has to be
+up for the metrics; every other part works without it, and one that fails says so in the bundle.
+
+```bash
+# Kubernetes, with the last day's errors from the log (without the first line and `--logs -`: no log)
+kubectl logs deploy/<release>-api --since=24h |
+  kubectl exec -i deploy/<release>-api -- python -m agentcanvas.support_bundle --logs - --out - > support.zip
+
+# Compose
+docker compose -f infra/compose.prod.yml logs --no-color --since 24h api |
+  docker compose -f infra/compose.prod.yml exec -T api python -m agentcanvas.support_bundle --logs - --out - > support.zip
+
+make docker-support-bundle                                            # the local Docker app
+cd apps/api && uv run python -m agentcanvas.support_bundle            # from source: writes a file here
+```
+
+With a worker tier take one from a worker too (`deploy/<release>-worker`): metrics and logs are each pod's own.
+
+| File | Holds |
+|---|---|
+| `doctor.json` | the doctor's checks and the hardening checklist |
+| `settings.json` | every setting: numbers, switches and fixed choices as they are, any other only as set or not |
+| `versions.json` | the release and commit, Python and the main packages, the database's version, size, connections and migration |
+| `state.json` | runs going, queued and waiting for a worker, and how old the oldest is; deliveries by state; the tables' sizes |
+| `errors.json` | failed runs of the last week by day and class of error; with `--logs`, the log's warnings and errors by event, with the class of the exception and where in AgentCanvas's own code it was |
+| `metrics.txt` | the metrics above, without the series that name a deployment |
+
+It holds no content of runs, names, e-mail addresses, hosts, keys or passwords. What goes in is chosen, not what stays
+out: a text setting, a metric's label or a log field nobody has looked at is left out. Error messages are never copied,
+for they quote their input. The doctor's sentences are the only free text, with your settings' values, hosts, addresses
+and paths taken out.
 
 ## Runbooks
 

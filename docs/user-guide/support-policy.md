@@ -42,6 +42,12 @@ supported upstream and on Docker Engine 24 or newer, with PostgreSQL 16 or 17 (p
 the [accounts guide](accounts.md) lists. A server built from a commit that is not a release, or with changed code, is
 supported on a best-effort basis only.
 
+## Asking for help
+
+Attach a [support bundle](operations.md#support-bundle) to a request: one command makes it, it holds the versions,
+settings, state and errors we would ask for, and no content of runs, names, addresses or keys. Look through it before
+you send it. Do not send database dumps, logs as they are, or `.env` files; we never ask for a key or a password.
+
 ## Continuity
 
 - **Source:** the full source, build files and history are public on GitHub; every release is reproducible from its
