@@ -3,9 +3,10 @@ list, sign the request with the connection of whoever the call acts for, and rea
 
 Every request goes through the pinned HTTP client (`adapters/langchain/pinned.py`): the address checked is the
 address connected to, so DNS cannot swap in a private or cloud metadata address (public addresses only on the hosted
-edition; never a metadata address on the others). Redirects are not followed. An answer is read up to `MAX_BYTES`.
-A 401 renews the OAuth token once (across replicas, under the connection's row lock); 429 (and 503 for reads) waits
-as `Retry-After` says, up to `MAX_WAIT_S`, at most `RETRIES` times.
+edition; never a metadata address on the others). Redirects are not followed, but for a knowledge fetch that asks
+(`KnowledgeFetch.follow_redirect`): one, to the connector's own hosts, without the credential. An answer is read up
+to `MAX_BYTES`. A 401 renews the OAuth token once (across replicas, under the connection's row lock); 429 (and 503
+for reads) waits as `Retry-After` says, up to `MAX_WAIT_S`, at most `RETRIES` times.
 """
 
 from __future__ import annotations
@@ -135,8 +136,10 @@ def _quoted(value: Any) -> Any:
 def _detail(body: Any, text: str) -> str:
     """A provider's own words about an error, short; never anything we sent."""
     found: Any = None
+    if isinstance(body, list) and body and isinstance(body[0], dict):  # Salesforce: [{"message", "errorCode"}]
+        body = body[0]
     if isinstance(body, dict):
-        for key in ("message", "error_description", "error", "errorMessage", "detail", "title"):
+        for key in ("message", "error_description", "description", "error", "errorMessage", "detail", "title"):
             if isinstance(body.get(key), (str, dict)):
                 found = body[key]
                 break
@@ -315,17 +318,21 @@ class Calls:
         else:
             headers[auth.header] = f"{auth.prefix}{secret}"
 
-    async def send(self, spec: Spec, *, retry_503: bool = False, max_bytes: int | None = None) -> Answer:
+    async def send(
+        self, spec: Spec, *, retry_503: bool = False, max_bytes: int | None = None, signed: bool = True
+    ) -> Answer:
+        """Send `spec` signed with the connection's credential (`signed=False`: a pre-signed address, sent bare)."""
         assert self.client is not None and self.credential is not None
         limit = MAX_BYTES if max_bytes is None else max_bytes
         cred = self.credential
         secret, renewed, waited = cred.secret, False, 0
         host = urlsplit(spec.url).hostname
-        sign = hooks.get(self.manifest, "sign")
+        sign = hooks.get(self.manifest, "sign") if signed else None
         while True:
             headers = {"Accept": "application/json", "User-Agent": "AgentCanvas", **spec.headers}
             query = dict(spec.query)
-            self._sign(headers, query, secret)
+            if signed:
+                self._sign(headers, query, secret)
             kw: dict[str, Any] = {}
             if isinstance(spec.body, Raw):
                 kw["content"] = spec.body.content
@@ -347,7 +354,7 @@ class Calls:
                     await r.aclose()
             except (httpx.HTTPError, OSError) as exc:
                 raise ConnectorError(f"cannot reach {host}: {type(exc).__name__}: {str(exc)[:200]}") from None
-            if r.status_code == 401 and cred.renew is not None and not renewed:
+            if r.status_code == 401 and signed and cred.renew is not None and not renewed:
                 secret, renewed = await cred.renew(secret), True
                 cred.secret = secret
                 continue
@@ -474,6 +481,10 @@ class Calls:
     ) -> Answer:
         spec = self.build(fetch.request, self.names(args=config, item=item))
         ans = await self.send(spec, retry_503=True, max_bytes=max_bytes)
+        if fetch.follow_redirect and ans.status in (301, 302, 303, 307, 308) and ans.headers.get("location"):
+            where = self.check_url(str(httpx.URL(spec.url).join(ans.headers["location"])))
+            ans = await self.send(Spec("GET", where, {}, {}, None, "json"), retry_503=True, max_bytes=max_bytes,
+                                  signed=False)  # fmt: skip
         if ans.status >= 300:
             self.parse(ans)
         return ans

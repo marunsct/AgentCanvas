@@ -340,3 +340,70 @@ async def test_a_text_answer_comes_back_as_its_text_and_now_is_a_template_name()
     async with calls(handler, m) as c:
         assert await c.action(m.action("get"), {}) == {"value": "Hello\nworld"}
     assert seen[0].endswith("Z") and seen[0][:2] == "20" and "T" in seen[0]
+
+
+def _fetching(follow: bool):
+    knowledge = {
+        "changes": {"request": {"method": "GET", "path": "/files"}, "items_path": "files", "id_path": "id",
+                    "rev_path": "rev"},
+        "fetch": {"request": {"method": "GET", "path": "/files/{{ item.id }}/content"}, "follow_redirect": follow},
+    }  # fmt: skip
+    return manifest(knowledge=knowledge, allowed_hosts=["{{ params.sub }}.acme.test", "*.files.acme.test"])
+
+
+async def test_a_knowledge_fetch_follows_one_redirect_to_its_own_hosts_without_the_credential():
+    seen = []
+
+    def handler(r):
+        seen.append(r)
+        if r.url.host == "demo.acme.test":
+            return httpx.Response(302, headers={"Location": "https://dl.files.acme.test/x?sig=abc"})
+        return httpx.Response(200, content=b"the text", headers={"content-type": "text/plain"})
+
+    m = _fetching(True)
+    async with calls(handler, m) as c:
+        ans = await c.fetch(m.knowledge.fetch, {}, {"id": "f1"})
+    assert ans.content == b"the text"
+    assert seen[0].headers["authorization"] == "Bearer k1"
+    assert str(seen[1].url) == "https://dl.files.acme.test/x?sig=abc" and "authorization" not in seen[1].headers
+
+
+@pytest.mark.parametrize(
+    "location",
+    ["https://evil.example.com/x", "http://dl.files.acme.test/x", "https://169.254.169.254/latest/meta-data"],
+)
+async def test_a_knowledge_fetch_redirect_elsewhere_is_refused(location):
+    async with calls(lambda r: httpx.Response(302, headers={"Location": location}), _fetching(True)) as c:
+        with pytest.raises(InvalidInput, match=r"may (not )?call"):
+            await c.fetch(c.manifest.knowledge.fetch, {}, {"id": "f1"})
+
+
+async def test_a_knowledge_fetch_follows_no_redirect_unless_its_manifest_says_so_and_only_one():
+    hops = iter([
+        httpx.Response(302, headers={"Location": "https://a.files.acme.test/1"}),
+        httpx.Response(302, headers={"Location": "https://b.files.acme.test/2"}),
+    ])  # fmt: skip
+    async with calls(lambda r: next(hops), _fetching(True)) as c:
+        with pytest.raises(ConnectorError, match="redirect"):
+            await c.fetch(c.manifest.knowledge.fetch, {}, {"id": "f1"})
+    async with calls(lambda r: httpx.Response(302, headers={"Location": "https://a.files.acme.test/1"}),
+                     _fetching(False)) as c:  # fmt: skip
+        with pytest.raises(ConnectorError, match="redirect"):
+            await c.fetch(c.manifest.knowledge.fetch, {}, {"id": "f1"})
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        (
+            [{"message": "Required fields are missing: [LastName]", "errorCode": "REQUIRED_FIELD_MISSING"}],
+            "Required fields are missing",
+        ),  # Salesforce
+        ({"error": "RecordInvalid", "description": "Record validation errors"}, "Record validation errors"),  # Zendesk
+        ({"error": {"code": "ErrorItemNotFound", "message": "The item was not found"}}, "item was not found"),  # Graph
+    ],
+)
+async def test_providers_own_words_about_an_error_are_given(body, said):
+    async with calls(lambda r: json_answer(body, 400)) as c:
+        with pytest.raises(ConnectorError, match=said):
+            await c.action(manifest().action("get"), {"id": "1"})
