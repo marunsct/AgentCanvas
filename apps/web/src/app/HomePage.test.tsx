@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const posts: { path: string; body: unknown }[] = [];
 let setup: { done: boolean; default_model: { model: string } | null } = { done: true, default_model: { model: "ollama:qwen3" } };
 let workflows: { id: string; name: string; version: number; updated_at: string }[] = [];
+let copilotSettings: { enabled: boolean; resolved: { model: string; origin: string } | null } = { enabled: true, resolved: null };
+let health: { status: string; detail: string; model?: string } | null = null;
 let hang = true; // POSTs never answer: the round trip that used to leave the buttons enabled
 const TEMPLATE = {
   id: "approval_workflow", name: "Approval workflow", description: "Drafts, then waits for a person.", node_count: 2,
@@ -20,6 +22,8 @@ vi.mock("../api/client", () => ({
       posts.push({ path, body: init.json });
       return hang ? new Promise(() => undefined) : { id: "wf_new" };
     }
+    if (path.includes("/copilot-settings")) return copilotSettings;
+    if (path.includes("/model-health")) return health ?? { status: "ready", detail: "ok", model: "ollama:qwen3" };
     if (path.includes("/workflows")) return { items: workflows };
     if (path.includes("/setup")) return setup;
     if (path === "/templates") return [TEMPLATE];
@@ -35,6 +39,8 @@ beforeEach(() => {
   setup = { done: true, default_model: { model: "ollama:qwen3" } };
   workflows = [];
   hang = true;
+  copilotSettings = { enabled: true, resolved: null };
+  health = null;
 });
 afterEach(() => { cleanup(); posts.length = 0; askFor.mockReset(); });
 
@@ -105,6 +111,49 @@ describe("HomePage first steps", () => {
     expect(gate.querySelector("a")?.getAttribute("href")).toBe("/settings/models");
     await act(async () => { fireEvent.click(gate.querySelector<HTMLButtonElement>("[data-testid=model-gate-anyway]")!); });
     expect(posts.map((p) => p.body)).toEqual([{ name: "My first workflow" }]);
+  });
+
+  it("offers no Continue anyway to the Copilot when it has no model at all, and points to its own", async () => {
+    setup = { done: true, default_model: null };
+    renderHome();
+    await settle();
+    fireEvent.change(screen.getByLabelText("What do you want to build?"), { target: { value: "A FAQ bot" } });
+    await act(async () => { fireEvent.click(screen.getByTestId("build-prompt-go")); });
+    const gate = screen.getByTestId("build-model-gate");
+    expect(gate.querySelector("[data-testid=model-gate-anyway]")).toBeNull(); // it could only dead-end
+    expect(screen.getByTestId("build-model-gate-copilot").querySelector("a")?.getAttribute("href")).toBe("/settings/copilot");
+    fireEvent.click(screen.getByTestId("model-gate-cancel"));
+    expect(screen.queryByTestId("build-model-gate")).toBeNull();
+    cleanup();
+
+    copilotSettings = { enabled: true, resolved: { model: "openai:gpt-5.2", origin: "Copilot settings" } }; // its own model
+    renderHome();
+    await settle();
+    fireEvent.change(screen.getByLabelText("What do you want to build?"), { target: { value: "A FAQ bot" } });
+    await act(async () => { fireEvent.click(screen.getByTestId("build-prompt-go")); });
+    await act(async () => { fireEvent.click(screen.getByTestId("model-gate-anyway")); });
+    expect(posts.map((p) => p.body)).toEqual([{ name: "A FAQ bot" }]);
+  });
+
+  it("gates on a model that does not answer, with the fix it needs", async () => {
+    health = { status: "no_key", detail: "ANTHROPIC_API_KEY is not set: add it in Settings > Secrets", model: "anthropic:claude-haiku-5-5" };
+    setup = { done: true, default_model: { model: "anthropic:claude-haiku-5-5" } };
+    renderHome();
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByTestId("start-tour")); });
+    const gate = screen.getByTestId("tour-model-gate");
+    expect(posts).toHaveLength(0);
+    expect(gate.textContent).toContain("Your model does not answer");
+    expect(gate.textContent).toContain("ANTHROPIC_API_KEY is not set");
+    expect(screen.getByTestId("model-gate-setup").getAttribute("href")).toBe("/settings/secrets");
+  });
+
+  it("leaves out the Copilot box when the Copilot is switched off", async () => {
+    copilotSettings = { enabled: false, resolved: null };
+    renderHome();
+    await settle();
+    expect(screen.queryByTestId("build-prompt")).toBeNull();
+    expect(screen.getByRole("button", { name: "Create empty" })).toBeTruthy();
   });
 
   it("previews a template's steps and needs before creating it", async () => {
