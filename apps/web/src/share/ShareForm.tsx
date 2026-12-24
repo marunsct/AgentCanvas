@@ -4,11 +4,13 @@ import { useRef, useState, type FormEvent } from "react";
 import { AppForm } from "../apps/AppForm";
 import { ResultView } from "../apps/ResultView";
 import type { ResultItem } from "../api/generated";
-import { answerQuestion, DEFAULT_AI_NOTICE, sendForm, ShareError, uploadShareFile, type ShareEvent, type ShareInfo, type ShareQuestion } from "./share";
+import { useT } from "../i18n";
+import { answerQuestion, defaultAiNotice, sendForm, ShareError, uploadShareFile, type ShareEvent, type ShareInfo, type ShareQuestion } from "./share";
 
 interface Shown { running: boolean; threadId?: string; result: ResultItem[]; answer: string; question?: ShareQuestion; error?: string }
 
 export function ShareForm({ token, info, embed }: { token: string; info: ShareInfo; embed: boolean }) {
+  const t = useT();
   const [shown, setShown] = useState<Shown | null>(null);
   const [reply, setReply] = useState("");
   const abort = useRef<AbortController | null>(null);
@@ -30,7 +32,7 @@ export function ShareForm({ token, info, embed }: { token: string; info: ShareIn
       if (now.running) setShown({ ...now, running: false });
     } catch (e) {
       if (!ctl.signal.aborted) {
-        setShown({ ...now, running: false, error: e instanceof ShareError ? e.message : "Could not reach the service. Check your connection and try again." });
+        setShown({ ...now, running: false, error: e instanceof ShareError ? e.message : t("common.unreachable") });
       }
     }
   };
@@ -54,19 +56,19 @@ export function ShareForm({ token, info, embed }: { token: string; info: ShareIn
         upload={(f) => uploadShareFile(token, f)}
         onSubmit={(input, files) => void follow((on, signal) => sendForm(token, input, on, signal, files))} />
       <div aria-live="polite">
-        {shown?.running && <p className="share-notice" role="status">Working on it…</p>}
+        {shown?.running && <p className="share-notice" role="status">{t("common.workingOnIt")}</p>}
         {shown?.error && <p className="share-notice error-text" role="alert">{shown.error}</p>}
         {q && (q.kind ?? "input") === "input" && !shown?.running && (
           <form className="app-question" onSubmit={answer}>
             <label htmlFor="share-form-answer">{q.question}</label>
             <textarea id="share-form-answer" rows={2} value={reply} onChange={(e) => setReply(e.target.value)} />
-            <button type="submit" className="primary" disabled={!reply.trim()}>Answer</button>
+            <button type="submit" className="primary" disabled={!reply.trim()}>{t("common.answer")}</button>
           </form>
         )}
         {q && (q.kind ?? "input") !== "input" && !shown?.running && <p className="share-notice" role="status">{q.question}</p>}
         {shown && !shown.running && !shown.error && !q && <ResultView items={shown.result} answer={shown.answer} />}
       </div>
-      <p className="share-foot" data-testid="share-ai-notice">{info.ai_notice?.trim() || DEFAULT_AI_NOTICE}</p>
+      <p className="share-foot" data-testid="share-ai-notice">{info.ai_notice?.trim() || defaultAiNotice()}</p>
     </main>
   );
 }

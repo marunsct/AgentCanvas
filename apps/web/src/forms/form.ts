@@ -2,6 +2,7 @@
  * this module never sends the signed-in user's token (it does not use the authenticated client). */
 import type { FormInfo, FormSent, TriggerFormField } from "../api/generated";
 import type { Channel, WF } from "../ir/model";
+import { t } from "../i18n";
 
 export type { FormInfo };
 export type FormField = TriggerFormField;
@@ -20,11 +21,11 @@ export function tokenFromPath(path: string): string | null {
 }
 
 export function friendly(status: number, detail?: string): string {
-  if (status === 404) return "This form does not exist or is closed. Ask the person who shared it for a new link.";
-  if (status === 429) return "Too many answers from here right now. Please wait a minute and try again.";
-  if (status === 503) return "This form is not taking answers right now. Please try again later.";
+  if (status === 404) return t("form.gone");
+  if (status === 429) return t("form.tooMany");
+  if (status === 503) return t("form.closed");
   if (status === 422 && detail) return detail;
-  return "Something went wrong. Please try again.";
+  return t("common.somethingWrong");
 }
 
 async function problem(res: Response): Promise<FormError> {
@@ -63,7 +64,7 @@ export const fileFields = (info: FormInfo): FormField[] => info.fields.filter((f
 
 /** A file as the form sends it: its name and bytes (base64). Larger than an upload may be: refused here. */
 export async function fileValue(file: File): Promise<{ name: string; data: string }> {
-  if (file.size > MAX_FILE_BYTES) throw new FormError(413, `“${file.name}” is larger than ${MAX_FILE_BYTES / (1024 * 1024)} MB`);
+  if (file.size > MAX_FILE_BYTES) throw new FormError(413, t("form.tooLarge", { name: file.name, mb: MAX_FILE_BYTES / (1024 * 1024) }));
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

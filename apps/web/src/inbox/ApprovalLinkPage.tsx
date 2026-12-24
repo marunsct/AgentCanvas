@@ -3,25 +3,28 @@
  * webhook), or one the organisation does not let decide by itself, leads to the item in the Inbox, behind sign-in. */
 import { useEffect, useState } from "react";
 import { decideByLink, inspectLink, itemOf, type LinkInfo, tokenFromHash } from "./approvalLink";
+import { msg, rich, setPageLocale, useT } from "../i18n";
 import { exact } from "../ui/time";
 
-const VERB = { approve: "Approve", deny: "Deny" } as Record<string, string>;
+const VERB = { approve: msg("approve.approve"), deny: msg("approve.deny") } as Record<string, string>;
 const GONE: Record<string, string> = {
-  decided: "This item was already decided, so the link does nothing any more.",
-  expired: "This item expired: nobody decided it in time, and its run was cancelled.",
-  cancelled: "This item's run was stopped, so there is nothing to decide.",
+  decided: msg("approve.gone.decided"),
+  expired: msg("approve.gone.expired"),
+  cancelled: msg("approve.gone.cancelled"),
 };
 
 export function ApprovalLinkPage() {
+  const t = useT();
   const [token] = useState(() => tokenFromHash());
   const [info, setInfo] = useState<LinkInfo | null>(null);
-  const [error, setError] = useState<string | null>(token ? null : "This address has no link in it: open the link from the message again.");
+  const [error, setError] = useState<string | null>(token ? null : t("approve.noToken"));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   useEffect(() => {
     if (!token) return;
-    inspectLink(token).then(setInfo, (e: Error) => setError(e.message));
+    // the organisation's language, or the reader's (HELP-12)
+    inspectLink(token).then(async (i) => { await setPageLocale(i.locale); setInfo(i); }, (e: Error) => setError(e.message));
   }, [token]);
   const item = info?.interrupt_id ?? itemOf(token);
   const inbox = item ? `/inbox?item=${encodeURIComponent(item)}` : "/inbox";
@@ -30,46 +33,45 @@ export function ApprovalLinkPage() {
     setError(null);
     try {
       const out = await decideByLink(token, reason.trim() || undefined);
-      setDone(out.action === "approve" ? "Approved: the run continues." : "Denied: the run continues without it.");
+      setDone(out.action === "approve" ? t("approve.approved") : t("approve.denied"));
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
-  const verb = VERB[info?.action ?? ""] ?? "Decide";
+  const verb = t(VERB[info?.action ?? ""] ?? msg("approve.decide"));
   return (
     <main className="approve-page" data-testid="approve-page">
-      <h1>{info ? `${verb} this?` : "Approval link"}</h1>
-      {!info && !error && <p className="muted" role="status">Loading…</p>}
+      <h1>{info ? t("approve.title", { verb }) : t("approve.heading")}</h1>
+      {!info && !error && <p className="muted" role="status">{t("common.loading")}</p>}
       {info && (
         <>
-          <p><b>{info.workflow_name}</b> <span className="muted">(project {info.project_name})</span> is waiting at the
-            step <b>“{info.step}”</b>.</p>
-          <p className="muted small">Who may decide: {info.deciders}.</p>
+          <p>{rich("approve.waiting", { workflow: <b>{info.workflow_name}</b>,
+            project: <span className="muted">{t("approve.project", { name: info.project_name })}</span>, step: <b>{t("approve.step", { step: info.step })}</b> })}</p>
+          <p className="muted small">{t("approve.deciders", { who: info.deciders })}</p>
           {done ? (
             <p className="callout" role="status" data-testid="approve-done">{done}</p>
           ) : info.status !== "pending" ? (
-            <p className="callout" data-testid="approve-gone">{GONE[info.status] ?? `This item is ${info.status}.`}</p>
+            <p className="callout" data-testid="approve-gone">{GONE[info.status] ? t(GONE[info.status]) : t("approve.gone.other", { status: info.status })}</p>
           ) : info.sign_in ? (
             <>
-              <p data-testid="approve-sign-in">To decide, sign in and open it in the Inbox: {info.why_sign_in}.</p>
-              <p><a className="button primary" href={inbox}>Open it in the Inbox</a></p>
+              <p data-testid="approve-sign-in">{t("approve.signIn", { why: info.why_sign_in ?? "" })}</p>
+              <p><a className="button primary" href={inbox}>{t("approve.openInbox")}</a></p>
             </>
           ) : (
             <>
-              <p className="small">You decide as <b>{info.recipient}</b>. The link works once, until{" "}
-                {exact(info.expires_at)}.</p>
+              <p className="small">{rich("approve.decideAs", { who: <b>{info.recipient}</b>, until: exact(info.expires_at) })}</p>
               {info.action === "deny" && info.kind === "tool_approval" && (
-                <label>Reason (the agent reads it)
-                  <input aria-label="reason" value={reason} maxLength={500} placeholder="Rejected by reviewer"
+                <label>{t("approve.reason")}
+                  <input aria-label={t("approve.reasonLabel")} value={reason} maxLength={500} placeholder={t("approve.reasonPlaceholder")}
                     onChange={(e) => setReason(e.target.value)} />
                 </label>
               )}
               <div className="row gap">
                 <button type="button" className={info.action === "approve" ? "primary" : "danger-solid"} disabled={busy}
-                  onClick={() => void decide()}>{busy ? "Deciding…" : verb}</button>
-                <a href={inbox}>Open it in the Inbox instead</a>
+                  onClick={() => void decide()}>{busy ? t("approve.deciding") : verb}</button>
+                <a href={inbox}>{t("approve.inboxInstead")}</a>
               </div>
             </>
           )}
@@ -78,7 +80,7 @@ export function ApprovalLinkPage() {
       {error && (
         <div role="alert">
           <p className="error-text">{error}</p>
-          <p><a href={inbox}>Open the Inbox</a></p>
+          <p><a href={inbox}>{t("approve.openTheInbox")}</a></p>
         </div>
       )}
     </main>
