@@ -25,6 +25,7 @@ const SettingsPage = lazy(() => import("../settings/SettingsPage").then((m) => (
 const OAuthCallback = lazy(() => import("../settings/OAuthCallback").then((m) => ({ default: m.OAuthCallback })));
 const SharePage = lazy(() => import("../share/SharePage").then((m) => ({ default: m.SharePage })));
 const FormPage = lazy(() => import("../forms/FormPage").then((m) => ({ default: m.FormPage })));
+const RunSummaryPage = lazy(() => import("../summary/RunSummaryPage").then((m) => ({ default: m.RunSummaryPage })));
 const ApprovalLinkPage = lazy(() => import("../inbox/ApprovalLinkPage").then((m) => ({ default: m.ApprovalLinkPage })));
 const PlaygroundPage = lazy(() => import("../playground/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
 const LivePage = lazy(() => import("../live/LivePage").then((m) => ({ default: m.LivePage })));
@@ -113,6 +114,15 @@ export function App() {
       <>
         <GlobalErrors />
         <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><FormPage /></Suspense>
+      </>
+    );
+  }
+  // HELP-7: a run's summary page (/r/<token>): public for a link for anyone, signed in for the organisation's
+  if (location.pathname.startsWith("/r/")) {
+    return (
+      <>
+        <GlobalErrors />
+        <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><RunSummaryPage /></Suspense>
       </>
     );
   }

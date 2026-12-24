@@ -11,6 +11,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ago, exact } from "../ui/time";
+import { LiveBatches } from "./LiveBatches";
 
 async function copy(text: string) {
   try {
@@ -124,6 +125,7 @@ export function LivePage() {
           or add a schedule or a webhook there.
         </EmptyState>
       )}
+      <LiveBatches />
       {shown.map((w) => <WorkflowCard key={w.id} w={w} />)}
     </div>
   );

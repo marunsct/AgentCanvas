@@ -1,0 +1,64 @@
+/** Bulk runs of an app (HELP-7): a CSV file, one run a row, and links to one run's summary page. Everything here is
+ * under `/apps/{id}`, so the run-only `user` role may use it; each person sees only their own bulk runs. */
+import { API_BASE, apiDownload, apiFetch, authFetch, failed } from "../api/client";
+import type { BatchOut, BatchPreview, LinkMade } from "../api/generated";
+
+const path = (id: string) => `/apps/${encodeURIComponent(id)}`;
+
+function form(file: File, extra: Record<string, string> = {}): FormData {
+  const f = new FormData();
+  f.append("file", file);
+  for (const [k, v] of Object.entries(extra)) f.append(k, v);
+  return f;
+}
+
+async function post<T>(url: string, body: FormData, headers: HeadersInit = {}): Promise<T> {
+  const res = await authFetch(`${API_BASE}${url}`, { method: "POST", body, headers });
+  if (!res.ok) throw await failed(res);
+  return (await res.json()) as T;
+}
+
+/** What a file would run: its columns, rows and which column fills which field. Starts nothing. */
+export function previewBatch(id: string, file: File): Promise<BatchPreview> {
+  return post(`${path(id)}/batches/preview`, form(file));
+}
+
+/** Start the bulk run. A retry of the same click (a dropped connection) starts it once: the key goes with it. */
+export function startBatch(id: string, file: File, mapping: Record<string, string>, key: string): Promise<BatchOut> {
+  return post(`${path(id)}/batches`, form(file, { mapping: JSON.stringify(mapping) }), { "Idempotency-Key": key });
+}
+
+export function cancelBatch(id: string, batchId: string): Promise<BatchOut> {
+  return apiFetch<BatchOut>(`${path(id)}/batches/${encodeURIComponent(batchId)}/cancel`, { method: "POST" });
+}
+
+export function downloadResults(id: string, b: BatchOut): Promise<void> {
+  return apiDownload(`${path(id)}/batches/${encodeURIComponent(b.id)}/results`, resultsName(b.name));
+}
+
+/** A link to one of the person's runs' summary page, for their organisation. */
+export function shareRun(id: string, runId: string): Promise<LinkMade> {
+  return apiFetch<LinkMade>(`${path(id)}/runs/${encodeURIComponent(runId)}/summary-links`, { method: "POST", json: {} });
+}
+
+export function resultsName(name: string): string {
+  return `${(name.replace(/\.[^.]*$/, "") || "rows").slice(0, 100)} results.csv`;
+}
+
+/** How far a bulk run is, in words and as a share of its rows (rows that ended, failed or wait count as done). */
+export function progress(b: Pick<BatchOut, "counts" | "total" | "status">): { done: number; label: string } {
+  const c = b.counts ?? {};
+  const n = (k: string) => c[k] ?? 0;
+  const done = n("success") + n("error") + n("cancelled") + n("waiting");
+  const parts = [
+    n("success") && `${n("success")} done`, n("running") && `${n("running")} running`,
+    n("waiting") && `${n("waiting")} waiting for approval`, n("error") && `${n("error")} failed`,
+    n("queued") && `${n("queued")} to go`, n("cancelled") && `${n("cancelled")} stopped`,
+  ].filter(Boolean);
+  return { done, label: `${parts.join(" · ") || "nothing yet"} (of ${b.total})` };
+}
+
+/** Field -> column, with "not filled" dropped. */
+export function chosen(mapping: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(mapping).filter(([, column]) => column));
+}

@@ -1435,3 +1435,28 @@ ul.plain.files { max-height: none; }
 .app-chat-app { max-width: 90%; }
 .app-chat textarea { flex: 1; }
 .app-preview { border-top: 1px dashed var(--border); margin-top: 12px; padding-top: 8px; }
+/* HELP-7 bulk runs on an app's page, and a run's summary page (/r/<token>), which prints without its buttons */
+.app-bulk { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.app-bulk h3 { margin: 0; }
+.app-bulk-map table, .app-bulk-rows table { border-collapse: collapse; }
+.app-bulk-map td, .app-bulk-map th, .app-bulk-rows td, .app-bulk-rows th { padding: 4px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.app-bulk-list { display: flex; flex-direction: column; gap: 10px; }
+.app-bulk-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+.app-bulk-item progress { width: 100%; }
+.app-bulk-rows { overflow-x: auto; max-height: 420px; }
+.run-summary { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 18px; }
+.run-summary h1 { margin: 0 0 4px; }
+.run-summary h2 { font-size: 16px; margin: 0 0 6px; }
+.run-summary-head p { margin: 2px 0; }
+.run-summary-fields { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+.run-summary-fields > div { display: contents; }
+.run-summary-fields dt { color: var(--muted); }
+.run-summary-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-summary-list { margin: 0; padding-left: 20px; }
+.run-summary-list li { margin: 3px 0; }
+@media print {
+  .run-summary { max-width: none; padding: 0; }
+  .run-summary button, .run-summary .app-result button { display: none; }
+  .run-summary section { break-inside: avoid; }
+  .run-summary a { color: inherit; text-decoration: none; }
+}
