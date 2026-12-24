@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -131,6 +131,8 @@ class UserRepo:
         """org id -> role; the default organisation (the one used last) first."""
         q = select(Membership.org_id, Membership.role).where(Membership.user_id == user_id)
         q = q.where(Membership.suspended.is_(False))  # SCIM `active: false`: not there until reactivated
+        # the operator's support access (OPS-7a) ends at its time, whether or not the retention job deleted it yet
+        q = q.where(or_(Membership.support_until.is_(None), Membership.support_until > datetime.now(UTC)))
         if accepted_only:
             q = q.where(Membership.accepted.is_(True))
         q = q.order_by(Membership.last_used_at.desc().nulls_last(), Membership.org_id)

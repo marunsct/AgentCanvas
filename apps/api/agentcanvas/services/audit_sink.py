@@ -95,6 +95,11 @@ SECURITY_ACTIONS = frozenset({
     "create_org_export", "create_org_export_link", "download_org_export",  # the organisation's data leaving
     "audit_outbox_retried", "audit_outbox_discarded",  # undelivered entries sent again or dropped (command line)
     "update_system_record",  # a deployment's AI-system record: its risk class, owner and purpose
+    # the service operator (OPS-7a), in the organisation concerned: its creation, quotas, suspension, support access,
+    # and what the operator read about it
+    "operator_create_org", "operator_set_quotas", "operator_suspend_org", "operator_resume_org",
+    "operator_grant_support", "operator_end_support", "support_access_ended",
+    "operator_list_orgs", "operator_read_org", "operator_usage",
 })  # fmt: skip
 
 FORWARDED, FORWARD_FAILED, FORWARD_DEAD, OUTBOX = (

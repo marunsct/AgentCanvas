@@ -88,6 +88,11 @@ class Organization(Base):
     deletion_requested_by: Mapped[str | None] = mapped_column(Text)
     purge_lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime())  # the replica deleting it now
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    # suspended by the service's operator (OPS-7a, `services/operator.py`): refused like one being deleted, but only
+    # the operator resumes it, and nothing is deleted. Who (their email) and why, shown to its members
+    operator_suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    operator_suspended_by: Mapped[str | None] = mapped_column(Text)
+    operator_suspend_reason: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
 
 
@@ -132,6 +137,10 @@ class Membership(Base):
     scim_external_id: Mapped[str | None] = mapped_column(Text)
     # a custom or ready-made role on top of `role`, its base (SEC-4, `security/permissions.py`); NULL: `role` itself
     custom_role: Mapped[str | None] = mapped_column(Text)
+    # support access (OPS-7a): the operator's own viewer seat, gone at this time (and deleted by the retention job);
+    # the organisation's admins see it among the members, with the reason, and may remove it sooner
+    support_until: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    support_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class Project(Base):

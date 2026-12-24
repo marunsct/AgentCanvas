@@ -244,6 +244,7 @@ PUBLIC = {
     ("GET", "/v1/auth/config"), ("GET", "/healthz"), ("GET", "/livez"), ("GET", "/readyz"),
     # G-7: our OAuth client metadata document, fetched by authorization servers (404 unless a public https URL is set)
     ("GET", "/v1/oauth/client-metadata.json"),
+    ("GET", "/v1/status"),  # OPS-7a: the service's status in one word, for a status page or a monitor
     # S15: A2A clients read the card before they authenticate; the MCP GET only says "POST" (405)
     ("GET", "/v1/deployments/{dep_id}/a2a/.well-known/agent-card.json"),
     ("GET", "/v1/deployments/{dep_id}/a2a/.well-known/agent.json"),

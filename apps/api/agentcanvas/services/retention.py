@@ -189,8 +189,15 @@ class RetentionJob:
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
         await self.expire_trigger_samples(now)
         await self.expire_sessions(now)
+        await self.expire_support(now)
         await self.sweep_blobs(now)
         return deleted
+
+    async def expire_support(self, now: datetime) -> int:
+        """Delete the service operator's support seats whose time is over (they stopped counting then already)."""
+        from agentcanvas.services import operator
+
+        return len(await operator.expire_support(self.db, now))
 
     async def sweep_blobs(self, now: datetime) -> dict[str, int]:
         """Once a day: delete the blob store's blobs no row names (files and export parts whose project, deployment

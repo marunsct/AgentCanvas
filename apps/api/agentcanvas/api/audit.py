@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import Request
 from starlette.responses import Response
 
+from agentcanvas.db import rls
 from agentcanvas.db.models import AuditLog
 from agentcanvas.db.repositories import AuditRepo, ScopeRepo
 from agentcanvas.log import get_logger, redact_path
@@ -114,6 +115,12 @@ async def record(request: Request, response: Response) -> None:
     if org_id is None:
         return
     extra = dict(getattr(request.state, "audit", {}))
+    # the service operator's changes (api/v1/operator.py) go to the log of the organisation they changed
+    concerns = extra.pop("org_id", None)
+    if concerns is not None and user is not None and concerns != user.org_id:
+        org_id = concerns
+    else:
+        concerns = None
     # a route that changes something not named in its URL (a member by email, a memory key) names it itself
     target = extra.pop("target", None) or next((f"{k}={params[k]}" for k in TARGETS if k in params), request.url.path)
     detail: dict[str, Any] = {"method": request.method, "path": request.url.path, "status": response.status_code}
@@ -135,7 +142,11 @@ async def record(request: Request, response: Response) -> None:
     )
     try:  # forwarded entries also leave the server (services/audit_sink.py)
         async with request.app.state.db.sessionmaker() as s:
-            await AuditRepo(s).add(row)
+            if concerns is not None:
+                async with rls.all_tenants(s, "an operator's change is recorded in the organisation it changed"):
+                    await AuditRepo(s).add(row)
+            else:
+                await AuditRepo(s).add(row)
     except Exception:
         log.exception("audit.write_failed", action=name, target=target)
 

@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     matura_sync_interval_s: int = 3600  # how often the change feed is read (webhooks bring changes in between)
     # emails that become admins of the default organisation on first sign-in (bootstraps an empty install)
     bootstrap_admin_emails: list[str] = []
+    # the operators of this service (OPS-7a): people whose verified email is listed here may use /v1/operator (every
+    # organisation's usage, quotas, suspension, support access) when signed in, never with an API token. Empty: nobody
+    operator_emails: list[str] = []
     allow_local_mcp: bool = False  # app connectors that start a local process (stdio MCP servers); local edition
     workspaces_dir: str = "./workspaces"  # one git repository per project
     # how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith
@@ -265,9 +268,9 @@ class Settings(BaseSettings):
     max_upload_mb: float = Field(default=10, gt=0, le=20)
     max_project_files_mb: float = Field(default=1024, ge=0)  # all of a project's attached files; 0 = no limit
     # where attached files and organisation export archives are kept (agentcanvas/storage/blob.py): db = in the
-    # database (as before), fs = files under AGENTCANVAS_BLOB_FS_DIR, s3 = an S3-compatible bucket (AWS S3, MinIO,
-    # Ceph, Google Cloud Storage with HMAC keys). Bytes kept before a change stay readable where they are; move them
-    # with python -m agentcanvas.storage.migrate
+    # database (as before), fs = files under AGENTCANVAS_BLOB_FS_DIR, s3 = a bucket of Amazon's object storage or
+    # one that speaks its protocol (MinIO, Ceph, Google Cloud Storage with HMAC keys). Bytes kept before a change stay
+    # readable where they are; move them with python -m agentcanvas.storage.migrate
     blob_store: Literal["db", "fs", "s3"] = "db"
     blob_fs_dir: str = "./blobs"  # fs: the folder (every replica must see the same one)
     # s3: the store's address (e.g. https://s3.eu-west-1.amazonaws.com, http://minio:9000), bucket, region, and a

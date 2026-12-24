@@ -51,6 +51,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_AUDIT_FORWARD_INTERVAL_S` | `2.0` | how often each server looks for entries to deliver |
 | `AGENTCANVAS_MATURA_SYNC_INTERVAL_S` | `3600` | how often the change feed is read (webhooks bring changes in between) |
 | `AGENTCANVAS_BOOTSTRAP_ADMIN_EMAILS` | `[]` | emails that become admins of the default organisation on first sign-in (bootstraps an empty install) |
+| `AGENTCANVAS_OPERATOR_EMAILS` | `[]` | the operators of this service (OPS-7a): people whose verified email is listed here may use /v1/operator (every organisation's usage, quotas, suspension, support access) when signed in, never with an API token. Empty: nobody |
 | `AGENTCANVAS_ALLOW_LOCAL_MCP` | `False` | app connectors that start a local process (stdio MCP servers); local edition |
 | `AGENTCANVAS_WORKSPACES_DIR` | `"./workspaces"` | one git repository per project |
 | `AGENTCANVAS_SCRIPT_EXECUTION` | `"inprocess"` | how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith Sandbox (credentials from LANGSMITH_API_KEY) |
@@ -128,7 +129,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_CRON_CATCHUP_S` | `3600` | a cron occurrence no scheduler ticked in (a restart, an outage) fires once when ticking resumes, if it is no older than this; 0 = only the minute a scheduler ticks in |
 | `AGENTCANVAS_MAX_UPLOAD_MB` | `10` | the largest file a person may attach to a run (Run tab, share links, inline in API calls), in MB; at most 20, the largest request body the web server accepts (infra/nginx.conf) |
 | `AGENTCANVAS_MAX_PROJECT_FILES_MB` | `1024` | all of a project's attached files; 0 = no limit |
-| `AGENTCANVAS_BLOB_STORE` | `"db"` | where attached files and organisation export archives are kept (agentcanvas/storage/blob.py): db = in the database (as before), fs = files under AGENTCANVAS_BLOB_FS_DIR, s3 = an S3-compatible bucket (AWS S3, MinIO, Ceph, Google Cloud Storage with HMAC keys). Bytes kept before a change stay readable where they are; move them with python -m agentcanvas.storage.migrate |
+| `AGENTCANVAS_BLOB_STORE` | `"db"` | where attached files and organisation export archives are kept (agentcanvas/storage/blob.py): db = in the database (as before), fs = files under AGENTCANVAS_BLOB_FS_DIR, s3 = a bucket of Amazon's object storage or one that speaks its protocol (MinIO, Ceph, Google Cloud Storage with HMAC keys). Bytes kept before a change stay readable where they are; move them with python -m agentcanvas.storage.migrate |
 | `AGENTCANVAS_BLOB_FS_DIR` | `"./blobs"` | fs: the folder (every replica must see the same one) |
 | `AGENTCANVAS_BLOB_S3_ENDPOINT` |  | s3: the store's address (e.g. https://s3.eu-west-1.amazonaws.com, http://minio:9000), bucket, region, and a folder inside the bucket ("" = its root) |
 | `AGENTCANVAS_BLOB_S3_BUCKET` |  | As the row above (one comment in settings.py covers these). |

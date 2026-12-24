@@ -77,14 +77,16 @@ ERASED_NAME = "Erased person"
 
 @dataclass(frozen=True)
 class Closed:
-    """An organisation that refuses access: being deleted (`delete_after` in the future) or deleted, or closed by
-    Matura (`by_matura`: "suspended" or "disabled", see `services/matura.py`)."""
+    """An organisation that refuses access: being deleted (`delete_after` in the future) or deleted, closed by
+    Matura (`by_matura`: "suspended" or "disabled", see `services/matura.py`), or suspended by the service's operator
+    (`by_operator`: their reason, `services/operator.py`)."""
 
     org_id: str
     suspended_at: datetime | None
     delete_after: datetime | None
     deleted_at: datetime | None
     by_matura: str | None = None
+    by_operator: str | None = None
 
 
 async def closed(session: AsyncSession, org_id: str) -> Closed | None:
@@ -97,35 +99,47 @@ async def state(session: AsyncSession, org_id: str) -> tuple[dict[str, Any] | No
     row = (
         await session.execute(
             select(
-                Organization.suspended_at, Organization.delete_after, Organization.deleted_at, Organization.settings
+                Organization.suspended_at, Organization.delete_after, Organization.deleted_at, Organization.settings,
+                Organization.operator_suspended_at, Organization.operator_suspend_reason,
             ).where(Organization.id == org_id)
         )
-    ).first()
+    ).first()  # fmt: skip
     if row is None:
         return None, None
     by_matura = matura.closed_reason(row.settings)
-    if row.suspended_at is None and row.deleted_at is None and by_matura is None:
+    by_operator = (row.operator_suspend_reason or "no reason given") if row.operator_suspended_at else None
+    if row.suspended_at is None and row.deleted_at is None and by_matura is None and by_operator is None:
         return row.settings, None
-    return row.settings, Closed(org_id, row.suspended_at or row.deleted_at, row.delete_after, row.deleted_at, by_matura)
+    when = row.suspended_at or row.deleted_at or row.operator_suspended_at
+    return row.settings, Closed(org_id, when, row.delete_after, row.deleted_at, by_matura, by_operator)
 
 
 async def closed_among(session: AsyncSession, org_ids: list[str]) -> set[str]:
     """Which of `org_ids` refuse access."""
     if not org_ids:
         return set()
-    q = select(Organization.id, Organization.suspended_at, Organization.deleted_at, Organization.settings).where(
-        Organization.id.in_(org_ids)
-    )
+    q = select(
+        Organization.id, Organization.suspended_at, Organization.deleted_at, Organization.settings,
+        Organization.operator_suspended_at,
+    ).where(Organization.id.in_(org_ids))  # fmt: skip
     return {
         r.id
         for r in (await session.execute(q)).all()
-        if r.suspended_at is not None or r.deleted_at is not None or matura.closed_reason(r.settings)
+        if r.suspended_at is not None
+        or r.deleted_at is not None
+        or r.operator_suspended_at is not None
+        or matura.closed_reason(r.settings)
     }
 
 
 def refusal(state: Closed) -> Forbidden:
     if state.deleted_at is not None:
         return Forbidden(f"organisation '{state.org_id}' was deleted", code="organisation_deleted")
+    if state.by_operator is not None:
+        return Forbidden(
+            f"organisation '{state.org_id}' is suspended by the operator of this service: {state.by_operator}",
+            code="organisation_suspended_by_operator",
+        )
     if state.by_matura == "suspended":
         return Forbidden(f"organisation '{state.org_id}' is suspended in Matura", code="organisation_suspended")
     if state.by_matura == "disabled" and state.suspended_at is None:
