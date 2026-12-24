@@ -102,6 +102,8 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_OCR_LANGUAGES` | `"eng"` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_OCR_MAX_PAGES` | `100` | pages OCR reads in one file; the rest are left out and the title says so |
 | `AGENTCANVAS_OCR_PAGE_TIMEOUT_S` | `60` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_KNOWLEDGE_SYNC_INTERVAL_S` | `300` | knowledge sources (Google Drive folders, S3 buckets): how often the server looks for sources due for a sync, and the largest file a sync fetches (a larger one is listed as failed; 20 MB is what a knowledge base reads) |
+| `AGENTCANVAS_KNOWLEDGE_SYNC_MAX_MB` | `20` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_DB_POOL_SIZE` | `10` | control-database connections per API process (Postgres): pool_size kept open, up to max_overflow more |
 | `AGENTCANVAS_DB_MAX_OVERFLOW` | `20` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_RATE_LIMIT_PER_DEPLOYMENT` | `120` | requests per minute to the public API, counted across instances; 0 = no limit. Per deployment (its API key) and per webhook trigger, and per project over all its deployments and webhooks together. `rate_limit_by_environment` overrides the per-deployment limit for a deployment environment, e.g. {"dev": 30}. |

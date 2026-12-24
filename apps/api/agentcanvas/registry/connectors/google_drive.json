@@ -371,11 +371,11 @@
     "fetch": {
       "request": {
         "method": "GET",
-        "path": "/files/{{ item.id }}{% if item.data.export %}/export{% endif %}",
+        "path": "/files/{{ item.id }}{% if item.data.get('export') %}/export{% endif %}",
         "query": {
-          "alt": "{{ '' if item.data.export else 'media' }}",
+          "alt": "{{ '' if item.data.get('export') else 'media' }}",
           "mimeType": "{{ item.data.export }}",
-          "supportsAllDrives": "{{ '' if item.data.export else 'true' }}"
+          "supportsAllDrives": "{{ '' if item.data.get('export') else 'true' }}"
         }
       },
       "kind": "bytes"

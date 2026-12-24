@@ -266,7 +266,7 @@ class KnowledgeList(_Strict):
     title_path: str | None = Field(None, pattern=PATH)
     deleted_path: str | None = Field(None, pattern=PATH, description="true when the item was deleted")
     next_cursor_path: str | None = Field(None, pattern=PATH)
-    size_path: str | None = Field(None, pattern=PATH, description="its size in bytes: a file over the cap is not fetched")
+    size_path: str | None = Field(None, pattern=PATH, description="its size in bytes (one over the cap is not fetched)")
     mime_path: str | None = Field(None, pattern=PATH, description="its media type")
     url_path: str | None = Field(None, pattern=PATH, description="where people open it (search results cite it)")
 

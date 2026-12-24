@@ -210,6 +210,7 @@ JOBS = [  # app.state attribute, its round, the job label
     ("cron", "tick", "cron"),
     ("retention", "tick", "retention"),
     ("crawl", "tick", "knowledge_crawl"),
+    ("knowledge_sync", "tick", "knowledge_sync"),
     ("experiments", "tick", "experiments"),
     ("online", "report", "online_metrics"),
     ("secrets", "sync", "secrets"),

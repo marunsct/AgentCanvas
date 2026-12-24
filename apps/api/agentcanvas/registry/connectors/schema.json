@@ -429,7 +429,7 @@
             }
           ],
           "default": null,
-          "description": "its size in bytes: a file over the cap is not fetched",
+          "description": "its size in bytes (one over the cap is not fetched)",
           "title": "Size Path"
         },
         "mime_path": {

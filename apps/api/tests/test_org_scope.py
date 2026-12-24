@@ -185,6 +185,7 @@ CHILD_PARAMS = {
     "proposal_id": "a Copilot proposal looked up within the caller's conversation about {wf_id}",
     "conv_id": "a Copilot conversation looked up within {wf_id} and the caller's own conversations",
     "doc_id": "a knowledge document looked up within {kb_id}",
+    "source_id": "a knowledge source looked up within {kb_id} (COMP-6)",
     "file_id": "an uploaded file looked up within {project_id}",
     "token": "a share link's or an export link's token: public routes, the token is the capability (S23, E-7)",
     "export_id": "an organisation export looked up within the caller's organisation (E-7)",

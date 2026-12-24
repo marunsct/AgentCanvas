@@ -465,6 +465,7 @@ ROLE_EXCEPTIONS = {
     ("POST", "/connectors/{connector_id}/authorize"): "user",
     ("PUT", "/connectors/{connector_id}/credentials"): "user",
     ("POST", "/connectors/{connector_id}/test"): "user",
+    ("GET", "/connectors/{connector_id}/browse"): "builder",  # a knowledge source's folder (admins: the endpoint)
     ("PUT", "/org/connectors/{connector_id}"): "admin",  # which connectors the organisation uses, and its OAuth apps
     ("POST", "/workflows/{wf_id}/copilot/messages"): "viewer",  # Ask mode for everyone; Build checks for builder
     ("POST", "/workflows/{wf_id}/copilot/stop"): "viewer",  # stop your own answer, in either mode
