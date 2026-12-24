@@ -86,6 +86,38 @@ async def test_a_run_started_on_an_api_server_is_run_by_a_worker(settings):
 
 
 @pg
+async def test_a_conversation_goes_on_through_an_api_server(settings):
+    """The api server leaves the conversation to the database (its worker frees it): the next message goes through."""
+    async with server(settings, role="api") as (api, a), server(settings, role="worker") as (worker, _):
+        wf = await make(a, SLOW)
+        first = await _start(a, wf, 0.01)
+        thread_id = (await run_row(api, first)).thread_id
+        assert thread_id not in api.state.runner.active_by_thread
+        body = {"input": {"seconds": 0.01}, "stream": False, "thread_id": thread_id}
+        busy = await a.post(f"/v1/workflows/{wf}/runs/stream", json=body)
+        assert busy.status_code == 409  # still taken: one run at a time, whichever server holds it
+        assert await worker.state.dispatch.tick() == [first]
+        await asyncio.wait_for(api.state.runner.wait(first), 20)
+        again = await a.post(f"/v1/workflows/{wf}/runs/stream", json=body)
+        assert again.status_code == 202, again.text
+        second = again.json()["run_id"]
+        assert await worker.state.dispatch.tick() == [second]
+        assert (await asyncio.wait_for(api.state.runner.wait(second), 20)).status == "success"
+
+
+@pg
+async def test_deleting_a_conversation_whose_run_no_worker_took_is_at_once(settings):
+    async with server(settings, role="api") as (api, a):
+        wf = await make(a, SLOW)
+        run_id = await _start(a, wf, 30)
+        thread_id = (await run_row(api, run_id)).thread_id
+        res = await asyncio.wait_for(a.delete(f"/v1/threads/{thread_id}"), 5)
+        assert res.status_code == 204, res.text
+        async with api.state.db.sessionmaker() as s:
+            assert await s.get(Thread, thread_id) is None
+
+
+@pg
 async def test_a_stream_from_an_api_server_carries_the_run_to_its_end(settings):
     async with server(settings, role="api") as (_, a), server(settings, role="worker") as (worker, _):
         wf = await make(a, SLOW)

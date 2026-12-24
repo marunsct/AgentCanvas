@@ -921,13 +921,11 @@ STOP_MARGIN_S = 5.0  # beyond one heartbeat interval: the run's replica stops it
 async def _stop_elsewhere(session: AsyncSession, thread_id: str, timeout_s: float) -> None:
     """Ask the thread's run on another replica to stop (its heartbeat reads the mark) and wait until it has."""
     running = (Run.thread_id == thread_id, Run.status == "running")
-    asked = await session.execute(
-        update(Run)
-        .where(*running)
-        .values(stop_requested=True, stop_reason=func.coalesce(Run.stop_reason, CANCELLED_BY_USER))
-    )
+    ids = list((await session.scalars(select(Run.id).where(*running))).all())
+    # one dispatched to a worker that has not taken it yet ends here; a worker running one is told at once
+    asked = await dispatch.stop(session, ids, CANCELLED_BY_USER)
     await session.commit()
-    if asked.rowcount == 0:  # type: ignore[attr-defined]
+    if not asked:
         return
     deadline = time.monotonic() + timeout_s
     while await session.scalar(select(func.count()).select_from(Run).where(*running)):

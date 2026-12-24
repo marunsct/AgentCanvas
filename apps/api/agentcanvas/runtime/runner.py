@@ -779,6 +779,8 @@ class Runner:
                     await hook(check)
                 except Exception:
                     log.exception("run.dispatched_hook_failed", run_id=run_id)
+            # its conversation is held in the database until its worker frees it: not by this server
+            self.active_by_thread.pop(thread_id, None)
             return self._remote_handle(
                 run_id, thread_id, wf, origin=origin, deployment_id=deployment_id, version_id=version_id,
                 labels=labels, project_id=project_id, priority=priority_of(priority, origin), mode=mode,
@@ -1008,6 +1010,7 @@ class Runner:
         for i, event in enumerate([started, *notes]):
             h.events.append({**event, "seq": i + 1})
             h.event_times.append(time.time_ns())
+        self._prune_remote()
         self.remote[run_id] = h
         if self._follower is None or self._follower.done():
             self._follower = asyncio.create_task(self._follow_remote(), name="runner:remote")
@@ -1016,10 +1019,7 @@ class Runner:
     async def _follow_remote(self) -> None:
         """Follow the rows of this server's dispatched runs until each ends (one query a round for all of them)."""
         while True:
-            now = time.monotonic()
-            for run_id, h in list(self.remote.items()):  # ended a while ago: their callers have read them
-                if h.finished_at is not None and now - h.finished_at > REMOTE_KEEP_S:
-                    del self.remote[run_id]
+            self._prune_remote()
             live = {h.follow or h.run_id: h for h in self.remote.values() if not h.done.is_set()}
             if not live:
                 self._follower = None
@@ -1029,6 +1029,16 @@ class Runner:
             except Exception:
                 log.exception("runner.remote_poll_failed")
             await asyncio.sleep(self.remote_poll_s)
+
+    def _prune_remote(self) -> None:
+        """Forget dispatched runs that ended a while ago (their callers have read them), and the oldest ended ones
+        past `keep_finished`."""
+        now = time.monotonic()
+        ended = [run_id for run_id, h in self.remote.items() if h.finished_at is not None]
+        for run_id in ended:
+            h = self.remote[run_id]
+            if now - (h.finished_at or now) > REMOTE_KEEP_S or len(self.remote) > self._keep:
+                del self.remote[run_id]
 
     async def _poll_remote(self, live: dict[str, RunHandle]) -> None:
         cols = (Run.id, Run.thread_id, Run.status, Run.error, Run.queued, Run.handover, Run.queue_key)
