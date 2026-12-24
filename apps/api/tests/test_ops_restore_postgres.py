@@ -1,4 +1,5 @@
-"""A restore on a real Postgres (OPS-6): ops/restore-database.sh, which the restore command and the Helm Job run.
+"""A restore on a real Postgres (OPS-6): ops/restore-database.sh, which the restore command and the Helm Job run, and
+the API's role as an owner that is no superuser keeps it (a managed Postgres's owner is none).
 
 A restore that only dropped what the backup holds failed when a later release had added a table, which is when a
 pre-upgrade backup is wanted. Needs TEST_DATABASE_URL (a superuser's) and the Postgres client on the PATH."""
@@ -8,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,6 +17,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.engine import make_url
 
+from agentcanvas.db import app_role
 from agentcanvas.ops.restore import SCRIPT
 
 URL = os.getenv("TEST_DATABASE_URL") or ""
@@ -117,3 +120,41 @@ def test_a_damaged_dump_leaves_the_database_as_it_was(names, tmp_path):
     done = restore(file, db)
     assert done.returncode != 0 and "the database is as it was" in done.stderr
     assert sql(db, "SELECT name FROM project") == "now" and sql(db, "SELECT count(*) FROM later") == "0"
+
+
+def test_an_owner_without_superuser_backs_up_restores_and_waits_for_the_apis_sessions(names, tmp_path):
+    one, owner, api = names
+    sql(
+        at("postgres"),
+        f"CREATE ROLE {owner} LOGIN CREATEROLE PASSWORD '{owner}'",
+        f"ALTER DATABASE {one} OWNER TO {owner}",
+    )
+    db, apis = at(one, owner), at(one, api)
+    sql(db, *SCHEMA)
+    app_role.ensure(db, api, api)
+    sql(apis, "CREATE TABLE checkpoints (id text)", "INSERT INTO checkpoints VALUES ('kept')")  # as the run store does
+    app_role.ensure(db, api, api)  # every upgrade runs it again
+    file = dump(db, tmp_path / "x.dump")  # the API's own tables too
+
+    pod = subprocess.Popen(
+        ["psql", "-X", "-c", "SELECT pg_sleep(60)", apis], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    sessions = f"FROM pg_stat_activity WHERE usename = '{api}'"
+    try:
+        while sql(at("postgres"), f"SELECT count(*) {sessions}") == "0":
+            time.sleep(0.1)
+        sql(db, f"REVOKE {api} FROM {owner}")  # an older installation: the owner sees the session, not its kind
+        done = restore(file, db, WAIT_S="1")
+        assert done.returncode != 0 and "still use the database" in done.stderr
+    finally:
+        sql(at("postgres"), f"SELECT pg_terminate_backend(pid) {sessions}")
+        pod.kill()
+        pod.wait()
+    app_role.ensure(db, api, api)
+    done = restore(file, db, WAIT_S="60")
+    assert done.returncode == 0, done.stderr
+    app_role.ensure(db, api, api)  # the restore Job's next step
+    # the run store upgrades its own tables when the API starts: they are its role's again
+    assert sql(apis, "ALTER TABLE checkpoints ADD COLUMN more text", "SELECT id FROM checkpoints") == "kept"
+    assert sql(db, "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE relname = 'project'") == owner
+    assert sql(at("postgres"), f"SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = '{api}'") == "f"
