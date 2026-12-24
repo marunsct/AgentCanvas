@@ -1567,6 +1567,103 @@
         "title": "AppSettingsOut",
         "type": "object"
       },
+      "AppliedTrigger": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "form_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a form: its page (`/f/<token>`), for builders only",
+            "title": "Form Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the sending app checks with, shown this once",
+            "title": "Secret"
+          },
+          "secret_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a secret address: where to POST, shown this once",
+            "title": "Secret Url"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a webhook or mail service: where it posts",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "enabled"
+        ],
+        "title": "AppliedTrigger",
+        "type": "object"
+      },
+      "ApplyIn": {
+        "properties": {
+          "answers": {
+            "additionalProperties": true,
+            "description": "question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM) or a time zone",
+            "title": "Answers",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the workflow's name (default: the wizard's)",
+            "title": "Name"
+          }
+        },
+        "title": "ApplyIn",
+        "type": "object"
+      },
       "Approval": {
         "properties": {
           "deciders": {
@@ -10194,6 +10291,139 @@
           }
         },
         "title": "GitSyncOut",
+        "type": "object"
+      },
+      "GoLiveCheck": {
+        "properties": {
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoLiveFix"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "todo",
+              "warn",
+              "skip"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "description": "what was found, in a sentence or two",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "why"
+        ],
+        "title": "GoLiveCheck",
+        "type": "object"
+      },
+      "GoLiveFix": {
+        "properties": {
+          "edit": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "edit: the editor command to apply",
+            "title": "Edit"
+          },
+          "kind": {
+            "enum": [
+              "action",
+              "edit",
+              "open"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "the button's words",
+            "title": "Label",
+            "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "open: where (see the module's docstring)",
+            "title": "To"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "GoLiveFix",
+        "type": "object"
+      },
+      "GoLiveOut": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/GoLiveCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "done": {
+            "description": "checks that are ok",
+            "title": "Done",
+            "type": "integer"
+          },
+          "ready": {
+            "description": "nothing in the way (no check is todo)",
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "checks that apply",
+            "title": "Total",
+            "type": "integer"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "ready",
+          "done",
+          "total",
+          "checks"
+        ],
+        "title": "GoLiveOut",
         "type": "object"
       },
       "GroupMapping": {
@@ -19559,6 +19789,267 @@
           "content"
         ],
         "title": "ReasoningMessage",
+        "type": "object"
+      },
+      "RecipeApplied": {
+        "properties": {
+          "made": {
+            "description": "what was made, in plain words",
+            "items": {
+              "type": "string"
+            },
+            "title": "Made",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "skipped": {
+            "description": "what could not be set up, and why",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "test_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the saved sample test the wizard runs",
+            "title": "Test Id"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppliedTrigger"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "name",
+          "made"
+        ],
+        "title": "RecipeApplied",
+        "type": "object"
+      },
+      "RecipeOption": {
+        "properties": {
+          "help": {
+            "default": "",
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "RecipeOption",
+        "type": "object"
+      },
+      "RecipeOut": {
+        "description": "A wizard as the gallery shows it: what it does, its questions, and what applying it makes.",
+        "properties": {
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "makes": {
+            "description": "what applying it makes, in plain words",
+            "items": {
+              "type": "string"
+            },
+            "title": "Makes",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "outcome",
+          "icon",
+          "questions",
+          "makes",
+          "notes",
+          "share"
+        ],
+        "title": "RecipeOut",
+        "type": "object"
+      },
+      "RecipeQuestion": {
+        "description": "One question of a wizard, asked with a picker where there is one.",
+        "properties": {
+          "connection_kinds": {
+            "description": "connection: the kinds that fit",
+            "items": {
+              "type": "string"
+            },
+            "title": "Connection Kinds",
+            "type": "array"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "help": {
+            "default": "",
+            "title": "Help",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "choice",
+              "text",
+              "emails",
+              "connection",
+              "knowledge_base",
+              "members",
+              "time",
+              "timezone"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "long": {
+            "default": false,
+            "description": "text: several lines",
+            "title": "Long",
+            "type": "boolean"
+          },
+          "max_length": {
+            "default": 200,
+            "maximum": 4000.0,
+            "minimum": 1.0,
+            "title": "Max Length",
+            "type": "integer"
+          },
+          "options": {
+            "description": "choice: the choices",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "placeholder": {
+            "default": "",
+            "title": "Placeholder",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "when": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "asked only when these earlier answers are given (one of the values)",
+            "title": "When",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label"
+        ],
+        "title": "RecipeQuestion",
         "type": "object"
       },
       "Recipient": {
@@ -58145,6 +58636,133 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/recipes/{recipe_key}/apply": {
+      "post": {
+        "description": "Make what the wizard's answers describe: a workflow, its trigger (switched off: the Go-live checklist turns it\non), who hears when it fails, who gets its results, and a saved test with a sample. All of it or nothing.",
+        "operationId": "apply_recipe_v1_projects__project_id__recipes__recipe_key__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recipe_key",
+            "required": true,
+            "schema": {
+              "title": "Recipe Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeApplied"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply Recipe",
+        "tags": [
+          "wizards"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/run-digests": {
       "get": {
         "description": "The project's weekly run digests, newest first. One is made each Monday for the week before, when the\nproject had runs in it.",
@@ -61882,6 +62500,77 @@
         "summary": "Workspace Catalog",
         "tags": [
           "workspace"
+        ]
+      }
+    },
+    "/v1/recipes": {
+      "get": {
+        "description": "The outcome wizards: what each one does, its plain questions and what applying it makes.",
+        "operationId": "list_recipes_v1_recipes_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecipeOut"
+                  },
+                  "title": "Response List Recipes V1 Recipes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Recipes",
+        "tags": [
+          "wizards"
         ]
       }
     },
@@ -69494,6 +70183,167 @@
         "summary": "Push To Github",
         "tags": [
           "versions"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/go-live": {
+      "get": {
+        "description": "What is left before the workflow does its job on its own: each check with why and a fix.",
+        "operationId": "get_go_live_v1_workflows__wf_id__go_live_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoLiveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Go Live",
+        "tags": [
+          "wizards"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/go-live/{check_id}/fix": {
+      "post": {
+        "description": "Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),\n`alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list.",
+        "operationId": "fix_go_live_v1_workflows__wf_id__go_live__check_id__fix_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoLiveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Fix Go Live",
+        "tags": [
+          "wizards"
         ]
       }
     },

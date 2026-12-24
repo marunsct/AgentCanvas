@@ -69,6 +69,31 @@ A deployment's runs use its environment's [secrets](workspace.md#a-value-per-env
 has one, the value for every environment otherwise. Promoting a version from staging to prod therefore runs it with
 prod's keys and addresses, and the checklist checks prod's.
 
+### The Go-live checklist
+
+The **Go live** list sits at the top of the **Publish** drawer, over every tab. Where the publish checklist above
+says whether a version may be published, this one says what is left before the workflow does its job on its own.
+Each line says why, and offers one fix: a button that does it, a change you can undo like any edit, or a link to
+where it is done.
+
+| Check | Done when | Its fix |
+|---|---|---|
+| The AI model answers | the workflow's model answers now (checked live) | set up or fix the model |
+| Its connections work | every connection its steps use was tested and worked | open Connections, or the step |
+| A sample run worked | a recent run, or a test case, ended well | open the Run tab |
+| It has a saved test | at least one test case is saved | **Save the last good run as a test** |
+| A person approves what the AI writes before it goes out | every step that sends AI-written text out has an approval before it | open the step |
+| People know an AI is involved | its chat page, app or bot says so, or a person approves what goes out | add an approval, or say in the message that an AI wrote it |
+| Spending has a limit | the workflow has a daily cost limit | **Limit it to 10 USD a day** (an editor change) |
+| Someone hears when it fails | a failure alert is set | **Send failures to** your address (needs a mail server), or open Results & alerts |
+| It is published | a version is live | open Publish & API |
+| Shared where people ask | a job made to be asked (answers from documents) is shared as an app, a widget or in Slack or Teams | open Share & embed |
+| Something starts it | a trigger or schedule is on | **Turn it on** (at the published version), or add a trigger |
+
+A wizard's trigger is made switched off; **Turn it on** switches it on and points it at the published version (or
+the draft, before the first publish). The Copilot reads the same list in Ask and Build mode (`go_live_check`): ask it
+*can this go live?*
+
 ### Environments and promotion
 
 **Publish › Publish & API › Environments** shows your organisation's environments in order (for example `dev`,
