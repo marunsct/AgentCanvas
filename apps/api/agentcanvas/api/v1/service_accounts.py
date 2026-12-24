@@ -33,7 +33,7 @@ Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 RANK = permissions.RANK
 
 
-class Federation(BaseModel):
+class FederationRule(BaseModel):
     """An outside identity token the account trusts (workload identity federation)."""
 
     issuer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = Field(
@@ -51,7 +51,7 @@ class Federation(BaseModel):
     ] = Field(default_factory=dict, description="other claims that must match a pattern, e.g. repository_owner_id")
 
 
-class Limits(BaseModel):
+class TokenLimits(BaseModel):
     scopes: list[Annotated[str, StringConstraints(max_length=40)]] | None = Field(
         None, max_length=len(permissions.PERMISSIONS), description="permissions it may use; null: all of its role's"
     )
@@ -59,14 +59,14 @@ class Limits(BaseModel):
     environments: list[Short] | None = Field(None, max_length=50, description="where it may release; null: anywhere")
 
 
-class AccountIn(Limits):
+class ServiceAccountIn(TokenLimits):
     name: Name
     description: Annotated[str, StringConstraints(max_length=500)] = ""
     role: Role = "builder"
-    federations: list[Federation] = Field(default_factory=list, max_length=10)
+    federations: list[FederationRule] = Field(default_factory=list, max_length=10)
 
 
-class AccountChange(BaseModel):
+class ServiceAccountChange(BaseModel):
     """Fields left out keep their value; `null` for a limit removes it."""
 
     name: Name | None = None
@@ -75,11 +75,11 @@ class AccountChange(BaseModel):
     scopes: list[Annotated[str, StringConstraints(max_length=40)]] | None = None
     project_ids: list[Short] | None = None
     environments: list[Short] | None = None
-    federations: list[Federation] | None = Field(None, max_length=10)
+    federations: list[FederationRule] | None = Field(None, max_length=10)
     disabled: bool | None = Field(None, description="true: every token of the account stops working at once")
 
 
-class AccountOut(BaseModel):
+class ServiceAccountOut(BaseModel):
     id: str
     name: str
     description: str
@@ -87,20 +87,20 @@ class AccountOut(BaseModel):
     scopes: list[str] | None
     project_ids: list[str] | None
     environments: list[str] | None
-    federations: list[Federation]
+    federations: list[FederationRule]
     disabled_at: datetime | None
     created_by: str | None
     created_at: datetime
     active_tokens: int = 0
 
 
-class AccountTokenIn(Limits):
+class ServiceAccountTokenIn(TokenLimits):
     name: Name
     role: Role | None = Field(None, description="the most it may do; default: the account's role")
     expires_in_days: int | None = Field(90, ge=1, le=3650, description="null: never expires")
 
 
-class AccountTokenOut(BaseModel):
+class ServiceAccountTokenOut(BaseModel):
     id: str
     name: str
     prefix: str
@@ -115,11 +115,11 @@ class AccountTokenOut(BaseModel):
     revoked_at: datetime | None
 
 
-class AccountTokenCreated(AccountTokenOut):
+class ServiceAccountTokenCreated(ServiceAccountTokenOut):
     token: str = Field(description="the token itself (acs_…): shown this once, store it now")
 
 
-class ExchangeIn(BaseModel):
+class TokenExchangeIn(BaseModel):
     service_account_id: Annotated[str, StringConstraints(min_length=1, max_length=100)]
     subject_token: Annotated[str, StringConstraints(min_length=1, max_length=16_384)] = Field(
         description="the workload's own identity token (a JWT), e.g. GitHub Actions' or a Kubernetes service account's"
@@ -131,7 +131,7 @@ class ExchangeIn(BaseModel):
     environments: list[Short] | None = Field(None, max_length=50)
 
 
-class ExchangeOut(BaseModel):
+class TokenExchangeOut(BaseModel):
     access_token: str = Field(description="send it as Authorization: Bearer acs_…")
     token_type: Literal["Bearer"] = "Bearer"
     expires_in: int = Field(description="seconds")
@@ -140,17 +140,17 @@ class ExchangeOut(BaseModel):
     org_id: str
 
 
-def _account(row: ServiceAccount, active: int = 0) -> AccountOut:
-    return AccountOut(
+def _account(row: ServiceAccount, active: int = 0) -> ServiceAccountOut:
+    return ServiceAccountOut(
         id=row.id, name=row.name, description=row.description or "", role=row.role,  # type: ignore[arg-type]
         scopes=row.scopes, project_ids=row.project_ids, environments=row.environments,
-        federations=[Federation.model_validate(f) for f in row.federations or []], disabled_at=row.disabled_at,
+        federations=[FederationRule.model_validate(f) for f in row.federations or []], disabled_at=row.disabled_at,
         created_by=row.created_by, created_at=row.created_at, active_tokens=active,
     )  # fmt: skip
 
 
-def _token(t: PersonalToken) -> AccountTokenOut:
-    return AccountTokenOut(
+def _token(t: PersonalToken) -> ServiceAccountTokenOut:
+    return ServiceAccountTokenOut(
         id=t.id, name=t.name, prefix=t.prefix, role=t.role, scopes=t.scopes,  # type: ignore[arg-type]
         project_ids=t.project_ids, environments=t.environments, exchanged=bool(t.exchanged),
         created_at=t.created_at, expires_at=t.expires_at, last_used_at=t.last_used_at, revoked_at=t.revoked_at,
@@ -165,23 +165,23 @@ async def _holder(request: Request, session: AsyncSession, user: CurrentUser, ro
     return have
 
 
-@router.get("/service-accounts", response_model=list[AccountOut])
+@router.get("/service-accounts", response_model=list[ServiceAccountOut])
 async def list_service_accounts(
     user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
-) -> list[AccountOut]:
+) -> list[ServiceAccountOut]:
     """The organisation's service accounts, by name (admins)."""
     svc = sa.ServiceAccountService(session)
     active = await svc.active_tokens(user.org_id)
     return [_account(r, active.get(r.id, 0)) for r in await svc.list(user.org_id)]
 
 
-@router.post("/service-accounts", response_model=AccountOut, status_code=201)
+@router.post("/service-accounts", response_model=ServiceAccountOut, status_code=201)
 async def create_service_account(
-    body: AccountIn,
+    body: ServiceAccountIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
-) -> AccountOut:
+) -> ServiceAccountOut:
     """A service account: an identity for CI and workloads with a role, and optionally the permissions, projects and
     environments it is confined to, and the outside identity tokens it trusts. Nobody gives one more than they have."""
     refuse_token(user, "make a service account")
@@ -199,23 +199,23 @@ async def create_service_account(
     return _account(row)
 
 
-@router.get("/service-accounts/{sa_id}", response_model=AccountOut)
+@router.get("/service-accounts/{sa_id}", response_model=ServiceAccountOut)
 async def get_service_account(
     sa_id: str, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
-) -> AccountOut:
+) -> ServiceAccountOut:
     svc = sa.ServiceAccountService(session)
     row = await svc.get(user.org_id, sa_id)
     return _account(row, (await svc.active_tokens(user.org_id)).get(row.id, 0))
 
 
-@router.patch("/service-accounts/{sa_id}", response_model=AccountOut)
+@router.patch("/service-accounts/{sa_id}", response_model=ServiceAccountOut)
 async def update_service_account(
     sa_id: str,
-    body: AccountChange,
+    body: ServiceAccountChange,
     request: Request,
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
-) -> AccountOut:
+) -> ServiceAccountOut:
     """Change an account; its tokens follow at once (a narrower role, scope or project list applies to them too)."""
     refuse_token(user, "change a service account")
     svc = sa.ServiceAccountService(session)
@@ -258,23 +258,23 @@ async def delete_service_account(
     return Response(status_code=204)
 
 
-@router.get("/service-accounts/{sa_id}/tokens", response_model=list[AccountTokenOut])
+@router.get("/service-accounts/{sa_id}/tokens", response_model=list[ServiceAccountTokenOut])
 async def list_service_account_tokens(
     sa_id: str, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
-) -> list[AccountTokenOut]:
+) -> list[ServiceAccountTokenOut]:
     """The account's tokens, newest first: revoked, expired and exchanged ones too."""
     row = await sa.ServiceAccountService(session).get(user.org_id, sa_id)
     return [_token(t) for t, _ in await TokenService(session).list(user.org_id, service_account_id=row.id)]
 
 
-@router.post("/service-accounts/{sa_id}/tokens", response_model=AccountTokenCreated, status_code=201)
+@router.post("/service-accounts/{sa_id}/tokens", response_model=ServiceAccountTokenCreated, status_code=201)
 async def create_service_account_token(
     sa_id: str,
-    body: AccountTokenIn,
+    body: ServiceAccountTokenIn,
     request: Request,
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
-) -> AccountTokenCreated:
+) -> ServiceAccountTokenCreated:
     """A token of the account (`Authorization: Bearer acs_…`), within the account's role and limits."""
     refuse_token(user, "make a service account's token")
     row = await sa.ServiceAccountService(session).get(user.org_id, sa_id)
@@ -298,7 +298,7 @@ async def create_service_account_token(
     )  # fmt: skip
     note(request, target=f"token_id={token.id}", service_account=row.id, role=role, scopes=scopes,
          project_ids=projects, environments=environments, expires_at=str(token.expires_at))  # fmt: skip
-    return AccountTokenCreated(**_token(token).model_dump(), token=value)
+    return ServiceAccountTokenCreated(**_token(token).model_dump(), token=value)
 
 
 @router.delete("/service-accounts/{sa_id}/tokens/{token_id}", status_code=204)
@@ -317,10 +317,10 @@ async def revoke_service_account_token(
 
 
 # ------------------------------------------------------------------------------------------- exchange ----
-@public_router.post("/auth/token-exchange", response_model=ExchangeOut)
+@public_router.post("/auth/token-exchange", response_model=TokenExchangeOut)
 async def token_exchange(
-    body: ExchangeIn, request: Request, session: AsyncSession = Depends(get_session)
-) -> ExchangeOut:
+    body: TokenExchangeIn, request: Request, session: AsyncSession = Depends(get_session)
+) -> TokenExchangeOut:
     """Trade a workload's own identity token (GitHub Actions' OIDC token, a Kubernetes service account's) for a
     one-hour token of a service account that trusts it. No sign-in: the identity token is the credential. Every
     exchange is in the organisation's audit log, with the token's issuer and subject."""
@@ -343,7 +343,7 @@ async def token_exchange(
         )
     )  # fmt: skip
     assert token.expires_at is not None  # an exchange's token always expires
-    return ExchangeOut(
+    return TokenExchangeOut(
         access_token=value, expires_in=int(sa.EXCHANGED_TTL.total_seconds()), expires_at=token.expires_at,
         token_id=token.id, org_id=account.org_id,
     )  # fmt: skip
