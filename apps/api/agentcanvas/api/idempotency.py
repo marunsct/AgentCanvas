@@ -109,10 +109,13 @@ async def for_user(
         await begin(request, user.org_id, f"user:{user.id}")
 
 
-async def begin(request: Request, org: str | Callable[[], Awaitable[str | None]], scope: str) -> None:
+async def begin(
+    request: Request, org: str | Callable[[], Awaitable[str | None]], scope: str, parts: list[bytes] | None = None
+) -> None:
     """Claim the request's `Idempotency-Key` for the caller `scope` in organisation `org` (or what finds it, called
     only when a key was sent). Raises `Replayed` with the kept answer, `KeyReused` (422) or `KeyInUse` (409). Nothing
-    without a key, or outside the app's middleware."""
+    without a key, or outside the app's middleware. `parts`: what tells the request apart in place of its body, for a
+    route that read its body already (a file upload's form: its stream is gone)."""
     key = request.headers.get(HEADER)
     served = _SERVED.get()
     if key is None or served is None or served.claim is not None:
@@ -122,13 +125,14 @@ async def begin(request: Request, org: str | Callable[[], Awaitable[str | None]]
     org_id = org if isinstance(org, str) else await org()
     if not org_id:
         return
-    digest = await fingerprint(request)
+    digest = await fingerprint(request, parts)
     served.claim = await store_of(request.app).claim(org_id, scope, key, digest)
 
 
-async def fingerprint(request: Request) -> str:
+async def fingerprint(request: Request, parts: list[bytes] | None = None) -> str:
     h = hashlib.sha256()
-    for part in (request.method.encode(), request.url.path.encode(), request.url.query.encode(), await request.body()):
+    body = [await request.body()] if parts is None else parts
+    for part in (request.method.encode(), request.url.path.encode(), request.url.query.encode(), *body):
         h.update(len(part).to_bytes(8, "big") + part)
     return h.hexdigest()
 

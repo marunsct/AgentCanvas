@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 import os
 import re
@@ -57,6 +58,7 @@ from agentcanvas.security.kms import Keyring
 from agentcanvas.services import audit_sink, dispatch, knowledge_rerank, oauth, routing, run_hold
 from agentcanvas.services import projects as projects_module
 from agentcanvas.services.actions import ActionService
+from agentcanvas.services.batch_runs import BatchJob
 from agentcanvas.services.callbacks import CallbackJob
 from agentcanvas.services.channels import SlackReplies
 from agentcanvas.services.digest import DigestJob
@@ -470,6 +472,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 db, runner, handover_target, settings.handover_interval_s, settings.orphan_after_s
             )
             app.state.experiments = ExperimentJob(db, runner, settings.handover_interval_s, settings.orphan_after_s)
+            # HELP-7: bulk runs of an app, a few rows of each at a time, counted like the app's own runs
+            from agentcanvas.api.v1.batches import admit_row
+
+            app.state.batches = BatchJob(db, runner, functools.partial(admit_row, app.state), settings.batch_poll_s)
             # AIQ-05: red-team schedules, polled by the cron scheduler's tick
             app.state.cron.red_team = RedTeamScheduler(db, runner, app.state.experiments, app.state.projects.registry)
             # workers (and servers that do everything) take the runs api servers dispatched; with SQLite nobody does
@@ -481,6 +487,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.loop_lag.start()  # `loop.blocked` names what holds the event loop, while it holds it
                 if role != "api":  # what starts runs runs where runs run (an api server would only dispatch them)
                     app.state.experiments.start()
+                    app.state.batches.start()
                     app.state.cron.start()
                     if settings.mail_poll_s > 0:
                         app.state.mail.start()
@@ -526,6 +533,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 """From the stop signal on (api/shutdown.py): no more work starts here, and the runs drain."""
                 app.state.presence.close()  # endless streams end: uvicorn's wait for connections need not last
                 await app.state.experiments.stop()  # before the drain: its runs are handed over with the rest
+                await app.state.batches.stop()  # no more rows start; their runs drain with the rest
                 if app.state.dispatch is not None:
                     await app.state.dispatch.stop()  # a draining server takes no more runs
                 await app.state.cron.stop()

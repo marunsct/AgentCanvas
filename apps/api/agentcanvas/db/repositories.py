@@ -21,6 +21,7 @@ from agentcanvas.db.models import (
     AppUser,
     AuditLog,
     AuditOutbox,
+    BatchRun,
     Dataset,
     Deployment,
     Evaluator,
@@ -544,6 +545,9 @@ class ScopeRepo:
             "release_request": via_workflow.join(ReleaseRequest, ReleaseRequest.workflow_id == WorkflowRow.id).where(
                 ReleaseRequest.id == rid
             ),
+            "batch": via_workflow.join(Deployment, Deployment.workflow_id == WorkflowRow.id)
+            .join(BatchRun, BatchRun.deployment_id == Deployment.id)
+            .where(BatchRun.id == rid),
         }[kind]
         found = (await self.s.execute(q)).first()
         return (found[0], found[1]) if found else None

@@ -78,6 +78,8 @@ PREFIXES = {
     "chr",  # one reply to post to Slack (HELP-5a)
     "rts",  # a red-team schedule: a deployment attacked on a cron schedule (AIQ-05)
     "kmq",  # a question a knowledge search found nothing for (AIQ-07)
+    "bat",  # a bulk run: a CSV of inputs run through an app, a run a row (HELP-7)
+    "rsl",  # a link to one run's summary page (HELP-7)
 }
 
 
