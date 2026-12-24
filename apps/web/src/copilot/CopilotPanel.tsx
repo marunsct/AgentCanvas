@@ -14,7 +14,7 @@ import { Menu } from "../ui/Menu";
 import { useFollowBottom } from "../ui/useFollowBottom";
 import { billedTokens, type Brief, type ChatMessage, type Conversation, type Mode, type Proposal, type Selection, type Todo, toolLabel, useCopilot } from "./copilot";
 import { useFrameworks, useModels } from "../api/queries";
-import { describe, lineDiff, preview, settingChanges, shortValue } from "./review";
+import { describe, lineDiff, preview, settingChanges, shortChange, shortValue } from "./review";
 
 const STARTERS = [
   "Build a workflow that classifies support emails and drafts a reply",
@@ -210,9 +210,9 @@ function SettingChanges({ changes }: { changes: { path: string; before: unknown;
   if (!changes.length) return null;
   return (
     <ul className="plain setting-changes small muted" data-testid="copilot-setting-changes">
-      {changes.slice(0, 8).map((c) => (
+      {changes.slice(0, 8).map((c) => ({ ...c, short: shortChange(c.before, c.after) })).map((c) => (
         <li key={c.path} title={`${c.path}: ${shortValue(c.before, 2000)} → ${shortValue(c.after, 2000)}`}>
-          <code>{c.path.replace(/^config\./, "")}</code>: <s>{shortValue(c.before, 40)}</s> → {shortValue(c.after, 40)}
+          <code>{c.path.replace(/^config\./, "")}</code>: <s>{c.short[0]}</s> → {c.short[1]}
         </li>
       ))}
       {changes.length > 8 && <li>and {changes.length - 8} more</li>}

@@ -76,6 +76,22 @@ export function shortValue(v: unknown, max = 80): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+/** The two sides of a change as short lines that show what differs: a long text is cut around its first difference (a
+ * few words before it), not at its start, where both sides read the same. */
+export function shortChange(before: unknown, after: unknown, max = 40): [string, string] {
+  const [a, b] = [shortValue(before, Infinity), shortValue(after, Infinity)];
+  if (typeof before !== typeof after || (a.length <= max && b.length <= max)) return [shortValue(before, max), shortValue(after, max)];
+  let same = 0;
+  while (same < Math.min(a.length, b.length) && a[same] === b[same]) same++;
+  let start = Math.max(0, same - Math.floor(max / 3));
+  if (start > 0) { // from the beginning of a word, when one is near
+    const space = a.slice(start, same).indexOf(" ");
+    if (space >= 0) start += space + 1;
+  }
+  const cut = (text: string) => (start > 0 ? "…" : "") + shortValue(text.slice(start), max);
+  return [cut(a), cut(b)];
+}
+
 /** A line diff of a changed file: each line kept (" "), removed ("-") or added ("+"). A very long file comes back
  * as null (shown whole instead). The work grows with the size of the change (workspace/diff.ts), so a long file
  * with a small change is quick. */
