@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
@@ -12,9 +12,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
-from agentcanvas.db.models import Evaluator, WorkflowRow
+from agentcanvas.db.models import Evaluator, ReleaseGate, WorkflowRow
 from agentcanvas.db.repositories import ProjectRepo, WorkflowRepo
-from agentcanvas.errors import Conflict, InvalidInput, NotFound
+from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound
 from agentcanvas.evaluation import (
     DEFAULT_THRESHOLD,
     JUDGES,
@@ -30,7 +30,7 @@ from agentcanvas.evaluation import (
 )
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import gates, model_defaults
+from agentcanvas.services import calibration, gates, model_defaults
 from agentcanvas.services.experiments import scorers
 from agentcanvas.services.projects import PROJECT_OF
 
@@ -59,18 +59,73 @@ class EvaluatorPatch(BaseModel):
     threshold: float | None = Field(default=None, ge=0, le=1)
 
 
+class Confusion(BaseModel):
+    both_pass: int
+    judge_only: int = Field(description="the evaluator passed, people failed")
+    people_only: int = Field(description="people passed, the evaluator failed")
+    both_fail: int
+
+
+class Disagreement(BaseModel):
+    run_id: str
+    thread_id: str
+    judge: float = Field(description="the evaluator's score")
+    people: float = Field(description="people's mean score, 0-1")
+
+
+class CalibrationOut(BaseModel):
+    """How often the evaluator agreed with people on the same runs (AIQ-08b)."""
+
+    runs: int = Field(description="labelled runs both scored")
+    agreement: float | None = Field(description="share of runs with the same verdict, 0-1")
+    kappa: float | None = Field(description="Cohen's kappa: agreement beyond chance (null: one verdict only)")
+    mean_error: float | None = Field(description="mean absolute difference of the scores, 0-1")
+    confusion: Confusion
+    unscored: int = Field(description="labelled runs the evaluator could not score")
+    split: int = Field(default=0, description="runs left out because the reviewers split evenly")
+    labels: Literal["annotation", "feedback"]
+    queue_id: str | None = None
+    queue: str | None = None
+    criterion: str | None = None
+    model: str | None = Field(default=None, description="the judge's model when it was calibrated")
+    judge_tokens: int = 0
+    judge_cost_usd: float = 0.0
+    disagreements: list[Disagreement] = Field(default_factory=list, description="where they disagreed most")
+    at: datetime
+    by: str | None = None
+    level: Literal["good", "fair", "poor", "one_sided", "too_few"] = Field(
+        description=f"good: kappa >= {calibration.GOOD}; fair: >= {calibration.FAIR}; one_sided: kappa undefined; "
+        f"too_few: under {calibration.MIN_RUNS} runs"
+    )
+    stale: str | None = Field(
+        description="why it no longer describes the evaluator (its settings changed); null: fresh"
+    )
+    min_runs: int = calibration.MIN_RUNS
+
+
 class EvaluatorOut(EvaluatorIn):
     id: str
     workflow_id: str
     effective_threshold: float
     created_at: datetime
+    calibration: CalibrationOut | None = Field(default=None, description="its last calibration against people")
 
 
-def _out(e: Evaluator) -> EvaluatorOut:
+def _calibration_out(e: Evaluator, others: list[Evaluator]) -> CalibrationOut | None:
+    cal = e.calibration
+    if not cal:
+        return None
+    spec = spec_of(e, others).model_dump()
+    return CalibrationOut.model_validate(
+        {**cal, "level": calibration.level(cal), "stale": calibration.stale(cal, spec)}
+    )
+
+
+def _out(e: Evaluator, others: list[Evaluator] | None = None) -> EvaluatorOut:
     return EvaluatorOut(
         id=e.id, workflow_id=e.workflow_id, name=e.name, kind=e.kind, config=e.config, threshold=e.threshold,  # type: ignore[arg-type]
         effective_threshold=e.threshold if e.threshold is not None else DEFAULT_THRESHOLD.get(e.kind, 1.0),
-        created_at=e.created_at,
+        created_at=e.created_at, calibration=_calibration_out(e, others or []),
     )  # fmt: skip
 
 
@@ -144,7 +199,8 @@ async def evaluator_kinds() -> list[EvaluatorKindOut]:
 
 @router.get("/workflows/{wf_id}/evaluators", response_model=list[EvaluatorOut])
 async def list_evaluators(wf_id: str, session: AsyncSession = Depends(get_session)) -> list[EvaluatorOut]:
-    return [_out(e) for e in await siblings(session, wf_id)]
+    found = await siblings(session, wf_id)
+    return [_out(e, found) for e in found]
 
 
 @router.post("/workflows/{wf_id}/evaluators", response_model=EvaluatorOut, status_code=201)
@@ -179,7 +235,7 @@ async def update_evaluator(
     if "threshold" in body.model_fields_set:
         e.threshold = body.threshold
     await _commit(session, e.name)
-    return _out(e)
+    return _out(e, await siblings(session, e.workflow_id))
 
 
 @router.delete("/evaluators/{evaluator_id}", status_code=204)
@@ -202,3 +258,89 @@ async def try_evaluator(
     PROJECT_OF[wf.id] = row.project_id  # the judge's keys and workspace code come from this workflow's project
     await session.close()  # no connection held while a judge model answers
     return await score(resolved, body, **scorers(request.app.state.runner, wf))
+
+
+class CalibrateIn(BaseModel):
+    labels: Literal["annotation", "feedback"] = Field(
+        default="annotation",
+        description="annotation: reviewers' points on one criterion of a queue; feedback: end users' thumbs up/down",
+    )
+    queue_id: str | None = Field(default=None, description="the annotation queue (labels: annotation)")
+    criterion: str | None = Field(default=None, description="its rubric criterion that matches this evaluator")
+    runs: int = Field(
+        default=calibration.DEFAULT_RUNS, ge=1, le=calibration.MAX_RUNS,
+        description="the newest labelled runs to score (each is one judge call)",
+    )  # fmt: skip
+    days: int = Field(default=90, ge=1, le=365, description="labels given in the last this many days")
+
+
+async def _may_calibrate(session: AsyncSession, role: str, e: Evaluator) -> None:
+    """A release gate that requires calibrated judges measures with this calibration: like the gate's dataset and
+    evaluators, only an admin may change it, so a builder cannot pick labels that flatter the judge (403)."""
+    if role == "admin":
+        return
+    q = select(ReleaseGate).where(ReleaseGate.workflow_id == e.workflow_id, ReleaseGate.judge_min_kappa.is_not(None))
+    for gate in (await session.scalars(q)).all():
+        if gate.evaluators is None or e.name in {x["name"] for x in calibration.judges_of(list(gate.evaluators))}:
+            raise Forbidden(
+                f"the '{gate.environment}' release gate requires '{e.name}' calibrated; only an admin can calibrate it"
+            )
+
+
+@router.post("/evaluators/{evaluator_id}/calibrate", response_model=EvaluatorOut)
+async def calibrate_evaluator(
+    evaluator_id: str,
+    body: CalibrateIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> EvaluatorOut:
+    """Calibrate the evaluator against people (AIQ-08b): score the newest runs people labelled (a queue's criterion,
+    or end users' thumbs) with the evaluator as it is saved, and compare the verdicts: agreement, Cohen's kappa, the
+    confusion counts and the runs they disagreed on most. The result is kept on the evaluator until its settings
+    change (then it is stale). Each run is one judge call, counted against the spending caps."""
+    from agentcanvas.services.online import judge_cost
+    from agentcanvas.services.projects import PROJECT_OF
+
+    e = await _get(session, evaluator_id)
+    if e.kind in ONLY_IN_EXPERIMENTS:
+        raise InvalidInput(f"a {e.kind} evaluator compares two versions; people's labels of single runs cannot test it")
+    await _may_calibrate(session, user.role, e)
+    others = await siblings(session, e.workflow_id)
+    spec = spec_of(e, others)
+    since = calibration.since(body.days)
+    if body.labels == "annotation":
+        if not body.queue_id or not body.criterion:
+            raise InvalidInput("name the annotation queue and its criterion to compare with")
+        labels, split, queue = await calibration.annotation_labels(
+            session, e.workflow_id, body.queue_id, body.criterion, since, body.runs
+        )
+        source: dict[str, Any] = {
+            "labels": "annotation", "queue_id": body.queue_id, "queue": queue, "criterion": body.criterion,
+        }  # fmt: skip
+    else:
+        labels, split = await calibration.feedback_labels(session, e.workflow_id, since, body.runs), 0
+        source = {"labels": "feedback"}
+    obs = await calibration.observations(session, e.workflow_id, labels)
+    if not obs:
+        raise InvalidInput(
+            "no labelled runs to compare with: review runs in the queue, or collect end users' feedback, first"
+            + (f" ({split} run(s) had reviewers split evenly)" if split else "")
+        )
+    row = await session.get(WorkflowRow, e.workflow_id)
+    assert row is not None
+    wf = Workflow.model_validate(row.draft_ir)
+    PROJECT_OF[wf.id] = row.project_id  # the judge's keys and spending caps are this workflow's project's
+    await session.close()  # no connection held while the judge answers
+    usage: dict[str, dict[str, int]] = {}
+    kit = scorers(request.app.state.runner, wf, usage)
+    pairs, unscored = await calibration.judge_all(labels, obs, lambda o: score(spec, o, **kit))
+    tokens, cost = judge_cost(usage)
+    found = calibration.result(
+        spec.model_dump(), pairs, unscored=unscored, split=split, source=source, by=user.id,
+        judge_tokens=tokens, judge_cost_usd=cost,
+    )  # fmt: skip
+    e = await _get(session, evaluator_id)  # deleted meanwhile: 404
+    e.calibration = found
+    await session.commit()
+    return _out(e, await siblings(session, e.workflow_id))

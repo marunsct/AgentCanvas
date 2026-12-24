@@ -1304,6 +1304,9 @@ class Evaluator(Base):
     kind: Mapped[str] = mapped_column(Text)
     config: Mapped[dict[str, Any]]
     threshold: Mapped[float | None] = mapped_column(Float)  # passes at score >= threshold; None = kind default
+    # AIQ-08b: its last calibration against people's labels (services/calibration.py): agreement, kappa, confusion,
+    # the label source and a fingerprint of the settings that scored; None: never calibrated
+    calibration: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = _now()
 
@@ -1493,6 +1496,9 @@ class ReleaseGate(Base):
     # last `red_team_days` days (both null: no red-team condition)
     red_team_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     red_team_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # AIQ-08b: every AI judge the gate measures with must be calibrated with its settings, with kappa at least this
+    # (null: no calibration condition)
+    judge_min_kappa: Mapped[float | None] = mapped_column(Float, nullable=True)
     updated_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     updated_at: Mapped[datetime] = _now()
 
