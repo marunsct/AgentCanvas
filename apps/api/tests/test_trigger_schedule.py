@@ -97,7 +97,7 @@ async def _trigger(app, trigger_id: str):
         return await s.get(Trigger, trigger_id)
 
 
-async def test_a_triggers_waiting_run_handed_over_keeps_its_trigger(app, api_client, limited):
+async def test_a_triggers_waiting_run_handed_over_keeps_its_trigger(app, api_client, limited):  # noqa: F811
     blocker, trigger_id, _ = await _waiting_trigger_run(app, api_client, limited)
     runner = app.state.runner
     resumed = await app.state.handover.tick()
@@ -113,7 +113,7 @@ async def test_a_triggers_waiting_run_handed_over_keeps_its_trigger(app, api_cli
     del blocker
 
 
-async def test_a_triggers_waiting_run_is_skipped_when_runs_are_held_by_then(app, api_client, limited):
+async def test_a_triggers_waiting_run_is_skipped_when_runs_are_held_by_then(app, api_client, limited):  # noqa: F811
     """It never began: handed over, it is a new run of its schedule, which skips under a hold (a run that had begun,
     the slow one, is not new and continues)."""
     from test_redeploy import run_row
@@ -131,7 +131,7 @@ async def test_a_triggers_waiting_run_is_skipped_when_runs_are_held_by_then(app,
     assert trig.last_error.startswith("skipped:") and trig.failures == 0
 
 
-async def test_a_triggers_waiting_run_is_refused_by_a_policy_made_by_then(app, api_client, limited):
+async def test_a_triggers_waiting_run_is_refused_by_a_policy_made_by_then(app, api_client, limited):  # noqa: F811
     from test_policy_gate import _policy
     from test_redeploy import run_row
 

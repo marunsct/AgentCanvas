@@ -57,6 +57,7 @@ EVENT_TYPES: dict[str, str] = {
     "runs.held": "An admin held new runs of the organisation, a workflow or a deployment.",
     "runs.released": "A hold on new runs ended (an admin released it).",
     "trigger.skipped": "A schedule or webhook did not start its run because new runs are held.",
+    "trigger.disabled": "An app trigger was switched off: its connection to the app needs to be made again.",
     "run.refused": "A run was refused when it started because it breaks an organisation policy.",
 }
 MAX_TYPES = len(EVENT_TYPES)

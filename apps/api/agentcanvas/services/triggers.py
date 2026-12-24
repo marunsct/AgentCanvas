@@ -300,7 +300,7 @@ FORM_PREFIX = "fm_"
 
 
 class TriggerIn(BaseModel):
-    kind: Literal["webhook", "cron", "email", "form"]  # the table also allows channel and app, for what comes next
+    kind: Literal["webhook", "cron", "email", "form", "app"]  # the table also allows channel, for what comes next
     deployment_id: str | None = None
     config: dict[str, Any] = Field(default_factory=dict)
     secret: str | None = Field(
@@ -317,11 +317,13 @@ class TriggerPatch(BaseModel):
         default=False, description="webhooks: make a new secret, token or password (shown once); forms: a new link"
     )
     input_mapping: dict[str, str] | None = Field(
-        default=None, description="webhooks and e-mail: replace the mapping (null: the body or e-mail is the input)"
+        default=None,
+        description="webhooks, e-mail and app triggers: replace the mapping (null: the body, e-mail or item is the "
+        "input)",
     )
     config: dict[str, Any] | None = Field(
-        default=None, description="e-mail: senders, folder, skip_automatic; forms: the page's wording and fields "
-        "(each given setting replaces the one kept)",
+        default=None, description="e-mail: senders, folder, skip_automatic; forms: the page's wording and fields; app "
+        "triggers: params (each given setting replaces the one kept)",
     )  # fmt: skip
 
 
@@ -500,6 +502,12 @@ class TriggerService:
             except ValidationError as exc:
                 raise InvalidInput(_first_error(exc)) from None
             secret, form_hash = await self._form_token(wf_id, config)
+        elif body.kind == "app":  # COMP-5: services/app_triggers.py polls it
+            from agentcanvas.services import app_triggers
+
+            if body.secret:
+                raise InvalidInput("an app trigger reads the app with its service connection: leave out `secret`")
+            config = await app_triggers.checked_config(self.s, wf_id, body.config)
         else:
             try:
                 config = CronConfig.model_validate(body.config).model_dump()
@@ -628,6 +636,7 @@ class TriggerService:
             "email": {"secret", "rotate_secret", "input_mapping", "config"} if trig.config.get("auth")
             else {"input_mapping", "config"},
             "form": {"rotate_secret", "config"},
+            "app": {"input_mapping", "config"},
         }.get(trig.kind, set())  # fmt: skip
         if changes - allowed:
             what = ", ".join(sorted(changes - allowed))
@@ -645,6 +654,20 @@ class TriggerService:
                 shown, trig.token_hash = await self._form_token(trig.workflow_id, config)
             trig.config = config
             changes = set()
+        if trig.kind == "app" and patch.config is not None:
+            from agentcanvas.services import app_triggers
+
+            if set(patch.config) - {"params"}:
+                raise InvalidInput(
+                    "an app trigger keeps its app and event: make another one to change them; send `params`"
+                )
+            config = await app_triggers.checked_config(self.s, trig.workflow_id, {**trig.config, **patch.config})
+            if config.get("params") != trig.config.get(
+                "params"
+            ):  # other items: start afresh (the first poll fires nothing)
+                trig.state, trig.polled_at = None, None
+            trig.config = {**trig.config, "params": config["params"]}
+            changes = changes - {"config"}
         if trig.kind == "email" and patch.config is not None:
             row = await self.s.get(WorkflowRow, trig.workflow_id)
             assert row is not None
@@ -691,20 +714,29 @@ class TriggerService:
         ] + await self._model_keys(row)
 
     async def trigger_warnings(self, trig: Trigger) -> list[str]:
-        """What is risky about this trigger in particular: an e-mail or form trigger takes text from anyone, so a
-        workflow whose AI reads it without a prompt-injection check first can be steered by what is sent."""
-        if trig.kind not in ("email", "form"):
-            return []
+        """What is risky about this trigger in particular: an e-mail, form or app trigger takes text from anyone, so
+        a workflow whose AI reads it without a prompt-injection check first can be steered by what is sent; an app
+        trigger whose connector or service connection does not work."""
+        found: list[str] = []
+        if trig.kind == "app":
+            from agentcanvas.services import app_triggers
+
+            found = await app_triggers.warnings(self.s, trig)
+        if trig.kind not in ("email", "form", "app"):
+            return found
         row = await self.s.get(WorkflowRow, trig.workflow_id)
         nodes = [n for n in ((row.draft_ir if row else None) or {}).get("nodes") or [] if not n.get("disabled")]
         types = {str(n.get("type") or "") for n in nodes}
         ai = any(t in AI_STEPS or t.startswith(("agent.", "crewai.")) for t in types)
         if not ai or "guard.injection" in types:
-            return []
-        who = "e-mail" if trig.kind == "email" else "a form"
+            return found
+        who = {"email": "e-mail", "form": "a form", "app": "what reaches the app (an e-mail, a ticket, a row)"}[
+            trig.kind
+        ]
         return [
+            *found,
             f"Anyone who can send {who} can put instructions in it: add a 'Check for prompt injection' step "
-            "before the first AI step, so text sent in cannot steer the AI"
+            "before the first AI step, so text sent in cannot steer the AI",
         ]
 
     async def _model_keys(self, row: WorkflowRow | None) -> list[str]:
@@ -744,6 +776,8 @@ class TriggerService:
         if enabled and not trig.enabled and trig.kind == "cron":  # what it missed while off is not caught up
             before = (datetime.now(UTC) - timedelta(minutes=1)).strftime(MINUTE)
             trig.last_fired = max(trig.last_fired or before, before)
+        if enabled and not trig.enabled and trig.kind == "app":  # likewise: the first poll after starts nothing
+            trig.state, trig.polled_at = None, None
         trig.enabled = enabled
         if commit:
             await self.s.commit()

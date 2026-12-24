@@ -68,6 +68,7 @@ from agentcanvas.services import (
 )
 from agentcanvas.services import projects as projects_module
 from agentcanvas.services.actions import ActionService
+from agentcanvas.services.app_triggers import PollScheduler
 from agentcanvas.services.batch_runs import BatchJob
 from agentcanvas.services.callbacks import CallbackJob
 from agentcanvas.services.channels import SlackReplies
@@ -78,7 +79,6 @@ from agentcanvas.services.files import FileStore
 from agentcanvas.services.incidents import IncidentJob
 from agentcanvas.services.knowledge import CrawlJob, Searcher, knowledge_embedder
 from agentcanvas.services.knowledge_sync import SyncJob
-from agentcanvas.services.app_triggers import PollScheduler
 from agentcanvas.services.mail_in import MailPoller
 from agentcanvas.services.matura import MaturaFeed
 from agentcanvas.services.notifier import NotifierJob
