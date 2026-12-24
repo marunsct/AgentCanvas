@@ -7,8 +7,11 @@
 **Draw an AI agent workflow, run and debug it, then take it with you as code for the framework you choose.**
 Design visually, gate with evaluations, ship as code on your framework.
 
-A visual canvas for agentic workflows: drag blocks, wire them up, press **▶ Run** and watch each step light up. Behind
-the picture is a real project for **LangGraph** (with LangChain and Deep Agents), the **OpenAI Agents SDK**,
+Build a flow that starts from a form, an e-mail, a schedule or an app, reads your documents, works in tools like Slack,
+Google Workspace, Microsoft 365 and Salesforce, asks a person before it matters, and sends the result. Drag blocks,
+wire them up, press **▶ Run** and watch each step light up.
+
+Behind the picture is a real project for **LangGraph** (with LangChain and Deep Agents), the **OpenAI Agents SDK**,
 **CrewAI**, **Google ADK**, **Pydantic AI**, **Agno**, **Microsoft Agent Framework**, **Strands**, **LlamaIndex** or
 **Mastra** (TypeScript). Switch frameworks with one setting, read the code in the **Code** tab, and export it.
 
@@ -21,20 +24,35 @@ the picture is a real project for **LangGraph** (with LangChain and Deep Agents)
 
 - **Code you can leave with.** Every workflow compiles to an idiomatic project for the framework you pick, with the
   small runtime it needs. Export it, read it, run it without AgentCanvas.
-- **One picture, ten frameworks.** Try the same workflow on LangGraph, CrewAI or Pydantic AI before you commit;
-  AgentCanvas says what does not carry over.
+- **One picture, ten frameworks.** Try the same workflow on LangGraph, CrewAI or Pydantic AI before you commit.
+  AgentCanvas says what does not carry over: business app steps, MCP and web API tools, subflows, memory and time
+  travel are LangGraph only ([what each framework can do](docs/user-guide/frameworks.md#what-each-framework-can-do)).
+- **Works in your apps.** 22 [business connectors](docs/user-guide/connectors/index.md) with 153 actions, 40 checked
+  MCP servers, your own connector from an OpenAPI document, and any MCP server or web API.
+- **Answers from your documents.** Knowledge bases with citations, kept in step with Google Drive, SharePoint,
+  Confluence or S3 ([knowledge](docs/user-guide/knowledge.md)).
+- **Finishes the job safely.** Send an e-mail, post to Slack or Teams, add a row or call a web service. A test only
+  shows what it would send, a send happens once, and a person can approve it first, in the Inbox or in Slack or Teams
+  ([steps that act](docs/user-guide/actions.md)).
 - **Debug it like code.** Breakpoints, time travel, pinned and mocked steps, cost per step, Explain mode, dry runs
   and tool approvals.
 - **Any model, local ones too.** Claude, GPT, Gemini, Mistral, Groq, DeepSeek, Grok, any OpenAI-compatible API, or
   Ollama, LM Studio, vLLM and llama.cpp on your own machine. No key needed to try it: a demo model runs every template.
-- **Bring your flows.** Import Langflow, Flowise and n8n exports ([switching](docs/user-guide/switching.md)).
-- **Ship it.** Publish a workflow behind an API key, as an MCP server, an A2A agent, an AG-UI endpoint, a chat page
-  or a website widget; trigger it from webhooks and schedules.
-- **Test it.** Datasets, evaluators, experiments and release gates in the Evaluation Studio.
-- **Ready for a team when you are.** Sign-in with your identity provider, organisations, roles, approvals,
-  spending caps and an audit log.
+- **Bring your flows.** Import Flowise, Langflow and n8n exports and OpenAI Agents SDK code. Flowise and OpenAI Agent
+  Builder have closed: [here is the way over](docs/user-guide/switching.md#moving-from-flowise-or-openai-agent-builder).
+- **Ship it.** Publish a workflow as an app page, a chat page, a website widget, a Slack or Teams bot, an API, an MCP
+  server, an A2A agent or an AG-UI endpoint. Start it from a form, an e-mail, a schedule, a webhook or something new in
+  an app.
+- **Test it.** Datasets, evaluators, experiments, red teaming and release gates in the Evaluation Studio.
+- **Ready for a team when you are.** Sign-in with OIDC or SAML, SCIM, organisations, custom roles, release approvals,
+  organisation-wide guards, spending caps and an audit log.
 
-Not sure where to start? Describe what you want and the **AI Copilot** builds the workflow, or pick one of 38
+**What is not proven yet:** the connectors, Slack and Teams, e-mail triggers, knowledge sync and SAML sign-in have been
+tested against stand-ins for those services, not against live accounts. Try the ones you need early, and
+[tell us](https://github.com/marunsct/AgentCanvas/issues) what you find. How it sets beside n8n, Dify, Copilot Studio
+and LangSmith: [How AgentCanvas compares](docs/user-guide/compare.md).
+
+Not sure where to start? Describe what you want and the **AI Copilot** builds the workflow, or pick one of 39
 [templates](docs/user-guide/templates.md).
 
 ## Quick start with Docker
