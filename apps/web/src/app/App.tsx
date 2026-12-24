@@ -23,6 +23,7 @@ const GuidePage = lazy(() => import("../guide/GuidePage").then((m) => ({ default
 const SettingsPage = lazy(() => import("../settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const OAuthCallback = lazy(() => import("../settings/OAuthCallback").then((m) => ({ default: m.OAuthCallback })));
 const SharePage = lazy(() => import("../share/SharePage").then((m) => ({ default: m.SharePage })));
+const FormPage = lazy(() => import("../forms/FormPage").then((m) => ({ default: m.FormPage })));
 const ApprovalLinkPage = lazy(() => import("../inbox/ApprovalLinkPage").then((m) => ({ default: m.ApprovalLinkPage })));
 const PlaygroundPage = lazy(() => import("../playground/PlaygroundPage").then((m) => ({ default: m.PlaygroundPage })));
 const LivePage = lazy(() => import("../live/LivePage").then((m) => ({ default: m.LivePage })));
@@ -93,6 +94,15 @@ export function App() {
       <>
         <GlobalErrors />
         <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><SharePage /></Suspense>
+      </>
+    );
+  }
+  // HELP-4: a form trigger's page (/f/<token>) is public too
+  if (location.pathname.startsWith("/f/")) {
+    return (
+      <>
+        <GlobalErrors />
+        <Suspense fallback={<p className="share-loading" role="status">Loading…</p>}><FormPage /></Suspense>
       </>
     );
   }

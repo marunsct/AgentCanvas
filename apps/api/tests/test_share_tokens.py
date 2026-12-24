@@ -159,7 +159,11 @@ def test_the_web_images_access_lines_hide_share_and_export_links():
     assert logged("POST /api/v1/share/sh_secret/runs/stream HTTP/1.1") == "POST /api/v1/share/***/runs/stream HTTP/1.1"
     assert logged("GET /api/v1/exports/acx_secret HTTP/1.1") == "GET /api/v1/exports/*** HTTP/1.1"
     assert logged("GET /api/v1/deployments/d/share HTTP/1.1") == "GET /api/v1/deployments/d/share HTTP/1.1"
+    assert logged("GET /f/fm_secret HTTP/1.1") == "GET /f/*** HTTP/1.1"  # HELP-4: a form's link
+    assert logged("POST /api/v1/forms/fm_secret HTTP/1.1") == "POST /api/v1/forms/*** HTTP/1.1"
     ref = re.search(r"map \$http_referer \$logged_referer \{\s*~(\S+)\s", template)
     assert ref is not None and '"$logged_referer"' in template and '"$http_referer"' not in template
     m = re.compile(ref.group(1).replace("?<", "?P<")).match("https://app.example/s/sh_secret?embed=1")
     assert m and m["ref_head"] + "***" + m["ref_tail"] == "https://app.example/s/***?embed=1"
+    m = re.compile(ref.group(1).replace("?<", "?P<")).match("https://app.example/f/fm_secret")
+    assert m and m["ref_head"] + "***" + m["ref_tail"] == "https://app.example/f/***"

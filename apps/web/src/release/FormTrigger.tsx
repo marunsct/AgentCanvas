@@ -1,0 +1,160 @@
+/** Form triggers (HELP-4): a public page, behind a link, that asks for some of the workflow's input fields and starts
+ * a run with what is sent. The builder ticks the fields and names them for people; the link is shown to copy or
+ * open, and a new link stops the old one. */
+import { useMemo, useState } from "react";
+import { apiFetch } from "../api/client";
+import type { TriggerCreated, TriggerOut } from "../api/generated";
+import type { WF } from "../ir/model";
+import { confirmDialog } from "../ui/dialog";
+import { type InputField, inputFields } from "../run/inputForm";
+import { CopyText } from "./CopyText";
+
+export type FormDraft = {
+  title: string; description: string; fields: string[]; labels: Record<string, string>;
+  submit_label: string; success_message: string;
+};
+
+/** A new form's settings: the workflow's main input fields, ticked, with no labels of their own yet. Pure. */
+export function draftFor(wf: WF | null, title = ""): FormDraft {
+  const fields = wf ? inputFields(wf) : [];
+  const main = fields.filter((f) => f.primary);
+  return {
+    title: title || wf?.name || "Form", description: "", fields: (main.length ? main : fields).map((f) => f.name), labels: {},
+    submit_label: "Send", success_message: "Thank you. We have received your answers.",
+  };
+}
+
+/** The draft as the trigger's config: no empty labels, fields in the workflow's order (null: every main field). */
+export function configOf(d: FormDraft, all: InputField[]): Record<string, unknown> {
+  const order = all.map((f) => f.name);
+  const fields = order.length ? order.filter((n) => d.fields.includes(n)) : d.fields;
+  const labels = Object.fromEntries(Object.entries(d.labels).map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v && fields.includes(k)));
+  return {
+    title: d.title.trim() || "Form", description: d.description.trim(), fields: fields.length ? fields : null, labels,
+    submit_label: d.submit_label.trim() || "Send", success_message: d.success_message.trim() || "Thank you.",
+  };
+}
+
+/** The form's settings from a trigger's config, for editing. Pure. */
+export function draftOf(config: Record<string, unknown>, wf: WF | null): FormDraft {
+  const base = draftFor(wf);
+  const s = (k: string, d: string) => (typeof config[k] === "string" ? (config[k] as string) : d);
+  return {
+    title: s("title", base.title), description: s("description", ""),
+    fields: Array.isArray(config.fields) ? (config.fields as string[]) : base.fields,
+    labels: config.labels && typeof config.labels === "object" ? { ...(config.labels as Record<string, string>) } : {},
+    submit_label: s("submit_label", base.submit_label), success_message: s("success_message", base.success_message),
+  };
+}
+
+function FormSettings({ draft, onChange, fields }: { draft: FormDraft; onChange: (d: FormDraft) => void; fields: InputField[] }) {
+  const set = (patch: Partial<FormDraft>) => onChange({ ...draft, ...patch });
+  return (
+    <div className="form-settings small">
+      <label>Title <input aria-label="form title" value={draft.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} /></label>
+      <label>Text above the fields (optional)
+        <textarea aria-label="form description" rows={2} maxLength={2000} value={draft.description} onChange={(e) => set({ description: e.target.value })} />
+      </label>
+      {fields.length > 0 ? (
+        <table aria-label="the form's fields">
+          <thead><tr><th>Ask for</th><th>Field</th><th>Shown as</th></tr></thead>
+          <tbody>
+            {fields.map((f) => {
+              const on = draft.fields.includes(f.name);
+              return (
+                <tr key={f.name}>
+                  <td><input type="checkbox" aria-label={`ask for ${f.name}`} checked={on}
+                    onChange={() => set({ fields: on ? draft.fields.filter((n) => n !== f.name) : [...draft.fields, f.name] })} /></td>
+                  <td><code>{f.name}</code></td>
+                  <td><input aria-label={`label for ${f.name}`} disabled={!on} placeholder={f.name} maxLength={120}
+                    value={draft.labels[f.name] ?? ""} onChange={(e) => set({ labels: { ...draft.labels, [f.name]: e.target.value } })} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : <p className="muted">Open the workflow to choose its fields; without a choice the form asks for its main input fields.</p>}
+      <div className="row gap wrap">
+        <label>Button <input aria-label="button text" value={draft.submit_label} maxLength={60} onChange={(e) => set({ submit_label: e.target.value })} size={12} /></label>
+        <label className="grow">Shown once sent
+          <input aria-label="message once sent" value={draft.success_message} maxLength={500} onChange={(e) => set({ success_message: e.target.value })} />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+export function NewFormTrigger({ onCreate, wf }: {
+  onCreate: (config: Record<string, unknown>) => Promise<boolean | void>; wf?: WF | null;
+}) {
+  const fields = useMemo(() => (wf ? inputFields(wf) : []), [wf]);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<FormDraft>(() => draftFor(wf ?? null));
+  const none = fields.length > 0 && draft.fields.length === 0;
+  if (!open) {
+    return (
+      <button type="button" className="small" onClick={() => { setDraft(draftFor(wf ?? null)); setOpen(true); }}>
+        + Form (a public page that starts a run)
+      </button>
+    );
+  }
+  return (
+    <fieldset className="form-builder">
+      <legend className="small">Form: a public page; each time it is sent a run starts</legend>
+      <FormSettings draft={draft} onChange={setDraft} fields={fields} />
+      <p className="small muted">Anyone with the link can send it (a few times a minute each). Do not ask for passwords or card numbers.</p>
+      {none && <p className="small muted">Tick at least one field</p>}
+      <div className="row gap">
+        <button type="button" className="small" disabled={none}
+          onClick={() => void onCreate(configOf(draft, fields)).then((ok) => { if (ok !== false) setOpen(false); })}>Make the form</button>
+        <button type="button" className="link small" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </fieldset>
+  );
+}
+
+/** The page's full address. */
+export const formLink = (path: string) => `${location.origin}${path}`;
+
+/** A form in the list: its link (to copy or open), its settings, and a new link. */
+export function FormRow({ t, act, onShown, wf }: {
+  t: TriggerOut; act: (call: () => Promise<unknown>) => Promise<void>; onShown: (t: TriggerCreated) => void; wf?: WF | null;
+}) {
+  const fields = useMemo(() => (wf ? inputFields(wf) : []), [wf]);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<FormDraft>(() => draftOf(t.config, wf ?? null));
+  const patch = (json: Record<string, unknown>) => act(async () => {
+    const out = await apiFetch<TriggerCreated>(`/triggers/${t.id}`, { method: "PATCH", json });
+    if (out.form_url) onShown(out);
+  });
+  const rotate = async () => {
+    if (!await confirmDialog({
+      title: "Make a new link?", body: "The old link stops working: people who have it see that the form is closed.",
+      confirm: "New link", danger: true,
+    })) return;
+    await patch({ rotate_secret: true });
+  };
+  return (
+    <div className="webhook-row small" data-testid="form-row">
+      <div className="row gap wrap">
+        <b>{String(t.config.title ?? "Form")}</b>
+        {t.form_url ? (
+          <>
+            <CopyText text={formLink(t.form_url)} label="the form's link" testId="form-link" />
+            <a href={t.form_url} target="_blank" rel="noreferrer noopener" className="small">Open</a>
+          </>
+        ) : <span className="muted">(its link is shown to builders)</span>}
+      </div>
+      <div className="row gap wrap">
+        <button type="button" className="link small" aria-expanded={editing} onClick={() => { setDraft(draftOf(t.config, wf ?? null)); setEditing(!editing); }}>Edit the form</button>
+        <button type="button" className="link small" onClick={() => void rotate()}>New link</button>
+      </div>
+      {editing && (
+        <div>
+          <FormSettings draft={draft} onChange={setDraft} fields={fields} />
+          <button type="button" className="small" onClick={() => void patch({ config: configOf(draft, fields) }).then(() => setEditing(false))}>Save</button>
+        </div>
+      )}
+    </div>
+  );
+}

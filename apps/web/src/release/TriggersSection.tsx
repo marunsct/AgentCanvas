@@ -1,6 +1,6 @@
-/** Triggers (M6-T5, HELP-3): webhooks (a secret address, an app's own signature, or AgentCanvas's) and cron schedules,
- * on the published version or the draft. The webhook and schedule forms are in WebhookTrigger.tsx and
- * ScheduleTrigger.tsx. */
+/** Triggers (M6-T5, HELP-3, HELP-4): webhooks (a secret address, an app's own signature, or AgentCanvas's), cron
+ * schedules, e-mail (a mailbox, or a mail service that posts it) and public forms, on the published version or the
+ * draft. Their forms are in WebhookTrigger.tsx, ScheduleTrigger.tsx, EmailTrigger.tsx and FormTrigger.tsx. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiFetch } from "../api/client";
@@ -8,9 +8,17 @@ import type { DeploymentOut, TriggerCreated, TriggerOut } from "../api/generated
 import { useEditor } from "../editor/store";
 import { confirmDialog } from "../ui/dialog";
 import { describeCron } from "./cron";
+import { EmailRow, NewEmailTrigger, SOURCES, type Source } from "./EmailTrigger";
+import { FormRow, NewFormTrigger } from "./FormTrigger";
 import { TriggerNotify } from "./NotifySection";
 import { ScheduleTimes, ScheduleTrigger } from "./ScheduleTrigger";
 import { CreatedWebhook, NewWebhook, WebhookRow } from "./WebhookTrigger";
+
+type Kind = "webhook" | "cron" | "email" | "form";
+const NAMES: Record<string, string> = { cron: "schedule", webhook: "webhook", email: "e-mail", form: "form" };
+const GONE: Record<string, string> = {
+  webhook: "Calls to its address", cron: "Its schedule", email: "E-mail that arrives", form: "Its page (the link)",
+};
 
 export function TriggersSection({ wfId }: { wfId: string }) {
   const qc = useQueryClient();
@@ -19,15 +27,16 @@ export function TriggersSection({ wfId }: { wfId: string }) {
   const deps = useQuery({ queryKey: ["deployments", wfId], queryFn: () => apiFetch<DeploymentOut[]>(`/workflows/${wfId}/deployments`) });
   const published = deps.data?.find((d) => d.active);
   const open = useEditor((s) => s.wf); // the workflow in the editor: its input form asks for a schedule's input
+  const editing = open?.id === wfId ? open : null;
   const [created, setCreated] = useState<TriggerCreated | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const create = async (kind: "webhook" | "cron", config: Record<string, unknown>, secret?: string): Promise<boolean> => {
+  const create = async (kind: Kind, config: Record<string, unknown>, secret?: string): Promise<boolean> => {
     setError(null);
     try {
       const out = await apiFetch<TriggerCreated>(`/workflows/${wfId}/triggers`, {
         method: "POST", json: { kind, config, deployment_id: published?.id ?? null, ...(secret ? { secret } : {}) },
       });
-      setCreated(out.kind === "webhook" ? out : null);
+      setCreated(out.kind === "cron" ? null : out);
       void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["live"] }); // the Live page's schedules and webhooks
       return true;
@@ -50,7 +59,7 @@ export function TriggersSection({ wfId }: { wfId: string }) {
   const toggle = (t: TriggerOut) => act(() => apiFetch(`/triggers/${t.id}`, { method: "PATCH", json: { enabled: !t.enabled } }));
   const remove = async (t: TriggerOut) => {
     if (!await confirmDialog({
-      title: `Delete this ${t.kind} trigger?`, body: `${t.kind === "webhook" ? "Calls to its address" : "Its schedule"} will no longer start runs.`,
+      title: `Delete this ${NAMES[t.kind] ?? t.kind} trigger?`, body: `${GONE[t.kind] ?? "It"} will no longer start runs.`,
       confirm: "Delete", danger: true,
     })) return;
     return act(() => apiFetch(`/triggers/${t.id}`, { method: "DELETE" }));
@@ -65,17 +74,23 @@ export function TriggersSection({ wfId }: { wfId: string }) {
         </p>
       )}
       <NewWebhook onCreate={async (config, secret) => { await create("webhook", config, secret); }} />
-      <ScheduleTrigger onCreate={(config) => create("cron", config)} wf={open?.id === wfId ? open : null} />
+      <ScheduleTrigger onCreate={(config) => create("cron", config)} wf={editing} />
+      <NewEmailTrigger onCreate={(config, secret) => create("email", config, secret)} wf={editing} />
+      <NewFormTrigger onCreate={(config) => create("form", config)} wf={editing} />
       {error && <p className="error-text small" role="alert">{error}</p>}
-      {created && <CreatedWebhook t={created} />}
+      {created && created.kind === "form" && created.form_url && (
+        <div className="key-box small" data-testid="form-created">Form made: share this link — <code>{location.origin}{created.form_url}</code></div>
+      )}
+      {created && created.kind !== "form" && (created.secret || created.secret_url || created.kind === "webhook") && <CreatedWebhook t={created} />}
       <ul className="version-list">
         {(triggers.data ?? []).map((t) => (
           <li key={t.id} data-testid={`trigger-${t.kind}`}>
             <div className="row gap">
-              <b>{t.kind === "cron" ? "schedule" : t.kind}</b> {t.kind === "cron"
+              <b>{NAMES[t.kind] ?? t.kind}</b> {t.kind === "cron"
                 ? <><span className="small">{describeCron(String(t.config.schedule))}</span>{" "}
                   <code>{String(t.config.schedule)}</code> <span className="small muted">{String(t.config.timezone ?? "UTC")}</span></>
-                : t.url && <code className="small">{t.url}</code>}
+                : t.kind === "email" ? <span className="small muted">{SOURCES[String(t.config.source) as Source] ?? ""}</span>
+                : t.kind === "webhook" && t.url && <code className="small">{t.url}</code>}
               {!t.enabled && <span className="badge warn">off</span>}
               <span className="spacer" />
               <button type="button" className="small" onClick={() => void toggle(t)}>{t.enabled ? "Disable" : "Enable"}</button>
@@ -83,11 +98,18 @@ export function TriggersSection({ wfId }: { wfId: string }) {
             </div>
             {t.kind === "cron" && <ScheduleTimes t={t} />}
             {t.kind === "webhook" && <WebhookRow t={t} act={act} onShown={setCreated} />}
+            {t.kind === "email" && <EmailRow t={t} act={act} onShown={setCreated} wf={editing} />}
+            {t.kind === "form" && <FormRow t={t} act={act} onShown={setCreated} wf={editing} />}
             {!t.deployment_id && <p className="small warn-text">⚠ Runs the unpublished draft: every edit changes what it runs.</p>}
             {(t.warnings ?? []).map((w) => <p key={w} className="small warn-text" role="note">⚠ {w}</p>)}
             {t.kind === "cron" && t.last_error && (
               <p className="small error-text" role="status">
                 ⚠ {(t.failures ?? 1) > 1 ? `The last ${t.failures} scheduled runs` : "The last scheduled run"} could not start: {t.last_error}
+              </p>
+            )}
+            {t.kind === "email" && t.last_error && (
+              <p className={`small ${(t.failures ?? 0) > 0 ? "error-text" : "muted"}`} role="status">
+                {(t.failures ?? 0) > 0 ? "⚠ The mailbox could not be read: " : "Last e-mail not run: "}{t.last_error}
               </p>
             )}
             <TriggerNotify wfId={wfId} trigger={t} />
