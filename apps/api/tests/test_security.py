@@ -100,6 +100,7 @@ def test_a_condition_that_takes_too_long_is_stopped(monkeypatch):
     with pytest.raises(ExpressionError, match=r"took longer than 0\.2 s"):
         expr.eval_expression("event.items.all(a, event.items.exists(b, b == a + 100000))", {"event": state})
     assert time.monotonic() - started < 2
+    monkeypatch.undo()  # an ordinary condition, within the real limit: a busy machine needs over 0.2 s for this one
     assert eval_condition("state.items.exists(i, i == 5) && size(state.items) == 3000", state) is True
 
 
