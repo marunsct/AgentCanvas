@@ -1066,7 +1066,7 @@ async def inbox(
     # newest first: a long backlog must not hide what is waiting right now
     # a pause decided since the last page is still a place in the list (`known`)
     found = await pages.read(session, q, InterruptTask.id, InterruptTask.created_at, newest=True, known=known)
-    rows = [(x, wid, name, p, by) for x, wid, name, p, by, _ in found]
+    rows = [(x, wid, name, p, by, preview) for x, wid, name, p, by, preview, _ in found]
     # each workflow's document once, for its steps' labels: not once per waiting item (F-2)
     wids = {row[1] for row in rows}
     irs = dict(
