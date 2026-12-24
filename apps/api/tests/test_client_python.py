@@ -223,7 +223,7 @@ def test_only_what_is_safe_to_repeat_is_sent_again():
     seen: list[httpx.Request] = []
     api = scripted([problem(503, "unavailable")], seen)
     with pytest.raises(ApiError) as e:
-        api.create_workflow("prj_1", {"name": "x"})  # a POST without a key may have been done
+        api.rename_project("prj_1", {"name": "x"})  # a PATCH may have been done
     assert e.value.status == 503 and len(seen) == 1
 
     seen.clear()
@@ -233,11 +233,17 @@ def test_only_what_is_safe_to_repeat_is_sent_again():
     seen.clear()
     api = scripted([httpx.ReadError("lost")], seen)
     with pytest.raises(httpx.ReadError):
-        api.create_workflow("prj_1", {"name": "x"})
+        api.rename_project("prj_1", {"name": "x"})
 
     seen.clear()
-    api = scripted([httpx.ConnectError("refused"), httpx.Response(201, json={"id": "wf"})], seen)
-    assert api.create_workflow("prj_1", {"name": "x"}) == {"id": "wf"}  # never reached the server: sent again
+    api = scripted([httpx.ConnectError("refused"), httpx.Response(200, json={"id": "prj_1"})], seen)
+    assert api.rename_project("prj_1", {"name": "x"}) == {"id": "prj_1"}  # never reached the server: sent again
+
+    # creating something carries an Idempotency-Key, so it is safe too: sent again with the same one
+    seen.clear()
+    api = scripted([httpx.ReadError("lost"), httpx.Response(201, json={"id": "wf"})], seen)
+    assert api.create_workflow("prj_1", {"name": "x"}) == {"id": "wf"} and len(seen) == 2
+    assert seen[0].headers["Idempotency-Key"] == seen[1].headers["Idempotency-Key"]
 
 
 def test_retries_stop_at_their_limit_and_at_a_long_retry_after():

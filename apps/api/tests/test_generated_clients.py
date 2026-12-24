@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_api_conventions import KEYED
+from test_api_conventions import KEYED, creating
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "gen_clients.py"
 spec = importlib.util.spec_from_file_location("gen_clients", SCRIPT)
@@ -123,7 +123,7 @@ def test_a_name_clash_stops_the_generator(doc):
 
 def test_the_requests_that_start_or_release_send_an_idempotency_key(doc):
     keyed = {(o.method, o.path) for o in gen.operations(doc) if o.keyed}
-    assert keyed == KEYED
+    assert keyed == KEYED | creating(doc)
 
 
 def test_the_streaming_routes_answer_event_streams(doc):

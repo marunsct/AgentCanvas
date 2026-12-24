@@ -139,6 +139,17 @@ KEYED = {
     ("post", "/v1/projects/{project_id}/recipes/{recipe_key}/apply"),  # a wizard's workflow and trigger (HELP-8)
     ("post", "/v1/deployments/{dep_id}/scores/backfill"),  # past runs queued to be scored (AIQ-08a)
 }
+
+
+def creating(doc) -> set[tuple[str, str]]:
+    """The signed-in POSTs that answer 201 or 202."""
+    return {
+        (m, p)
+        for m, p, op in _ops(doc)
+        if m == "post" and {"201", "202"} & set(op["responses"]) and "X-Org-Id" in str(op.get("parameters"))
+    }
+
+
 # the calls counted against a deployment's or a webhook's rate limit
 COUNTED_PREFIXES = ("/v1/deployments/{dep_id}/runs", "/v1/deployments/{dep_id}/threads", "/v1/hooks/")
 COUNTED = {
@@ -208,13 +219,8 @@ def test_older_page_parameters_are_deprecated_not_gone(doc):
 
 def test_the_requests_that_start_or_release_take_an_idempotency_key(doc):
     ops = {(m, p): op for m, p, op in _ops(doc)}
-    creating = {
-        key
-        for key, op in ops.items()
-        if key[0] == "post" and {"201", "202"} & set(op["responses"]) and "X-Org-Id" in str(op.get("parameters"))
-    }
-    assert len(creating) > 60, "the signed-in requests that create something"
-    for key in KEYED | creating:
+    assert len(creating(doc)) > 60, "the signed-in requests that create something"
+    for key in KEYED | creating(doc):
         op = ops[key]
         headers = {p["name"] for p in op.get("parameters", []) if p.get("in") == "header"}
         assert "Idempotency-Key" in headers, key

@@ -254,7 +254,7 @@ async def test_thread_ids_of_another_organisation_tell_nothing(app, api_client, 
     try:
         assert (await api_client.get("/v1/threads", params={"cursor": "support-42"})).json() == (
             await api_client.get("/v1/threads", params={"cursor": "th_missing"})
-        ).json() | {"detail": "unknown cursor 'support-42'"}
+        ).json() | {"detail": "unknown cursor 'support-42': start again without one"}
         wf_b = (await api_client.post(f"/v1/projects/{PROJECT_B}/workflows", json={"name": "b"})).json()["id"]
         r = await api_client.put(f"/v1/workflows/{wf_b}", json={"ir": greeter(wf_b, "Hi")}, headers={"If-Match": "1"})
         assert r.status_code == 200, r.text
