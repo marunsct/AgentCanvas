@@ -4612,6 +4612,14 @@ export interface PinnedTool {
   name: string;
 }
 
+export interface PolicyBlockingOut {
+  policy_id: string;
+  /** the first of them, live deployments before drafts */
+  refuses: PolicyRefusalOut[];
+  /** how many drafts and live deployments it would refuse */
+  total: number;
+}
+
 export interface PolicyDriftOut {
   message: string;
   mode: "warn" | "block";
@@ -4658,9 +4666,31 @@ export interface PolicyOut {
   require: string;
   /** when a run starts: block refuses a run that breaks it, warn lets the run go on and notes the breach, off leaves it to the editor and publishing. Policies from before run-start checks warn */
   runtime: "off" | "warn" | "block";
+  /** when `runtime` was last changed, by an admin or an upgrade */
+  runtime_since: string;
   /** what each check is about: every step, every resource, or the workflow once */
   scope: "node" | "resource" | "workflow";
   severity: "error" | "warning";
+}
+
+export interface PolicyPreviewOut {
+  /** drafts and live deployments looked at */
+  checked: number;
+  /** false: the organisation has more, or some could not be read */
+  complete: boolean;
+  /** every enabled policy that only warns at run start */
+  policies: PolicyBlockingOut[];
+}
+
+export interface PolicyRefusalOut {
+  /** the live deployment's environment; null: runs of the draft */
+  environment: string | null;
+  /** the first thing that breaks the policy */
+  message: string;
+  project_id: string;
+  project_name: string;
+  workflow_id: string;
+  workflow_name: string;
 }
 
 export interface PollNowOut {

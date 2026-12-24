@@ -4635,6 +4635,14 @@ class PinnedTool(TypedDict):
     name: str
 
 
+class PolicyBlockingOut(TypedDict):
+    policy_id: str
+    #: the first of them, live deployments before drafts
+    refuses: 'list[PolicyRefusalOut]'
+    #: how many drafts and live deployments it would refuse
+    total: int
+
+
 class PolicyDriftOut(TypedDict):
     message: str
     mode: Literal["warn", "block"]
@@ -4681,9 +4689,31 @@ class PolicyOut(TypedDict):
     require: str
     #: when a run starts: block refuses a run that breaks it, warn lets the run go on and notes the breach, off leaves it to the editor and publishing. Policies from before run-start checks warn
     runtime: Literal["off", "warn", "block"]
+    #: when `runtime` was last changed, by an admin or an upgrade
+    runtime_since: str
     #: what each check is about: every step, every resource, or the workflow once
     scope: Literal["node", "resource", "workflow"]
     severity: Literal["error", "warning"]
+
+
+class PolicyPreviewOut(TypedDict):
+    #: drafts and live deployments looked at
+    checked: int
+    #: false: the organisation has more, or some could not be read
+    complete: bool
+    #: every enabled policy that only warns at run start
+    policies: 'list[PolicyBlockingOut]'
+
+
+class PolicyRefusalOut(TypedDict):
+    #: the live deployment's environment; null: runs of the draft
+    environment: str | None
+    #: the first thing that breaks the policy
+    message: str
+    project_id: str
+    project_name: str
+    workflow_id: str
+    workflow_name: str
 
 
 class PollNowOut(TypedDict):
@@ -8453,10 +8483,13 @@ __all__ = [
     "Peer",
     "PermissionOut",
     "PinnedTool",
+    "PolicyBlockingOut",
     "PolicyDriftOut",
     "PolicyIn",
     "PolicyInForce",
     "PolicyOut",
+    "PolicyPreviewOut",
+    "PolicyRefusalOut",
     "PollNowOut",
     "PortSpec",
     "PortabilityOut",

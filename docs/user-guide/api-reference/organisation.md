@@ -2,7 +2,7 @@
 
 # API reference: organisation
 
-The 59 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 60 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
@@ -37,6 +37,7 @@ The 59 endpoints of this area, as the server of this release describes them. Wha
 | [`GET /v1/org/permissions`](#list_permissions) | `list_permissions` |
 | [`GET /v1/org/policies`](#list_policies) | `list_policies` |
 | [`POST /v1/org/policies`](#create_policy) | `create_policy` |
+| [`GET /v1/org/policies/blocking-preview`](#preview_blocking_policies) | `preview_blocking_policies` |
 | [`PUT /v1/org/policies/{policy_id}`](#replace_policy) | `replace_policy` |
 | [`DELETE /v1/org/policies/{policy_id}`](#delete_policy) | `delete_policy` |
 | [`GET /v1/org/roles`](#list_roles) | `list_roles` |
@@ -618,6 +619,19 @@ Create Policy
 | Answer | Meaning | Body |
 |---|---|---|
 | `201` | Successful Response | [`PolicyOut`](schemas.md#policyout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/org/policies/blocking-preview` { #preview_blocking_policies }
+
+What each policy that only warns at run start would refuse if it blocked, as the organisation's drafts and live
+deployments are now (admins). Nothing changes: setting `runtime` to `block` is up to an admin.
+
+- **Sign-in:** permission `policies.manage` (built-in roles from admin up)
+- **Clients:** Python `preview_blocking_policies`, TypeScript `previewBlockingPolicies`
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`PolicyPreviewOut`](schemas.md#policypreviewout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PUT /v1/org/policies/{policy_id}` { #replace_policy }

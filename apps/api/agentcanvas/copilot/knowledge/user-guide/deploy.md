@@ -325,6 +325,7 @@ provider) and `amr` (the methods used, such as `pwd`, `mfa`, `otp`, `hwk`).
 | Setting | Effect |
 |---|---|
 | `AGENTCANVAS_OIDC_REQUIRED_ACR`, `AGENTCANVAS_OIDC_REQUIRED_AMR` | Every sign-in on the server must show an `acr` from the first list or an `amr` from the second, e.g. `AGENTCANVAS_OIDC_REQUIRED_AMR='["mfa"]'`. Empty (default): no requirement |
+| `AGENTCANVAS_IDENTITY_PROVIDER_MFA` | Your own statement that the provider asks for a second factor at every sign-in, for one that enforces it without saying so in the token (or in the SAML answer). AgentCanvas cannot check it: it only counts for the [enterprise profile](security.md#the-enterprise-profile) and the doctor, which shows it as your statement, and approval links and buttons then ask for a sign-in as they do with a required `acr` or `amr`. An organisation's own requirement still reads the token |
 | `AGENTCANVAS_OIDC_MFA_ACR`, `AGENTCANVAS_OIDC_MFA_AMR` | What counts as multi-factor for an organisation that requires it ([Multi-factor sign-in](accounts.md#multi-factor-sign-in)). Default: `amr` contains `mfa` |
 
 A token that does not show it gets `401` with problem type `…/errors/mfa-required` and
@@ -391,7 +392,10 @@ reaches the API.
    entity id (audience) `https://<your app>/api/v1/auth/saml/metadata`, assertion consumer service (ACS, HTTP-POST)
    `https://<your app>/api/v1/auth/saml/acs`, single logout `https://<your app>/api/v1/auth/saml/slo`.
 3. Give AgentCanvas the provider's metadata: `AGENTCANVAS_SAML_IDP_METADATA_URL` (https; fetched again after an
-   hour, the last good copy used while it cannot be reached) or `AGENTCANVAS_SAML_IDP_METADATA_FILE`.
+   hour, the last good copy used while it cannot be reached) or `AGENTCANVAS_SAML_IDP_METADATA_FILE`. When the provider or
+   your federation signs its metadata, set `AGENTCANVAS_SAML_IDP_METADATA_CERT` to the certificate it signs with (PEM or
+   `file:<path>`, not the one that signs the answers unless they are the same): a document that is not signed with it,
+   was changed, or is past its `validUntil` is then refused, wherever it came from.
 4. Have the provider send a persistent (or email) NameID, an email attribute and, for
    [Roles from groups](accounts.md#roles-from-groups), a groups attribute.
 
@@ -407,13 +411,16 @@ What a sign-in must be:
 - **For this service**: its audience is the entity id, its recipient the ACS address.
 - **In time**: within its `NotBefore` and `NotOnOrAfter`, give or take `AGENTCANVAS_SAML_LEEWAY_S` (60 seconds).
 - **New**: each assertion signs in once, on any server.
+- **No longer than the provider says**: when the answer names the end of the provider's session
+  (`SessionNotOnOrAfter`), the session here ends then too, if that is before `AGENTCANVAS_SESSION_MAX_HOURS`.
 - **Asked for here**: the answer names the request this browser sent. A sign-in started at the provider (an app tile
   in its portal) is refused unless `AGENTCANVAS_SAML_ALLOW_IDP_INITIATED=true`. Such an answer cannot be tied to the
   browser it arrives in, so someone could sign another person in to the first one's account: turn it on only when
   people need the tiles.
 
 Not supported: encrypted assertions and encrypted NameIDs (turn encryption off at the provider: the answer travels
-over https), the artifact binding, and transient NameIDs (they change at every sign-in, and people are keyed by
+over https; the libraries AgentCanvas uses have no XML Encryption, and code of our own that decrypts what a stranger
+posts would add more risk than it takes away), the artifact binding, and transient NameIDs (they change at every sign-in, and people are keyed by
 theirs: `saml:<NameID>`, apart from OpenID Connect subjects). A server that switches from OpenID Connect to SAML
 gives people new accounts: invite them again, or keep OpenID Connect through a broker (below).
 

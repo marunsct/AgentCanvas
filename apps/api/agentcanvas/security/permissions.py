@@ -267,6 +267,8 @@ _AREAS: tuple[tuple[str, str], ...] = (
     ("/org/end-users/", "data.export"),
     # which workflows of every project use a retiring model, and replacing it in them (AIQ-06b)
     ("/org/models/retiring", "policies.manage"),
+    # which workflows of every project a policy would refuse if it blocked
+    ("/org/policies/blocking-preview", "policies.manage"),
     ("/server/", "org.settings"),
 )
 # changes inside the organisation's own pages (/org/...), by prefix; others need `org.settings`

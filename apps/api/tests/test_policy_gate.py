@@ -207,6 +207,72 @@ async def test_a_business_connector_off_the_approved_list_is_refused(app):
         raise AssertionError("slack is not on the list")
 
 
+async def test_a_policy_that_warns_says_since_when_and_what_blocking_would_refuse(app, api_client):
+    """Policies from before the run-start check warn since the upgrade: an admin sees what blocking would refuse, as
+    drafts and live deployments are now, and nothing blocks until they say so."""
+    wf = await make_greeter(api_client)
+    p = await _policy(api_client, runtime="warn", require='workflow.name != "Greeter"', environments=["prod", "draft"])
+    fine = await _policy(api_client, name="Fine", runtime="warn", require="true")
+    soft = await _policy(api_client, name="Soft", runtime="warn", severity="warning")
+    await _policy(api_client, name="Off", runtime="warn", enabled=False)
+    r = await api_client.post(f"/v1/workflows/{wf}/publish", json={"semver": "1.0.0", "environment": "staging"})
+    assert r.status_code == 200, r.text
+
+    async def preview() -> dict:
+        got = await api_client.get("/v1/org/policies/blocking-preview")
+        assert got.status_code == 200, got.text
+        return got.json()
+
+    async def refused() -> list[tuple[str, str | None]]:
+        mine = next(x for x in (await preview())["policies"] if x["policy_id"] == p["id"])
+        assert mine["total"] == len(mine["refuses"])
+        return [(x["workflow_id"], x["environment"]) for x in mine["refuses"]]
+
+    name = (await api_client.get(f"/v1/workflows/{wf}")).json()["name"]
+    body = {k: p[k] for k in ("name", "description", "scope", "severity", "environments")}
+    body |= {"runtime": "warn", "require": f'workflow.name != "{name}"'}
+    changed = (await api_client.put(f"/v1/org/policies/{p['id']}", json=body)).json()
+    assert changed["runtime_since"] == p["runtime_since"]  # it still warns: since when stays
+    assert await refused() == [(wf, None)]  # the draft; the deployment is staging's, which the policy leaves alone
+    whole = await preview()
+    assert whole["checked"] == 2 and whole["complete"] is True
+    assert {x["policy_id"]: x["total"] for x in whole["policies"]} == {p["id"]: 1, fine["id"]: 0, soft["id"]: 0}
+    [one] = next(x for x in whole["policies"] if x["policy_id"] == p["id"])["refuses"]
+    assert one["workflow_name"] == name and "greeters are retired" in one["message"]
+
+    everywhere = {**body, "environments": []}
+    await api_client.put(f"/v1/org/policies/{p['id']}", json=everywhere)
+    assert await refused() == [(wf, "staging"), (wf, None)]  # live deployments first
+    assert (await _draft_run(api_client, wf)).status_code == 200  # asking changed nothing
+    # one click: it blocks, exactly what the preview named
+    blocked = (await api_client.put(f"/v1/org/policies/{p['id']}", json={**everywhere, "runtime": "block"})).json()
+    assert blocked["runtime_since"] > p["runtime_since"]
+    assert (await _draft_run(api_client, wf)).status_code == 422
+    assert p["id"] not in {x["policy_id"] for x in (await preview())["policies"]}
+
+
+async def test_the_blocking_preview_is_bounded_and_for_those_who_manage_policies(app, api_client, monkeypatch):
+    from agentcanvas.api.deps import CurrentUser, current_user
+    from agentcanvas.services import policy_gate
+
+    await _policy(api_client, runtime="warn")
+    for i in range(3):
+        r = await api_client.post("/v1/projects/prj_default/workflows", json={"name": f"W{i}"})
+        assert r.status_code == 201
+    everything = (await api_client.get("/v1/org/policies/blocking-preview")).json()
+    assert everything["checked"] >= 3 and everything["complete"] is True
+    monkeypatch.setattr(policy_gate, "PREVIEW_MOST", 2)
+    monkeypatch.setattr(policy_gate, "PAGE", 1)
+    some = (await api_client.get("/v1/org/policies/blocking-preview")).json()
+    assert some["complete"] is False and some["checked"] < everything["checked"]
+    app.dependency_overrides[current_user] = lambda: CurrentUser(id="usr_dev", org_id="org_default", role="builder")
+    try:  # it names every project's workflows
+        assert (await api_client.get("/v1/org/policies/blocking-preview")).status_code == 403
+        assert (await api_client.get("/v1/org/policies")).status_code == 200
+    finally:
+        app.dependency_overrides.pop(current_user)
+
+
 async def test_existing_policies_warn_after_the_upgrade(settings):
     """The migration makes policies from before run-start checks `warn`, so no run that worked is refused; it is
     reversible."""
@@ -234,6 +300,10 @@ async def test_existing_policies_warn_after_the_upgrade(settings):
                                  "VALUES ('pol_new', 'org_m', 'new', 'workflow', 'true')"))  # fmt: skip
             rows = dict((await c.execute(text("SELECT id, runtime FROM org_policy WHERE org_id = 'org_m'"))).all())
         assert rows == {"pol_new": "block", "pol_old": "warn"}
+        async with engine.begin() as c:  # since when: the upgrade for the one it set, not the day it was written
+            q = "SELECT id, runtime_since > created_at FROM org_policy WHERE org_id = 'org_m'"
+            await c.execute(text("UPDATE org_policy SET created_at = '2026-01-01 00:00:00' WHERE id = 'pol_old'"))
+            assert dict((await c.execute(text(q))).all())["pol_old"]
         assert "limits" in await columns("deployment") and "until" in await columns("run_hold")
         await migrate(settings, "downgrade", before)
         assert "runtime" not in await columns("org_policy") and "limits" not in await columns("deployment")

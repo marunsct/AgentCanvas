@@ -347,8 +347,12 @@ is and what it must be. Without the profile (the default) nothing changes.
 | A production server | `AGENTCANVAS_ENV` is `prod` or `staging` | `prod` |
 | Sign-in through your identity provider | `AGENTCANVAS_AUTH_MODE` is `oidc` or `saml`, with the provider's settings. Matura sign-in keeps its tokens in the browser, so it is refused | refused |
 | No token in the browser | `AGENTCANVAS_SESSION_MODE` is `cookie` (`HttpOnly` cookies). With `oidc` it needs `AGENTCANVAS_OIDC_CLIENT_SECRET` | `cookie` |
+| A second factor at every sign-in | `AGENTCANVAS_OIDC_REQUIRED_AMR` or `AGENTCANVAS_OIDC_REQUIRED_ACR` names what your provider says of one, and nothing a password alone meets. For a provider that enforces it without saying so: `AGENTCANVAS_IDENTITY_PROVIDER_MFA=true`, your own statement ([Multi-factor sign-in](deploy.md#multi-factor-sign-in)) | refused |
+| Sign-ins that end | `AGENTCANVAS_SESSION_MAX_HOURS` from 1 to 168 | 24 hours |
+| Identity tokens that work once | `AGENTCANVAS_WORKLOAD_TOKENS_ONCE` is `true` ([Service accounts](accounts.md#service-accounts)) | `true` |
 | No decision by whoever holds a message | `AGENTCANVAS_APPROVAL_LINKS` is `open` or `off` ([Approval notifications](settings.md#approval-notifications)); links already sent follow it | `open` |
 | Sensitive reads in the audit log | `AGENTCANVAS_AUDIT_READS` is `sensitive` or `all` | `sensitive` |
+| An audit log outside the database too | one of `AGENTCANVAS_AUDIT_SYSLOG_ADDRESS`, `_SENTINEL_ENDPOINT`, `_DATADOG_API_KEY`, `_S3_BUCKET`, `_SPLUNK_HEC_URL` and `_SINK_URL` ([Security events and audit forwarding](deploy.md#security-events-and-audit-forwarding)) | refused |
 | Run content encrypted at rest | `AGENTCANVAS_ENCRYPT_RUN_CONTENT` is `true` | `true` |
 | Keys of your own | `AGENTCANVAS_SECRET_KEY` of 32 characters or more, not the development one, and a master key in `AGENTCANVAS_KMS_KEY` | refused |
 | Run data that goes | `AGENTCANVAS_RETENTION_DAYS` and `AGENTCANVAS_APPROVAL_EXPIRY_DAYS` from 1 to 180; `AGENTCANVAS_AUDIT_RETENTION_DAYS` not shorter than the conversations' (or 0, for ever) | 90, 90 and 400 days |
@@ -375,7 +379,7 @@ left alone becomes; those marked *refused* need something only you have.
 5. Business connectors at private addresses stop working, and everyone signs in once more.
 
 **Settings › Server** shows the profile and whether it holds. The profile does not cover everything: what only you can
-decide or check (multi-factor sign-in, forwarding the audit log, token lifetimes, spending caps, your cluster) is in
+decide or check (signed audit checkpoints, token lifetimes, spending caps, your cluster) is in
 [the hardening checklist](../trust/hardening.md). On a self-hosted server a builder may still let one step reach your
 private network; `AGENTCANVAS_EDITION=hosted` forbids that too.
 

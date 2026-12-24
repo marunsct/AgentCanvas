@@ -2133,6 +2133,7 @@ class OrgPolicy(Base):
     # what it does when a run starts (services/policy_gate.py): off (the editor and publishing only), warn (the run
     # goes on and notes the breach) or block (the run is refused). Policies from before the gate warn
     runtime: Mapped[str] = mapped_column(Text, server_default=text("'block'"), default="block")
+    runtime_since: Mapped[datetime] = _now()  # when `runtime` was last changed (an upgrade's own change included)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = _now()
 

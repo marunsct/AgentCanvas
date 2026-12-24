@@ -605,11 +605,11 @@ def required_role(method: str, path: str) -> str:
     path = path.removeprefix("/v1")
     # the log, spending, everyone's tokens, service accounts, the SCIM token, where notifications and event webhooks
     # go, which runs a guard stopped, the organisation's deletion and its export, legal holds, every project's
-    # workflows that use a retiring model: admins only
+    # workflows that use a retiring model or that a policy would refuse: admins only
     if path.startswith((
         "/org/audit", "/org/spending", "/org/tokens", "/org/service-accounts", "/org/scim", "/org/notifications",
         "/org/deletion", "/org/export", "/org/webhooks", "/org/guards/events", "/org/rotation",
-        "/org/legal-holds", "/org/models/retiring", "/server/",
+        "/org/legal-holds", "/org/models/retiring", "/org/policies/blocking-preview", "/server/",
     )):  # fmt: skip
         return "admin"
     if path.startswith("/org/") and path.endswith("/export"):  # someone else's data (E-7)

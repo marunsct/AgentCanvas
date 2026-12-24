@@ -418,8 +418,11 @@ says what happens, under **At run start**:
 | **warn** | It runs. Its first events include one `ac.policy` event listing each breach (policy, code, message, step). |
 | **off** | Nothing at run start: the editor and publishing only. |
 
-Policies made before this check existed were set to **warn** on upgrade, so no run that worked before is refused;
-switch each to **block** once you have looked at what it would refuse. The **Live** page marks a deployment whose
+Policies made before this check existed were set to **warn** on upgrade, so no run that worked before is refused, and
+they go on warning until an admin decides otherwise. Under each policy that only warns, the page tells admins since when,
+and what blocking would refuse as things are now: the live deployments and drafts whose next run breaks it, with what
+breaks it. **Block from now on** makes it block (`GET /v1/org/policies/blocking-preview` gives the same list; it reads up
+to 1,000 live deployments and 1,000 drafts, and says when there are more). The **Live** page marks a deployment whose
 published version breaks a policy as it is now (**Policy drift**). Each server reads changed policies within a few
 seconds (the one you saved on at once). A run continued on another server after a restart is not checked again.
 Refused runs also send the `run.refused` [event](events.md).

@@ -1738,6 +1738,7 @@ CREATE TABLE public.org_policy (
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     runtime text DEFAULT 'block'::text NOT NULL,
+    runtime_since timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT org_policy_runtime CHECK ((runtime = ANY (ARRAY['off'::text, 'warn'::text, 'block'::text]))),
     CONSTRAINT org_policy_scope CHECK ((scope = ANY (ARRAY['node'::text, 'resource'::text, 'workflow'::text]))),
     CONSTRAINT org_policy_severity CHECK ((severity = ANY (ARRAY['error'::text, 'warning'::text])))
@@ -6245,6 +6246,7 @@ CREATE POLICY agentcanvas_tenant ON public.experiment_result USING (((current_se
 --
 -- Name: gallery_item agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
+
 CREATE POLICY agentcanvas_tenant ON public.gallery_item USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
 
 --
@@ -7304,4 +7306,3 @@ ALTER TABLE public.workflow_version ENABLE ROW LEVEL SECURITY;
 --
 -- PostgreSQL database dump complete
 --
-

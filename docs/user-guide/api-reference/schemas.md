@@ -4518,6 +4518,14 @@ What the person exporting a pack says about it.
 | `fingerprint` | string or null | yes | the hash recorded when its tools were browsed; none: by name only |
 | `name` | string | yes |  |
 
+## PolicyBlockingOut { #policyblockingout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `policy_id` | string | yes |  |
+| `refuses` | array of [`PolicyRefusalOut`](#policyrefusalout) | yes | the first of them, live deployments before drafts |
+| `total` | integer | yes | how many drafts and live deployments it would refuse |
+
 ## PolicyDriftOut { #policydriftout }
 
 | Field | Type | Required | Description |
@@ -4561,8 +4569,28 @@ What the person exporting a pack says about it.
 | `name` | string | yes |  |
 | `require` | string | yes | CEL: what must hold for each of them |
 | `runtime` | one of `"off"`, `"warn"`, `"block"` | yes | when a run starts: block refuses a run that breaks it, warn lets the run go on and notes the breach, off leaves it to the editor and publishing. Policies from before run-start checks warn |
+| `runtime_since` | string (date-time) | yes | when `runtime` was last changed, by an admin or an upgrade |
 | `scope` | one of `"node"`, `"resource"`, `"workflow"` | yes | what each check is about: every step, every resource, or the workflow once |
 | `severity` | one of `"error"`, `"warning"` | yes |  |
+
+## PolicyPreviewOut { #policypreviewout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `checked` | integer | yes | drafts and live deployments looked at |
+| `complete` | boolean | yes | false: the organisation has more, or some could not be read |
+| `policies` | array of [`PolicyBlockingOut`](#policyblockingout) | yes | every enabled policy that only warns at run start |
+
+## PolicyRefusalOut { #policyrefusalout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `environment` | string or null | yes | the live deployment's environment; null: runs of the draft |
+| `message` | string | yes | the first thing that breaks the policy |
+| `project_id` | string | yes |  |
+| `project_name` | string | yes |  |
+| `workflow_id` | string | yes |  |
+| `workflow_name` | string | yes |  |
 
 ## PollNowOut { #pollnowout }
 

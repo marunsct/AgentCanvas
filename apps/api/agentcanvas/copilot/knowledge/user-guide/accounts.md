@@ -262,7 +262,17 @@ steps:
 The server checks the token's signature against the keys its issuer publishes (fetched over https, never from a
 private address on the hosted edition), its issuer, audience, expiry and subject. A token it does not trust gets
 `401` with the same answer whatever did not match. Each exchange is in the audit log (`token_exchange`, with the
-issuer and subject), and each account may exchange at most 60 times a minute.
+issuer and subject). Each account may exchange at most 60 times a minute, and one client network may try 120 times,
+whatever accounts it names.
+
+**An identity token is traded once.** The server remembers a hash of it until it ends, on every replica, so a token
+someone finds later in a job's log is worth nothing. For the next exchange ask the platform for a new one: GitHub
+Actions gives a new token each time it is asked, and Kubernetes renews a projected token when four fifths of its
+`expirationSeconds` have passed (a pod whose container restarts sooner waits for that, so keep it short: 600 is the
+least). GitLab and Bitbucket give a job one token: trade it once and use the answer for the whole job, as the
+[command line](cli.md#in-ci-without-a-stored-secret) does. An operator whose pipelines trade one token several times can allow it again with
+`AGENTCANVAS_WORKLOAD_TOKENS_ONCE=false` (not in the [enterprise profile](security.md#the-enterprise-profile)). A
+token that would last longer than 7 days is refused.
 
 Deployment keys are different: they belong to a published workflow and can only run it (see
 [Publish](publish.md)).
@@ -408,8 +418,11 @@ says what happens, under **At run start**:
 | **warn** | It runs. Its first events include one `ac.policy` event listing each breach (policy, code, message, step). |
 | **off** | Nothing at run start: the editor and publishing only. |
 
-Policies made before this check existed were set to **warn** on upgrade, so no run that worked before is refused;
-switch each to **block** once you have looked at what it would refuse. The **Live** page marks a deployment whose
+Policies made before this check existed were set to **warn** on upgrade, so no run that worked before is refused, and
+they go on warning until an admin decides otherwise. Under each policy that only warns, the page tells admins since when,
+and what blocking would refuse as things are now: the live deployments and drafts whose next run breaks it, with what
+breaks it. **Block from now on** makes it block (`GET /v1/org/policies/blocking-preview` gives the same list; it reads up
+to 1,000 live deployments and 1,000 drafts, and says when there are more). The **Live** page marks a deployment whose
 published version breaks a policy as it is now (**Policy drift**). Each server reads changed policies within a few
 seconds (the one you saved on at once). A run continued on another server after a restart is not checked again.
 Refused runs also send the `run.refused` [event](events.md).
