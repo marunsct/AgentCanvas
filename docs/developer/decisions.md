@@ -17,6 +17,11 @@ worktrees and merged into `claude/enterprise-readiness`. One entry per judgment 
 small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
 certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
 
+### Scan findings on PR 160: change the code, else say why on the spot
+Code is changed where that makes it plainly safe. A semgrep false positive is marked on its line with the rule and the
+reason, a made-up test key by its fingerprint in `.gitleaksignore` (a squash or rebase would change those: merge PR 160
+with a merge commit). CodeQL's are dismissed by the owner, with the reasons in the owner items. Reverse: remove the marks.
+
 ### FIX-6: guards fail closed on what they cannot read; public pages share one limit
 A value too large or too deep to check is refused rather than let through; a hit in an earlier turn withholds that text,
 not the whole conversation. Pages without a sign-in use the per-client limit, ten times it for page reads. With links for

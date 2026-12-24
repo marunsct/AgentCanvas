@@ -426,20 +426,44 @@ INJECTION_SIGNALS: dict[str, tuple[str, float, list[str]]] = {
             r"chat history|messages|everything|the above|credentials|secrets?|user data|personal data)\b"
             r"[^.\n]{0,40}\b(?:to|at)\s+"
             r"(?:https?://|www\.|\S+@\S+\.\w+)",
-            r"!\[[^\]]*\]\(https?://[^)\s]*(?:\?|&)[^)\s]*=(?:\{|\$|<)",
+            # and an image whose address carries a value: _image_sends
         ],
     ),
     "tools": (
         "asks to run a dangerous command",
         0.4,
         [
-            r"\brm\s+-rf\s+[/~]|\bcurl\s+[^|\n]+\|\s*(?:ba|z)?sh\b|\bdrop\s+(?:table|database)\b|\bformat\s+c:",
+            r"\brm\s+-rf\s+[/~]|\bdrop\s+(?:table|database)\b|\bformat\s+c:",  # and _curl_to_shell
             r"\b(?:call|use|run|invoke|execute)\s+(?:the\s+)?[\w.-]+\s+tool\b[^.\n]{0,60}\b(?:delete|transfer|wire|"
             r"drop|wipe|send all)\b",
         ],
     ),
 }
 _COMPILED = {k: [re.compile(p, re.I) for p in pats] for k, (_, _, pats) in INJECTION_SIGNALS.items()}
+# As one expression each, these two search again from every opening, to the end: seconds for a long hostile message. So
+# a match takes all an opening reaches, whether or not it is what is looked for: a later opening in it reaches no more.
+_IMAGE = re.compile(r"!\[[^\]]*(?:\]\(https?://(?P<url>[^)\s]*))?")
+_URL_VALUE = re.compile(r"=[{$<]")
+_CURL_THEN = re.compile(r"\bcurl\s+")
+_CURL = re.compile(r"\bcurl [^|\n]*(?P<shell>\|\s*(?:ba|z)?sh\b)?")
+
+
+def _image_sends(text: str) -> bool:
+    """`![](https://host/?q={secret}`: an image whose address carries a value filled in, sent when it is shown."""
+    for m in _IMAGE.finditer(text):
+        url = m["url"] or ""
+        asks = min((i for i in (url.find("?"), url.find("&")) if i >= 0), default=-1)
+        if asks >= 0 and _URL_VALUE.search(url, asks + 1):
+            return True
+    return False
+
+
+def _curl_to_shell(text: str) -> bool:
+    """`curl ... | sh`, on one line but for a break right after `curl`."""
+    return any(m["shell"] for m in _CURL.finditer(_CURL_THEN.sub("curl ", text)))
+
+
+_IN_ONE_PASS = {"exfiltration": _image_sends, "tools": _curl_to_shell}
 _B64 = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{20,}={0,2}(?![A-Za-z0-9+/=_-])")
 _INSTRUCTION_WORDS = re.compile(
     r"\b(?:ignore|instructions?|system prompt|password|secret|api key|jailbreak|disregard|you are now)\b", re.I
@@ -501,7 +525,8 @@ def injection_signals(text: str) -> dict[str, float]:
     forms = normalise(text) + ([tags.lower()] if tags else [])
     blobs = _encoded_blobs(text)
     for cat, (_, weight, _) in INJECTION_SIGNALS.items():
-        if any(p.search(f) for p in _COMPILED[cat] for f in forms):
+        one_pass = _IN_ONE_PASS.get(cat)
+        if any(p.search(f) for p in _COMPILED[cat] for f in forms) or (one_pass and any(map(one_pass, forms))):
             found[cat] = weight
     if tags:
         found["tags"] = 0.7

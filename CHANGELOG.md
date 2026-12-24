@@ -503,6 +503,9 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   the message catalogue (docs/developer/i18n.md).
 
 #### Fixed
+- Text made to be slow no longer stalls the server: the checks for personal data and prompt injection (one held it for
+  14 seconds on 20,000 characters), red-team scoring, and a `requirements.txt` line in an export.
+- The personal-data check finds e-mail addresses that directly follow non-Latin letters.
 - A deployment's `runs/stream` no longer streams text written before a safety block checked it.
 - A hand-over restart keeps an answer that covered several pauses at once; a stream's follower waits for a run a
   hand-over is still saving instead of ending in between.
