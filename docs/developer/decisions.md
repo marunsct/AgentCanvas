@@ -10,6 +10,389 @@ Merging, deleting branches and anything outward-facing stay with you: work is de
 - No version bump or tag (yours to decide); `CHANGELOG.md` "Unreleased" and `HARDENING.md` are kept current.
 - Prefer checks that grow with the product (driven by the OpenAPI document or the template list) over lists to maintain.
 
+## 2026-12-24 (enterprise readiness)
+
+The work packages that answer the [enterprise review of 2026-12-23](enterprise-review-2026-12-23.md), built in their own
+worktrees and merged into `claude/enterprise-readiness`. One entry per judgment call, labelled with its work package;
+small related calls are combined. What only you can do (OAuth app registrations, live checks, the pen test,
+certifications, prices) is in [owner-items-2026-12-24.md](owner-items-2026-12-24.md), with the known limits left open.
+
+### Integration: migrations rechained at merge, generated files regenerated after every merge
+Each work package wrote its migration against the branch it started from, so most were rechained at merge (two even
+shared a revision id: AIQ-03's became `f2c8a4d6b1e9`); a test now refuses two migrations with one revision id, and the
+chain has one head, `d9f4b2a6c8e1`. After every merge `make schema` regenerated the OpenAPI document, the reference DDL,
+the API reference and the clients. Why: alembic keeps one of two equal ids and only warns, and stale generated files
+fail CI. Reverse: none needed; a new migration follows the head.
+
+### SEC-1: row-level security scoped in one place, in every sign-in mode
+Every signed-in request is scoped by `rls.scope` in `deps._signed_in`; a read across organisations inside a request says
+why through `rls.all_tenants(session, why)`, and background work is listed in `rls.BACKGROUND_JOBS`. Refusing to start
+on a superuser or `BYPASSRLS` role stays Matura-only in staging and production; other modes log `rls.bypassed` and the
+doctor warns. Why: one place is reviewable, and refusing to start every OIDC install that runs as the owner role would
+break existing installs at upgrade. Reverse: widen the start-up refusal in `db/rls.py`.
+
+### SEC-2: cookie sessions keep no IdP refresh token; CSRF is a signed double submit
+In `AGENTCANVAS_SESSION_MODE=cookie` the API stores no refresh token from the identity provider (the session ends at its
+own timeouts); the CSRF value is an HMAC of the session cookie; `sessions_valid_after` is kept in whole seconds and a
+JWT without `iat` is refused after it; an admin's Sign out of a member ends their sessions in every organisation. Why: a
+stored refresh token is a long-lived credential for little gain; signed double submit needs no server state. Reverse:
+`services/sessions.py`.
+
+### SEC-3: SAML on signxml 5.4.0, IdP-initiated sign-in off, cookie sessions required
+`signxml` 5.4.0 (pure Python on lxml and cryptography, no xmlsec C library; 5.6.1 was inside the seven-day cooldown),
+reading only the element `verify()` returns. IdP-initiated sign-in is off by default
+(`AGENTCANVAS_SAML_ALLOW_IDP_INITIATED`, login CSRF); SAML needs cookie sessions and refuses bearer tokens (automation
+uses API tokens or service accounts); a SAML e-mail counts as verified; an IdP certificate outside its validity is
+refused; `oidc_required_acr`/`mfa_acr` hold AuthnContextClassRef values in SAML mode; the login cookie is
+`SameSite=None` over https; LogoutResponse is signed on the redirect binding only when a key is set. Subjects are stored
+as `saml:<NameID>` and `oidc:<sub>`, so existing OIDC people keep theirs. Reverse: the settings, or `security/saml.py`.
+
+### SEC-4: custom roles beside a built-in base; separation of duties by role
+A member keeps a built-in `role` and an optional `custom_role` beside it; a token carries its own base's custom
+permissions and a lower role is capped at the built-in one; separation of duties is role-based (build xor publish,
+admins exempt); a project admin holds every permission in the project; deleting a role in use is refused; a downgrade
+removes the member's user members and tokens. `legal.hold` came later with SEC-6a. Why: one permission check reads the
+same in every mode, and old code reading `role` keeps working. Reverse: `services/roles.py`, `security/permissions.py`.
+
+### SEC-5: service accounts act through their own membership-less user; exchange failures are one 401
+A service account acts as its own `app_user` without a membership; token scopes are the SEC-4 permission keys plus
+`operator`; a project-confined token only reads outside its projects; environment limits are enforced in the release
+handlers; operator tokens are for people only; token exchange answers every failure with one 401, at most 60 a minute
+per account, for one-hour tokens; trust patterns allow `*` only, at most four; the creator caps the account's role at
+creation only. At integration a narrowed admin token became "no admin" in checks that read the role (gate override,
+service connections): it acts as the highest built-in role its scopes fully hold. Reverse:
+`services/service_accounts.py`, `services/workload_identity.py`.
+
+### SEC-6a: read audit batched in memory; the audit log never expires while a hold exists
+Read audit is kept in memory, written every 2 s, folded per minute and bounded at 10,000 entries (up to 2 s can be lost
+in a crash); `AGENTCANVAS_AUDIT_READS` is a floor an organisation can raise. While an organisation has any legal hold
+its audit log is not expired at all (the hash chain cannot have holes); a hold placed during a deletion grace period
+stops the purge. Why: a write per read would double the database load. Reverse: `services/read_audit.py`,
+`services/retention.py`.
+
+### SEC-6b: audit sinks on the no-metadata client; the bucket is the truth for checkpoints
+Audit destinations use the pinned client that refuses only metadata and link-local addresses in every edition, so a
+private SIEM stays reachable. Checkpoints: the S3 Object Lock bucket is the truth and the `audit_checkpoint` row only
+coordinates; an organisation is due only when its chain moved; HMAC is required, Ed25519 optional, key ids are hashes;
+S3 credentials reuse `BLOB_S3_*`. Syslog counts as delivered once the connection took it; `tcp://` is refused in staging
+and production except to loopback; a failed batch counts one attempt on its first row. Reverse:
+`services/audit_sink.py`, `services/audit_checkpoint.py`.
+
+### SEC-7a: BYOK re-wraps the data key; legacy share tokens migrate lazily
+Bringing an organisation's own key re-wraps its existing data key (no data re-encrypted); organisation keys use the
+server's KMS credentials (Vault only at the server's `VAULT_ADDR`, Azure only Key Vault and Managed HSM hosts); KMS
+failures are cached for 30 s; the AES-256-GCM key is derived by HKDF from the Fernet data key; legacy share tokens move
+to hash plus encrypted copy on first use or with the CLI; unpublishing drops the link; Test buttons allow 10 and 30
+calls a minute. Reverse: `security/kms.py`, `services/share.py`.
+
+### SEC-7b: secret references read with the server's credentials, behind an operator allow-list
+References are read with the server's credentials, so `AGENTCANVAS_SECRET_REFS` (with `{org}` as the tenant boundary) is
+the control and is empty by default. A 4xx other than 408/429 drops the value; an outage serves the last value for up to
+an hour, retrying every 30 s; a reference is read once when saved (422 if it cannot be); references get no rotation
+reminder (the store rotates them), reminders only flag. Vault only at `VAULT_ADDR`, Azure only Key Vault hosts, AWS and
+Google at fixed hosts. Reverse: `services/secret_refs.py`.
+
+### SEC-8: run content sealed with the organisation's key, with a stated exempt list
+Writes are refused only when encryption is on server-wide and the row's organisation is unknown; when only an
+organisation has it on, such a row is written plain with a `run_content.no_org` warning. An uncached key is unwrapped
+synchronously, once per cache period per organisation. Labels, embeddings and columns SQL filters on stay plain; there
+is no row-bound AAD. Exempt, with reasons in `security/run_content.py`: datasets and test cases, data rows, stored
+files, exports, the memory store and the Copilot. `run_event.payload` (OPS-2b) is sealed too. Reverse:
+`AGENTCANVAS_ENCRYPT_RUN_CONTENT=false`.
+
+### SEC-12: the trust pack lives in docs/trust; doctor --security only warns
+The trust pack is in `docs/trust`, outside the Copilot's copy of the user guide, and `test_trust_pack` keeps its code
+references real. `doctor --security` reads the settings and the database role only, and every gap is a warning, never an
+error. The CAIQ-lite answers are in the project's own words; filling the official CSA CAIQ is your decision. Reverse:
+move the pages; make gaps errors in `doctor.py`.
+
+### OPS-1, OPS-3, OPS-8, SEC-11: run backstop, release train, chart and SAST
+The run backstop (`AGENTCANVAS_MAX_RUN_SECONDS`, 6 h) applies only when the workflow's budget sets no time limit; a
+stopped run's framework that does not close in time is left in the background. Ruff's bandit (`S`) rules start from a
+line-text baseline file. Multi-arch images build arm64 natively, not under QEMU; the chart version equals the release
+version from the first cut; the air-gap bundle is amd64 only. Reverse: `max_run_seconds=0`;
+`.github/workflows/release.yml`.
+
+### OPS-2a: the API server checks a run, the worker re-reads only what can change
+With `AGENTCANVAS_ROLE=api` the API server runs every start check and saves the run; the worker re-reads only what can
+change in between. A dispatched run keeps its run id (running plus hand-over); a full server's run moves after five
+polls through the drain path; nested A2A and MCP calls skip the per-server limit (they would deadlock waiting for
+themselves). Reverse: `AGENTCANVAS_ROLE=all`.
+
+### OPS-2b, OPS-4: run events as plain rows, fairness on current state
+`run_event` rows are written in small batches and swept by the stream's own sweeper; adopted runs always share their
+events. The fair queue goes round projects by current state (no history); a project or deployment limit above the
+organisation's is refused. Why: no new moving part beyond the table. Reverse: `AGENTCANVAS_RUN_EVENTS=local`.
+
+### OPS-5a, OPS-7a: own SigV4 client; operators by e-mail list
+Blob storage signs S3 requests with its own SigV4 (no boto3), path-style by default; the blob store only degrades
+`/readyz`. Blobs are deleted explicitly plus a daily orphan sweep with six hours' grace; HELP-1b's tables stay in the
+database. Usage for chargeback is queried live. Operators are listed in `AGENTCANVAS_OPERATOR_EMAILS` (the development
+admin only if `dev@localhost` is listed); support access is a viewer seat of at most 72 hours that admins can see.
+Reverse: `storage/blob.py`, `services/operator.py`.
+
+### OPS-5b, OPS-6: full-history workspace bundles; backups name keys, never hold them
+Object workspace storage writes a full-history git bundle after every commit and keeps the newest two, with a
+compare-and-set on the head under an advisory lock (an unpublishable change is undone); reads catch up at explicit async
+entry points. Backups hold key ids and HMAC checks only, and a restore refuses when a key is missing;
+`pg_dump`/`pg_restore` come from the postgres image, extensions are excluded, `--no-privileges` then grants to the app
+role; backup alerts come through kube-state-metrics. Reverse: `AGENTCANVAS_WORKSPACE_STORAGE=volume`.
+
+### OPS-7b: the operator console in the person menu; Helm shares run events for several API pods
+The console link shows only when `/v1/me` says `operator` (the API checks every call). Helm sets
+`AGENTCANVAS_RUN_EVENTS=shared` when the role is `all` and there is more than one replica or an autoscaler;
+`config.extraEnv` overrides it. Why: without it a second pod could not stream a run the first one runs. Reverse: the
+condition in the chart's API template.
+
+### OPS-9, SEC-9: a busy sandbox is not ready; the signal shield goes by sender
+A sandbox with no free slot reports not ready and answers new calls at once, and the API client retries another
+(Kubernetes picks endpoints at random). Signals to the service are refused by sender pid rather than by running under
+tini. The shipped seccomp allow-list is opt-in; the default stays RuntimeDefault. Reverse: `sandbox/service.py`.
+
+### AIQ-01, AIQ-09, SEC-10: policies at run start, fail closed; existing policies warn
+New policies block, policies that existed before the upgrade start in warn; a rule that cannot be checked blocks; a
+damaged per-end-user limits value means no limits; hand-overs skip the policy and hold checks (COMP-5 later re-checks
+queued hand-overs). Codes E098, E099, W098, W099. Why: blocking existing policies at upgrade would stop production runs
+nobody had reviewed. Reverse: `services/run_gate.py`.
+
+### AIQ-02: outside guards fail closed; guarded public streams carry no text
+Outside guard services fail closed by default; an output block ends the run with `RUN_ERROR guard_blocked`; a guarded
+public stream carries steps and the final event only; a blocked tool result is withheld and a blocked passage dropped;
+action guards apply in preview; decisions for a refused start are saved after the refusal; checkpoints keep the
+unredacted output; redaction is refused for providers that cannot redact. At integration the guard decisions reach the
+canvas through the adapter's `write_custom`, so LangGraph stays inside the adapter. Reverse: a guard's `fail_open`
+(Settings › Safety); `services/org_guards.py`.
+
+### AIQ-03, FIX-1: canary routing never repoints the deployment
+A canary routes conversations and never repoints the deployment; abort stops routing; stickiness is per end user, else
+per conversation; starting a rollout is a promotion (release request action `rollout`); shadow runs have origin `shadow`
+and their scores no deployment id; the controller never completes a rollout by itself; a deployment changed under a
+rollout aborts it. FIX-1 added the web panel. Reverse: `services/rollout.py`.
+
+### AIQ-05, AIQ-07: red-team gate on the exact version; a failing reranker falls back
+The red-team gate condition needs a run on the exact IR hash; a failing reranker falls back to search order; unanswered
+questions are a table that cascades with the run; model reranking goes through the judge path, so approved models apply.
+FIX-1 counted model rerankers outside runs against spending caps. Reverse: `services/knowledge_rerank.py`,
+`services/gates.py`.
+
+### AIQ-06a: the model registry is metadata; approve and block edit one list
+The registry holds metadata only; approve and block edit the organisation's one approved list in `run_policy` (plus a
+blocked list); an empty list means open, and removing the last approved model is refused; unpriced models count nothing
+by default; prices reach runs through the `MODEL_OVERLAY` context variable (and runs a worker adopts). Reverse:
+`services/org_models.py`.
+
+### AIQ-06b: model speed in a daily rollup, quality computed on read
+Latency is rolled up daily in `model_stat`; quality is computed when read from `run_score` and `run.models`, and a score
+counts for every model in the run; at least 10 calls or scores before a model is ranked; the retiring report is for
+admins, the stats for every member; replace edits drafts only and skips blocks that follow the project model. Reverse:
+`services/model_stats.py`, `services/retiring_models.py`.
+
+### AIQ-08a, AIQ-11: online jobs point at the run; incident drafts for high-risk systems only
+An online scoring job reads the run row (no content copied) and is inserted in the run's finish hook before it is marked
+done; the global backlog stops at 10,000. Incident drafts are made for high-risk systems only; an opened incident is
+closed, never dismissed, and a serious one only once reported; incident writes are admin-only security events; an
+unpublished high-risk deployment keeps the 183-day floor. Reverse: `services/online.py`, `services/incidents.py`.
+
+### AIQ-08b: calibration re-scores labelled runs now
+Calibration re-scores the labelled runs with the judge's current settings (stored scores do not say which settings made
+them); staleness is computed on read from a fingerprint; the reviewers' majority is the label and splits are left out; κ
+is null when one side is empty; a gate needs 20 runs; Landis–Koch bands. Pairwise judges are excluded, composite parts
+count. Once a gate requires calibration only admins calibrate. Calibration runs in the request, capped at 200 runs, four
+at a time. Reverse: `services/calibration.py`.
+
+### AIQ-08c: generated examples are filtered at experiment creation
+Pending examples are stored with the dataset and filtered out when an experiment or gate is created, so versions stay
+whole and exports round-trip. The default model is the project's judge model; production seeds are redacted and copies
+of seed inputs dropped; knowledge documents with an access list are left out; a cap reached part-way keeps what was
+written. Reverse: `services/dataset_gen.py`.
+
+### AIQ-10: prompt labels resolve for draft runs only
+No IR version bump (prompts are omitted when empty). Labels are resolved only for draft runs; saving a version and
+publishing pin the text, so a deployment never changes when a label moves; a missing prompt falls back to the inline
+text with a warning and is refused at publishing; a prompt cannot be deleted while a draft uses it; a manifest without
+`prompts/` leaves prompts alone; a pack carries one text per prompt and keeps the importer's. Reverse:
+`services/prompts.py`.
+
+### AIQ-12: model errors shown as kinds with a log reference
+Model errors are grouped into kinds with a reference id to the full error in the server log; only AgentCanvas's own
+pre-call `ValueError`s pass through as written. A Copilot change to the model of a block that follows the project model
+clears the flag inside the stored command. The Copilot refuses windows of 16k tokens or less. Reverse:
+`model_errors.py`.
+
+### COMP-1: connectors reuse the OAuth connection table; no dynamic client registration
+A connector connection is an `oauth_connection` keyed `connector:<id>`; API keys go in `access_token_enc` and a refused
+key asks to reconnect; the RFC 8707 resource is never sent; OAuth connectors need an admin-entered client (no dynamic
+client registration); hooks are AgentCanvas code only; a 503 is never retried for writes. Slack runs without PKCE; PKCE
+is assumed for GitHub until a live check. Reverse: `connectors/auth.py`.
+
+### COMP-2, COMP-11, COMP-12: the MCP registry is open by default; editions differ in rights, not features
+The registry browser is on (`open`) by default; approval is by host, not by registry name; the probe is a routine audit
+event. Voice on share links uses the browser's speech only and never sends by itself. Editions differ in rights and
+support, not features. `compare.md` holds hard-coded counts on purpose, so `test_editions_docs` fails when a connector
+is added. Reverse: `AGENTCANVAS_MCP_REGISTRY=approved`.
+
+### COMP-3: agent write actions need approval by default
+An agent's app write actions need a person's approval by default (`approval: writes`), listed from the block config;
+exports sign app tools with one `CONNECTOR_<APP>_AUTHORIZATION` secret holding the whole header; only LangGraph flows
+and single-agent exports carry app blocks, others get P001. Codes E060–E062, W060–W062. Reverse: the block's `approval`
+default.
+
+### COMP-4, COMP-5: app triggers on the service connection, primed on first read
+App triggers use the organisation's service connection, and a ConnectionRequired switches them off; the first read only
+primes the cursor (a flag for an empty cursor); a refusal keeps the cursor for up to five polls; re-enabling or changing
+parameters re-primes; mapping is rooted at the item body; `run.trigger_id` has no foreign key, only queued hand-overs
+are re-admitted, and spend caps and input guards are not re-run on hand-over. Jira uses REST v2 with the cloud id in the
+connection; Gmail's trigger uses `historyId`; Sheets' cursor is the row number; HubSpot's is `hs_object_id`. Reverse:
+`services/app_triggers.py`.
+
+### COMP-6: knowledge sync lists everything each time and deletes only on a complete listing
+Drive syncs only with the service connection (an admin adds and browses); S3 reuses the blob-store client with keys from
+project secrets, never the server's AWS keys; every sync lists the whole source and deletes only after a complete
+listing; each file is its own transaction so a sync resumes; synced documents cannot be removed by hand. Reverse:
+`services/knowledge_sync.py`.
+
+### COMP-7: one Entra app for the four Microsoft connectors; PKCE off where providers refuse it
+SharePoint libraries sync through Graph delta and folders through children, with a full listing each sync; a knowledge
+download may follow one redirect to a manifest host without credentials; Salesforce's instance comes from UserInfo
+(`*.salesforce.com`); PKCE is off for ServiceNow and Zendesk; Outlook, Excel, Teams and SharePoint/OneDrive share one
+Entra app. Reverse: the manifests in `registry/connectors/`.
+
+### COMP-8: permission mirroring fails closed; runs no person started see what everyone may read
+An unreadable permission list hides the file, and switching mirroring on hides everything until the next sync;
+anyone-with-link and organisation-wide links, domain or anyone grants without discovery, and SharePoint site groups
+grant no one; a domain matches the person's verified address; groups come from SCIM, scoped to the run's organisation;
+runs no person started see files everyone may read (exports likewise); staleness is bounded by the sync schedule. Every
+cached step is now keyed by organisation and person. Reverse: `services/knowledge_acl.py`; `_per_caller` in
+`adapters/langchain/interpreter.py`.
+
+### COMP-9: generated connectors start off; Stripe gets no money-moving actions
+Connectors made from an OpenAPI document start switched off, have no hooks, resolve local `$ref`s only, refuse YAML
+aliases and stop at 60 actions; deleting one deletes its connections and OAuth client. Notion has no trigger (its times
+are rounded to the minute); Google Calendar's trigger uses `updated` with start-now. Stripe has no refund or payout
+actions. Reverse: `connectors/openapi.py`; the Stripe manifest.
+
+### COMP-10: the organisation gallery is admin-written; packs with code need consent
+Writing to the organisation gallery needs `policies.manage`; everyone reads it. Importing a pack with code needs
+`accept_code` and `code.edit`, and the server recomputes the code list. Pack blocks keep their named models (only
+project-model followers switch); a pack carries one dataset, model-free evaluators and cron schedules only, and lists
+the rest in `left_out`; gallery packs are stored whole. Reverse: `services/packs.py`.
+
+### DEV-1, AIQ-04: a release request snapshots its rule
+A release request snapshots the environment's rule when made; rolling back to a version the environment served before
+needs no approval and only quick checks; a request whose live version changed is refused and expires; approval refuses
+API tokens (a person decides). Reverse: `services/releases.py`.
+
+### DEV-2: one value for every environment unless an environment has its own
+A secret, variable or connection with no environment applies to every environment (two partial unique indexes); the
+environment comes from the deployment when the run starts; running the draft as an environment needs
+`deployment.publish` and an environment that takes unapproved drafts; variables are shown unmasked, so credential-like
+names are refused; a variable change bumps `secrets_version`; an environment connection replaces the all-environment one
+of the same name. Reverse: `services/environments.py`, `services/variables.py`.
+
+### DEV-3: idempotency keeps successes only; bare arrays stay in v1
+Only 2xx and 3xx answers are kept (24 h, encrypted); errors release the key; answers over 1 MB are not kept and a retry
+gets 409; a store failure still answers and releases; keys are per caller. Lists that answer a bare array keep it (v1
+compatibility) and add link headers; new lists use the envelope (a frozen-set test). The per-token rate limit is off by
+default; RateLimit headers show the tightest quota. Reverse: `api/idempotency.py`.
+
+### DEV-4, HELP-2: messages rendered where the run ends; failure alerts at the N-th failure
+Result messages are rendered where the run ends and stored encrypted in the outbox; failure alerts fire at the N-th
+failure in a row and then at most hourly, and a success after them sends back-to-normal; event data carries ids and
+status only; `/v1/org/webhooks*` is admin-only, the event types readable by members. Reverse: `services/run_notify.py`,
+`services/outbound.py`.
+
+### DEV-5: projects as code never publish and never touch secret values
+Apply never publishes (deployment pins are plan-only) and never sets or deletes secrets; organisation policies only when
+`org/policies.yaml` is present; plans are stateless with a hash over the full specs; apply is not one transaction and
+stops at the first failure, import is all-or-nothing; a trigger made by apply keeps its name in `config.name`. Reverse:
+`services/manifest.py`.
+
+### DEV-6a, DEV-6b: own client generator; CLI exit codes
+The clients come from a stdlib generator of our own (deterministic, no network; TypeScript 7 rules out
+openapi-typescript), with TypedDict models and a dependency-free TypeScript client; unkeyed POSTs are never retried on
+5xx or a lost connection. The CLI exits 4 for unreachable or 5xx after retries, never prints deployment keys
+(`--key-file`), deletes on pull only with `--clean` under `workflows/` and `org/`, and names workflows by slug, name or
+id. Reverse: `scripts/gen_clients.py`; `packages/cli`.
+
+### DEV-7: the GitHub Action installs the CLI from its own copy
+The action installs the CLI from its own repository copy, so versions match; inputs reach scripts only as environment
+variables, and `login`/`logout` are refused; server text is escaped and the log fenced with stop-commands; GitLab and
+Bitbucket root files are written only when missing or generated by us; Azure uses a stored `acs_` token. Reverse:
+`.github/actions/agentcanvas`.
+
+### DEV-8: the GitHub App is refused in the hosted edition
+The App's JWT goes only to `AGENTCANVAS_GITHUB_APP_HOST`; the App is refused in the hosted edition, and otherwise serves
+every organisation unless `AGENTCANVAS_GITHUB_APP_ORGS` lists some; the installation is found from the repository and
+tokens are scoped to it. Non-GitHub hosts get no CI file from DEV-8 (DEV-7 added them); Bitbucket Data Center is out of
+scope. Reverse: the settings.
+
+### DEV-9a, DEV-10: exact pins without dependencies, wheels only; JavaScript without network
+The sandbox installs exact pins with `--no-deps`, so the allow-list sees every package, and wheels only, so installing
+never runs package code; the service's install cache is trusted by a ctime-inclusive lstat fingerprint, re-checked after
+each call. JavaScript steps get no network and no packages, under Node's `--permission` inside the container's
+isolation; E086 only when the server's mode is known; the package list fails closed. Reverse:
+`AGENTCANVAS_SANDBOX_DEPENDENCIES=off`.
+
+### DEV-9b: library versions are database snapshots, vendored into the project
+A library version is an immutable snapshot in the database, not a git repository (replicas share no disk); pinning
+vendors its files into the project's workspace git under `org/`, recorded in `org/block.yaml`, and `org/` changes only
+by pinning; library code may not import a project's own packages; library block types are prefixed `org.`; removing a
+version leaves projects' copies and needs `policies.manage`; packs leave library code out. Reverse:
+`workspace/library.py`.
+
+### DEV-11, DEV-12: flow services keep one paused run per thread; the API reference is generated and committed
+Exported flow services keep one paused run per thread (a new run on a waiting thread gets 409); the Mastra service ships
+files only, one copy; demo replies never come from test cases; flow-service packages are lower bounds. The API reference
+is generated into `docs/user-guide/api-reference/` and committed (no third-party script, searchable, drift-checked,
+outside the Copilot's knowledge); each endpoint's sign-in comes from `permissions.required()`, and routes without a
+bearer token must be in `OWN_SIGN_IN`. Reverse: `adapters/deploykit.py`; `scripts/gen_api_reference.py`.
+
+### HELP-1a, HELP-1b: actions send at most once; the webhook address is the secret
+A live action's send-once key is conversation, step and LangGraph task id; when its fate is unknown it is not retried
+(at most once); a live action is a security event; an HTTP sign-in key is bound to its hosts; the editor runs live,
+test, dry and demo runs preview; on-error is a setting, not a port. Only run data is Slack-escaped; a webhook's address
+is its secret (the host is shown); Slack's webhook Test posts `{}` and expects `400 no_text`; tables stop at 100,000
+rows, 200 tables, 50 columns and 10,000 characters a cell, with CSV formulas defused. Reverse: `services/actions.py`,
+`services/tables.py`.
+
+### HELP-3, HELP-4: delivery ids dedupe for a day; e-mail starts from now
+Webhook deliveries dedupe by the app's delivery id for 24 h and by body hash for 10 min (an `Idempotency-Key`
+overrides); a vendor secret is optional at creation and the trigger refuses until it is set. The first IMAP round starts
+from now, reads with PEEK (mail stays unread) and dedupes by Message-ID; a duplicate push answers
+`202 {"duplicate": true}`; under a hold e-mail is skipped and forms answer 503; the sender allow-list is a filter, not
+proof. Reverse: `services/webhook_auth.py`, `services/mail_in.py`.
+
+### HELP-5a, HELP-5b: Slack and Teams decide as the member with the same e-mail
+Slack's URL check is answered only after the signature check; there is no IP allow-list; Slack approvals are refused
+under organisation MFA or Matura sign-in; one binding per deployment and kind; the bot asks only for mentions and DMs.
+Teams is single-tenant, fixed once ready; `serviceUrl` must be a Microsoft host; Microsoft's keys are re-fetched at most
+once a minute and cached 6 h, kept when a fetch fails; every token failure is 401; refusals are said in the
+conversation. Reverse: `services/channels.py`, `services/teams.py`.
+
+### HELP-6, HELP-7: an app is its deployment; bulk-run results are rebuilt from runs
+An app's id is its deployment's; unpublishing switches it off; the organisation audience ignores private projects, the
+project audience follows its visibility, a link app is unlisted and members-only; people see only their own runs
+(`app_run_id`/`app_thread_id` checks); the run-only role reaches only `/apps*`. Bulk-run results are rebuilt from the
+runs (no stored upload or result file); a row that meets a limit or hold waits, a policy refusal marks that row only;
+summary links are for the organisation by default, and anyone needs `deployment.manage`. Reverse: `services/apps.py`,
+`services/batch_runs.py`.
+
+### HELP-8, HELP-9, HELP-10: wizard triggers start off; a missing connection blocks publishing
+Wizard triggers are created switched off and the Go-live fix turns them on at the published version; apply never
+publishes or connects. A missing connection is W132 while editing and E131 at publishing (reversing HELP-1a's
+warning-only call); action steps are LangGraph-only, so other frameworks' template thresholds drop to 17; W130 skips Add
+row to a project table. Reverse: the severity in the validator rule.
+
+### HELP-11: one primary button; unknown model health never blocks
+Test is the single primary button and Publish is outlined; a thread's source is its first run's, with known channel
+labels only; the Copilot's Continue anyway shows only when a model is set; the tour's state is in localStorage; unknown
+model health never blocks. Reverse: the web components.
+
+### FIX-1: member erasure deletes bulk runs; fair claims over a window
+Erasing a member deletes their bulk runs (their own input) except under a hold; a reranker call is "in a run" when
+`identity.CURRENT.run_id` is set; workers claim dispatched runs in fair order over a 1,000-run window; erasing a memory
+prefix is refused if any namespace under it is held. Reverse: `services/data_subjects.py`, `services/dispatch.py`.
+
 ## 2026-12-23 (fixes from the product review)
 
 Nine branches, one per area of [the review](product-review-2026-12-23.md), merged into `claude/review-fixes`.
