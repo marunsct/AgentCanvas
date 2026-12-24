@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from fake_s3 import ACCESS_KEY, SECRET_KEY, FakeS3
 from fastapi.routing import iter_route_contexts
 from sqlalchemy import select, update
 
@@ -17,6 +18,7 @@ from agentcanvas.db.models import AuditLog, AuditOutbox
 from agentcanvas.services import audit_sink
 from agentcanvas.services.audit_sink import SECURITY_ACTIONS, AuditForwarder
 from agentcanvas.settings import Settings
+from agentcanvas.storage.blob import BlobError
 from agentcanvas.vendor.matura.signatures import verify
 
 SECRET = "audit-sink-secret-0123456789"
@@ -507,57 +509,22 @@ async def test_datadog_posts_a_batch_to_the_site_s_intake_tagged_by_organisation
         audit_sink.DatadogDestination("k", "logs.example.com")
 
 
-class FakeS3:
-    """An S3-compatible bucket: objects by key, the headers each was written with, Object Lock on or off."""
+def s3_store(fake: FakeS3, prefix: str = "audit"):
+    from agentcanvas.storage.blob import CredentialChain, S3BlobStore
 
-    def __init__(self, lock: bool = True):
-        self.objects: dict[str, bytes] = {}
-        self.headers: dict[str, dict[str, str]] = {}
-        self.modified: dict[str, str] = {}
-        self.lock = lock
-        self.fail = False
+    creds = CredentialChain("eu-west-1", ACCESS_KEY, SECRET_KEY, environ={})
+    return S3BlobStore("https://s3.example.com", fake.bucket, "eu-west-1", prefix, creds,
+                       transport=fake.transport())  # fmt: skip
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        path = request.url.path.split("/", 2)[2] if request.url.path.count("/") >= 2 else ""
-        if self.fail:
-            return httpx.Response(503, content=b"<Error><Code>SlowDown</Code></Error>")
-        if request.method == "PUT":
-            self.objects[path] = request.content
-            self.headers[path] = dict(request.headers)
-            self.modified[path] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-            return httpx.Response(200)
-        if request.method == "GET" and "object-lock" in request.url.params:
-            if not self.lock:
-                return httpx.Response(404, content=b"<Error><Code>ObjectLockConfigurationNotFoundError</Code></Error>")
-            return httpx.Response(200, content=b"<ObjectLockConfiguration><ObjectLockEnabled>Enabled"
-                                               b"</ObjectLockEnabled></ObjectLockConfiguration>")  # fmt: skip
-        if request.method == "GET" and request.url.params.get("list-type") == "2":
-            prefix = request.url.params.get("prefix", "")
-            items = "".join(
-                f"<Contents><Key>{k}</Key><Size>{len(v)}</Size><LastModified>{self.modified[k]}</LastModified>"
-                "</Contents>"
-                for k, v in sorted(self.objects.items()) if k.startswith(prefix)
-            )  # fmt: skip
-            return httpx.Response(200, content=f"<ListBucketResult>{items}<IsTruncated>false</IsTruncated>"
-                                               "</ListBucketResult>".encode())  # fmt: skip
-        if request.method == "GET":
-            return httpx.Response(200, content=self.objects[path]) if path in self.objects else httpx.Response(404)
-        return httpx.Response(405)
 
-    def store(self, bucket: str = "audit-bucket", prefix: str = "audit"):
-        from agentcanvas.storage.blob import CredentialChain, S3BlobStore
-
-        creds = CredentialChain("eu-west-1", "AKIDEXAMPLE", "secret-example-key", environ={})
-        return S3BlobStore("https://s3.example.com", bucket, "eu-west-1", prefix, creds,
-                           transport=httpx.MockTransport(self))  # fmt: skip
+def _sent(fake: FakeS3, key: str) -> httpx.Request:
+    return [r for r in fake.requests if r.method == "PUT" and r.url.path.endswith(key)][-1]
 
 
 async def test_s3_writes_a_locked_json_lines_file_per_organisation_and_batch():
-    import base64
-    import hashlib
-
-    fake = FakeS3()
-    dest = audit_sink.S3Destination(fake.store(), retention_days=30)
+    fake = FakeS3("audit-bucket")
+    fake.object_lock = True
+    dest = audit_sink.S3Destination(s3_store(fake), retention_days=30)
     await dest.send_batch([_event(), _event(id=42, org_id="org_b"), _event(id=43), _event(id=44, org_id=None)])
     assert sorted(fake.objects) == [
         "audit/_server/2026/12/24/000000000044-000000000044.jsonl",
@@ -565,22 +532,22 @@ async def test_s3_writes_a_locked_json_lines_file_per_organisation_and_batch():
         "audit/org_default/2026/12/24/000000000041-000000000043.jsonl",
     ]
     key = "audit/org_default/2026/12/24/000000000041-000000000043.jsonl"
-    body = fake.objects[key]
+    body = fake.objects[key][0]
     assert [json.loads(line)["id"] for line in body.splitlines()] == [41, 43]
-    sent = fake.headers[key]
-    assert sent["x-amz-object-lock-mode"] == "COMPLIANCE"
-    until = datetime.fromisoformat(sent["x-amz-object-lock-retain-until-date"].replace("Z", "+00:00"))
-    assert timedelta(days=29) < until - datetime.now(UTC) <= timedelta(days=30)
-    assert sent["content-md5"] == base64.b64encode(hashlib.md5(body).digest()).decode()
-    assert "content-md5" in sent["authorization"]  # signed with the rest
-    plain = FakeS3()
-    await audit_sink.S3Destination(plain.store()).send(_event())
-    assert "x-amz-object-lock-mode" not in next(iter(plain.headers.values()))
+    sent = _sent(fake, key).headers  # the fake checked the signature, the lock's headers in it
+    mode, until = fake.locks[key]
+    assert mode == "COMPLIANCE" and timedelta(days=29) < until - datetime.now(UTC) <= timedelta(days=30)
+    assert "content-md5" in sent["authorization"] and "x-amz-object-lock-mode" in sent["authorization"]
+    with pytest.raises(BlobError, match="AccessDenied"):  # locked: nobody replaces it before its date
+        await dest.store.put(key.removeprefix("audit/"), b"rewritten")
+    plain = FakeS3("audit-bucket")
+    await audit_sink.S3Destination(s3_store(plain)).send(_event())
+    assert plain.locks == {} and len(plain.objects) == 1
 
 
 async def test_a_batch_destination_gets_the_rows_at_once_and_its_failure_counts_once(app, api_client):
-    fake = FakeS3()
-    s3 = audit_sink.S3Destination(fake.store())
+    fake = FakeS3("audit-bucket")
+    s3 = audit_sink.S3Destination(s3_store(fake))
     fwd = AuditForwarder(app.state.db, [s3])
     audit_sink.install(audit_sink.Forwarding(("s3",)))
     try:
@@ -588,14 +555,14 @@ async def test_a_batch_destination_gets_the_rows_at_once_and_its_failure_counts_
             assert (
                 await api_client.put(f"/v1/projects/prj_default/secrets/{name}", json={"value": "s3cret-value"})
             ).status_code == 204
-        fake.fail = True
+        fake.down = True
         assert await fwd.drain() == 0
         rows = sorted((r for r in await outbox(app) if r.destination == "s3"), key=lambda r: r.id)
         assert [r.attempts for r in rows] == [1, 0, 0] and rows[0].last_error.startswith("BlobError: s3 PUT")
-        fake.fail = False
+        fake.down = False
         await fwd.drain(datetime.now(UTC) + timedelta(minutes=1))
         assert [r for r in await outbox(app) if r.destination == "s3"] == []
-        [obj] = fake.objects.values()  # one file for the three
+        [(obj, _)] = fake.objects.values()  # one file for the three
         assert [json.loads(line)["action"] for line in obj.splitlines()] == ["put_secret"] * 3
     finally:
         audit_sink.install(audit_sink.Forwarding())
