@@ -10,6 +10,8 @@ server later tightens every organisation too):
   two spending caps and the two web session timeouts: an organisation may lower them, never raise them above the
   server's (when the server's is 0, unlimited, any limit is lower);
 - `cost_warn_percent`: where a spending cap's alert is raised, any share the organisation likes;
+- `default_locale`: the language its members see until they choose one, its public pages and its notifications
+  (en, de, or auto: the reader's browser language), any of them;
 - `rotation_reminder_days`: when secrets, API tokens and deployment keys are due for rotation, any number of days
   (0: no reminders);
 - `audit_retention_days`: an organisation may keep its audit log longer than the server does (0, forever, included),
@@ -59,7 +61,7 @@ CEILINGS = (
 )  # fmt: skip
 RETENTIONS = ("audit_retention_days", "memory_retention_days")
 SWITCHES = ("allow_local_mcp", "approve_own_runs")  # the organisation may switch them off, never on
-CHOICES = ("cost_warn_percent", "rotation_reminder_days")  # any value: the server's is only the default
+CHOICES = ("cost_warn_percent", "rotation_reminder_days", "default_locale")  # any value: the server's is the default
 NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of the server's, never add
 # choices in order, from the narrowest: the organisation may pick one up to the server's, never past it
 LEVELS: dict[str, tuple[str, ...]] = {"mcp_registry": ("off", "approved", "open")}
@@ -141,6 +143,11 @@ class OrgLimits(BaseModel):
         None,
         description="true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's "
         "key; not false when the server encrypts every organisation's",
+    )
+    default_locale: Literal["en", "de", "auto"] | None = Field(
+        None,
+        description="the language members see until they choose their own, and that public pages and notifications "
+        "use: en, de, or auto (the reader's browser language; e-mails then go in English)",
     )
 
 

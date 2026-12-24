@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api.deps import get_session
 from agentcanvas.api.v1.share import client_network
 from agentcanvas.db.models import Trigger
@@ -42,6 +43,9 @@ class FormInfo(BaseModel):
     description: str
     submit_label: str
     fields: list[TriggerFormField]
+    locale: str = Field(
+        "en", description="the page's language: the organisation's default, or the visitor's browser's when it is auto"
+    )
 
 
 class FormSubmit(BaseModel):
@@ -51,6 +55,16 @@ class FormSubmit(BaseModel):
 
 class FormSent(BaseModel):
     message: str
+
+
+def _wording(trig: Trigger, locale: str) -> FormConfig:
+    """The form's settings, with the button and the thank-you line nobody reworded (left out, or saved as the English
+    default) in the page's language."""
+    cfg = FormConfig.model_validate({k: v for k, v in trig.config.items() if k in FormConfig.model_fields})
+    for name, key in (("submit_label", "form.submit"), ("success_message", "form.thanks")):
+        if getattr(cfg, name) == FormConfig.model_fields[name].default:
+            setattr(cfg, name, i18n.t(key, locale))
+    return cfg
 
 
 async def _open(
@@ -78,11 +92,12 @@ async def _open(
 @public_router.get("/forms/{token}", response_model=FormInfo)
 async def get_form(token: str, request: Request, session: AsyncSession = Depends(get_session)) -> FormInfo:
     """What a form asks for: its title, wording and fields (each with its label and type)."""
-    _, trig, wf, _ = await _open(request, session, token, sending=False)
-    cfg = FormConfig.model_validate({k: v for k, v in trig.config.items() if k in FormConfig.model_fields})
+    s, trig, wf, _ = await _open(request, session, token, sending=False)
+    locale = await i18n.page_locale(request, await s.project_of(trig))
+    cfg = _wording(trig, locale)
     return FormInfo(
         title=cfg.title or wf.name, description=cfg.description, submit_label=cfg.submit_label,
-        fields=[TriggerFormField(**f) for f in forms.fields(wf, trig.config)],
+        fields=[TriggerFormField(**f) for f in forms.fields(wf, trig.config)], locale=locale,
     )  # fmt: skip
 
 
@@ -92,7 +107,7 @@ async def submit_form(
 ) -> FormSent:
     """Send a form: its fields start a run of the workflow (the answer says only that it was received)."""
     s, trig, wf, kw = await _open(request, session, token, sending=True)
-    cfg = FormConfig.model_validate({k: v for k, v in trig.config.items() if k in FormConfig.model_fields})
+    cfg = _wording(trig, await i18n.page_locale(request, await s.project_of(trig)))
     if body.website.strip():  # a robot filled in what people never see: answered, not run
         log.info("form.honeypot", trigger=trig.id)
         return FormSent(message=cfg.success_message)

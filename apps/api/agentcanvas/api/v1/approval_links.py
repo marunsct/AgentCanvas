@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.deps import CurrentUser, get_session, get_settings_dep
 from agentcanvas.api.v1.runs import _not_your_own, _thread, _thread_target, runner
@@ -65,13 +66,18 @@ class LinkOut(BaseModel):
     sign_in: bool = Field(description="the link cannot decide by itself: open the item in the Inbox and sign in")
     why_sign_in: str | None = None
     inbox_path: str
+    locale: str = Field(
+        "en", description="the page's language: the organisation's default, or the reader's browser's when it is auto"
+    )
 
 
 class Resolved:
     def __init__(self, link: approval_links.Link, task: InterruptTask, wf: WorkflowRow, project: Project):
         self.link, self.task, self.wf, self.project = link, task, wf, project
         self.why_sign_in: str | None = None
+        self.why: str | None = None  # its message key (HELP-12)
         self.email: str | None = None
+        self.choice = "en"  # the organisation's language choice
 
 
 async def _resolve(request: Request, session: AsyncSession, settings: Settings, token: str) -> Resolved:
@@ -94,19 +100,21 @@ async def _resolve(request: Request, session: AsyncSession, settings: Settings, 
     await rls.scope(session, org_id)  # the link is checked: from here the database shows this organisation only
     own = await session.scalar(select(Organization.settings).where(Organization.id == org_id))
     networks.check(request, org_id, own, "approval link")
+    out.choice = i18n.choice(settings, own)
     on = await session.scalar(select(OrgNotifier.actions).where(OrgNotifier.org_id == org_id))
     if link.recipient is not None:
         out.email = await session.scalar(select(AppUser.email).where(AppUser.id == link.recipient))
     if link.recipient is None:
-        out.why_sign_in = "this link was posted to a channel, so whoever decides signs in first"
+        out.why = "link.why.channel"
     elif not on:
-        out.why_sign_in = "your organisation decides approvals in the Inbox only now"
+        out.why = "link.why.inboxOnly"
     elif out.task.kind not in approval_links.KINDS:
-        out.why_sign_in = "this item needs an answer, written in the Inbox"
+        out.why = "link.why.answer"
     elif settings.auth_mode == "matura":
-        out.why_sign_in = "roles come from the sign-in on this server, so deciding needs one"
+        out.why = "link.why.matura"
     elif mfa.org_requires(own) or settings.oidc_required_acr or settings.oidc_required_amr:
-        out.why_sign_in = "your organisation requires a multi-factor sign-in to decide"
+        out.why = "link.why.mfa"
+    out.why_sign_in = i18n.t(out.why) if out.why else None  # English, as the decision's refusal says it
     return out
 
 
@@ -126,12 +134,14 @@ async def inspect_approval_link(
     of the address): opening a link never decides."""
     r = await _resolve(request, session, settings, body.token)
     task = r.task
+    locale = i18n.resolve(r.choice, request.headers.get("accept-language"))
     return LinkOut(
         interrupt_id=task.id, action=r.link.action, kind=task.kind, status=task.status, workflow_name=r.wf.name,
         project_name=r.project.name, step=_step(r.wf.draft_ir, task.canvas_node_id),
-        deciders=approvers.Approvers.of(task.approvers).summary(task.assignee_role), recipient=r.email,
+        deciders=approvers.Approvers.of(task.approvers).summary(task.assignee_role, locale), recipient=r.email,
         expires_at=datetime.fromtimestamp(r.link.expires, UTC), decided_at=task.decided_at,
-        sign_in=r.why_sign_in is not None, why_sign_in=r.why_sign_in, inbox_path=f"/inbox?item={task.id}",
+        sign_in=r.why is not None, why_sign_in=i18n.t(r.why, locale) if r.why else None,
+        inbox_path=f"/inbox?item={task.id}", locale=locale,
     )  # fmt: skip
 
 

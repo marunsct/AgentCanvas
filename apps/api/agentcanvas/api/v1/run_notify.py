@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import AppUser, Deployment, Project, RunNotice, RunNotifyRule, Trigger, WorkflowRow
@@ -226,5 +227,6 @@ async def test_notify_rule(
         if row.channel == rule.channel:
             kept = json.loads((await request.app.state.keyring.fernet(session, org_id)).decrypt(row.target))
     target, _, _ = _target(rule, kept, request)
-    error = await request.app.state.run_notify.test(wf_id, name, rule.channel, target)
+    locale = i18n.resolve(await i18n.org_choice(session, request.app.state.settings, org_id))
+    error = await request.app.state.run_notify.test(wf_id, name, rule.channel, target, locale)
     return NotifyTestOut(ok=error is None, error=error)

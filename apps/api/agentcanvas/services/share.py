@@ -22,6 +22,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db import rls
 from agentcanvas.db.models import Deployment, DeploymentShare, ShareThread, WorkflowVersion
 from agentcanvas.db.repositories import ScopeRepo
@@ -100,17 +101,18 @@ def clean_origin(value: str) -> str:
     return origin
 
 
-def default_ai_notice(dep: Deployment | None) -> str:
+def default_ai_notice(dep: Deployment | None, locale: str = "en") -> str:
     """The notice wording when nobody reworded it: the internal one when the deployment's AI-system record says its
-    end users are only the organisation's own staff, else the public one."""
+    end users are only the organisation's own staff, else the public one (in `locale`, HELP-12)."""
     if dep is not None and (dep.system_record or {}).get("end_user_facing") is False:
-        return INTERNAL_AI_NOTICE
-    return DEFAULT_AI_NOTICE
+        return i18n.t("share.aiNoticeInternal", locale)
+    return i18n.t("share.aiNotice", locale)
 
 
-def ai_notice(share: DeploymentShare | None, dep: Deployment | None = None) -> str:
-    """What the link's chat page says to tell visitors they are chatting with an AI."""
-    return (share.ai_notice if share is not None else "") or default_ai_notice(dep)
+def ai_notice(share: DeploymentShare | None, dep: Deployment | None = None, locale: str = "en") -> str:
+    """What the link's chat page says to tell visitors they are chatting with an AI: the builder's own wording, else
+    the default in the page's language."""
+    return (share.ai_notice if share is not None else "") or default_ai_notice(dep, locale)
 
 
 def frame_ancestors(share: DeploymentShare | None) -> str:

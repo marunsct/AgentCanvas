@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api.deps import (
     CurrentUser,
     _authenticator,
@@ -62,6 +63,9 @@ class Preferences(BaseModel):
 
     theme: Literal["system", "light", "medium", "dark"] | None = None
     simple_mode: bool | None = Field(default=None, description="the editor opens in Simple mode")
+    locale: Literal["en", "de"] | None = Field(
+        default=None, description="the web app's language; none: the organisation's default"
+    )
 
 
 class MeOut(BaseModel):
@@ -78,6 +82,9 @@ class MeOut(BaseModel):
     # Matura mode: this organisation's page in Matura's customer portal (members, roles, SSO, security settings)
     portal_url: str | None = None
     preferences: Preferences = Field(default_factory=Preferences)
+    locale: str = Field(
+        "en", description="the language the web app shows: the person's choice, else the organisation's default"
+    )
     # an API token's own limits (SEC-5): null when it has none, or for a sign-in
     service_account_id: str | None = Field(None, description="a service account's token: the account")
     scopes: list[str] | None = Field(None, description="the permissions the token may use, at most")
@@ -111,6 +118,7 @@ def auth_config(settings: Settings = Depends(get_settings_dep)) -> AuthConfig:
 
 @router.get("/me", response_model=MeOut)
 async def me(
+    request: Request,
     user: CurrentUser = Depends(current_user),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
@@ -121,11 +129,14 @@ async def me(
     )
     portal = matura_svc.portal_link(settings, user.org_id) if settings.auth_mode == "matura" else None
     row = await session.get(AppUser, user.id)
+    prefs = Preferences.model_validate((row.preferences if row else None) or {})
+    accept = request.headers.get("accept-language")
+    locale = prefs.locale or i18n.resolve(await i18n.org_choice(session, settings, user.org_id), accept)
     return MeOut(
         id=user.id, email=user.email, org_id=user.org_id, role=user.role, memberships=user.memberships,
         custom_role=user.custom_role, permissions=sorted(user.permissions or ()),
         org_names={i: n for i, n in rows.all()}, portal_url=portal,
-        preferences=Preferences.model_validate((row.preferences if row else None) or {}),
+        preferences=prefs, locale=locale,
         service_account_id=user.service_account_id, scopes=_listed(user.scopes),
         project_ids=_listed(user.token_projects), environments=_listed(user.token_environments),
         operator=operator_svc.is_operator(settings, user),

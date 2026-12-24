@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.db.models import Project, RunNotice, RunNotifyRule, Trigger, WorkflowRow
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
@@ -80,30 +81,31 @@ class Message:
     fix: str | None = None  # how to fix it
     streak: int = 0  # failures in a row
     note: str = ""  # the builder's own line
+    locale: str = "en"  # the organisation's language when it was queued (HELP-12)
+
+    def _t(self, key: str, **values: Any) -> str:
+        return i18n.t(key, self.locale, **values)
 
     @property
     def subject(self) -> str:
-        head = {
-            "success": "Result", "failure": "Failed", "could_not_start": "Could not start",
-            "recovery": "Working again", "test": "Test message",
-        }.get(self.event, self.event)  # fmt: skip
-        return " ".join(f"{head}: {self.workflow_name}".split())[:200]
+        return " ".join(self._t("result.subject", event=self.event, workflow=self.workflow_name).split())[:200]
 
     def lead(self) -> str:
-        by = f" ({self.started_by})" if self.started_by else ""
+        by = self._t("result.by", who=self.started_by) if self.started_by else ""
+        wf = self.workflow_name
         if self.event == "failure":
-            times = f" — {self.streak} times in a row" if self.streak > 1 else ""
-            return f"{self.workflow_name}{by} failed{times}."
+            return self._t("result.failureStreak", workflow=wf, by=by, n=self.streak) if self.streak > 1 else (
+                self._t("result.failure", workflow=wf, by=by))  # fmt: skip
         if self.event == "could_not_start":
-            return f"{self.workflow_name}{by} could not start a run."
+            return self._t("result.couldNotStart", workflow=wf, by=by)
         if self.event == "recovery":
-            return f"{self.workflow_name}{by} is working again: this run succeeded after earlier failures."
+            return self._t("result.recovery", workflow=wf, by=by)
         if self.event == "test":
-            return f"This is a test message from AgentCanvas for {self.workflow_name}. Results will look like this."
-        return f"{self.workflow_name}{by} finished."
+            return self._t("result.test", workflow=wf)
+        return self._t("result.finished", workflow=wf, by=by)
 
     def hidden_line(self) -> str:
-        return f"Not included (kept private): {', '.join(self.hidden)}."
+        return self._t("result.hidden", fields=", ".join(self.hidden))
 
     def text(self) -> str:
         lines = [self.lead(), *([self.note] if self.note else []), ""]
@@ -112,12 +114,12 @@ class Message:
         if self.hidden:
             lines.append(self.hidden_line())
         if self.error:
-            lines.append(f"What happened: {self.what or self.error}")
+            lines.append(f"{self._t('result.what')} {self.what or self.error}")
             if self.what:
-                lines.append(f"The error: {self.error}")
+                lines.append(f"{self._t('result.error')} {self.error}")
             if self.fix:
-                lines.append(f"How to fix it: {self.fix}")
-        lines.append(f"Open it in AgentCanvas: {self.link}")
+                lines.append(f"{self._t('result.fix')} {self.fix}")
+        lines.append(f"{self._t('result.open')} {self.link}")
         return "\n".join(lines).strip() + "\n"
 
     def slack(self) -> dict[str, Any]:
@@ -138,11 +140,12 @@ class Message:
         if self.hidden:
             blocks.append({"type": "context", "elements": [{"type": "plain_text", "text": self.hidden_line()}]})
         if self.error:
-            problem = [f"*What happened:* {slack_escape(self.what or self.error)}"]
+            problem = [f"*{self._t('result.what')}* {slack_escape(self.what or self.error)}"]
             if self.fix:
-                problem.append(f"*How to fix it:* {slack_escape(self.fix)}")
+                problem.append(f"*{self._t('result.fix')}* {slack_escape(self.fix)}")
             blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(problem)}})
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"<{self.link}|Open it in AgentCanvas>"}})
+        link = f"<{self.link}|{self._t('result.openLink')}>"
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": link}})
         return {"text": slack_escape(self.subject), "blocks": blocks}
 
     def teams(self) -> dict[str, Any]:
@@ -158,12 +161,14 @@ class Message:
         if self.hidden:
             body.append({"type": "TextBlock", "text": self.hidden_line(), "isSubtle": True, "wrap": True})
         if self.error:
-            body.append({"type": "TextBlock", "text": f"What happened: {self.what or self.error}", "wrap": True})
+            what = f"{self._t('result.what')} {self.what or self.error}"
+            body.append({"type": "TextBlock", "text": what, "wrap": True})
             if self.fix:
-                body.append({"type": "TextBlock", "text": f"How to fix it: {self.fix}", "wrap": True})
+                body.append({"type": "TextBlock", "text": f"{self._t('result.fix')} {self.fix}", "wrap": True})
         card = {
             "$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4",
-            "body": body, "actions": [{"type": "Action.OpenUrl", "title": "Open in AgentCanvas", "url": self.link}],
+            "body": body,
+            "actions": [{"type": "Action.OpenUrl", "title": self._t("result.openButton"), "url": self.link}],
         }  # fmt: skip
         return {"type": "message", "attachments": [
             {"contentType": "application/vnd.microsoft.card.adaptive", "content": card},
@@ -212,17 +217,17 @@ def result_fields(output: Any, wanted: list[str], hidden: list[str]) -> tuple[li
     return shown[:MAX_FIELDS], [n for n in names if n in hidden]
 
 
-def started_by(origin: str | None, trigger_kind: str | None, environment: str | None) -> str:
+def started_by(origin: str | None, trigger_kind: str | None, environment: str | None, locale: str = "en") -> str:
     if trigger_kind == "cron":
-        return "its schedule"
+        return i18n.t("result.by.schedule", locale)
     if trigger_kind == "webhook":
-        return "a webhook"
+        return i18n.t("result.by.webhook", locale)
     if trigger_kind == "app":
-        return "an app trigger"
+        return i18n.t("result.by.app", locale)
     if origin == "event":
-        return "an event"
+        return i18n.t("result.by.event", locale)
     if environment:
-        return f"the published {environment} version"
+        return i18n.t("result.by.published", locale, environment=environment)
     return ""
 
 
@@ -334,6 +339,7 @@ class RunNotifyJob(OutboxJob):
         if not rules:
             return 0
         kind, environment = await self._origin(s, h.trigger_id, h.deployment_id)
+        locale = i18n.resolve(await i18n.org_choice(s, self.settings, org_id))  # e-mail: "auto" is English
         result = from_handle(h)
         now, queued = datetime.now(UTC), 0
         for rule in rules:
@@ -352,10 +358,11 @@ class RunNotifyJob(OutboxJob):
             msg = Message(
                 event=event, workflow_id=h.workflow_id, workflow_name=workflow_name, project_name=project_name,
                 link=self.link(h.workflow_id, h.thread_id), run_id=h.run_id, status=status,
-                started_by=started_by(h.origin, kind, environment), fields=fields if status == "success" else [],
+                started_by=started_by(h.origin, kind, environment, locale),
+                fields=fields if status == "success" else [],
                 hidden=hidden if status == "success" else [], error=(error or "")[:MAX_ERROR] or None,
                 what=(help_ or {}).get("what"), fix=(help_ or {}).get("fix"), streak=streak,
-                note=str(template.get("note") or ""),
+                note=str(template.get("note") or ""), locale=locale,
             )  # fmt: skip
             await self._queue(s, org_id, rule.id, h.run_id, event, msg)
             queued += 1
@@ -381,6 +388,7 @@ class RunNotifyJob(OutboxJob):
                     return
                 org_id, project_name, workflow_name = found
                 _, environment = await self._origin(s, None, trig.deployment_id)
+                locale = i18n.resolve(await i18n.org_choice(s, self.settings, org_id))
                 now, queued = datetime.now(UTC), 0
                 help_ = run_error_help(error) or {}
                 for rule in rules:
@@ -390,9 +398,9 @@ class RunNotifyJob(OutboxJob):
                     msg = Message(
                         event="could_not_start", workflow_id=trig.workflow_id, workflow_name=workflow_name,
                         project_name=project_name, link=self.link(trig.workflow_id, None), status="error",
-                        started_by=started_by("trigger", trig.kind, environment), error=error[:MAX_ERROR],
-                        what=help_.get("what"), fix=help_.get("fix") or _start_fix(error), streak=streak,
-                        note=str((rule.template or {}).get("note") or ""),
+                        started_by=started_by("trigger", trig.kind, environment, locale), error=error[:MAX_ERROR],
+                        what=help_.get("what"), fix=help_.get("fix") or _start_fix(error, locale), streak=streak,
+                        note=str((rule.template or {}).get("note") or ""), locale=locale,
                     )  # fmt: skip
                     await self._queue(s, org_id, rule.id, None, "could_not_start", msg)
                     queued += 1
@@ -520,11 +528,13 @@ class RunNotifyJob(OutboxJob):
             }  # fmt: skip
             await notifier.post(url, body, headers, notifier.private_allowed(self.settings), self.transport)
 
-    async def test(self, workflow_id: str, workflow_name: str, channel: str, target: dict[str, Any]) -> str | None:
+    async def test(
+        self, workflow_id: str, workflow_name: str, channel: str, target: dict[str, Any], locale: str = "en"
+    ) -> str | None:
         """Send a sample message now; None when it went, else why not."""
         msg = Message(
             event="test", workflow_id=workflow_id, workflow_name=workflow_name, project_name="",
-            link=self.link(workflow_id, None), fields=[("answer", "An example of a result field.")],
+            link=self.link(workflow_id, None), fields=[("answer", i18n.t("result.testField", locale))], locale=locale,
         )  # fmt: skip
         try:
             await self.deliver(channel, target, msg, new_id("rnt"))
@@ -537,8 +547,5 @@ def _aware(t: datetime) -> datetime:
     return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
-def _start_fix(error: str) -> str:
-    return (
-        "Open the workflow's Publish drawer, Triggers & schedules: the schedule's line says why it could not start. "
-        "Publish the workflow again if its deployment was unpublished, or raise the spending cap if one was reached."
-    )
+def _start_fix(error: str, locale: str = "en") -> str:
+    return i18n.t("result.startFix", locale)
