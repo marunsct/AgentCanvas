@@ -511,3 +511,16 @@ async def test_a_worker_runs_the_versions_code(settings, tmp_path):
             await asyncio.sleep(0.02)
         assert await asyncio.wait_for(going, 20) == "one"
         assert first.state.projects.versions._held == {} == worker.state.projects.versions._held
+
+
+async def test_a_canary_runs_each_version_with_its_own_code(app, api_client):
+    """The live version and the candidate answer in turn, in one process, while a third state is in the editor."""
+    wf = await speaker(api_client, "one")
+    prod = await publish(api_client, wf)
+    await save(api_client, "two")
+    new = await ok(api_client.post(f"/v1/workflows/{wf}/versions", json={}), 201)
+    await save(api_client, "three")
+    body = {"version": new["semver"], "mode": "canary", "steps": [50]}
+    await ok(api_client.post(f"/v1/deployments/{prod['deployment']['id']}/rollout", json=body), 201)
+    said = [await answer(api_client, prod) for _ in range(24)]  # each a conversation of its own, put on one by chance
+    assert set(said) == {"one", "two"}
