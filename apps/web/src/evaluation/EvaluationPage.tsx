@@ -18,6 +18,7 @@ import { confirmDialog, toast } from "../ui/dialog";
 import { EvaluatorForm, useEvaluatorKinds } from "./EvaluatorForm";
 import { ExampleForm } from "./ExampleForm";
 import { FineTune } from "./FineTune";
+import { GenerateExamples } from "./GenerateExamples";
 import { fromRows, OverrideEditor } from "./OverrideEditor";
 import { PageHeader } from "../ui/PageHeader";
 import { NEW_RED_TEAM, RedTeamFields, redTeamBody, type RedTeamDraft } from "./RedTeam";
@@ -142,11 +143,16 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
   const drop = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}`, { method: "DELETE" }), onSuccess: onGone });
   const push = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/push`, { method: "POST", json: { version } }), onSuccess: changed });
   const pull = useMutation({ mutationFn: () => apiFetch(`/datasets/${dsId}/langsmith/pull`, { method: "POST" }), onSuccess: changed });
-  const error = add.error ?? fromTests.error ?? upload.error ?? remove.error ?? drop.error ?? push.error ?? pull.error;
+  const review = useMutation({
+    mutationFn: (body: { approve?: string[]; reject?: string[] }) => apiFetch(`/datasets/${dsId}/examples/review`, { method: "POST", json: body }),
+    onSuccess: changed,
+  });
+  const error = add.error ?? fromTests.error ?? upload.error ?? remove.error ?? drop.error ?? push.error ?? pull.error ?? review.error;
   if (!ds.data) return <QueryStatus q={ds} what="the dataset" />;
   const d = ds.data;
   const latest = version === null;
   const builder = can("builder") && latest;
+  const waiting = d.items.filter((ex) => ex.synthetic?.review === "pending").map((ex) => ex.id!);
   return (
     <div className="dataset-view" data-testid="dataset-view">
       <div className="row gap">
@@ -177,13 +183,25 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
         )}
       </p>
       {error && <p role="alert" className="error-text">{errorText(error)}</p>}
+      {waiting.length > 0 && (
+        <p className="small warn-text" data-testid="pending-review">
+          {waiting.length} generated example{waiting.length === 1 ? "" : "s"} wait for review: experiments and release gates leave them out until approved.
+          {builder && <> <button type="button" className="link small" disabled={review.isPending} onClick={() => review.mutate({ approve: waiting })}>Approve all</button></>}
+        </p>
+      )}
       <table className="table" data-testid="examples">
         <thead><tr><th>#</th><th>Input</th><th>Reference</th><th>Split</th><th /></tr></thead>
         <tbody>
           {d.items.map((ex, i) => (
             <tr key={ex.id}>
-              <td>{i + 1}</td><td><code>{short(ex.input)}</code></td><td><code>{short(ex.reference ?? {})}</code></td><td>{ex.split}</td>
-              <td>{builder && <button type="button" className="link small" onClick={async () => {
+              <td>{i + 1}{ex.synthetic && <> <span className={`badge small${ex.synthetic.review === "pending" ? " warn" : ""}`}
+                title={`written by ${ex.synthetic.model} from ${ex.synthetic.source}`}>{ex.synthetic.review === "pending" ? "generated · pending" : "generated"}</span></>}</td>
+              <td><code>{short(ex.input)}</code></td><td><code>{short(ex.reference ?? {})}</code></td><td>{ex.split}</td>
+              <td>{builder && ex.synthetic?.review === "pending" && <>
+                <button type="button" className="link small" disabled={review.isPending} onClick={() => review.mutate({ approve: [ex.id!] })}>Approve</button>{" · "}
+                <button type="button" className="link small" disabled={review.isPending} onClick={() => review.mutate({ reject: [ex.id!] })}>Reject</button>{" · "}
+              </>}
+              {builder && <button type="button" className="link small" onClick={async () => {
                 if (await confirmDialog({ title: `Remove example ${i + 1}?`, body: "The dataset gets a new version without it; older versions keep it.", confirm: "Remove", danger: true })) remove.mutate(ex.id!);
               }}>Remove</button>}</td>
             </tr>
@@ -193,6 +211,7 @@ function DatasetView({ dsId, channels, onGone }: { dsId: string; channels: { nam
       {builder && (
         <>
           <ExampleForm channels={channels} busy={add.isPending} onAdd={(ex) => add.mutate(ex)} />
+          <GenerateExamples dsId={dsId} workflowId={d.workflow_id} onDone={changed} />
           <div className="row gap small">
             <button type="button" className="link small" onClick={() => fromTests.mutate()}>Add the saved test cases</button>
             <label className="small">Import CSV or JSONL <input type="file" accept=".csv,.jsonl,.json" aria-label="import file"
