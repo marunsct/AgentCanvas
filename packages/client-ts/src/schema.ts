@@ -333,6 +333,27 @@ export interface AppSettingsOut {
   updated_at?: string | null;
 }
 
+export interface AppliedTrigger {
+  enabled: boolean;
+  /** a form: its page (`/f/<token>`), for builders only */
+  form_url?: string | null;
+  id: string;
+  kind: string;
+  /** what the sending app checks with, shown this once */
+  secret?: string | null;
+  /** a secret address: where to POST, shown this once */
+  secret_url?: string | null;
+  /** a webhook or mail service: where it posts */
+  url?: string | null;
+}
+
+export interface ApplyIn {
+  /** question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM) or a time zone */
+  answers?: { [key: string]: unknown };
+  /** the workflow's name (default: the wizard's) */
+  name?: string | null;
+}
+
 export interface Approval {
   /** who may decide */
   deciders: string;
@@ -483,6 +504,66 @@ export interface BackfillOut {
   unmatched: number;
 }
 
+export interface BatchOut {
+  /** the app (its deployment) the rows run through */
+  app_id: string;
+  /** the most rows that run at once */
+  concurrency: number;
+  /** rows by state: queued, running, waiting, success, error, cancelled */
+  counts: { [key: string]: number };
+  created_at: string;
+  ended_at?: string | null;
+  id: string;
+  /** the uploaded file's name */
+  name: string;
+  /** why its rows wait, or why it stopped */
+  note?: string | null;
+  /** the member whose runs these are */
+  started_by: string;
+  /** running, done (every row started and none runs) or cancelled */
+  status: string;
+  /** the app's title */
+  title: string;
+  total: number;
+  /** its rows wait for a limit or a hold until then */
+  waiting_until?: string | null;
+}
+
+export interface BatchPage {
+  items: BatchOut[];
+  next_cursor?: string | null;
+}
+
+export interface BatchPreview {
+  columns: string[];
+  /** the app's form fields a column may fill */
+  fields: string[];
+  /** field -> column: the columns named like a field */
+  mapping: { [key: string]: string };
+  /** how many runs the file makes */
+  rows: number;
+  /** its first rows, as read */
+  sample: { [key: string]: string }[];
+}
+
+export interface BatchRowOut {
+  /** why it did not start, or what went wrong, in a sentence */
+  error?: string | null;
+  input: { [key: string]: unknown };
+  /** its row in the file, the first row after the column names being 1 */
+  position: number;
+  /** a finished row's result, as the app shows it */
+  result?: ResultItem[];
+  run_id?: string | null;
+  /** queued, running, waiting (for an approval), success, error or cancelled */
+  status: string;
+}
+
+export interface BatchRowPage {
+  items: BatchRowOut[];
+  next_cursor?: string | null;
+}
+
 export interface Beat {
   /** the block (node or resource id) selected */
   selected?: string | null;
@@ -508,10 +589,24 @@ export interface BodyAppUploadV1AppsAppIdFilesPost {
   file: string;
 }
 
+export interface BodyPreviewBatchV1AppsAppIdBatchesPreviewPost {
+  /** a CSV file: its first row names the columns, each next row is a run */
+  file: string;
+}
+
 export interface BodyShareUploadV1ShareTokenFilesPost {
   /** an image, PDF, .docx or text file */
   file: string;
   visitor: string;
+}
+
+export interface BodyStartBatchV1AppsAppIdBatchesPost {
+  /** rows at once (at most the server's) */
+  concurrency?: number | null;
+  /** a CSV file: its first row names the columns, each next row is a run */
+  file: string;
+  /** JSON: field -> column, e.g. {"email": "E-mail address"} */
+  mapping?: string | null;
 }
 
 export interface BodyUploadDocumentsV1KnowledgeKbIdDocumentsPost {
@@ -1463,6 +1558,8 @@ export interface ErasedEndUserOut {
   conversations: number;
   /** files given to the deployment that their runs used */
   files: number;
+  /** conversations and files kept because a legal hold covers them (SEC-6a) */
+  held?: number;
   /** long-term memories deleted */
   memories: number;
 }
@@ -1477,6 +1574,8 @@ export interface ErasedMemberOut {
   copilot_conversations: number;
   /** files they attached, deleted (with `conversations: true`) */
   files?: number;
+  /** conversations and files kept because a legal hold covers them (SEC-6a) */
+  held?: number;
   /** long-term memories deleted (namespaces that carry their user id) */
   memories: number;
   /** API tokens revoked */
@@ -2149,6 +2248,36 @@ export interface GitsyncPushIn {
   version?: string | null;
 }
 
+export interface GoLiveCheck {
+  fix?: GoLiveFix | null;
+  id: string;
+  status: "ok" | "todo" | "warn" | "skip";
+  title: string;
+  /** what was found, in a sentence or two */
+  why: string;
+}
+
+export interface GoLiveFix {
+  /** edit: the editor command to apply */
+  edit?: { [key: string]: unknown } | null;
+  kind: "action" | "edit" | "open";
+  /** the button's words */
+  label: string;
+  /** open: where (see the module's docstring) */
+  to?: string | null;
+}
+
+export interface GoLiveOut {
+  checks: GoLiveCheck[];
+  /** checks that are ok */
+  done: number;
+  /** nothing in the way (no check is todo) */
+  ready: boolean;
+  /** checks that apply */
+  total: number;
+  workflow_id: string;
+}
+
 /** An organisation's groups claim and its table of group -> role. */
 export interface GroupMapping {
   /** the token's claim; a.b reaches a nested one */
@@ -2637,6 +2766,32 @@ export interface LayoutItem {
 export interface LayoutUpdate {
   positions: { [key: string]: { [key: string]: number } };
   replace?: boolean;
+}
+
+export interface LegalHoldIn {
+  /** the matter, for the audit log and whoever reads the list */
+  reason: string;
+  /** org: everything in the organisation; project, workflow, deployment: what it holds; user: a member's (or a former member's) data; end_user: a deployment end user's, by the `user_id` the deployment API was sent, in every deployment */
+  scope: "org" | "project" | "workflow" | "deployment" | "user" | "end_user";
+  /** what is held: its id (none for the organisation) */
+  target_id?: string | null;
+}
+
+export interface LegalHoldOut {
+  created_at: string;
+  created_by: string | null;
+  id: string;
+  reason: string;
+  release_reason: string | null;
+  released_at: string | null;
+  released_by: string | null;
+  scope: "org" | "project" | "workflow" | "deployment" | "user" | "end_user";
+  target_id: string | null;
+}
+
+export interface LegalHoldPage {
+  items: LegalHoldOut[];
+  next_cursor: string | null;
 }
 
 export interface LinkDecision {
@@ -3475,6 +3630,8 @@ export interface OrgLimits {
   allow_local_mcp?: boolean | null;
   /** false: nobody approves or answers an Inbox item of a run they started */
   approve_own_runs?: boolean | null;
+  /** which reads the audit log records: sensitive = run details and traces, conversation state, downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's */
+  audit_reads?: "off" | "sensitive" | "all" | null;
   /** not below the server's; 0 = forever */
   audit_retention_days?: number | null;
   /** the share of a spending cap at which a cost alert is raised */
@@ -4053,6 +4210,58 @@ export interface ReasoningMessage {
   [key: string]: unknown;
 }
 
+export interface RecipeApplied {
+  /** what was made, in plain words */
+  made: string[];
+  name: string;
+  notes?: string[];
+  /** what could not be set up, and why */
+  skipped?: string[];
+  /** the saved sample test the wizard runs */
+  test_id?: string | null;
+  trigger?: AppliedTrigger | null;
+  workflow_id: string;
+}
+
+export interface RecipeOption {
+  help?: string;
+  label: string;
+  value: string;
+}
+
+/** A wizard as the gallery shows it: what it does, its questions, and what applying it makes. */
+export interface RecipeOut {
+  icon: string;
+  key: string;
+  /** what applying it makes, in plain words */
+  makes: string[];
+  notes: string[];
+  outcome: string;
+  questions: RecipeQuestion[];
+  share: string | null;
+  title: string;
+}
+
+/** One question of a wizard, asked with a picker where there is one. */
+export interface RecipeQuestion {
+  /** connection: the kinds that fit */
+  connection_kinds?: string[];
+  default?: string | null;
+  help?: string;
+  id: string;
+  kind: "choice" | "text" | "emails" | "connection" | "knowledge_base" | "members" | "time" | "timezone";
+  label: string;
+  /** text: several lines */
+  long?: boolean;
+  max_length?: number;
+  /** choice: the choices */
+  options?: RecipeOption[];
+  placeholder?: string;
+  required?: boolean;
+  /** asked only when these earlier answers are given (one of the values) */
+  when?: { [key: string]: string | string[] };
+}
+
 /** A service its runs, or the scoring of its runs, send data to. */
 export interface Recipient {
   detail?: string;
@@ -4236,6 +4445,11 @@ export interface RegistrySettingsIn {
   unpriced?: "ignore" | "price" | "refuse" | null;
   /** [input, output] USD per million tokens */
   unpriced_price?: unknown[] | null;
+}
+
+export interface ReleaseIn {
+  /** why the hold ends (the matter closed, say), for the audit log */
+  reason: string;
 }
 
 export interface ReleaseOut {
@@ -4710,6 +4924,26 @@ export interface RunSearchResult {
   model: string;
   /** runs indexed with another model or not yet: reindex to include them */
   stale: number;
+}
+
+export interface RunSummaryOut {
+  ai_notice?: string;
+  approvals?: SummaryApproval[];
+  ended_at?: string | null;
+  /** a failed run: that it failed, in a sentence */
+  error?: string | null;
+  expires_at: string;
+  /** how many fields the page leaves out */
+  hidden: number;
+  input: SummaryField[];
+  result: ResultItem[];
+  started_at: string;
+  /** running, success, interrupted (waiting), error or cancelled */
+  status: string;
+  /** what ran, in words (empty when not shown) */
+  steps?: SummaryStep[];
+  /** the app's or the workflow's name */
+  title: string;
 }
 
 export interface SampleOut {
@@ -5496,6 +5730,71 @@ export interface StorageBytes {
 export interface SubgraphRequest {
   name?: string | null;
   node_ids: string[];
+}
+
+export interface SummaryApproval {
+  decided_at?: string | null;
+  /** who decided: only on links for the organisation */
+  decided_by?: string | null;
+  /** approval or tool_approval */
+  kind: string;
+  /** approved, rejected, answered, waiting, expired or cancelled */
+  outcome: string;
+  /** the step that asked */
+  step: string;
+}
+
+export interface SummaryField {
+  field: string;
+  label: string;
+  value?: unknown;
+}
+
+export interface SummaryLinkIn {
+  /** org: members of the organisation, signed in; anyone: whoever has the link */
+  audience?: "org" | "anyone";
+  expires_in_days?: number;
+  /** fields the page leaves out */
+  hidden?: string[];
+  /** show the steps the run took, in words */
+  show_steps?: boolean;
+}
+
+export interface SummaryLinkMade {
+  /** it still opens: not revoked and not expired */
+  active: boolean;
+  audience: "org" | "anyone";
+  created_at: string;
+  created_by?: string | null;
+  expires_at: string;
+  hidden: string[];
+  id: string;
+  /** the page, relative to the web app */
+  path: string;
+  revoked_at?: string | null;
+  run_id: string;
+  show_steps: boolean;
+  /** shown once: the page is at /r/<token> of the web app */
+  token: string;
+}
+
+export interface SummaryLinkOut {
+  /** it still opens: not revoked and not expired */
+  active: boolean;
+  audience: "org" | "anyone";
+  created_at: string;
+  created_by?: string | null;
+  expires_at: string;
+  hidden: string[];
+  id: string;
+  revoked_at?: string | null;
+  run_id: string;
+  show_steps: boolean;
+}
+
+export interface SummaryStep {
+  step: number;
+  text: string;
 }
 
 export interface SupportIn {

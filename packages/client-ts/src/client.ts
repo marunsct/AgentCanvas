@@ -331,6 +331,16 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Apply Recipe (`POST /v1/projects/{project_id}/recipes/{recipe_key}/apply`).
+   *
+   * Make what the wizard's answers describe: a workflow, its trigger (switched off: the Go-live checklist turns it
+   * on), who hears when it fails, who gets its results, and a saved test with a sample. All of it or nothing.
+   */
+  applyRecipe(projectId: string, recipeKey: string, body: S.ApplyIn, options: KeyedOptions = {}): Promise<S.RecipeApplied> {
+    return this.request("POST", "/v1/projects/{project_id}/recipes/{recipe_key}/apply", { ...options, path: { project_id: projectId, recipe_key: recipeKey }, body, bodyKind: "json", keyed: true });
+  }
+
+  /**
    * Approve Release (`POST /v1/release-requests/{req_id}/approve`).
    *
    * Approve a release (admins, or the roles the environment's rule names; not the requester unless the rule allows
@@ -489,6 +499,16 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/connections/callback", { ...options, body, bodyKind: "json" });
   }
 
+  /**
+   * Cancel Batch (`POST /v1/apps/{app_id}/batches/{app_batch_id}/cancel`).
+   *
+   * Stop one of your bulk runs: no more rows start, and the rows running now stop. Rows waiting for an approval
+   * stay in the Inbox.
+   */
+  cancelBatch(appId: string, appBatchId: string, options: CallOptions = {}): Promise<S.BatchOut> {
+    return this.request("POST", "/v1/apps/{app_id}/batches/{app_batch_id}/cancel", { ...options, path: { app_id: appId, app_batch_id: appBatchId } });
+  }
+
   /** Cancel Experiment (`POST /v1/experiments/{exp_id}/cancel`). */
   cancelExperiment(expId: string, options: CallOptions = {}): Promise<S.ExperimentOut> {
     return this.request("POST", "/v1/experiments/{exp_id}/cancel", { ...options, path: { exp_id: expId } });
@@ -502,6 +522,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   cancelOrganizationDeletion(options: CallOptions = {}): Promise<S.DeletionOut> {
     return this.request("DELETE", "/v1/org/deletion", { ...options });
+  }
+
+  /**
+   * Cancel Project Batch (`POST /v1/batches/{batch_id}/cancel`).
+   *
+   * Stop a bulk run of the project's apps (whoever started it): no more rows start, and the rows running now
+   * stop.
+   */
+  cancelProjectBatch(batchId: string, options: CallOptions = {}): Promise<S.BatchOut> {
+    return this.request("POST", "/v1/batches/{batch_id}/cancel", { ...options, path: { batch_id: batchId } });
   }
 
   /**
@@ -647,6 +677,15 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/projects/{project_id}/action-connections", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
   }
 
+  /**
+   * Create App Summary Link (`POST /v1/apps/{app_id}/runs/{app_run_id}/summary-links`).
+   *
+   * A link to the summary of one of your runs of this app, for members of your organisation (signed in).
+   */
+  createAppSummaryLink(appId: string, appRunId: string, body: S.SummaryLinkIn, options: CallOptions = {}): Promise<S.SummaryLinkMade> {
+    return this.request("POST", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", { ...options, path: { app_id: appId, app_run_id: appRunId }, body, bodyKind: "json" });
+  }
+
   /** Create Dataset (`POST /v1/workflows/{wf_id}/datasets`). */
   createDataset(wfId: string, body: S.DatasetIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
     return this.request("POST", "/v1/workflows/{wf_id}/datasets", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
@@ -707,6 +746,17 @@ export class AgentCanvasClient extends BaseClient {
    */
   createKnowledgeSource(kbId: string, body: S.SourceIn, options: CallOptions = {}): Promise<S.SourceOut> {
     return this.request("POST", "/v1/knowledge/{kb_id}/sources", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Create Legal Hold (`POST /v1/org/legal-holds`).
+   *
+   * Place a legal hold: from now on retention, data-subject erasure and deletions leave what it covers alone, until
+   * it is released. Holding the organisation (or anything in it) also keeps the organisation from being deleted, and
+   * stops a deletion already scheduled. Audited with its reason.
+   */
+  createLegalHold(body: S.LegalHoldIn, options: CallOptions = {}): Promise<S.LegalHoldOut> {
+    return this.request("POST", "/v1/org/legal-holds", { ...options, body, bodyKind: "json" });
   }
 
   /**
@@ -809,6 +859,17 @@ export class AgentCanvasClient extends BaseClient {
    */
   createServiceAccountToken(saId: string, body: S.ServiceAccountTokenIn, options: CallOptions = {}): Promise<S.ServiceAccountTokenCreated> {
     return this.request("POST", "/v1/org/service-accounts/{sa_id}/tokens", { ...options, path: { sa_id: saId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Create Summary Link (`POST /v1/runs/{run_id}/summary-links`).
+   *
+   * A link to the run's summary page: its input, result, steps in words and approvals, without the fields you
+   * hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
+   * project's deployments. The token is shown once.
+   */
+  createSummaryLink(runId: string, body: S.SummaryLinkIn, options: CallOptions = {}): Promise<S.SummaryLinkMade> {
+    return this.request("POST", "/v1/runs/{run_id}/summary-links", { ...options, path: { run_id: runId }, body, bodyKind: "json" });
   }
 
   /**
@@ -1067,7 +1128,7 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Delete a project with everything in it: workflows and their versions, deployments (their endpoints stop
    * answering), runs, datasets, knowledge, secrets and the workspace's code. An organisation keeps at least one
-   * project (409 for the last one). Admins only.
+   * project (409 for the last one), and none a legal hold keeps (409). Admins only.
    */
   deleteProject(projectId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/projects/{project_id}", { ...options, path: { project_id: projectId } });
@@ -1186,7 +1247,8 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Delete a conversation. Its run, if one is going, is stopped first: it writes its last checkpoint and status as
    * it stops, and deleting under it would leave that state behind. A run on another replica is asked to stop through
-   * its row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop.
+   * its row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop. A
+   * conversation a legal hold keeps is not deleted (409).
    */
   deleteThread(threadId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/threads/{thread_id}", { ...options, path: { thread_id: threadId } });
@@ -1228,7 +1290,8 @@ export class AgentCanvasClient extends BaseClient {
   /**
    * Delete Workflow (`DELETE /v1/workflows/{wf_id}`).
    *
-   * Delete a workflow with its versions, deployments and conversations, the conversations' saved state too.
+   * Delete a workflow with its versions, deployments and conversations, the conversations' saved state too; not
+   * one a legal hold keeps (409).
    */
   deleteWorkflow(wfId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/workflows/{wf_id}", { ...options, path: { wf_id: wfId } });
@@ -1511,6 +1574,16 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Fix Go Live (`POST /v1/workflows/{wf_id}/go-live/{check_id}/fix`).
+   *
+   * Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),
+   * `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list.
+   */
+  fixGoLive(wfId: string, checkId: string, options: CallOptions = {}): Promise<S.GoLiveOut> {
+    return this.request("POST", "/v1/workflows/{wf_id}/go-live/{check_id}/fix", { ...options, path: { wf_id: wfId, check_id: checkId } });
+  }
+
+  /**
    * Fork Thread (`POST /v1/threads/{thread_id}/fork`).
    *
    * Time travel: continue from a past checkpoint, optionally after editing it.
@@ -1566,6 +1639,25 @@ export class AgentCanvasClient extends BaseClient {
    */
   getAppRunFile(appId: string, appRunId: string, fileId: string, options: CallOptions = {}): Promise<Blob> {
     return this.request("GET", "/v1/apps/{app_id}/runs/{app_run_id}/files/{file_id}", { ...options, path: { app_id: appId, app_run_id: appRunId, file_id: fileId } });
+  }
+
+  /**
+   * Get Batch (`GET /v1/apps/{app_id}/batches/{app_batch_id}`).
+   *
+   * One of your bulk runs: how far it is, and why its rows wait if they do.
+   */
+  getBatch(appId: string, appBatchId: string, options: CallOptions = {}): Promise<S.BatchOut> {
+    return this.request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}", { ...options, path: { app_id: appId, app_batch_id: appBatchId } });
+  }
+
+  /**
+   * Get Batch Results (`GET /v1/apps/{app_id}/batches/{app_batch_id}/results`).
+   *
+   * The results of one of your bulk runs as a CSV file: a line a row, with its state, its input and its result
+   * (as it is now: rows decided later show their result once they have one).
+   */
+  getBatchResults(appId: string, appBatchId: string, options: CallOptions = {}): Promise<string> {
+    return this.request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/results", { ...options, path: { app_id: appId, app_batch_id: appBatchId } });
   }
 
   /**
@@ -1664,6 +1756,15 @@ export class AgentCanvasClient extends BaseClient {
    */
   getForm(token: string, options: CallOptions = {}): Promise<S.FormInfo> {
     return this.request("GET", "/v1/forms/{token}", { ...options, path: { token: token } });
+  }
+
+  /**
+   * Get Go Live (`GET /v1/workflows/{wf_id}/go-live`).
+   *
+   * What is left before the workflow does its job on its own: each check with why and a fix.
+   */
+  getGoLive(wfId: string, options: CallOptions = {}): Promise<S.GoLiveOut> {
+    return this.request("GET", "/v1/workflows/{wf_id}/go-live", { ...options, path: { wf_id: wfId } });
   }
 
   /** Get Group (`GET /scim/v2/Groups/{group_id}`). */
@@ -1769,6 +1870,24 @@ export class AgentCanvasClient extends BaseClient {
    */
   getPortability(wfId: string, options: CallOptions = {}): Promise<S.PortabilityOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/portability", { ...options, path: { wf_id: wfId } });
+  }
+
+  /**
+   * Get Project Batch (`GET /v1/batches/{batch_id}`).
+   *
+   * One bulk run of the project's apps.
+   */
+  getProjectBatch(batchId: string, options: CallOptions = {}): Promise<S.BatchOut> {
+    return this.request("GET", "/v1/batches/{batch_id}", { ...options, path: { batch_id: batchId } });
+  }
+
+  /**
+   * Get Project Batch Results (`GET /v1/batches/{batch_id}/results`).
+   *
+   * A bulk run's results as a CSV file, as its starter downloads them.
+   */
+  getProjectBatchResults(batchId: string, options: CallOptions = {}): Promise<string> {
+    return this.request("GET", "/v1/batches/{batch_id}/results", { ...options, path: { batch_id: batchId } });
   }
 
   /** Get Queue (`GET /v1/annotation-queues/{aq_id}`). */
@@ -2095,12 +2214,50 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * List App Summary Links (`GET /v1/apps/{app_id}/runs/{app_run_id}/summary-links`).
+   *
+   * The summary links of one of your runs of this app.
+   */
+  listAppSummaryLinks(appId: string, appRunId: string, options: CallOptions = {}): Promise<S.SummaryLinkOut[]> {
+    return this.request("GET", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", { ...options, path: { app_id: appId, app_run_id: appRunId } });
+  }
+
+  /**
    * List Apps (`GET /v1/apps`).
    *
    * The apps shared with you: those of your organisation for everyone, and those of the projects you see.
    */
   listApps(options: CallOptions = {}): Promise<S.AppCard[]> {
     return this.request("GET", "/v1/apps", { ...options });
+  }
+
+  /**
+   * List Batch Rows (`GET /v1/apps/{app_id}/batches/{app_batch_id}/rows`).
+   *
+   * The rows of one of your bulk runs, in the file's order: each one's state, input and result. Open a row's run
+   * with `GET /v1/apps/{app_id}/runs/{run_id}`.
+   */
+  listBatchRows(appId: string, appBatchId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.BatchRowPage> {
+    return this.request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/rows", { ...options, path: { app_id: appId, app_batch_id: appBatchId } });
+  }
+
+  /** Every item of `listBatchRows`, a page (`limit` items) at a time. */
+  iterListBatchRows(appId: string, appBatchId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.BatchRowOut> {
+    return this.paginate("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/rows", { ...options, path: { app_id: appId, app_batch_id: appBatchId } }, true);
+  }
+
+  /**
+   * List Batches (`GET /v1/apps/{app_id}/batches`).
+   *
+   * Your bulk runs of this app, newest first: nobody else's.
+   */
+  listBatches(appId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.BatchPage> {
+    return this.request("GET", "/v1/apps/{app_id}/batches", { ...options, path: { app_id: appId } });
+  }
+
+  /** Every item of `listBatches`, a page (`limit` items) at a time. */
+  iterListBatches(appId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.BatchOut> {
+    return this.paginate("GET", "/v1/apps/{app_id}/batches", { ...options, path: { app_id: appId } }, true);
   }
 
   /**
@@ -2320,6 +2477,20 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * List Legal Holds (`GET /v1/org/legal-holds`).
+   *
+   * The organisation's legal holds in force (with `released`, those released before too), newest first.
+   */
+  listLegalHolds(options: CallOptions & { query?: { released?: boolean; limit?: number; cursor?: string | null } } = {}): Promise<S.LegalHoldPage> {
+    return this.request("GET", "/v1/org/legal-holds", { ...options });
+  }
+
+  /** Every item of `listLegalHolds`, a page (`limit` items) at a time. */
+  iterListLegalHolds(options: CallOptions & { query?: { released?: boolean; limit?: number } } = {}): AsyncGenerator<S.LegalHoldOut> {
+    return this.paginate("GET", "/v1/org/legal-holds", { ...options }, true);
+  }
+
+  /**
    * List Members (`GET /v1/org/members`).
    *
    * The organisation's members; a page at a time with `limit` and `cursor` (`X-Next-Cursor`, `Link`).
@@ -2385,6 +2556,20 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * List Project Batches (`GET /v1/projects/{project_id}/batches`).
+   *
+   * Every bulk run of the project's apps, newest first: who started it, how far it is, why it waits.
+   */
+  listProjectBatches(projectId: string, options: CallOptions & { query?: { limit?: number; cursor?: string | null } } = {}): Promise<S.BatchPage> {
+    return this.request("GET", "/v1/projects/{project_id}/batches", { ...options, path: { project_id: projectId } });
+  }
+
+  /** Every item of `listProjectBatches`, a page (`limit` items) at a time. */
+  iterListProjectBatches(projectId: string, options: CallOptions & { query?: { limit?: number } } = {}): AsyncGenerator<S.BatchOut> {
+    return this.paginate("GET", "/v1/projects/{project_id}/batches", { ...options, path: { project_id: projectId } }, true);
+  }
+
+  /**
    * List Project Members (`GET /v1/projects/{project_id}/members`).
    *
    * The people and SCIM groups bound to the project, with their role there. Organisation admins are admins of every
@@ -2412,6 +2597,15 @@ export class AgentCanvasClient extends BaseClient {
   /** List Queues (`GET /v1/workflows/{wf_id}/annotation-queues`). */
   listQueues(wfId: string, options: CallOptions = {}): Promise<S.QueueOut[]> {
     return this.request("GET", "/v1/workflows/{wf_id}/annotation-queues", { ...options, path: { wf_id: wfId } });
+  }
+
+  /**
+   * List Recipes (`GET /v1/recipes`).
+   *
+   * The outcome wizards: what each one does, its plain questions and what applying it makes.
+   */
+  listRecipes(options: CallOptions = {}): Promise<S.RecipeOut[]> {
+    return this.request("GET", "/v1/recipes", { ...options });
   }
 
   /** List Red Team Schedules (`GET /v1/workflows/{wf_id}/red-team/schedules`). */
@@ -2489,6 +2683,15 @@ export class AgentCanvasClient extends BaseClient {
    */
   listServiceAccounts(options: CallOptions = {}): Promise<S.ServiceAccountOut[]> {
     return this.request("GET", "/v1/org/service-accounts", { ...options });
+  }
+
+  /**
+   * List Summary Links (`GET /v1/runs/{run_id}/summary-links`).
+   *
+   * The run's summary links, newest first (their tokens are not kept, so not shown).
+   */
+  listSummaryLinks(runId: string, options: CallOptions = {}): Promise<S.SummaryLinkOut[]> {
+    return this.request("GET", "/v1/runs/{run_id}/summary-links", { ...options, path: { run_id: runId } });
   }
 
   /**
@@ -2985,6 +3188,16 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Preview Batch (`POST /v1/apps/{app_id}/batches/preview`).
+   *
+   * What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of
+   * the app's fields (columns named like a field). Starts nothing.
+   */
+  previewBatch(appId: string, body: FormData, options: CallOptions = {}): Promise<S.BatchPreview> {
+    return this.request("POST", "/v1/apps/{app_id}/batches/preview", { ...options, path: { app_id: appId }, body, bodyKind: "multipart" });
+  }
+
+  /**
    * Probe Mcp Server (`POST /v1/mcp-registry/probe`).
    *
    * How a remote MCP server signs in, asked of the server itself: none, each person signs in (OAuth: whether
@@ -3355,6 +3568,26 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Read Member Run Summary (`GET /v1/me/run-summaries/{token}`).
+   *
+   * A run's summary page for a signed-in member of the run's organisation (any link); another organisation's
+   * link answers the same 404 as an unknown one.
+   */
+  readMemberRunSummary(token: string, options: CallOptions = {}): Promise<S.RunSummaryOut> {
+    return this.request("GET", "/v1/me/run-summaries/{token}", { ...options, path: { token: token } });
+  }
+
+  /**
+   * Read Run Summary (`GET /v1/run-summaries/{token}`).
+   *
+   * A run's summary page, for a link for anyone (no sign-in). A link for the organisation answers 401: sign in
+   * and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404.
+   */
+  readRunSummary(token: string, options: CallOptions = {}): Promise<S.RunSummaryOut> {
+    return this.request("GET", "/v1/run-summaries/{token}", { ...options, path: { token: token } });
+  }
+
+  /**
    * Readyz (`GET /readyz`).
    *
    * Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the
@@ -3431,6 +3664,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   rejectRelease(reqId: string, body?: S.DecisionIn | null, options: CallOptions = {}): Promise<S.ReleaseRequestOut> {
     return this.request("POST", "/v1/release-requests/{req_id}/reject", { ...options, path: { req_id: reqId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Release Legal Hold (`POST /v1/org/legal-holds/{legal_hold_id}/release`).
+   *
+   * Release a legal hold: what only it kept follows retention again, and may be erased or deleted. Releasing one
+   * already released changes nothing. Audited with its reason.
+   */
+  releaseLegalHold(legalHoldId: string, body: S.ReleaseIn, options: CallOptions = {}): Promise<S.LegalHoldOut> {
+    return this.request("POST", "/v1/org/legal-holds/{legal_hold_id}/release", { ...options, path: { legal_hold_id: legalHoldId }, body, bodyKind: "json" });
   }
 
   /**
@@ -3529,6 +3772,15 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Revoke App Summary Link (`DELETE /v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}`).
+   *
+   * Revoke a summary link of one of your runs of this app.
+   */
+  revokeAppSummaryLink(appId: string, appRunId: string, linkId: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}", { ...options, path: { app_id: appId, app_run_id: appRunId, link_id: linkId } });
+  }
+
+  /**
    * Revoke Deployment Key (`DELETE /v1/deployments/{dep_id}/keys/{key_id}`).
    *
    * Revoke a key: calls with it are refused at once, on every server.
@@ -3562,6 +3814,15 @@ export class AgentCanvasClient extends BaseClient {
    */
   revokeServiceAccountToken(saId: string, tokenId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/org/service-accounts/{sa_id}/tokens/{token_id}", { ...options, path: { sa_id: saId, token_id: tokenId } });
+  }
+
+  /**
+   * Revoke Summary Link (`DELETE /v1/runs/{run_id}/summary-links/{link_id}`).
+   *
+   * Revoke a summary link: it opens nothing from now on.
+   */
+  revokeSummaryLink(runId: string, linkId: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/runs/{run_id}/summary-links/{link_id}", { ...options, path: { run_id: runId, link_id: linkId } });
   }
 
   /**
@@ -4014,6 +4275,17 @@ export class AgentCanvasClient extends BaseClient {
    */
   spendingCaps(options: CallOptions = {}): Promise<S.SpendingCapsOut> {
     return this.request("GET", "/v1/org/spending/caps", { ...options });
+  }
+
+  /**
+   * Start Batch (`POST /v1/apps/{app_id}/batches`).
+   *
+   * Run the app once for every row of a CSV file, a few rows at a time. Each row's run is yours as the app's
+   * end user: the organisation's policies and holds, the app's limits and your own limits hold for each. Every row
+   * is checked before any starts (422 lists the first problems).
+   */
+  startBatch(appId: string, body: FormData, options: KeyedOptions = {}): Promise<S.BatchOut> {
+    return this.request("POST", "/v1/apps/{app_id}/batches", { ...options, path: { app_id: appId }, body, bodyKind: "multipart", keyed: true });
   }
 
   /**

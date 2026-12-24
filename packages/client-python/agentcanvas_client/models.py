@@ -335,6 +335,27 @@ class AppSettingsOut(TypedDict):
     updated_at: NotRequired[str | None]
 
 
+class AppliedTrigger(TypedDict):
+    enabled: bool
+    #: a form: its page (`/f/<token>`), for builders only
+    form_url: NotRequired[str | None]
+    id: str
+    kind: str
+    #: what the sending app checks with, shown this once
+    secret: NotRequired[str | None]
+    #: a secret address: where to POST, shown this once
+    secret_url: NotRequired[str | None]
+    #: a webhook or mail service: where it posts
+    url: NotRequired[str | None]
+
+
+class ApplyIn(TypedDict):
+    #: question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM) or a time zone
+    answers: NotRequired[dict[str, Any]]
+    #: the workflow's name (default: the wizard's)
+    name: NotRequired[str | None]
+
+
 class Approval(TypedDict):
     #: who may decide
     deciders: str
@@ -484,6 +505,66 @@ class BackfillOut(TypedDict):
     unmatched: int
 
 
+class BatchOut(TypedDict):
+    #: the app (its deployment) the rows run through
+    app_id: str
+    #: the most rows that run at once
+    concurrency: int
+    #: rows by state: queued, running, waiting, success, error, cancelled
+    counts: dict[str, int]
+    created_at: str
+    ended_at: NotRequired[str | None]
+    id: str
+    #: the uploaded file's name
+    name: str
+    #: why its rows wait, or why it stopped
+    note: NotRequired[str | None]
+    #: the member whose runs these are
+    started_by: str
+    #: running, done (every row started and none runs) or cancelled
+    status: str
+    #: the app's title
+    title: str
+    total: int
+    #: its rows wait for a limit or a hold until then
+    waiting_until: NotRequired[str | None]
+
+
+class BatchPage(TypedDict):
+    items: 'list[BatchOut]'
+    next_cursor: NotRequired[str | None]
+
+
+class BatchPreview(TypedDict):
+    columns: list[str]
+    #: the app's form fields a column may fill
+    fields: list[str]
+    #: field -> column: the columns named like a field
+    mapping: dict[str, str]
+    #: how many runs the file makes
+    rows: int
+    #: its first rows, as read
+    sample: list[dict[str, str]]
+
+
+class BatchRowOut(TypedDict):
+    #: why it did not start, or what went wrong, in a sentence
+    error: NotRequired[str | None]
+    input: dict[str, Any]
+    #: its row in the file, the first row after the column names being 1
+    position: int
+    #: a finished row's result, as the app shows it
+    result: NotRequired['list[ResultItem]']
+    run_id: NotRequired[str | None]
+    #: queued, running, waiting (for an approval), success, error or cancelled
+    status: str
+
+
+class BatchRowPage(TypedDict):
+    items: 'list[BatchRowOut]'
+    next_cursor: NotRequired[str | None]
+
+
 class Beat(TypedDict):
     #: the block (node or resource id) selected
     selected: NotRequired[str | None]
@@ -509,10 +590,24 @@ class BodyAppUploadV1AppsAppIdFilesPost(TypedDict):
     file: str
 
 
+class BodyPreviewBatchV1AppsAppIdBatchesPreviewPost(TypedDict):
+    #: a CSV file: its first row names the columns, each next row is a run
+    file: str
+
+
 class BodyShareUploadV1ShareTokenFilesPost(TypedDict):
     #: an image, PDF, .docx or text file
     file: str
     visitor: str
+
+
+class BodyStartBatchV1AppsAppIdBatchesPost(TypedDict):
+    #: rows at once (at most the server's)
+    concurrency: NotRequired[int | None]
+    #: a CSV file: its first row names the columns, each next row is a run
+    file: str
+    #: JSON: field -> column, e.g. {"email": "E-mail address"}
+    mapping: NotRequired[str | None]
 
 
 class BodyUploadDocumentsV1KnowledgeKbIdDocumentsPost(TypedDict):
@@ -1466,6 +1561,8 @@ class ErasedEndUserOut(TypedDict):
     conversations: int
     #: files given to the deployment that their runs used
     files: int
+    #: conversations and files kept because a legal hold covers them (SEC-6a)
+    held: NotRequired[int]
     #: long-term memories deleted
     memories: int
 
@@ -1480,6 +1577,8 @@ class ErasedMemberOut(TypedDict):
     copilot_conversations: int
     #: files they attached, deleted (with `conversations: true`)
     files: NotRequired[int]
+    #: conversations and files kept because a legal hold covers them (SEC-6a)
+    held: NotRequired[int]
     #: long-term memories deleted (namespaces that carry their user id)
     memories: int
     #: API tokens revoked
@@ -2156,6 +2255,36 @@ class GitsyncPushIn(TypedDict):
     version: NotRequired[str | None]
 
 
+class GoLiveCheck(TypedDict):
+    fix: NotRequired['GoLiveFix | None']
+    id: str
+    status: Literal["ok", "todo", "warn", "skip"]
+    title: str
+    #: what was found, in a sentence or two
+    why: str
+
+
+class GoLiveFix(TypedDict):
+    #: edit: the editor command to apply
+    edit: NotRequired[dict[str, Any] | None]
+    kind: Literal["action", "edit", "open"]
+    #: the button's words
+    label: str
+    #: open: where (see the module's docstring)
+    to: NotRequired[str | None]
+
+
+class GoLiveOut(TypedDict):
+    checks: 'list[GoLiveCheck]'
+    #: checks that are ok
+    done: int
+    #: nothing in the way (no check is todo)
+    ready: bool
+    #: checks that apply
+    total: int
+    workflow_id: str
+
+
 class GroupMapping(TypedDict):
     r"""An organisation's groups claim and its table of group -> role."""
 
@@ -2649,6 +2778,32 @@ class LayoutItem(TypedDict):
 class LayoutUpdate(TypedDict):
     positions: dict[str, dict[str, float]]
     replace: NotRequired[bool]
+
+
+class LegalHoldIn(TypedDict):
+    #: the matter, for the audit log and whoever reads the list
+    reason: str
+    #: org: everything in the organisation; project, workflow, deployment: what it holds; user: a member's (or a former member's) data; end_user: a deployment end user's, by the `user_id` the deployment API was sent, in every deployment
+    scope: Literal["org", "project", "workflow", "deployment", "user", "end_user"]
+    #: what is held: its id (none for the organisation)
+    target_id: NotRequired[str | None]
+
+
+class LegalHoldOut(TypedDict):
+    created_at: str
+    created_by: str | None
+    id: str
+    reason: str
+    release_reason: str | None
+    released_at: str | None
+    released_by: str | None
+    scope: Literal["org", "project", "workflow", "deployment", "user", "end_user"]
+    target_id: str | None
+
+
+class LegalHoldPage(TypedDict):
+    items: 'list[LegalHoldOut]'
+    next_cursor: str | None
 
 
 class LinkDecision(TypedDict):
@@ -3493,6 +3648,8 @@ class OrgLimits(TypedDict):
     allow_local_mcp: NotRequired[bool | None]
     #: false: nobody approves or answers an Inbox item of a run they started
     approve_own_runs: NotRequired[bool | None]
+    #: which reads the audit log records: sensitive = run details and traces, conversation state, downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's
+    audit_reads: NotRequired[Literal["off", "sensitive", "all"] | None]
     #: not below the server's; 0 = forever
     audit_retention_days: NotRequired[int | None]
     #: the share of a spending cap at which a cost alert is raised
@@ -4071,6 +4228,60 @@ class ReasoningMessage(TypedDict):
     subagentRunId: NotRequired[str | None]
 
 
+class RecipeApplied(TypedDict):
+    #: what was made, in plain words
+    made: list[str]
+    name: str
+    notes: NotRequired[list[str]]
+    #: what could not be set up, and why
+    skipped: NotRequired[list[str]]
+    #: the saved sample test the wizard runs
+    test_id: NotRequired[str | None]
+    trigger: NotRequired['AppliedTrigger | None']
+    workflow_id: str
+
+
+class RecipeOption(TypedDict):
+    help: NotRequired[str]
+    label: str
+    value: str
+
+
+class RecipeOut(TypedDict):
+    r"""A wizard as the gallery shows it: what it does, its questions, and what applying it makes."""
+
+    icon: str
+    key: str
+    #: what applying it makes, in plain words
+    makes: list[str]
+    notes: list[str]
+    outcome: str
+    questions: 'list[RecipeQuestion]'
+    share: str | None
+    title: str
+
+
+class RecipeQuestion(TypedDict):
+    r"""One question of a wizard, asked with a picker where there is one."""
+
+    #: connection: the kinds that fit
+    connection_kinds: NotRequired[list[str]]
+    default: NotRequired[str | None]
+    help: NotRequired[str]
+    id: str
+    kind: Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone"]
+    label: str
+    #: text: several lines
+    long: NotRequired[bool]
+    max_length: NotRequired[int]
+    #: choice: the choices
+    options: NotRequired['list[RecipeOption]']
+    placeholder: NotRequired[str]
+    required: NotRequired[bool]
+    #: asked only when these earlier answers are given (one of the values)
+    when: NotRequired[dict[str, str | list[str]]]
+
+
 class Recipient(TypedDict):
     r"""A service its runs, or the scoring of its runs, send data to."""
 
@@ -4258,6 +4469,11 @@ class RegistrySettingsIn(TypedDict):
     unpriced: NotRequired[Literal["ignore", "price", "refuse"] | None]
     #: [input, output] USD per million tokens
     unpriced_price: NotRequired[list[Any] | None]
+
+
+class ReleaseIn(TypedDict):
+    #: why the hold ends (the matter closed, say), for the audit log
+    reason: str
 
 
 class ReleaseOut(TypedDict):
@@ -4735,6 +4951,26 @@ class RunSearchResult(TypedDict):
     model: str
     #: runs indexed with another model or not yet: reindex to include them
     stale: int
+
+
+class RunSummaryOut(TypedDict):
+    ai_notice: NotRequired[str]
+    approvals: NotRequired['list[SummaryApproval]']
+    ended_at: NotRequired[str | None]
+    #: a failed run: that it failed, in a sentence
+    error: NotRequired[str | None]
+    expires_at: str
+    #: how many fields the page leaves out
+    hidden: int
+    input: 'list[SummaryField]'
+    result: 'list[ResultItem]'
+    started_at: str
+    #: running, success, interrupted (waiting), error or cancelled
+    status: str
+    #: what ran, in words (empty when not shown)
+    steps: NotRequired['list[SummaryStep]']
+    #: the app's or the workflow's name
+    title: str
 
 
 class SampleOut(TypedDict):
@@ -5522,6 +5758,71 @@ class StorageBytes(TypedDict):
 class SubgraphRequest(TypedDict):
     name: NotRequired[str | None]
     node_ids: list[str]
+
+
+class SummaryApproval(TypedDict):
+    decided_at: NotRequired[str | None]
+    #: who decided: only on links for the organisation
+    decided_by: NotRequired[str | None]
+    #: approval or tool_approval
+    kind: str
+    #: approved, rejected, answered, waiting, expired or cancelled
+    outcome: str
+    #: the step that asked
+    step: str
+
+
+class SummaryField(TypedDict):
+    field: str
+    label: str
+    value: NotRequired[Any]
+
+
+class SummaryLinkIn(TypedDict):
+    #: org: members of the organisation, signed in; anyone: whoever has the link
+    audience: NotRequired[Literal["org", "anyone"]]
+    expires_in_days: NotRequired[int]
+    #: fields the page leaves out
+    hidden: NotRequired[list[str]]
+    #: show the steps the run took, in words
+    show_steps: NotRequired[bool]
+
+
+class SummaryLinkMade(TypedDict):
+    #: it still opens: not revoked and not expired
+    active: bool
+    audience: Literal["org", "anyone"]
+    created_at: str
+    created_by: NotRequired[str | None]
+    expires_at: str
+    hidden: list[str]
+    id: str
+    #: the page, relative to the web app
+    path: str
+    revoked_at: NotRequired[str | None]
+    run_id: str
+    show_steps: bool
+    #: shown once: the page is at /r/<token> of the web app
+    token: str
+
+
+class SummaryLinkOut(TypedDict):
+    #: it still opens: not revoked and not expired
+    active: bool
+    audience: Literal["org", "anyone"]
+    created_at: str
+    created_by: NotRequired[str | None]
+    expires_at: str
+    hidden: list[str]
+    id: str
+    revoked_at: NotRequired[str | None]
+    run_id: str
+    show_steps: bool
+
+
+class SummaryStep(TypedDict):
+    step: int
+    text: str
 
 
 class SupportIn(TypedDict):
@@ -6506,6 +6807,8 @@ __all__ = [
     "AppRunOut",
     "AppSettingsIn",
     "AppSettingsOut",
+    "AppliedTrigger",
+    "ApplyIn",
     "Approval",
     "ApprovalIn",
     "ApprovalOut",
@@ -6520,11 +6823,18 @@ __all__ = [
     "AuthorizeOut",
     "BackfillIn",
     "BackfillOut",
+    "BatchOut",
+    "BatchPage",
+    "BatchPreview",
+    "BatchRowOut",
+    "BatchRowPage",
     "Beat",
     "BlastRadius",
     "BodyApiUploadV1DeploymentsDepIdFilesPost",
     "BodyAppUploadV1AppsAppIdFilesPost",
+    "BodyPreviewBatchV1AppsAppIdBatchesPreviewPost",
     "BodyShareUploadV1ShareTokenFilesPost",
+    "BodyStartBatchV1AppsAppIdBatchesPost",
     "BodyUploadDocumentsV1KnowledgeKbIdDocumentsPost",
     "BodyUploadFileV1ProjectsProjectIdUploadsPost",
     "Body_backchannel_logout_v1_auth_backchannel_logout_post",
@@ -6696,6 +7006,9 @@ __all__ = [
     "GitLinkOut",
     "GitSyncOut",
     "GitsyncPushIn",
+    "GoLiveCheck",
+    "GoLiveFix",
+    "GoLiveOut",
     "GroupMapping",
     "GuardConnectionIn",
     "GuardConnectionOut",
@@ -6742,6 +7055,9 @@ __all__ = [
     "LastRunOut",
     "LayoutItem",
     "LayoutUpdate",
+    "LegalHoldIn",
+    "LegalHoldOut",
+    "LegalHoldPage",
     "LinkDecision",
     "LinkIn",
     "LinkOut",
@@ -6858,6 +7174,10 @@ __all__ = [
     "QueuePatch",
     "QuotasOut",
     "ReasoningMessage",
+    "RecipeApplied",
+    "RecipeOption",
+    "RecipeOut",
+    "RecipeQuestion",
     "Recipient",
     "RecordFields",
     "RecordOut",
@@ -6872,6 +7192,7 @@ __all__ = [
     "RegistryServer",
     "RegistrySettings",
     "RegistrySettingsIn",
+    "ReleaseIn",
     "ReleaseOut",
     "ReleasePendingOut",
     "ReleaseRequestOut",
@@ -6916,6 +7237,7 @@ __all__ = [
     "RunPolicyOut",
     "RunRequest",
     "RunSearchResult",
+    "RunSummaryOut",
     "SampleOut",
     "SandboxOut",
     "SandboxPolicy",
@@ -6985,6 +7307,12 @@ __all__ = [
     "StopRunsOut",
     "StorageBytes",
     "SubgraphRequest",
+    "SummaryApproval",
+    "SummaryField",
+    "SummaryLinkIn",
+    "SummaryLinkMade",
+    "SummaryLinkOut",
+    "SummaryStep",
     "SupportIn",
     "SupportOut",
     "Surface",

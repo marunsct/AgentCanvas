@@ -277,6 +277,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/projects/{project_id}/manifest/apply", path={"project_id": project_id}, json=body, keyed=True, idempotency_key=idempotency_key)
 
+    def apply_recipe(self, project_id: str, recipe_key: str, body: m.ApplyIn, *, idempotency_key: str | None = None) -> m.RecipeApplied:
+        r"""Apply Recipe (`POST /v1/projects/{project_id}/recipes/{recipe_key}/apply`).
+
+        Make what the wizard's answers describe: a workflow, its trigger (switched off: the Go-live checklist turns it
+        on), who hears when it fails, who gets its results, and a saved test with a sample. All of it or nothing.
+        """
+        return self._request("POST", "/v1/projects/{project_id}/recipes/{recipe_key}/apply", path={"project_id": project_id, "recipe_key": recipe_key}, json=body, keyed=True, idempotency_key=idempotency_key)
+
     def approve_release(self, req_id: str, *, body: m.DecisionIn | None | None = None) -> m.ApproveOut:
         r"""Approve Release (`POST /v1/release-requests/{req_id}/approve`).
 
@@ -405,6 +413,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/connections/callback", json=body)
 
+    def cancel_batch(self, app_id: str, app_batch_id: str) -> m.BatchOut:
+        r"""Cancel Batch (`POST /v1/apps/{app_id}/batches/{app_batch_id}/cancel`).
+
+        Stop one of your bulk runs: no more rows start, and the rows running now stop. Rows waiting for an approval
+        stay in the Inbox.
+        """
+        return self._request("POST", "/v1/apps/{app_id}/batches/{app_batch_id}/cancel", path={"app_id": app_id, "app_batch_id": app_batch_id})
+
     def cancel_experiment(self, exp_id: str) -> m.ExperimentOut:
         r"""Cancel Experiment (`POST /v1/experiments/{exp_id}/cancel`)."""
         return self._request("POST", "/v1/experiments/{exp_id}/cancel", path={"exp_id": exp_id})
@@ -416,6 +432,14 @@ class SyncOperations(SyncBase):
         stopped stay stopped.
         """
         return self._request("DELETE", "/v1/org/deletion")
+
+    def cancel_project_batch(self, batch_id: str) -> m.BatchOut:
+        r"""Cancel Project Batch (`POST /v1/batches/{batch_id}/cancel`).
+
+        Stop a bulk run of the project's apps (whoever started it): no more rows start, and the rows running now
+        stop.
+        """
+        return self._request("POST", "/v1/batches/{batch_id}/cancel", path={"batch_id": batch_id})
 
     def cancel_run(self, run_id: str) -> dict[str, Any]:
         r"""Cancel Run (`POST /v1/runs/{run_id}/cancel`).
@@ -531,6 +555,13 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/projects/{project_id}/action-connections", path={"project_id": project_id}, json=body)
 
+    def create_app_summary_link(self, app_id: str, app_run_id: str, body: m.SummaryLinkIn) -> m.SummaryLinkMade:
+        r"""Create App Summary Link (`POST /v1/apps/{app_id}/runs/{app_run_id}/summary-links`).
+
+        A link to the summary of one of your runs of this app, for members of your organisation (signed in).
+        """
+        return self._request("POST", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", path={"app_id": app_id, "app_run_id": app_run_id}, json=body)
+
     def create_dataset(self, wf_id: str, body: m.DatasetIn) -> m.DatasetDetail:
         r"""Create Dataset (`POST /v1/workflows/{wf_id}/datasets`)."""
         return self._request("POST", "/v1/workflows/{wf_id}/datasets", path={"wf_id": wf_id}, json=body)
@@ -579,6 +610,15 @@ class SyncOperations(SyncBase):
         syncs: Sync now, or every `every_hours` hours.
         """
         return self._request("POST", "/v1/knowledge/{kb_id}/sources", path={"kb_id": kb_id}, json=body)
+
+    def create_legal_hold(self, body: m.LegalHoldIn) -> m.LegalHoldOut:
+        r"""Create Legal Hold (`POST /v1/org/legal-holds`).
+
+        Place a legal hold: from now on retention, data-subject erasure and deletions leave what it covers alone, until
+        it is released. Holding the organisation (or anything in it) also keeps the organisation from being deleted, and
+        stops a deletion already scheduled. Audited with its reason.
+        """
+        return self._request("POST", "/v1/org/legal-holds", json=body)
 
     def create_org_export(self) -> m.ExportOut:
         r"""Create Org Export (`POST /v1/org/export`).
@@ -661,6 +701,15 @@ class SyncOperations(SyncBase):
         A token of the account (`Authorization: Bearer acs_…`), within the account's role and limits.
         """
         return self._request("POST", "/v1/org/service-accounts/{sa_id}/tokens", path={"sa_id": sa_id}, json=body)
+
+    def create_summary_link(self, run_id: str, body: m.SummaryLinkIn) -> m.SummaryLinkMade:
+        r"""Create Summary Link (`POST /v1/runs/{run_id}/summary-links`).
+
+        A link to the run's summary page: its input, result, steps in words and approvals, without the fields you
+        hide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the
+        project's deployments. The token is shown once.
+        """
+        return self._request("POST", "/v1/runs/{run_id}/summary-links", path={"run_id": run_id}, json=body)
 
     def create_table(self, project_id: str, body: m.TableIn) -> m.TableOut:
         r"""Create Table (`POST /v1/projects/{project_id}/tables`).
@@ -866,7 +915,7 @@ class SyncOperations(SyncBase):
 
         Delete a project with everything in it: workflows and their versions, deployments (their endpoints stop
         answering), runs, datasets, knowledge, secrets and the workspace's code. An organisation keeps at least one
-        project (409 for the last one). Admins only.
+        project (409 for the last one), and none a legal hold keeps (409). Admins only.
         """
         return self._request("DELETE", "/v1/projects/{project_id}", path={"project_id": project_id})
 
@@ -960,7 +1009,8 @@ class SyncOperations(SyncBase):
 
         Delete a conversation. Its run, if one is going, is stopped first: it writes its last checkpoint and status as
         it stops, and deleting under it would leave that state behind. A run on another replica is asked to stop through
-        its row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop.
+        its row and stops at that replica's next heartbeat; this waits for it, or answers 409 if it did not stop. A
+        conversation a legal hold keeps is not deleted (409).
         """
         return self._request("DELETE", "/v1/threads/{thread_id}", path={"thread_id": thread_id})
 
@@ -993,7 +1043,8 @@ class SyncOperations(SyncBase):
     def delete_workflow(self, wf_id: str) -> None:
         r"""Delete Workflow (`DELETE /v1/workflows/{wf_id}`).
 
-        Delete a workflow with its versions, deployments and conversations, the conversations' saved state too.
+        Delete a workflow with its versions, deployments and conversations, the conversations' saved state too; not
+        one a legal hold keeps (409).
         """
         return self._request("DELETE", "/v1/workflows/{wf_id}", path={"wf_id": wf_id})
 
@@ -1217,6 +1268,14 @@ class SyncOperations(SyncBase):
         """
         return self._request("POST", "/v1/workflows/{wf_id}/finetune-export", path={"wf_id": wf_id}, query={"preview": preview}, json=body)
 
+    def fix_go_live(self, wf_id: str, check_id: str) -> m.GoLiveOut:
+        r"""Fix Go Live (`POST /v1/workflows/{wf_id}/go-live/{check_id}/fix`).
+
+        Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),
+        `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list.
+        """
+        return self._request("POST", "/v1/workflows/{wf_id}/go-live/{check_id}/fix", path={"wf_id": wf_id, "check_id": check_id})
+
     def fork_thread(self, thread_id: str, body: m.ForkRequest) -> EventStream:
         r"""Fork Thread (`POST /v1/threads/{thread_id}/fork`).
 
@@ -1262,6 +1321,21 @@ class SyncOperations(SyncBase):
         A file the result of one of your runs shows, as a download. Any other file is not found.
         """
         return self._request("GET", "/v1/apps/{app_id}/runs/{app_run_id}/files/{file_id}", path={"app_id": app_id, "app_run_id": app_run_id, "file_id": file_id})
+
+    def get_batch(self, app_id: str, app_batch_id: str) -> m.BatchOut:
+        r"""Get Batch (`GET /v1/apps/{app_id}/batches/{app_batch_id}`).
+
+        One of your bulk runs: how far it is, and why its rows wait if they do.
+        """
+        return self._request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}", path={"app_id": app_id, "app_batch_id": app_batch_id})
+
+    def get_batch_results(self, app_id: str, app_batch_id: str) -> str:
+        r"""Get Batch Results (`GET /v1/apps/{app_id}/batches/{app_batch_id}/results`).
+
+        The results of one of your bulk runs as a CSV file: a line a row, with its state, its input and its result
+        (as it is now: rows decided later show their result once they have one).
+        """
+        return self._request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/results", path={"app_id": app_id, "app_batch_id": app_batch_id})
 
     def get_blast_radius(self, wf_id: str) -> m.BlastRadius:
         r"""Get Blast Radius (`GET /v1/workflows/{wf_id}/blast-radius`).
@@ -1339,6 +1413,13 @@ class SyncOperations(SyncBase):
         What a form asks for: its title, wording and fields (each with its label and type).
         """
         return self._request("GET", "/v1/forms/{token}", path={"token": token})
+
+    def get_go_live(self, wf_id: str) -> m.GoLiveOut:
+        r"""Get Go Live (`GET /v1/workflows/{wf_id}/go-live`).
+
+        What is left before the workflow does its job on its own: each check with why and a fix.
+        """
+        return self._request("GET", "/v1/workflows/{wf_id}/go-live", path={"wf_id": wf_id})
 
     def get_group(self, group_id: str) -> Any:
         r"""Get Group (`GET /scim/v2/Groups/{group_id}`)."""
@@ -1420,6 +1501,20 @@ class SyncOperations(SyncBase):
         For each installed framework: can this workflow move to it, and which blocks stop or bend it.
         """
         return self._request("GET", "/v1/workflows/{wf_id}/portability", path={"wf_id": wf_id})
+
+    def get_project_batch(self, batch_id: str) -> m.BatchOut:
+        r"""Get Project Batch (`GET /v1/batches/{batch_id}`).
+
+        One bulk run of the project's apps.
+        """
+        return self._request("GET", "/v1/batches/{batch_id}", path={"batch_id": batch_id})
+
+    def get_project_batch_results(self, batch_id: str) -> str:
+        r"""Get Project Batch Results (`GET /v1/batches/{batch_id}/results`).
+
+        A bulk run's results as a CSV file, as its starter downloads them.
+        """
+        return self._request("GET", "/v1/batches/{batch_id}/results", path={"batch_id": batch_id})
 
     def get_queue(self, aq_id: str) -> m.QueueOut:
         r"""Get Queue (`GET /v1/annotation-queues/{aq_id}`)."""
@@ -1678,12 +1773,42 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/apps/{app_id}/runs", path={"app_id": app_id})
 
+    def list_app_summary_links(self, app_id: str, app_run_id: str) -> list[m.SummaryLinkOut]:
+        r"""List App Summary Links (`GET /v1/apps/{app_id}/runs/{app_run_id}/summary-links`).
+
+        The summary links of one of your runs of this app.
+        """
+        return self._request("GET", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links", path={"app_id": app_id, "app_run_id": app_run_id})
+
     def list_apps(self) -> list[m.AppCard]:
         r"""List Apps (`GET /v1/apps`).
 
         The apps shared with you: those of your organisation for everyone, and those of the projects you see.
         """
         return self._request("GET", "/v1/apps")
+
+    def list_batch_rows(self, app_id: str, app_batch_id: str, *, limit: int | None = None, cursor: str | None = None) -> m.BatchRowPage:
+        r"""List Batch Rows (`GET /v1/apps/{app_id}/batches/{app_batch_id}/rows`).
+
+        The rows of one of your bulk runs, in the file's order: each one's state, input and result. Open a row's run
+        with `GET /v1/apps/{app_id}/runs/{run_id}`.
+        """
+        return self._request("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/rows", path={"app_id": app_id, "app_batch_id": app_batch_id}, query={"limit": limit, "cursor": cursor})
+
+    def iter_list_batch_rows(self, app_id: str, app_batch_id: str, *, limit: int | None = None) -> Iterator[m.BatchRowOut]:
+        r"""Every item of `list_batch_rows`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/rows", path={"app_id": app_id, "app_batch_id": app_batch_id}, query={"limit": limit}, envelope=True)
+
+    def list_batches(self, app_id: str, *, limit: int | None = None, cursor: str | None = None) -> m.BatchPage:
+        r"""List Batches (`GET /v1/apps/{app_id}/batches`).
+
+        Your bulk runs of this app, newest first: nobody else's.
+        """
+        return self._request("GET", "/v1/apps/{app_id}/batches", path={"app_id": app_id}, query={"limit": limit, "cursor": cursor})
+
+    def iter_list_batches(self, app_id: str, *, limit: int | None = None) -> Iterator[m.BatchOut]:
+        r"""Every item of `list_batches`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/apps/{app_id}/batches", path={"app_id": app_id}, query={"limit": limit}, envelope=True)
 
     def list_bridges(self, wf_id: str, *, version: str | None = None) -> m.BridgesOut:
         r"""List Bridges (`GET /v1/workflows/{wf_id}/bridges`).
@@ -1855,6 +1980,17 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/knowledge/{kb_id}/sources", path={"kb_id": kb_id})
 
+    def list_legal_holds(self, *, released: bool | None = None, limit: int | None = None, cursor: str | None = None) -> m.LegalHoldPage:
+        r"""List Legal Holds (`GET /v1/org/legal-holds`).
+
+        The organisation's legal holds in force (with `released`, those released before too), newest first.
+        """
+        return self._request("GET", "/v1/org/legal-holds", query={"released": released, "limit": limit, "cursor": cursor})
+
+    def iter_list_legal_holds(self, *, released: bool | None = None, limit: int | None = None) -> Iterator[m.LegalHoldOut]:
+        r"""Every item of `list_legal_holds`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/org/legal-holds", query={"released": released, "limit": limit}, envelope=True)
+
     def list_members(self, *, limit: int | None = None, cursor: str | None = None) -> list[m.MemberOut]:
         r"""List Members (`GET /v1/org/members`).
 
@@ -1906,6 +2042,17 @@ class SyncOperations(SyncBase):
         """
         return self._request("GET", "/v1/org/policies")
 
+    def list_project_batches(self, project_id: str, *, limit: int | None = None, cursor: str | None = None) -> m.BatchPage:
+        r"""List Project Batches (`GET /v1/projects/{project_id}/batches`).
+
+        Every bulk run of the project's apps, newest first: who started it, how far it is, why it waits.
+        """
+        return self._request("GET", "/v1/projects/{project_id}/batches", path={"project_id": project_id}, query={"limit": limit, "cursor": cursor})
+
+    def iter_list_project_batches(self, project_id: str, *, limit: int | None = None) -> Iterator[m.BatchOut]:
+        r"""Every item of `list_project_batches`, a page (`limit` items) at a time."""
+        return self._paginate("GET", "/v1/projects/{project_id}/batches", path={"project_id": project_id}, query={"limit": limit}, envelope=True)
+
     def list_project_members(self, project_id: str) -> list[m.ProjectMemberOut]:
         r"""List Project Members (`GET /v1/projects/{project_id}/members`).
 
@@ -1929,6 +2076,13 @@ class SyncOperations(SyncBase):
     def list_queues(self, wf_id: str) -> list[m.QueueOut]:
         r"""List Queues (`GET /v1/workflows/{wf_id}/annotation-queues`)."""
         return self._request("GET", "/v1/workflows/{wf_id}/annotation-queues", path={"wf_id": wf_id})
+
+    def list_recipes(self) -> list[m.RecipeOut]:
+        r"""List Recipes (`GET /v1/recipes`).
+
+        The outcome wizards: what each one does, its plain questions and what applying it makes.
+        """
+        return self._request("GET", "/v1/recipes")
 
     def list_red_team_schedules(self, wf_id: str) -> list[m.ScheduleOut]:
         r"""List Red Team Schedules (`GET /v1/workflows/{wf_id}/red-team/schedules`)."""
@@ -1990,6 +2144,13 @@ class SyncOperations(SyncBase):
         The organisation's service accounts, by name (admins).
         """
         return self._request("GET", "/v1/org/service-accounts")
+
+    def list_summary_links(self, run_id: str) -> list[m.SummaryLinkOut]:
+        r"""List Summary Links (`GET /v1/runs/{run_id}/summary-links`).
+
+        The run's summary links, newest first (their tokens are not kept, so not shown).
+        """
+        return self._request("GET", "/v1/runs/{run_id}/summary-links", path={"run_id": run_id})
 
     def list_table_rows(self, project_id: str, table_id: str, *, limit: int | None = None, offset: int | None = None) -> m.RowsOut:
         r"""List Table Rows (`GET /v1/projects/{project_id}/tables/{table_id}/rows`).
@@ -2382,6 +2543,14 @@ class SyncOperations(SyncBase):
         """
         return self._stream("GET", "/v1/workflows/{wf_id}/presence/stream", path={"wf_id": wf_id})
 
+    def preview_batch(self, app_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None) -> m.BatchPreview:
+        r"""Preview Batch (`POST /v1/apps/{app_id}/batches/preview`).
+
+        What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of
+        the app's fields (columns named like a field). Starts nothing.
+        """
+        return self._request("POST", "/v1/apps/{app_id}/batches/preview", path={"app_id": app_id}, files=files, data=data)
+
     def probe_mcp_server(self, body: m.ProbeIn) -> m.ProbeOut:
         r"""Probe Mcp Server (`POST /v1/mcp-registry/probe`).
 
@@ -2678,6 +2847,22 @@ class SyncOperations(SyncBase):
         r"""Read File (`GET /v1/projects/{project_id}/files/{path}`)."""
         return self._request("GET", "/v1/projects/{project_id}/files/{path}", path={"project_id": project_id, "path": path})
 
+    def read_member_run_summary(self, token: str) -> m.RunSummaryOut:
+        r"""Read Member Run Summary (`GET /v1/me/run-summaries/{token}`).
+
+        A run's summary page for a signed-in member of the run's organisation (any link); another organisation's
+        link answers the same 404 as an unknown one.
+        """
+        return self._request("GET", "/v1/me/run-summaries/{token}", path={"token": token})
+
+    def read_run_summary(self, token: str) -> m.RunSummaryOut:
+        r"""Read Run Summary (`GET /v1/run-summaries/{token}`).
+
+        A run's summary page, for a link for anyone (no sign-in). A link for the organisation answers 401: sign in
+        and read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404.
+        """
+        return self._request("GET", "/v1/run-summaries/{token}", path={"token": token})
+
     def readyz(self, *, verbose: bool | None = None) -> Any:
         r"""Readyz (`GET /readyz`).
 
@@ -2740,6 +2925,14 @@ class SyncOperations(SyncBase):
         Turn a release down (its approvers): it does not go live.
         """
         return self._request("POST", "/v1/release-requests/{req_id}/reject", path={"req_id": req_id}, json=body)
+
+    def release_legal_hold(self, legal_hold_id: str, body: m.ReleaseIn) -> m.LegalHoldOut:
+        r"""Release Legal Hold (`POST /v1/org/legal-holds/{legal_hold_id}/release`).
+
+        Release a legal hold: what only it kept follows retention again, and may be erased or deleted. Releasing one
+        already released changes nothing. Audited with its reason.
+        """
+        return self._request("POST", "/v1/org/legal-holds/{legal_hold_id}/release", path={"legal_hold_id": legal_hold_id}, json=body)
 
     def release_run_hold(self, hold_id: str) -> m.RunHoldOut:
         r"""Release Run Hold (`DELETE /v1/org/runs/holds/{hold_id}`).
@@ -2816,6 +3009,13 @@ class SyncOperations(SyncBase):
         """
         return self._stream("POST", "/v1/threads/{thread_id}/resume", path={"thread_id": thread_id}, json=body)
 
+    def revoke_app_summary_link(self, app_id: str, app_run_id: str, link_id: str) -> None:
+        r"""Revoke App Summary Link (`DELETE /v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}`).
+
+        Revoke a summary link of one of your runs of this app.
+        """
+        return self._request("DELETE", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}", path={"app_id": app_id, "app_run_id": app_run_id, "link_id": link_id})
+
     def revoke_deployment_key(self, dep_id: str, key_id: str) -> None:
         r"""Revoke Deployment Key (`DELETE /v1/deployments/{dep_id}/keys/{key_id}`).
 
@@ -2843,6 +3043,13 @@ class SyncOperations(SyncBase):
         Revoke one of the account's tokens: it stops working at once.
         """
         return self._request("DELETE", "/v1/org/service-accounts/{sa_id}/tokens/{token_id}", path={"sa_id": sa_id, "token_id": token_id})
+
+    def revoke_summary_link(self, run_id: str, link_id: str) -> None:
+        r"""Revoke Summary Link (`DELETE /v1/runs/{run_id}/summary-links/{link_id}`).
+
+        Revoke a summary link: it opens nothing from now on.
+        """
+        return self._request("DELETE", "/v1/runs/{run_id}/summary-links/{link_id}", path={"run_id": run_id, "link_id": link_id})
 
     def rewrap_encryption_key(self) -> m.EncryptionKeyOut:
         r"""Rewrap Encryption Key (`POST /v1/org/encryption-key/rewrap`).
@@ -3205,6 +3412,15 @@ class SyncOperations(SyncBase):
         every kind, what conversations deleted since had spent, the Copilot and AI judges.
         """
         return self._request("GET", "/v1/org/spending/caps")
+
+    def start_batch(self, app_id: str, files: Mapping[str, Any], *, data: Mapping[str, Any] | None = None, idempotency_key: str | None = None) -> m.BatchOut:
+        r"""Start Batch (`POST /v1/apps/{app_id}/batches`).
+
+        Run the app once for every row of a CSV file, a few rows at a time. Each row's run is yours as the app's
+        end user: the organisation's policies and holds, the app's limits and your own limits hold for each. Every row
+        is checked before any starts (422 lists the first problems).
+        """
+        return self._request("POST", "/v1/apps/{app_id}/batches", path={"app_id": app_id}, files=files, data=data, keyed=True, idempotency_key=idempotency_key)
 
     def start_experiment(self, wf_id: str, body: m.ExperimentIn) -> m.ExperimentOut:
         r"""Start Experiment (`POST /v1/workflows/{wf_id}/experiments`).
