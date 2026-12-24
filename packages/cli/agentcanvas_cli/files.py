@@ -1,5 +1,6 @@
 """A project's manifest on disk (docs/user-guide/projects-as-code.md): `agentcanvas.yaml`, `workflows/…`,
-`prompts/…` and `org/…`. Other files in the folder (a README, `.git`) are never sent and never touched."""
+`prompts/…`, `knowledge/…`, `workspace/…` and `org/…`. Other files in the folder (a README, `.git`) are
+never sent and never touched."""
 
 from __future__ import annotations
 
@@ -7,7 +8,13 @@ import os
 from pathlib import Path, PurePosixPath
 
 ROOT_FILE = "agentcanvas.yaml"
-FOLDERS = ("workflows", "prompts", "org")  # what the server's manifest holds besides ROOT_FILE
+FOLDERS = (
+    "workflows",
+    "prompts",
+    "knowledge",
+    "workspace",
+    "org",
+)  # what the server's manifest holds besides ROOT_FILE
 MAX_FILE = 16 * 1024 * 1024
 
 

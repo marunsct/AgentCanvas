@@ -59,7 +59,7 @@ A token the server does not trust ends the command with exit code 3.
 | --- | --- | --- |
 | `agentcanvas pull [DIR]` | Downloads the project's manifest into a folder (default: here). `--clean` removes manifest files the project no longer has; other files (a README, `.git`) are never touched. | the server sends a path outside the folder |
 | `agentcanvas push [DIR]` | Plans what applying the folder would change and shows it, item by item. Changes nothing. | with `--check`: the plan has changes (the project drifted from the files) |
-| `agentcanvas push [DIR] --apply` | Plans, then applies exactly that plan. `--prune` also deletes what the files leave out (never secrets). `--plan-hash HASH` applies only if the plan is still the one you reviewed. | the server refuses the plan or a change |
+| `agentcanvas push [DIR] --apply` | Plans, then applies exactly that plan. `--prune` also deletes what the files leave out (never secrets, connections or knowledge bases). `--plan-hash HASH` applies only if the plan is still the one you reviewed. | the server refuses the plan or a change |
 | `agentcanvas import [DIR] [--name NAME]` | Makes a new project from a folder's manifest, for example on another server, and lists what is left to do (secrets to set, versions to publish). | the name is taken, or the server refuses the files |
 | `agentcanvas secrets set NAME [-e ENVIRONMENT]` | Sets a secret for every environment, or one. The value comes from standard input, or from an environment variable with `--from-env VARIABLE` (see below). `agentcanvas secrets list` lists the names, never the values. | the server refuses |
 | `agentcanvas validate [-w WORKFLOW]…` | Validates the workflows' drafts on the server (every workflow by default). | a workflow has an error |

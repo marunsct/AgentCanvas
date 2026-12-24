@@ -930,7 +930,11 @@ def parser() -> Parser:
     how = p.add_mutually_exclusive_group()
     how.add_argument("--plan", action="store_true", help="show what applying would change (default)")
     how.add_argument("--apply", action="store_true", help="apply the plan")
-    p.add_argument("--prune", action="store_true", help="also delete what the files leave out (secrets never)")
+    p.add_argument(
+        "--prune",
+        action="store_true",
+        help="also delete what the files leave out (never secrets, connections or knowledge bases)",
+    )
     p.add_argument("--plan-hash", help="apply only if the plan is still this reviewed one")
     p.add_argument("--check", action="store_true", help="exit 1 when the plan has changes (drift)")
     keyed(p)

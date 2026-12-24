@@ -164,6 +164,27 @@ class Workspace:
         st = p.stat()
         return FileInfo(p.relative_to(self.root).as_posix(), st.st_size, st.st_mtime)
 
+    def write_many(self, files: dict[str, str | None], message: str) -> None:
+        """Save (or, with None, delete) several files as one commit. Every one is checked before any is written."""
+        checked: list[tuple[Path, str | None]] = []
+        for rel, text in files.items():
+            if text is None:
+                p = self.resolve(rel)
+                self._not_library(p)
+            else:
+                p = self.check(rel, text)
+                if p.is_dir():
+                    raise WorkspaceError(f"'{rel}' is a folder")
+            checked.append((p, text))
+        for p, text in checked:
+            if text is None:
+                p.unlink(missing_ok=True)
+        for p, text in checked:
+            if text is not None:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text)
+        self._commit(message)
+
     def delete(self, rel: str) -> None:
         p = self.resolve(rel)
         if not p.is_file():

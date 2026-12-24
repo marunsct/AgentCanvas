@@ -480,6 +480,7 @@ async def test_pull_and_push_carry_the_organisation_library_pin(api_client, cli,
     await put(api_client, P, "scripts/fmt.py", FMT_V2)
     await publish(api_client, tag="v2", paths=["scripts/fmt.py"])
     root.write_text(root.read_text().replace("library: v1", "library: v2"))
+    (folder / "workspace" / "scripts" / "fmt.py").write_text(FMT_V2)  # the project's own copy, pulled with its code
     code, out, _ = await cli.arun("push", str(folder))
     assert code == 0 and "~ library org" in out, out
     code, done = await cli.ajson("push", str(folder), "--apply")

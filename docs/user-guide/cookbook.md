@@ -344,7 +344,8 @@ with Client("https://agentcanvas.example.com/api", token=os.environ["PROD_TOKEN"
 From a terminal, `agentcanvas pull support/` on one server and `agentcanvas import support/ --name Support` on the
 other do the same ([Command line](cli.md)).
 
-Secrets' values and tokens never travel: the import lists the secrets to set, and the versions to publish. Publish
+Secrets' values, tokens and knowledge bases' documents never travel: the import lists the secrets to set (a new
+connection's `note` in `applied` says which one it needs), and the versions to publish. Publish
 the workflows in the new project, then apply the same files again (`agentcanvas push --apply`) to add the triggers
 and online evaluators that wait for a deployment ([A new project from a manifest](projects-as-code.md#a-new-project-from-a-manifest)).
 

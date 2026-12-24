@@ -529,7 +529,7 @@ class KnowledgeService:
         ):
             raise Conflict(f"this project already has a knowledge base named '{name}'")
         embedding = embedding or Embedding()
-        self._embedder(embedding.model_dump(exclude_none=True), project_id)  # an unknown model fails now
+        self.embedder_for(embedding.model_dump(exclude_none=True), project_id)  # an unknown model fails now
         kb = KnowledgeBase(
             id=new_id("kb"), project_id=project_id, name=name, description=description,
             embedding=embedding.model_dump(exclude_none=True), chunking=(chunking or Chunking()).model_dump(),
@@ -563,7 +563,7 @@ class KnowledgeService:
         if description is not None:
             kb.description = description
         if embedding is not None and embedding.model_dump(exclude_none=True) != kb.embedding:
-            self._embedder(embedding.model_dump(exclude_none=True), kb.project_id)
+            self.embedder_for(embedding.model_dump(exclude_none=True), kb.project_id)
             kb.embedding, kb.stale = embedding.model_dump(exclude_none=True), True
         if chunking is not None and chunking.model_dump() != kb.chunking:
             kb.chunking, kb.stale = chunking.model_dump(), True
@@ -671,6 +671,17 @@ class KnowledgeService:
         kb.recrawl = cfg or None
         await self.s.commit()
         return kb
+
+    async def follow_sitemaps(self, kb_id: str, urls: Sequence[str]) -> None:
+        """Follow exactly these sitemaps (projects as code). Nothing is fetched: the next re-crawl adds the pages of a
+        new one. The pages of one no longer followed stay, as pages added by hand do."""
+        kb = await self.get(kb_id)
+        cfg = dict(kb.recrawl or {})
+        was = cfg.pop("sitemaps", None) or {}
+        if urls:
+            cfg["sitemaps"] = {u: was.get(u) or {} for u in urls}
+        kb.recrawl = cfg or None
+        await self.s.commit()
 
     async def add_sitemap(
         self, kb_id: str, url: str, user_id: str | None = None, transport: Any = None
@@ -1023,7 +1034,8 @@ class KnowledgeService:
     def _title(doc: KnowledgeDocument) -> str:
         return title_of(doc.source, doc.name, doc.content)
 
-    def _embedder(self, spec: dict[str, Any], project_id: str) -> Embed:
+    def embedder_for(self, spec: dict[str, Any], project_id: str) -> Embed:
+        """The embedding model of `spec`, or `InvalidInput` when this server or project cannot use it."""
         try:
             return self.embedder(spec, self.secrets(project_id))
         except InvalidInput:
@@ -1032,7 +1044,7 @@ class KnowledgeService:
             raise InvalidInput(f"embedding model '{spec.get('model')}' cannot be used: {exc}") from None
 
     async def _embed(self, kb: KnowledgeBase, texts: list[str]) -> list[list[float]]:
-        embed = self._embedder(kb.embedding, kb.project_id)
+        embed = self.embedder_for(kb.embedding, kb.project_id)
         out: list[list[float]] = []
         for i in range(0, len(texts), EMBED_BATCH):
             try:
