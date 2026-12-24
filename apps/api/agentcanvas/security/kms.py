@@ -28,7 +28,8 @@ request. A revoked key therefore stops working on every instance within the cach
 **Rotation without downtime:** deploy with the new key in `AGENTCANVAS_KMS_KEY` and the old one in
 `AGENTCANVAS_KMS_PREVIOUS_KEYS` (instances unwrap with either), run `python -m agentcanvas.security.kms rewrap`,
 then drop the old key. Re-wrapping changes only the wrapped data keys; secrets are not re-encrypted. The same
-command moves secrets written before envelope encryption onto their organisation's data key.
+command moves secrets written before envelope encryption onto their organisation's data key, and share links kept
+in clear (before SEC-10) onto their hashed and encrypted form.
 """
 
 from __future__ import annotations
@@ -458,6 +459,7 @@ class Keyring:
 async def _main(argv: list[str]) -> int:
     from agentcanvas.db.session import Database
     from agentcanvas.services.secrets import migrate_legacy
+    from agentcanvas.services.share import migrate_tokens
     from agentcanvas.settings import get_settings
 
     if argv != ["rewrap"]:
@@ -469,9 +471,13 @@ async def _main(argv: list[str]) -> int:
         async with db.sessionmaker() as s:
             moved = await migrate_legacy(s, keyring)
             rewrapped = await keyring.rewrap(s)
+            links = await migrate_tokens(s, keyring)
     finally:
         await db.dispose()
-    print(f"re-wrapped {rewrapped} organisation key(s) with {keyring.current.id}; moved {moved} legacy secret(s)")
+    print(
+        f"re-wrapped {rewrapped} organisation key(s) with {keyring.current.id}; moved {moved} legacy secret(s); "
+        f"moved {links} share link(s) kept in clear"
+    )
     return 0
 
 

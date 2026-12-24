@@ -15,12 +15,15 @@ class _JsonLines(logging.StreamHandler):
     """The handler `configure_logging(json=True)` puts on the root logger (found again by its class)."""
 
 
-# paths that carry a capability: a webhook's secret address (`/v1/hooks/{id}/{token}`)
-_CAPABILITY_PATH = re.compile(r"(/v1/hooks/[^/?#\s\"]+/)[^/?#\s\"]+")
+# paths that carry a capability (the hashed-token convention, security/token_hash.py): a webhook's secret address
+# (`/v1/hooks/{id}/{token}`), a share link (`/s/{token}`, `/v1/share/{token}/…`) and an export's download link
+# (`/v1/exports/{token}`)
+_CAPABILITY_PATH = re.compile(r"(/v1/hooks/[^/?#\s\"]+/|/s/(?=sh_)|/v1/share/|/v1/exports/)[^/?#\s\"]+")
 
 
 def redact_path(text: str) -> str:
-    """A path (or a log line holding one) without the secret a webhook's secret address carries."""
+    """A path (or a log line holding one) without the secret a webhook's secret address, a share link or an export's
+    download link carries."""
     return _CAPABILITY_PATH.sub(r"\1***", text)
 
 

@@ -95,6 +95,7 @@ async def project_live(
     out = []
     found = await live.project_live(session, project_id)
     drift = await _policy_drift(request, session, user.org_id, project_id, [d for w in found for d in w.deployments])
+    paths = await _share_paths(request, session, user.org_id, [d for w in found for d in w.deployments], builder)
     for w in found:
         deps = [
             LiveDeploymentOut(
@@ -103,7 +104,7 @@ async def project_live(
                 api_url=api_url(request, "api_run_start", dep_id=d.id).removesuffix("/runs"),
                 mcp_url=api_url(request, "mcp_endpoint", dep_id=d.id),
                 a2a_url=api_url(request, "a2a_endpoint", dep_id=d.id),
-                share_path=f"/s/{d.share_token}" if builder and d.share_enabled and d.share_token else None,
+                share_path=paths.get(d.id),
                 policy_drift=drift.get(d.id, []),
             )
             for d in w.deployments
@@ -131,6 +132,31 @@ async def project_live(
 
 
 DRIFT_SHOWN = 5  # breaches shown per deployment; the editor's Problems dock has all of them
+
+
+async def _share_paths(
+    request: Request, session: AsyncSession, org_id: str, deps: list[live.LiveDeployment], builder: bool
+) -> dict[str, str]:
+    """Each shared deployment's chat page (`/s/<token>`), for builders only: a share link is a capability. The token
+    is kept encrypted with the organisation's data key (one key for the whole page)."""
+    from cryptography.fernet import InvalidToken
+
+    shared = [d for d in deps if d.share_enabled and (d.share_sealed is not None or d.share_token)]
+    if not builder or not shared:
+        return {}
+    cipher = None
+    out = {}
+    for d in shared:
+        token = d.share_token
+        if token is None and d.share_sealed is not None:
+            cipher = cipher or await request.app.state.keyring.cipher(session, org_id)
+            try:
+                token = cipher.decrypt(d.share_sealed).decode()
+            except InvalidToken:
+                continue
+        if token:
+            out[d.id] = f"/s/{token}"
+    return out
 
 
 async def _policy_drift(
