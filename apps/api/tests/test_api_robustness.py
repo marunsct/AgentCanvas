@@ -202,11 +202,13 @@ def test_the_api_docs_carry_no_planning_ids(app):
     import re
 
     found: list[str] = []
+    # the first plan's "(S16)", "(M6-T2)"; the hardening plan's "G-13", "E-8"; the enterprise plan's "SEC-4", "AIQ-05"
+    ids = re.compile(r"\((?:S\d+|M\d+-T\d+)|\b(?:[EFGNO]|AIQ|COMP|DEV|FIX|HELP|OPS|SEC)-\d+\b")
 
     def walk(node: object) -> None:
         if isinstance(node, dict):
             for k, v in node.items():
-                if k in ("description", "summary") and isinstance(v, str) and re.search(r"\((?:S\d+|M\d+-T\d+)", v):
+                if k in ("description", "summary") and isinstance(v, str) and ids.search(v):
                     found.append(v[:80])
                 walk(v)
         elif isinstance(node, list):
