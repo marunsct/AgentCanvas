@@ -2118,6 +2118,8 @@ export interface FormField {
 export interface FormInfo {
   description: string;
   fields: TriggerFormField[];
+  /** the page's language: the organisation's default, or the visitor's browser's when it is auto */
+  locale?: string;
   submit_label: string;
   title: string;
 }
@@ -3108,6 +3110,8 @@ export interface LinkOut {
   inbox_path: string;
   interrupt_id: string;
   kind: string;
+  /** the page's language: the organisation's default, or the reader's browser's when it is auto */
+  locale?: string;
   project_name: string;
   /** the e-mail address the link was sent to; null: a channel */
   recipient: string | null;
@@ -3319,6 +3323,8 @@ export interface MeOut {
   /** where the token may release, at most */
   environments?: string[] | null;
   id: string;
+  /** the language the web app shows: the person's choice, else the organisation's default */
+  locale?: string;
   memberships: { [key: string]: string };
   /** an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs */
   operator?: boolean;
@@ -3959,6 +3965,8 @@ export interface OrgLimits {
   audit_retention_days?: number | null;
   /** the share of a spending cap at which a cost alert is raised */
   cost_warn_percent?: number | null;
+  /** the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English) */
+  default_locale?: "en" | "de" | "auto" | null;
   /** true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's */
   encrypt_run_content?: boolean | null;
   /** the most actions (e-mails sent, web requests) one run may make */
@@ -4379,6 +4387,8 @@ export interface PortabilityOut {
 
 /** What follows a person from browser to browser. Fields left out of a PUT keep their value. */
 export interface Preferences {
+  /** the web app's language; none: the organisation's default */
+  locale?: "en" | "de" | null;
   /** the editor opens in Simple mode */
   simple_mode?: boolean | null;
   theme?: "system" | "light" | "medium" | "dark" | null;
@@ -5689,6 +5699,8 @@ export interface RunSummaryOut {
   /** how many fields the page leaves out */
   hidden: number;
   input: SummaryField[];
+  /** the page's language (HELP-12) */
+  locale?: string;
   result: ResultItem[];
   started_at: string;
   /** running, success, interrupted (waiting), error or cancelled */
@@ -6131,6 +6143,8 @@ export interface ShareInfo {
   frame_origins?: string[];
   greeting: string;
   input: InputShape;
+  /** the page's language: the organisation's default, or the visitor's browser's when it is auto */
+  locale?: string;
   /** form: the deployment's app is a form (HELP-6), so the page shows its form and result */
   mode?: "chat" | "form";
   /** a form page: its button's wording ('' = Run) */

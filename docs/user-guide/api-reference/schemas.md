@@ -2191,6 +2191,7 @@ see `attachments`).
 |---|---|---|---|
 | `description` | string | yes |  |
 | `fields` | array of [`TriggerFormField`](#triggerformfield) | yes |  |
+| `locale` | string |  | the page's language: the organisation's default, or the visitor's browser's when it is auto Default `"en"`. |
 | `submit_label` | string | yes |  |
 | `title` | string | yes |  |
 
@@ -2965,6 +2966,8 @@ What creating the workflow added beside it.
 | `evaluators` | integer |  | Default `0`. |
 | `files_kept` | array of string |  | already in the workspace: left as they were |
 | `files_written` | array of string |  |  |
+| `prompts` | array of string |  | saved prompts made in the project |
+| `prompts_kept` | array of string |  | the project's own: left as they were |
 | `tests` | integer |  | Default `0`. |
 | `triggers` | integer |  | Default `0`. |
 
@@ -3077,6 +3080,84 @@ What creating the workflow added beside it.
 | `items` | array of [`LegalHoldOut`](#legalholdout) | yes |  |
 | `next_cursor` | string or null | yes |  |
 
+## LibraryBlock { #libraryblock }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `description` | string |  | Default `""`. |
+| `import_path` | string |  | org.tools.&lt;module&gt;:&lt;function&gt;, org.scripts.&lt;module&gt;:run, … Default `""`. |
+| `kind` | one of `"tool"`, `"block"`, `"script"` | yes |  |
+| `language` | string or null |  | javascript for a .mjs script |
+| `name` | string | yes |  |
+| `type` | string or null |  | a custom block's type (org.&lt;name&gt;) |
+
+## LibraryPage { #librarypage }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`LibraryVersionOut`](#libraryversionout) | yes |  |
+| `next_cursor` | string or null | yes |  |
+
+## LibraryPinIn { #librarypinin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `tag` | string or null | yes | the version to pin; null: pin none (the org/ copy is removed) |
+
+## LibraryPinOut { #librarypinout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `available` | boolean |  | the pinned version is still in the library (else: removed since) Default `true`. |
+| `blocks` | array of [`LibraryBlock`](#libraryblock) |  | what the pinned version offers |
+| `digest` | string or null |  |  |
+| `latest` | string or null |  | the library's newest version |
+| `missing_requirements` | array of string |  | of those, the ones the project's requirements.txt does not list |
+| `modified` | boolean |  | the files under org/ are not the pinned version's any more Default `false`. |
+| `requirements` | array of string |  | Python packages the library's code needs (org/requirements.txt) |
+| `tag` | string or null | yes | the version this project pins (null: none) |
+| `update_available` | boolean |  | a newer version than the pinned one is in the library Default `false`. |
+
+## LibraryPublishIn { #librarypublishin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `base` | string or null |  | start from this version's files ('latest': the newest version; null: from no files) Default `"latest"`. |
+| `files` | object of string |  | library files to add or replace, by their path in the library (text) |
+| `message` | string |  | what changed, shown with the version Default `""`. |
+| `paths` | array of string |  | files of this project's workspace to add or replace, by their path there (tools/, nodes/ or scripts/, or a workflow's own flows/&lt;workflow&gt;/tools/ …): they keep their path inside the library |
+| `remove` | array of string |  | library files the new version leaves out |
+| `tag` | string | yes | the new version's tag, e.g. v3 or 2.1.0 (used once) |
+
+## LibraryVersionFiles { #libraryversionfiles }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `blocks` | array of [`LibraryBlock`](#libraryblock) | yes |  |
+| `contents` | object of string | yes | each file's text, by its path in the library |
+| `created_at` | string (date-time) | yes |  |
+| `created_by` | string or null | yes |  |
+| `digest` | string | yes | sha256 over its files: the same files, the same digest |
+| `files` | array of string | yes |  |
+| `message` | string | yes |  |
+| `size` | integer | yes | bytes of all its files |
+| `source` | object |  | the project and files it was published from |
+| `tag` | string | yes |  |
+
+## LibraryVersionOut { #libraryversionout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `blocks` | array of [`LibraryBlock`](#libraryblock) | yes |  |
+| `created_at` | string (date-time) | yes |  |
+| `created_by` | string or null | yes |  |
+| `digest` | string | yes | sha256 over its files: the same files, the same digest |
+| `files` | array of string | yes |  |
+| `message` | string | yes |  |
+| `size` | integer | yes | bytes of all its files |
+| `source` | object |  | the project and files it was published from |
+| `tag` | string | yes |  |
+
 ## LinkDecision { #linkdecision }
 
 | Field | Type | Required | Description |
@@ -3101,6 +3182,7 @@ What creating the workflow added beside it.
 | `inbox_path` | string | yes |  |
 | `interrupt_id` | string | yes |  |
 | `kind` | string | yes |  |
+| `locale` | string |  | the page's language: the organisation's default, or the reader's browser's when it is auto Default `"en"`. |
 | `project_name` | string | yes |  |
 | `recipient` | string or null | yes | the e-mail address the link was sent to; null: a channel |
 | `sign_in` | boolean | yes | the link cannot decide by itself: open the item in the Inbox and sign in |
@@ -3341,6 +3423,7 @@ Limits of a local (stdio) app connector's sandbox: it lives for a run, or a conv
 | `email` | string | yes |  |
 | `environments` | array of string or null |  | where the token may release, at most |
 | `id` | string | yes |  |
+| `locale` | string |  | the language the web app shows: the person's choice, else the organisation's default Default `"en"`. |
 | `memberships` | object of string | yes |  |
 | `operator` | boolean |  | an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs Default `false`. |
 | `org_id` | string | yes |  |
@@ -3519,6 +3602,7 @@ A runtime step in the graph.
 | `metadata` | object |  |  |
 | `name` | string | yes |  |
 | `policies` | [`NodePolicies`](#nodepolicies) or null |  |  |
+| `prompts` | object of [`PromptRef`](#promptref) |  |  |
 | `type` | string | yes |  |
 
 ## NodeBlast { #nodeblast }
@@ -3909,6 +3993,7 @@ What an organisation sets for itself; a field left out keeps its value, null ret
 | `audit_reads` | one of `"off"`, `"sensitive"`, `"all"` or null |  | which reads the audit log records: sensitive = run details and traces, conversation state, downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's |
 | `audit_retention_days` | integer or null |  | not below the server's; 0 = forever |
 | `cost_warn_percent` | integer or null |  | the share of a spending cap at which a cost alert is raised |
+| `default_locale` | one of `"en"`, `"de"`, `"auto"` or null |  | the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English) |
 | `encrypt_run_content` | boolean or null |  | true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's |
 | `max_actions_per_run` | integer or null |  | the most actions (e-mails sent, web requests) one run may make |
 | `max_concurrent_runs` | integer or null |  | runs in flight at once; past it runs wait in a queue by priority |
@@ -4278,6 +4363,7 @@ What follows a person from browser to browser. Fields left out of a PUT keep the
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `locale` | one of `"en"`, `"de"` or null |  | the web app's language; none: the organisation's default |
 | `simple_mode` | boolean or null |  | the editor opens in Simple mode |
 | `theme` | one of `"system"`, `"light"`, `"medium"`, `"dark"` or null |  |  |
 
@@ -4414,6 +4500,146 @@ One person (by the email they are a member of the organisation with) or one SCIM
 | `override_reason` | string or null |  | admins: promote although the release gate fails (audited) |
 | `to_environment` | string | yes | the environment that will serve the version |
 | `version` | string or null |  | or a version by id or semver (when the target's rule allows it) |
+
+## PromptDetail { #promptdetail }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |
+| `description` | string | yes |  |
+| `labels` | object of integer | yes | label -&gt; the version it points at |
+| `latest` | integer | yes | the newest version's number (what the label 'latest' points at) |
+| `name` | string | yes |  |
+| `text` | string | yes | the newest version's text |
+| `updated_at` | string (date-time) | yes |  |
+
+## PromptDiffOut { #promptdiffout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `a` | integer | yes |  |
+| `b` | integer | yes |  |
+| `lines` | array of string | yes | unified diff lines from version a to version b (empty: the same text) |
+
+## PromptIn { #promptin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `description` | string |  | Default `""`. |
+| `labels` | array of string |  | labels that point at it |
+| `message` | string |  | what this version is for Default `""`. |
+| `name` | string | yes | lower case letters, digits, '-' and '_' |
+| `text` | string | yes | version 1's text: a template, like a block's |
+
+## PromptLabelIn { #promptlabelin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `version` | integer | yes | the version the label points at from now on |
+
+## PromptOut { #promptout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `description` | string | yes |  |
+| `labels` | object of integer | yes | label -&gt; the version it points at |
+| `latest` | integer | yes | the newest version's number (what the label 'latest' points at) |
+| `name` | string | yes |  |
+| `updated_at` | string (date-time) | yes |  |
+
+## PromptPage { #promptpage }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`PromptOut`](#promptout) | yes |  |
+| `next_cursor` | string or null |  |  |
+
+## PromptPatch { #promptpatch }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `description` | string | yes |  |
+
+## PromptRef { #promptref }
+
+A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
+copies that text into the block's own setting and notes its `version`, so a published version never changes
+when the prompt does. The block's own text is also what runs when the prompt cannot be found.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string |  | Default `"latest"`. |
+| `name` | string | yes |  |
+| `version` | integer or null |  |  |
+
+## PromptSyncOut { #promptsyncout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `changed` | array of string | yes | the blocks whose text was brought up to date (top-level block ids) |
+| `version` | integer | yes | the draft's version after it (If-Match) |
+
+## PromptUsageOut { #promptusageout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `deployments` | array of [`PromptUsedDeployment`](#promptuseddeployment) | yes | deployments running a version published with its text |
+| `drafts` | array of [`PromptUsedDraft`](#promptuseddraft) | yes | workflows whose draft names it: their test runs use it |
+
+## PromptUsedBlock { #promptusedblock }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `block` | string | yes | the block's name (inside subflows: their names first, '/' between) |
+| `field` | string | yes |  |
+| `label` | string | yes |  |
+| `node_id` | string | yes |  |
+
+## PromptUsedDeployment { #promptuseddeployment }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `deployment_id` | string | yes |  |
+| `environment` | string | yes |  |
+| `semver` | string | yes |  |
+| `versions` | array of integer | yes | the prompt's versions the published workflow version holds |
+| `workflow_id` | string | yes |  |
+| `workflow_name` | string | yes |  |
+
+## PromptUsedDraft { #promptuseddraft }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `blocks` | array of [`PromptUsedBlock`](#promptusedblock) | yes |  |
+| `workflow_id` | string | yes |  |
+| `workflow_name` | string | yes |  |
+
+## PromptVersionIn { #promptversionin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `labels` | array of string |  | labels to move to it |
+| `message` | string |  | what changed Default `""`. |
+| `text` | string | yes |  |
+
+## PromptVersionOut { #promptversionout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |
+| `created_by` | string or null | yes |  |
+| `labels` | array of string | yes | the labels that point at it now ('latest' included) |
+| `message` | string | yes |  |
+| `number` | integer | yes |  |
+| `text` | string | yes |  |
+
+## PromptVersionPage { #promptversionpage }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`PromptVersionOut`](#promptversionout) | yes |  |
+| `next_cursor` | string or null |  |  |
 
 ## ProposalDecision { #proposaldecision }
 
@@ -5436,6 +5662,7 @@ The organisation's approved models and connectors; a field left out keeps its va
 | `expires_at` | string (date-time) | yes |  |
 | `hidden` | integer | yes | how many fields the page leaves out |
 | `input` | array of [`SummaryField`](#summaryfield) | yes |  |
+| `locale` | string |  | the page's language (HELP-12) Default `"en"`. |
 | `result` | array of [`ResultItem`](#resultitem) | yes |  |
 | `started_at` | string (date-time) | yes |  |
 | `status` | string | yes | running, success, interrupted (waiting), error or cancelled |
@@ -5873,6 +6100,7 @@ Fields left out keep their value; `null` for a limit removes it.
 | `frame_origins` | array of string |  | sites allowed to frame the page; the page's postMessage API answers only these (none: any) |
 | `greeting` | string | yes |  |
 | `input` | [`InputShape`](#inputshape) | yes |  |
+| `locale` | string |  | the page's language: the organisation's default, or the visitor's browser's when it is auto Default `"en"`. |
 | `mode` | one of `"chat"`, `"form"` |  | form: the deployment's app is a form (HELP-6), so the page shows its form and result Default `"chat"`. |
 | `submit_label` | string |  | a form page: its button's wording ('' = Run) Default `""`. |
 | `suggestions` | array of string | yes |  |

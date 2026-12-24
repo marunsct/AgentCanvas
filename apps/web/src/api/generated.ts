@@ -2840,6 +2840,10 @@ export type Name49 = string;
  */
 export type Reducer2 = string;
 export type Fields4 = TriggerFormField[];
+/**
+ * the page's language: the organisation's default, or the visitor's browser's when it is auto
+ */
+export type Locale = string;
 export type SubmitLabel3 = string;
 export type Title12 = string;
 export type Message14 = string;
@@ -4176,6 +4180,10 @@ export type ExpiresAt6 = string;
 export type InboxPath = string;
 export type InterruptId2 = string;
 export type Kind21 = string;
+/**
+ * the page's language: the organisation's default, or the reader's browser's when it is auto
+ */
+export type Locale1 = string;
 export type ProjectName2 = string;
 /**
  * the e-mail address the link was sent to; null: a channel
@@ -4409,6 +4417,10 @@ export type Email1 = string;
 export type Environments = string[] | null;
 export type Id78 = string;
 /**
+ * the language the web app shows: the person's choice, else the organisation's default
+ */
+export type Locale2 = string;
+/**
  * an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs
  */
 export type Operator = boolean;
@@ -4418,6 +4430,10 @@ export type OrgId1 = string;
  */
 export type Permissions = string[];
 export type PortalUrl1 = string | null;
+/**
+ * the web app's language; none: the organisation's default
+ */
+export type Locale3 = ("en" | "de") | null;
 /**
  * the editor opens in Simple mode
  */
@@ -6165,6 +6181,10 @@ export type AuditRetentionDays = number | null;
  * the share of a spending cap at which a cost alert is raised
  */
 export type CostWarnPercent = number | null;
+/**
+ * the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English)
+ */
+export type DefaultLocale = ("en" | "de" | "auto") | null;
 /**
  * true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's
  */
@@ -8724,6 +8744,10 @@ export type Hidden = number;
 export type Field6 = string;
 export type Label38 = string;
 export type Input10 = SummaryField[];
+/**
+ * the page's language (HELP-12)
+ */
+export type Locale4 = string;
 export type Result4 = ResultItem[];
 export type StartedAt6 = string;
 /**
@@ -9269,6 +9293,10 @@ export type AiNotice3 = string;
  */
 export type FrameOrigins = string[];
 export type Greeting = string;
+/**
+ * the page's language: the organisation's default, or the visitor's browser's when it is auto
+ */
+export type Locale5 = string;
 /**
  * form: the deployment's app is a form (HELP-6), so the page shows its form and result
  */
@@ -14679,6 +14707,7 @@ export interface ForkRequest {
 export interface FormInfo {
   description: Description19;
   fields: Fields4;
+  locale?: Locale;
   submit_label: SubmitLabel3;
   title: Title12;
 }
@@ -15929,6 +15958,7 @@ export interface LinkOut {
   inbox_path: InboxPath;
   interrupt_id: InterruptId2;
   kind: Kind21;
+  locale?: Locale1;
   project_name: ProjectName2;
   recipient: Recipient1;
   sign_in: SignIn;
@@ -16153,6 +16183,7 @@ export interface MeOut {
   email: Email1;
   environments?: Environments;
   id: Id78;
+  locale?: Locale2;
   memberships: Memberships;
   operator?: Operator;
   org_id: OrgId1;
@@ -16178,6 +16209,7 @@ export interface OrgNames {
  * via the `definition` "Preferences".
  */
 export interface Preferences {
+  locale?: Locale3;
   simple_mode?: SimpleMode;
   theme?: Theme;
 }
@@ -16856,6 +16888,7 @@ export interface OrgLimits {
   audit_reads?: AuditReads;
   audit_retention_days?: AuditRetentionDays;
   cost_warn_percent?: CostWarnPercent;
+  default_locale?: DefaultLocale;
   encrypt_run_content?: EncryptRunContent;
   max_actions_per_run?: MaxActionsPerRun1;
   max_concurrent_runs?: MaxConcurrentRuns1;
@@ -16905,6 +16938,7 @@ export interface OrgLimits1 {
   audit_reads?: AuditReads;
   audit_retention_days?: AuditRetentionDays;
   cost_warn_percent?: CostWarnPercent;
+  default_locale?: DefaultLocale;
   encrypt_run_content?: EncryptRunContent;
   max_actions_per_run?: MaxActionsPerRun1;
   max_concurrent_runs?: MaxConcurrentRuns1;
@@ -18745,6 +18779,7 @@ export interface RunSummaryOut {
   expires_at: ExpiresAt7;
   hidden: Hidden;
   input: Input10;
+  locale?: Locale4;
   result: Result4;
   started_at: StartedAt6;
   status: Status38;
@@ -19222,6 +19257,7 @@ export interface ShareInfo {
   frame_origins?: FrameOrigins;
   greeting: Greeting;
   input: InputShape;
+  locale?: Locale5;
   mode?: Mode19;
   submit_label?: SubmitLabel4;
   suggestions: Suggestions;
