@@ -5019,6 +5019,12 @@
           "connection": {
             "$ref": "#/components/schemas/ConnectorConnectionState"
           },
+          "custom": {
+            "default": false,
+            "description": "the organisation's own connector (made from an OpenAPI document)",
+            "title": "Custom",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -5233,6 +5239,12 @@
           },
           "connection": {
             "$ref": "#/components/schemas/ConnectorConnectionState"
+          },
+          "custom": {
+            "default": false,
+            "description": "the organisation's own connector (made from an OpenAPI document)",
+            "title": "Custom",
+            "type": "boolean"
           },
           "description": {
             "title": "Description",
@@ -10356,6 +10368,142 @@
           "tier"
         ],
         "title": "FrameworkOut",
+        "type": "object"
+      },
+      "FromOpenAPIIn": {
+        "properties": {
+          "document": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the OpenAPI 3.0 or 3.1 document, as a JSON object or as JSON or YAML text",
+            "title": "Document"
+          },
+          "id": {
+            "description": "the new connector's id: lower-case letters, digits and _",
+            "pattern": "^[a-z][a-z0-9_]{1,40}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "operations": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "keep only these operations (operationId); all of them when left out",
+            "title": "Operations"
+          },
+          "replace": {
+            "default": false,
+            "description": "replace the organisation's own connector of this id",
+            "title": "Replace",
+            "type": "boolean"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the API's address, when the document's is not it",
+            "title": "Server"
+          },
+          "test": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the GET operation that checks a connection",
+            "title": "Test"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its name; the document's title when left out",
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "or: the https address to read the document from",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FromOpenAPIIn",
+        "type": "object"
+      },
+      "FromOpenAPIOut": {
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/ConnectorDetail",
+            "description": "the new connector, switched off until an admin switches it on"
+          },
+          "skipped": {
+            "description": "operations left out, each with why",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "warnings": {
+            "description": "what was carried over differently from the document",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connector",
+          "warnings",
+          "skipped"
+        ],
+        "title": "FromOpenAPIOut",
         "type": "object"
       },
       "FromRunIn": {
@@ -55706,7 +55854,151 @@
         ]
       }
     },
+    "/v1/org/connectors/from-openapi": {
+      "post": {
+        "description": "Make the organisation's own connector from an OpenAPI document (admins): each operation becomes an action, its\nsecurity scheme the sign-in, its server the one host it may call. It starts switched off: review its actions,\nthen switch it on as any connector (`PUT /org/connectors/{id}`).",
+        "operationId": "connector_from_openapi_v1_org_connectors_from_openapi_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FromOpenAPIIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FromOpenAPIOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Connector From Openapi",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
     "/v1/org/connectors/{connector_id}": {
+      "delete": {
+        "description": "Remove the organisation's own connector (admins), with every connection to it and its OAuth client's claim\non it. A connector AgentCanvas ships is switched off instead (`PUT /org/connectors/{id}`).",
+        "operationId": "delete_org_connector_v1_org_connectors__connector_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Org Connector",
+        "tags": [
+          "connectors"
+        ]
+      },
       "put": {
         "description": "Switch a connector on or off for the organisation, give its settings and (OAuth) the provider app's client id\nand secret (admins). The client credentials are used for this connector only.",
         "operationId": "put_org_connector_v1_org_connectors__connector_id__put",
