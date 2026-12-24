@@ -26,6 +26,22 @@ NO_SCOPES = {"notion": "Notion grants the pages each person shares at sign-in, a
 # a read whose filters go in a POST body: HubSpot's and Notion's searches, a Notion database query, Google's free/busy
 READ_POSTS = ("/search", "/query", "/freeBusy")
 MAX_HOSTS = 3
+# a field that takes the id of something in the app, by its name: a person cannot be expected to know one by heart
+ID_NAME = re.compile(r"(^|_)(id|ids|sid|gid|ts)$")
+ID_NOUNS = {
+    "assigned_to", "assignee", "assignment_group", "base", "board", "calendar", "calendars", "channel", "customer",
+    "database", "dealstage", "drive", "folder", "group", "issue", "issue_type", "label", "library", "number", "object",
+    "owner", "pipeline", "project", "repo", "repository", "sheet", "site", "space", "stage", "table", "task", "team",
+    "timestamp", "view", "workbook", "worksheet", "workspace",
+}  # fmt: skip
+
+
+def id_like(name: str, schema: Any) -> bool:
+    """Whether a field takes the id (or the exact name) of something in the app, going by its name and description."""
+    if not isinstance(schema, dict) or schema.get("type") == "boolean" or schema.get("enum"):
+        return False
+    said = str(schema.get("description") or "")
+    return bool(ID_NAME.search(name) or name in ID_NOUNS or re.search(r"\b(id|ID)\b", said))
 
 
 def _strings(value: Any) -> Any:
@@ -42,14 +58,14 @@ def _strings(value: Any) -> Any:
 def review(m: Manifest) -> list[str]:
     """What a reviewer would send back about `m` (nothing: it passes)."""
     problems: list[str] = []
-    for a in [*m.actions, *m.triggers]:
+    for a in [*m.actions, *m.lists, *m.triggers]:
         declared = set(a.input_schema.get("properties", {}))
         used = {u for s in _strings(a.request.model_dump()) for u in re.findall(r"args\.([A-Za-z0-9_]+)", s)}
         if used - declared:
             problems.append(f"{a.name} uses arguments it does not declare: {', '.join(sorted(used - declared))}")
         if m.auth.type == "oauth2" and a.name != m.test and m.id not in NO_SCOPES and not a.scopes:
             problems.append(f"{a.name} names no OAuth scope")
-    for a in m.actions:
+    for a in [*m.actions, *m.lists]:
         target = a.request.path or a.request.url or ""
         if a.effect == "write" and a.request.method == "GET":
             problems.append(f"{a.name} changes something with GET")
@@ -60,6 +76,17 @@ def review(m: Manifest) -> list[str]:
         )
         if a.effect == "read" and not reads:
             problems.append(f"{a.name} reads with {a.request.method}: a read is a GET (or a search, query or GraphQL)")
+    for a in [*m.actions, *m.triggers]:
+        picked = m.picking(a)
+        for name, schema in (a.input_schema.get("properties") or {}).items():
+            if name not in picked and id_like(name, schema):
+                problems.append(f"{a.name}: '{name}' takes the id of something in the app: name the list it is chosen "
+                                "from (options_from), or say why there is none (typed)")  # fmt: skip
+    for a in m.lists:
+        if m.auth.type == "oauth2" and m.id not in NO_SCOPES and not a.scopes:
+            problems.append(f"{a.name} names no OAuth scope")
+        if a.name not in {p.action for p in m.pickers.values()}:
+            problems.append(f"{a.name} is a list no picker uses")
     if m.id in NO_SCOPES and m.scopes():
         problems.append("it is listed as having no scopes, but names some")
     if len(m.allowed_hosts) > MAX_HOSTS:

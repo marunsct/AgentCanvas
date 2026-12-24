@@ -21,7 +21,7 @@
     }
   ],
   "base_url": "https://api.twilio.com/2010-04-01/Accounts/{{ params.account_sid }}",
-  "allowed_hosts": ["api.twilio.com"],
+  "allowed_hosts": ["api.twilio.com", "messaging.twilio.com", "content.twilio.com"],
   "test": "who_am_i",
   "actions": [
     {
@@ -104,5 +104,23 @@
       "request": {"method": "GET", "path": "/Messages/{{ args.sid }}.json"},
       "output": {"fields": ["sid", "direction", "status", "to", "from", "body", "date_sent", "price", "price_unit", "error_code", "error_message"]}
     }
-  ]
+  ],
+  "lists": [
+    {"name": "list_numbers", "title": "The account's phone numbers", "description": "The account's phone numbers, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/IncomingPhoneNumbers.json", "query": {"PageSize": 100}}, "items_path": "incoming_phone_numbers"},
+    {"name": "list_messaging_services", "title": "The messaging services", "description": "The messaging services, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "url": "https://messaging.twilio.com/v1/Services", "query": {"PageSize": 100}}, "items_path": "services"},
+    {"name": "list_templates", "title": "The message templates (Content)", "description": "The message templates (Content), to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "url": "https://content.twilio.com/v1/Content", "query": {"PageSize": 100}}, "items_path": "contents"}
+  ],
+  "pickers": {
+    "number": {"title": "one of your numbers", "action": "list_numbers", "value": "phone_number", "label": "friendly_name", "detail": "phone_number"},
+    "messaging_service": {"title": "a messaging service", "action": "list_messaging_services", "value": "sid", "label": "friendly_name"},
+    "template": {"title": "a message template", "action": "list_templates", "value": "sid", "label": "friendly_name", "detail": "language"}
+  },
+  "options_from": {
+    "send_sms.from": "number",
+    "messaging_service_sid": "messaging_service",
+    "content_sid": "template"
+  },
+  "typed": {
+    "sid": "It comes from an earlier step or the trigger: the message's sid, as Send an SMS answers it"
+  }
 }

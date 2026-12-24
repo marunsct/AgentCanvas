@@ -311,6 +311,8 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("POST", "/connectors/{connector_id}/authorize"): None,
     ("PUT", "/connectors/{connector_id}/credentials"): None,
     ("POST", "/connectors/{connector_id}/test"): None,
+    # a list to choose a field's value from while building: changes nothing, read with the caller's own connection
+    ("POST", "/connectors/{connector_id}/options/{action}"): "workflow.edit",
     # the folders of the service connection, to pick one a knowledge source follows (the endpoint checks for admins)
     ("GET", "/connectors/{connector_id}/browse"): "knowledge.manage",
     # deciding

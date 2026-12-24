@@ -424,5 +424,21 @@
       "Sites.Read.All"
     ]
   },
-  "test": "who_am_i"
+  "test": "who_am_i",
+  "lists": [
+    {"name": "list_items", "title": "The files and folders of a library or folder", "description": "The files and folders of a library or folder, to pick one.", "effect": "read", "scopes": ["Files.Read.All"], "input_schema": {"type": "object", "properties": {"drive_id": {"type": "string", "pattern": "^[A-Za-z0-9!_-]{1,200}$"}, "folder_id": {"type": "string", "pattern": "^[A-Za-z0-9!_-]{1,200}$"}, "text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^'\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/{% if args.drive_id is defined %}drives/{{ args.drive_id }}{% else %}me/drive{% endif %}/{% if args.text is defined %}root/search(q='{{ args.text }}'){% else %}items/{{ args.folder_id | default('root') }}/children{% endif %}", "query": {"$top": 200, "$select": "id,name,folder,file,parentReference,lastModifiedDateTime"}}, "items_path": "value"}
+  ],
+  "pickers": {
+    "site": {"title": "a site", "action": "search_sites", "value": "id", "label": "displayName", "detail": "webUrl", "search": "query"},
+    "library": {"title": "a document library", "action": "list_libraries", "value": "id", "label": "name", "needs": ["site_id"]},
+    "folder": {"title": "a folder", "action": "list_items", "value": "id", "label": "name", "search": "text", "uses": ["drive_id"], "browse": {"arg": "folder_id", "path": "folder", "folders_only": true}},
+    "file": {"title": "a file", "action": "list_items", "value": "id", "label": "name", "detail": "lastModifiedDateTime", "search": "text", "uses": ["drive_id"], "browse": {"arg": "folder_id", "path": "folder"}}
+  },
+  "options_from": {
+    "site_id": "site",
+    "drive_id": "library",
+    "folder_id": "folder",
+    "parent_id": "folder",
+    "item_id": "file"
+  }
 }

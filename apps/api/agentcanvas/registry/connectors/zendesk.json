@@ -493,5 +493,19 @@
         "updated_at": "2026-12-24T09:00:00Z"
       }
     }
-  ]
+  ],
+  "lists": [
+    {"name": "list_agents", "title": "The agents", "description": "The agents, to pick one.", "effect": "read", "scopes": ["read"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/search.json", "query": {"query": "type:user -role:end-user{% if args.text is defined %} {{ args.text }}{% endif %}", "per_page": 100}}, "items_path": "results", "paginate": {"style": "page", "page_param": "page"}},
+    {"name": "list_groups", "title": "The groups of agents", "description": "The groups of agents, to pick one.", "effect": "read", "scopes": ["read"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/groups.json", "query": {"per_page": 100}}, "items_path": "groups", "paginate": {"style": "page", "page_param": "page"}}
+  ],
+  "pickers": {
+    "ticket": {"title": "a ticket", "action": "search_tickets", "value": "id", "label": "subject", "detail": "id", "args": {"query": "status<solved"}, "search": "query", "address": "/tickets/([0-9]+)"},
+    "agent": {"title": "an agent", "action": "list_agents", "value": "id", "label": "name", "detail": "email", "search": "text"},
+    "group": {"title": "a group", "action": "list_groups", "value": "id", "label": "name"}
+  },
+  "options_from": {
+    "ticket_id": "ticket",
+    "assignee_id": "agent",
+    "group_id": "group"
+  }
 }

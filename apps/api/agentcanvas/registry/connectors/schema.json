@@ -764,6 +764,186 @@
       "title": "Param",
       "type": "object"
     },
+    "Picker": {
+      "additionalProperties": false,
+      "description": "How a field that takes the id of something in the app (a channel, a folder, a project) is chosen from a list\ninstead: a list action, and which parts of its items are the value to fill in and the words to show.",
+      "properties": {
+        "title": {
+          "description": "what is picked, as people say it: a channel",
+          "title": "Title",
+          "type": "string"
+        },
+        "action": {
+          "description": "what lists them: a read action, or one of the connector's `lists`",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Action",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^([A-Za-z0-9_\\-]+|\\*)(\\.([A-Za-z0-9_\\-]+|\\*))*$",
+          "title": "Value",
+          "type": "string"
+        },
+        "label": {
+          "pattern": "^([A-Za-z0-9_\\-]+|\\*)(\\.([A-Za-z0-9_\\-]+|\\*))*$",
+          "title": "Label",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "pattern": "^([A-Za-z0-9_\\-]+|\\*)(\\.([A-Za-z0-9_\\-]+|\\*))*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "more words, to tell two of the same name apart",
+          "title": "Detail"
+        },
+        "args": {
+          "additionalProperties": true,
+          "description": "arguments the list is always asked with",
+          "title": "Args",
+          "type": "object"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the list's argument for typed words; left out: AgentCanvas looks for them in the first pages of the list",
+          "title": "Search"
+        },
+        "needs": {
+          "description": "fields the list needs first (a channel's team), given to its arguments of the same name. One the action does not have is asked for with that field's own picker",
+          "items": {
+            "type": "string"
+          },
+          "title": "Needs",
+          "type": "array"
+        },
+        "uses": {
+          "description": "fields the list takes when they are filled in",
+          "items": {
+            "type": "string"
+          },
+          "title": "Uses",
+          "type": "array"
+        },
+        "only": {
+          "additionalProperties": true,
+          "description": "items whose field (a dotted path) has this value; true: has any value",
+          "title": "Only",
+          "type": "object"
+        },
+        "browse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PickerBrowse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "other fields a choice fills in: name -> item path (a repository's owner)",
+          "title": "Sets",
+          "type": "object"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "a regular expression whose first group is the id in a pasted web address",
+          "title": "Address"
+        }
+      },
+      "required": [
+        "title",
+        "action",
+        "value",
+        "label"
+      ],
+      "title": "Picker",
+      "type": "object"
+    },
+    "PickerBrowse": {
+      "additionalProperties": false,
+      "description": "Options that are folders: opened, they list what is inside them (`arg` of the list set to the folder's id).",
+      "properties": {
+        "arg": {
+          "description": "the list's argument for the folder to look in",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+          "title": "Arg",
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its value for the top level (Google Drive's root); left out: none",
+          "title": "Start"
+        },
+        "path": {
+          "description": "the item field that tells a folder",
+          "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "equals": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its value for a folder; left out: any value tells one",
+          "title": "Equals"
+        },
+        "folders_only": {
+          "default": false,
+          "description": "the field takes a folder: other items are left out",
+          "title": "Folders Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "arg",
+        "path"
+      ],
+      "title": "PickerBrowse",
+      "type": "object"
+    },
     "Request": {
       "additionalProperties": false,
       "description": "One HTTP request. `path` is added to the manifest's `base_url`; `url` is a whole address instead (it must still\nbe on an allowed host). Body and query values are templates; a value that is only `{{ args.x }}` keeps its type\n(a list stays a list) and is left out when `x` was not given.",
@@ -1074,6 +1254,37 @@
       },
       "title": "Triggers",
       "type": "array"
+    },
+    "lists": {
+      "description": "read actions that only fill pickers: not offered to agents or as steps, so what those may do does not grow with them",
+      "items": {
+        "$ref": "#/$defs/Action"
+      },
+      "title": "Lists",
+      "type": "array"
+    },
+    "pickers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Picker"
+      },
+      "title": "Pickers",
+      "type": "object"
+    },
+    "options_from": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "field -> the picker it is chosen with, for every action and trigger that has the field, or `<action>.<field>` for one of them",
+      "title": "Options From",
+      "type": "object"
+    },
+    "typed": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "fields that look like an id but have no picker, with why, in words for the person filling them in (field, or `<action>.<field>`)",
+      "title": "Typed",
+      "type": "object"
     },
     "knowledge": {
       "anyOf": [

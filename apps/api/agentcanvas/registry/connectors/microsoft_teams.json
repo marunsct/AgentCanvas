@@ -299,5 +299,16 @@
       }
     }
   ],
-  "test": "who_am_i"
+  "test": "who_am_i",
+  "pickers": {
+    "team": {"title": "a team", "action": "list_teams", "value": "id", "label": "displayName", "detail": "description", "address": "[?&]groupId=([0-9a-fA-F-]{36})"},
+    "channel": {"title": "a channel", "action": "list_channels", "value": "id", "label": "displayName", "detail": "description", "needs": ["team_id"], "address": "/channel/(19(?::|%3A)[^/?]+)"}
+  },
+  "options_from": {
+    "team_id": "team",
+    "channel_id": "channel"
+  },
+  "typed": {
+    "message_id": "It comes from an earlier step or the trigger: the id of the message to answer"
+  }
 }

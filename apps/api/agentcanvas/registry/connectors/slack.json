@@ -151,5 +151,15 @@
       "cursor": {"field": "ts", "param": "oldest"},
       "sample": {"type": "message", "user": "U0123456789", "text": "Hello", "ts": "1766570400.000100"}
     }
-  ]
+  ],
+  "pickers": {
+    "channel": {"title": "a channel", "action": "list_channels", "value": "id", "label": "name", "address": "/archives/([A-Z0-9]{3,})"}
+  },
+  "options_from": {
+    "channel": "channel"
+  },
+  "typed": {
+    "thread_ts": "It comes from an earlier step or the trigger: the ts of the message to answer under",
+    "timestamp": "It comes from an earlier step or the trigger: the ts of the message"
+  }
 }

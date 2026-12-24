@@ -217,5 +217,17 @@
       "content_path": "body.storage.value"
     },
     "scopes": ["read:space:confluence", "read:page:confluence"]
+  },
+  "lists": [
+    {"name": "find_pages", "title": "Pages, the last changed first", "description": "Pages, the last changed first, to pick one.", "effect": "read", "scopes": ["search:confluence"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/wiki/rest/api/search", "query": {"cql": "type = page{% if args.text is defined %} and title ~ \"{{ args.text | replace('\\\\', ' ') | replace('\"', ' ') | trim }}*\"{% endif %} order by lastmodified desc", "limit": 50}}, "items_path": "results"}
+  ],
+  "pickers": {
+    "space": {"title": "a space", "action": "list_spaces", "value": "id", "label": "name", "detail": "key"},
+    "page": {"title": "a page", "action": "find_pages", "value": "content.id", "label": "title", "detail": "resultGlobalContainer.title", "search": "text", "address": "/pages/([0-9]+)"}
+  },
+  "options_from": {
+    "space_id": "space",
+    "page_id": "page",
+    "parent_id": "page"
   }
 }

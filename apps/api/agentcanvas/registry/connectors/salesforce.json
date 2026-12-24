@@ -336,5 +336,17 @@
         "CreatedDate": "2026-12-24T09:00:00.000+0000"
       }
     }
-  ]
+  ],
+  "lists": [
+    {"name": "list_objects", "title": "The objects of the organisation", "description": "The objects of the organisation, to pick one.", "effect": "read", "scopes": ["api"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "url": "https://{{ connection.instance_host }}/services/data/v62.0/sobjects"}, "items_path": "sobjects"}
+  ],
+  "pickers": {
+    "object": {"title": "an object", "action": "list_objects", "value": "name", "label": "label", "detail": "name", "only": {"queryable": true}}
+  },
+  "options_from": {
+    "object": "object"
+  },
+  "typed": {
+    "record_id": "It comes from an earlier step or the trigger: a query's Id, or the new record's"
+  }
 }

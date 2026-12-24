@@ -476,5 +476,23 @@
         "sys_updated_on": "2026-12-24 09:00:00"
       }
     }
-  ]
+  ],
+  "lists": [
+    {"name": "find_incidents", "title": "Incidents, the newest first", "description": "Incidents, the newest first, to pick one.", "effect": "read", "scopes": ["useraccount"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/table/incident", "query": {"sysparm_query": "{% if args.text is defined %}short_descriptionLIKE{{ args.text | replace('^', ' ') }}^ORnumberLIKE{{ args.text | replace('^', ' ') }}^{% endif %}ORDERBYDESCsys_created_on", "sysparm_limit": 50, "sysparm_fields": "sys_id,number,short_description"}}, "items_path": "result", "paginate": {"style": "offset", "page_param": "sysparm_offset", "start": 0}},
+    {"name": "list_people", "title": "The active users", "description": "The active users, to pick one.", "effect": "read", "scopes": ["useraccount"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/table/sys_user", "query": {"sysparm_query": "active=true{% if args.text is defined %}^nameLIKE{{ args.text | replace('^', ' ') }}{% endif %}^ORDERBYname", "sysparm_limit": 50, "sysparm_fields": "sys_id,name,email"}}, "items_path": "result", "paginate": {"style": "offset", "page_param": "sysparm_offset", "start": 0}},
+    {"name": "list_groups", "title": "The active groups", "description": "The active groups, to pick one.", "effect": "read", "scopes": ["useraccount"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/table/sys_user_group", "query": {"sysparm_query": "active=true{% if args.text is defined %}^nameLIKE{{ args.text | replace('^', ' ') }}{% endif %}^ORDERBYname", "sysparm_limit": 50, "sysparm_fields": "sys_id,name"}}, "items_path": "result", "paginate": {"style": "offset", "page_param": "sysparm_offset", "start": 0}}
+  ],
+  "pickers": {
+    "incident": {"title": "an incident", "action": "find_incidents", "value": "sys_id", "label": "short_description", "detail": "number", "search": "text", "address": "sys_id(?:=|%3D)([0-9a-f]{32})"},
+    "incident_number": {"title": "an incident", "action": "find_incidents", "value": "number", "label": "short_description", "detail": "number", "search": "text"},
+    "person": {"title": "a person", "action": "list_people", "value": "sys_id", "label": "name", "detail": "email", "search": "text"},
+    "group": {"title": "a group", "action": "list_groups", "value": "sys_id", "label": "name", "search": "text"}
+  },
+  "options_from": {
+    "sys_id": "incident",
+    "number": "incident_number",
+    "caller_id": "person",
+    "assigned_to": "person",
+    "assignment_group": "group"
+  }
 }

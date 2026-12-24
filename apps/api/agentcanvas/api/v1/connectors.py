@@ -25,7 +25,7 @@ from agentcanvas.connectors import auth, openapi
 from agentcanvas.connectors.manifest import ID, Manifest, OAuth2, builtin
 from agentcanvas.db.models import OAuthClient, OAuthConnection, OrgConnector
 from agentcanvas.errors import Conflict, DomainError, Forbidden, InvalidInput, NotFound, Unavailable
-from agentcanvas.services import oauth
+from agentcanvas.services import app_states, oauth
 
 router = APIRouter(tags=["connectors"])
 
@@ -60,6 +60,9 @@ class ConnectorSummary(BaseModel):
 class ConnectorCatalogueOut(BaseModel):
     enabled: bool = Field(description="false: business connectors are switched off on this server")
     connectors: list[ConnectorSummary]
+    ask: list[str] = Field(
+        default_factory=list, description="admins of the organisation: who switches an app on and connects it"
+    )
 
 
 class ConnectorParamOut(BaseModel):
@@ -76,7 +79,10 @@ class ConnectorDetail(ConnectorSummary):
     auth_help: str = Field(description="where to make the OAuth app or the key")
     redirect_uri: str | None = Field(description="OAuth: the redirect address to register at the provider")
     allowed_hosts: list[str] = Field(description="the only hosts its requests may go to")
-    action_details: list[dict[str, Any]] = Field(description="each action with its description and input schema")
+    action_details: list[dict[str, Any]] = Field(
+        description="each action: description, input schema, and how its fields that "
+        "take an id are chosen (`picking`: field -> title, or why it is typed)"
+    )
     trigger_details: list[dict[str, Any]] = Field(description="each trigger with its input schema and a sample")
 
 
@@ -176,7 +182,10 @@ async def list_connectors(
         except DomainError:  # a stored manifest this version no longer accepts: left out, not an error page
             continue
         out.append(await _summary(request, session, user, m, row, states))
-    return ConnectorCatalogueOut(enabled=True, connectors=[ConnectorSummary(**c) for c in out])
+    return ConnectorCatalogueOut(
+        enabled=True, connectors=[ConnectorSummary(**c) for c in out],
+        ask=await app_states.who_to_ask(session, user.org_id),
+    )  # fmt: skip
 
 
 async def _detail(request: Request, session: AsyncSession, user: CurrentUser, connector_id: str) -> ConnectorDetail:
@@ -191,9 +200,10 @@ async def _detail(request: Request, session: AsyncSession, user: CurrentUser, co
         scopes=m.scopes(), auth_help=m.auth.help,
         redirect_uri=request.app.state.oauth.redirect_uri if oauth2 else None, allowed_hosts=m.allowed_hosts,
         action_details=[{"name": a.name, "title": a.title, "description": a.description, "effect": a.effect,
-                         "input_schema": a.input_schema} for a in m.actions],
+                         "input_schema": a.input_schema, "picking": m.picking(a)} for a in m.actions],
         trigger_details=[{"name": t.name, "title": t.title, "description": t.description,
-                          "input_schema": t.input_schema, "sample": t.sample} for t in m.triggers],
+                          "input_schema": t.input_schema, "picking": m.picking(t), "sample": t.sample}
+                         for t in m.triggers],
     )  # fmt: skip
 
 
@@ -379,6 +389,9 @@ class TriggerSampleOut(BaseModel):
     title: str
     description: str
     input_schema: dict[str, Any] = Field(description="the trigger's settings (an app trigger's `params`)")
+    picking: dict[str, dict[str, Any]] = Field(
+        default_factory=dict, description="the settings that take an id: with a picker (`title`), or why typed"
+    )
     sample: dict[str, Any] = Field(
         description="one item as the app sends it: what an app trigger's mapping reads as `body`"
     )
@@ -402,7 +415,7 @@ async def connector_trigger_sample(
         raise NotFound(f"{m.title} has no trigger '{trigger_name[:100]}'")
     return TriggerSampleOut(
         connector=m.id, trigger=t.name, title=t.title, description=t.description, input_schema=t.input_schema,
-        sample=t.sample,
+        picking=m.picking(t), sample=t.sample,
     )  # fmt: skip
 
 

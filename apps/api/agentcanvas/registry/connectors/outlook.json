@@ -387,5 +387,17 @@
       }
     }
   ],
-  "test": "who_am_i"
+  "test": "who_am_i",
+  "lists": [
+    {"name": "list_folders", "title": "The folders of the mailbox", "description": "The folders of the mailbox, to pick one.", "effect": "read", "scopes": ["Mail.Read"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/me/mailFolders", "query": {"$top": 100, "$select": "id,displayName,totalItemCount"}}, "items_path": "value"}
+  ],
+  "pickers": {
+    "folder": {"title": "a mail folder", "action": "list_folders", "value": "id", "label": "displayName"}
+  },
+  "options_from": {
+    "folder": "folder"
+  },
+  "typed": {
+    "message_id": "It comes from an earlier step or the trigger: the e-mail's id"
+  }
 }

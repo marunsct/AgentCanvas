@@ -120,5 +120,19 @@
       "next_cursor_path": "history_id",
       "sample": {"id": "18d2c4f5a6b7c8d9", "thread_id": "18d2c4f5a6b7c8d9", "label_ids": ["INBOX", "UNREAD"], "history_id": 987654}
     }
-  ]
+  ],
+  "lists": [
+    {"name": "list_labels", "title": "The labels of the mailbox", "description": "The labels of the mailbox, to pick one.", "effect": "read", "scopes": ["https://www.googleapis.com/auth/gmail.readonly"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/labels"}, "items_path": "labels"}
+  ],
+  "pickers": {
+    "label": {"title": "a label", "action": "list_labels", "value": "id", "label": "name"}
+  },
+  "options_from": {
+    "label": "label"
+  },
+  "typed": {
+    "id": "It comes from an earlier step or the trigger: the e-mail's id",
+    "thread_id": "It comes from an earlier step or the trigger: the conversation to answer in",
+    "in_reply_to": "It comes from an earlier step or the trigger: the e-mail's message_id, as Read an e-mail gives it"
+  }
 }

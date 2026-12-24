@@ -443,5 +443,22 @@
         }
       }
     }
-  ]
+  ],
+  "lists": [
+    {"name": "list_projects", "title": "The projects you can see", "description": "The projects you can see, to pick one.", "effect": "read", "scopes": ["read:jira-work"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/rest/api/2/project/search", "query": {"query": "{{ args.text }}", "orderBy": "name", "maxResults": 50}}, "items_path": "values", "paginate": {"style": "offset", "page_param": "startAt", "start": 0}},
+    {"name": "list_issue_types", "title": "The issue types of a project", "description": "The issue types of a project, to pick one.", "effect": "read", "scopes": ["read:jira-work"], "input_schema": {"type": "object", "properties": {"project": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,49}$"}}, "additionalProperties": false, "required": ["project"]}, "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/rest/api/2/project/{{ args.project }}"}, "items_path": "issueTypes"},
+    {"name": "find_issues", "title": "Issues, the last changed first", "description": "Issues, the last changed first, to pick one.", "effect": "read", "scopes": ["read:jira-work"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/{{ connection.cloud_id }}/rest/api/2/search/jql", "query": {"jql": "{% if args.text is defined %}summary ~ \"{{ args.text | replace('\\\\', ' ') | replace('\"', ' ') | trim }}*\"{% else %}updated >= -30d{% endif %} ORDER BY updated DESC", "fields": "summary,status", "maxResults": 50}}, "items_path": "issues", "paginate": {"style": "cursor", "cursor_path": "nextPageToken", "cursor_param": "nextPageToken"}}
+  ],
+  "pickers": {
+    "project": {"title": "a project", "action": "list_projects", "value": "key", "label": "name", "detail": "key", "search": "text", "address": "/projects/([A-Z][A-Z0-9_]+)"},
+    "issue_type": {"title": "an issue type", "action": "list_issue_types", "value": "name", "label": "name", "detail": "description", "needs": ["project"], "only": {"subtask": false}},
+    "issue": {"title": "an issue", "action": "find_issues", "value": "key", "label": "fields.summary", "detail": "key", "search": "text", "address": "/browse/([A-Z][A-Z0-9_]*-[0-9]+)"},
+    "transition": {"title": "a transition", "action": "list_transitions", "value": "id", "label": "name", "needs": ["issue"]}
+  },
+  "options_from": {
+    "project": "project",
+    "issue_type": "issue_type",
+    "issue": "issue",
+    "transition_id": "transition"
+  }
 }

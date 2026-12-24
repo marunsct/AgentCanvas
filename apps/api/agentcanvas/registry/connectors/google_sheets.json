@@ -164,5 +164,18 @@
       "next_cursor_path": "last_row",
       "sample": {"row": 5, "values": ["Ana Silva", "ana@example.com", "Lisbon"], "fields": {"Name": "Ana Silva", "Email": "ana@example.com", "City": "Lisbon"}}
     }
-  ]
+  ],
+  "lists": [
+    {"name": "list_spreadsheets", "title": "Spreadsheets the account can open", "description": "Spreadsheets the account can open, to pick one.", "effect": "read", "scopes": ["https://www.googleapis.com/auth/drive.metadata.readonly"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "url": "https://www.googleapis.com/drive/v3/files", "query": {"q": "mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false{% if args.text is defined %} and name contains '{{ args.text|replace('\\\\', '\\\\\\\\')|replace(\"'\", \"\\\\'\") }}'{% endif %}", "orderBy": "modifiedTime desc", "pageSize": 100, "fields": "nextPageToken,files(id,name,modifiedTime)", "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}}, "items_path": "files", "paginate": {"style": "cursor", "cursor_path": "nextPageToken", "cursor_param": "pageToken"}},
+    {"name": "list_sheets", "title": "The sheets (tabs) of a spreadsheet", "description": "The sheets (tabs) of a spreadsheet, to pick one.", "effect": "read", "scopes": ["https://www.googleapis.com/auth/spreadsheets"], "input_schema": {"type": "object", "properties": {"spreadsheet_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{20,100}$"}}, "additionalProperties": false, "required": ["spreadsheet_id"]}, "request": {"method": "GET", "path": "/{{ args.spreadsheet_id }}", "query": {"fields": "sheets.properties(sheetId,title,index)"}}, "items_path": "sheets"}
+  ],
+  "pickers": {
+    "spreadsheet": {"title": "a spreadsheet", "action": "list_spreadsheets", "value": "id", "label": "name", "detail": "modifiedTime", "search": "text", "address": "/d/([A-Za-z0-9_-]{20,})"},
+    "sheet": {"title": "a sheet (tab)", "action": "list_sheets", "value": "properties.title", "label": "properties.title", "needs": ["spreadsheet_id"]}
+  },
+  "options_from": {
+    "spreadsheet_id": "spreadsheet",
+    "sheet": "sheet",
+    "append_row.range": "sheet"
+  }
 }

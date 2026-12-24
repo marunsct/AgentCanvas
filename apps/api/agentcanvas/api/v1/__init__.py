@@ -22,6 +22,7 @@ from agentcanvas.api.v1 import (
     catalog,
     channels,
     connections,
+    connector_options,
     connectors,
     copilot,
     datasets,
@@ -106,6 +107,7 @@ signed_in.include_router(incidents.router)
 signed_in.include_router(org.org_router)
 signed_in.include_router(connections.router)
 signed_in.include_router(connectors.router)
+signed_in.include_router(connector_options.router)
 signed_in.include_router(tokens.router)
 signed_in.include_router(service_accounts.router)  # identities that are not people (SEC-5)
 signed_in.include_router(manifest.router)  # projects as code (DEV-5): before projects, for /projects/import

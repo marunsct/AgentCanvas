@@ -168,5 +168,25 @@
       "cursor": {"field": "createdAt", "param": "since"},
       "sample": {"id": "9cfb482a-81e3-4154-b5b9-2c805e70a02d", "identifier": "ENG-123", "title": "Checkout fails on Safari", "description": "Steps to reproduce...", "url": "https://linear.app/acme/issue/ENG-123", "priority": 2, "createdAt": "2026-12-24T09:00:00.000Z", "state": {"name": "Triage"}, "creator": {"name": "Ana"}}
     }
-  ]
+  ],
+  "lists": [
+    {"name": "find_issues", "title": "Issues, the last changed first", "description": "Issues, the last changed first, to pick one.", "effect": "read", "scopes": ["read"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($text: String!, $after: String) { issues(first: 50, after: $after, orderBy: updatedAt, filter: { title: { containsIgnoreCase: $text } }) { nodes { id identifier title } pageInfo { endCursor } } }", "variables": {"text": "{{ args.text | default('') }}", "after": "{{ cursor }}"}}}, "items_path": "data.issues.nodes", "paginate": {"style": "cursor", "cursor_path": "data.issues.pageInfo.endCursor", "cursor_param": "after"}},
+    {"name": "list_users", "title": "The people of the workspace", "description": "The people of the workspace, to pick one.", "effect": "read", "scopes": ["read"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($after: String) { users(first: 100, after: $after) { nodes { id name email } pageInfo { endCursor } } }", "variables": {"after": "{{ cursor }}"}}}, "items_path": "data.users.nodes", "paginate": {"style": "cursor", "cursor_path": "data.users.pageInfo.endCursor", "cursor_param": "after"}},
+    {"name": "list_labels", "title": "The issue labels", "description": "The issue labels, to pick one.", "effect": "read", "scopes": ["read"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($after: String) { issueLabels(first: 100, after: $after) { nodes { id name team { key } } pageInfo { endCursor } } }", "variables": {"after": "{{ cursor }}"}}}, "items_path": "data.issueLabels.nodes", "paginate": {"style": "cursor", "cursor_path": "data.issueLabels.pageInfo.endCursor", "cursor_param": "after"}}
+  ],
+  "pickers": {
+    "team": {"title": "a team", "action": "list_teams", "value": "id", "label": "name", "detail": "key"},
+    "state": {"title": "a state", "action": "list_states", "value": "id", "label": "name", "needs": ["team_id"]},
+    "issue": {"title": "an issue", "action": "find_issues", "value": "id", "label": "title", "detail": "identifier", "search": "text", "address": "/issue/([A-Za-z0-9]{1,10}-[0-9]+)"},
+    "person": {"title": "a person", "action": "list_users", "value": "id", "label": "name", "detail": "email"},
+    "label": {"title": "a label", "action": "list_labels", "value": "id", "label": "name", "detail": "team.key"}
+  },
+  "options_from": {
+    "team_id": "team",
+    "state_id": "state",
+    "id": "issue",
+    "issue_id": "issue",
+    "assignee_id": "person",
+    "label_ids": "label"
+  }
 }
