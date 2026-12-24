@@ -938,19 +938,6 @@ class KnowledgeService:
         await self.s.commit()
         return int(getattr(done, "rowcount", 0) or 0)
 
-    async def chunks(self, kb_id: str, doc_id: str, limit: int = 200) -> list[KnowledgeChunk]:
-        await self.document(kb_id, doc_id)
-        return list(
-            (
-                await self.s.scalars(
-                    select(KnowledgeChunk)
-                    .where(KnowledgeChunk.doc_id == doc_id)
-                    .order_by(KnowledgeChunk.ordinal)
-                    .limit(limit)
-                )
-            ).all()
-        )
-
     async def reindex(self, kb_id: str) -> KnowledgeBase:
         """Chunk and embed every document again with the current settings."""
         kb = await self._lock(kb_id)

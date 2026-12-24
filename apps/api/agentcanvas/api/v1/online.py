@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import Deployment, EvalAlert, Evaluator, OnlineEvaluator, Run, RunScore
 from agentcanvas.db.repositories import LIGHT_RUN
@@ -141,14 +141,16 @@ async def _online(session: AsyncSession, oev_id: str) -> tuple[OnlineEvaluator, 
 
 
 @router.get("/deployments/{dep_id}/online-evaluators", response_model=list[OnlineOut])
-async def list_online(dep_id: str, session: AsyncSession = Depends(get_session)) -> list[OnlineOut]:
+async def list_online(
+    dep_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[OnlineOut]:
     q = (
         select(OnlineEvaluator, Evaluator.name)
         .join(Evaluator, Evaluator.id == OnlineEvaluator.evaluator_id)
         .where(OnlineEvaluator.deployment_id == dep_id)
         .order_by(OnlineEvaluator.created_at, OnlineEvaluator.id)
     )
-    return [_out(o, name) for o, name in (await session.execute(q)).all()]
+    return [_out(o, name) for o, name in pages.window((await session.execute(q)).all(), lambda x: x[0].id)]
 
 
 @router.post("/deployments/{dep_id}/online-evaluators", response_model=OnlineOut, status_code=201)
@@ -292,20 +294,25 @@ async def scored_runs(
 
 
 @router.get("/threads/{thread_id}/scores", response_model=list[ScoreOut])
-async def thread_scores(thread_id: str, session: AsyncSession = Depends(get_session)) -> list[ScoreOut]:
+async def thread_scores(
+    thread_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[ScoreOut]:
     """Every score given to the thread's runs (online evaluators, feedback, reviewers), oldest first."""
-    q = select(RunScore).where(RunScore.thread_id == thread_id).order_by(RunScore.created_at, RunScore.id)
-    return [score_out(r) for r in (await session.scalars(q)).all()]
+    q = select(RunScore).where(RunScore.thread_id == thread_id)
+    return [score_out(r) for r, _ in await pages.read(session, q, RunScore.id, RunScore.created_at)]
 
 
 @router.get("/workflows/{wf_id}/alerts", response_model=list[AlertOut])
 async def list_alerts(
-    wf_id: str, state: Literal["open", "all"] = "open", session: AsyncSession = Depends(get_session)
+    wf_id: str,
+    state: Literal["open", "all"] = "open",
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(200),
 ) -> list[AlertOut]:
-    q = select(EvalAlert).where(EvalAlert.workflow_id == wf_id)
+    q = every = select(EvalAlert).where(EvalAlert.workflow_id == wf_id)
     if state == "open":
         q = q.where(EvalAlert.resolved_at.is_(None))
-    rows = (await session.scalars(q.order_by(EvalAlert.created_at.desc()).limit(200))).all()
+    rows = await pages.read(session, q, EvalAlert.id, EvalAlert.created_at, newest=True, known=every)
     return [
         AlertOut(
             id=a.id,
@@ -318,5 +325,5 @@ async def list_alerts(
             created_at=a.created_at,
             resolved_at=a.resolved_at,
         )
-        for a in rows
+        for a, _ in rows
     ]

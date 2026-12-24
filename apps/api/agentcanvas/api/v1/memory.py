@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters.spi import MemoryAbility, require
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.runs import runner
@@ -79,15 +80,18 @@ async def _refuse_held(session: AsyncSession, memory: MemoryAbility, org_id: str
 
 @router.get("/namespaces", response_model=list[NamespaceOut])
 async def namespaces(
-    prefix: str = "", r: Runner = Depends(runner), user: CurrentUser = Depends(current_user)
+    prefix: str = "",
+    r: Runner = Depends(runner),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(200),
 ) -> list[NamespaceOut]:
     if user.role == "admin":
-        found = await _memory(r).memory_namespaces(_parse(prefix, user, allow_empty=True))
+        found = await _memory(r).memory_namespaces(_parse(prefix, user, allow_empty=True), limit=pages.reach)
     else:  # everyone else sees only the namespaces that are theirs
         parts = _labels(prefix)
         found = await _memory(r).memory_namespaces(_root(user) + parts, limit=10_000)
-        found = sorted(ns for ns in found if user.id in ns[len(_root(user)) :])[:200]
-    own = [ns[len(_root(user)) :] for ns in sorted(found)]
+        found = sorted(ns for ns in found if user.id in ns[len(_root(user)) :])
+    own = [ns[len(_root(user)) :] for ns in sorted(pages.offset(found))]
     return [NamespaceOut(namespace="/".join(ns), parts=list(ns)) for ns in own]
 
 
@@ -95,12 +99,12 @@ async def namespaces(
 async def items(
     namespace: str,
     q: str | None = None,
-    limit: int = Query(50, ge=1, le=500),
     r: Runner = Depends(runner),
     user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(50),
 ) -> list[MemoryItem]:
-    found = await _memory(r).memory_items(_parse(namespace, user), q or None, limit)
-    return [MemoryItem(**{**i, "namespace": i["namespace"][len(_root(user)) :]}) for i in found]
+    found = await _memory(r).memory_items(_parse(namespace, user), q or None, pages.reach)
+    return [MemoryItem(**{**i, "namespace": i["namespace"][len(_root(user)) :]}) for i in pages.offset(found)]
 
 
 @router.delete("/items", status_code=204)

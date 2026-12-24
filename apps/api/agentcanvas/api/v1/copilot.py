@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, if_match
 from agentcanvas.api.v1.model_choices import ModelOption, ready_chat_models
 from agentcanvas.api.v1.runs import _context as run_context
@@ -855,14 +856,16 @@ async def _thread(session: AsyncSession, wf_id: str, user_id: str, conv_id: str)
 
 @router.get("/workflows/{wf_id}/copilot/threads", response_model=list[CopilotThreadOut])
 async def list_threads(
-    wf_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    wf_id: str,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(),
 ) -> list[CopilotThreadOut]:
     """The person's Copilot conversations about this workflow, newest first."""
-    rows = await session.scalars(
-        select(CopilotConversation)
-        .where(CopilotConversation.workflow_id == wf_id, CopilotConversation.user_id == user.id)
-        .order_by(CopilotConversation.updated_at.desc(), CopilotConversation.id.desc())
+    q = select(CopilotConversation).where(
+        CopilotConversation.workflow_id == wf_id, CopilotConversation.user_id == user.id
     )
+    rows = await pages.read(session, q, CopilotConversation.id, CopilotConversation.updated_at, newest=True)
     return [
         CopilotThreadOut(
             id=r.id,
@@ -872,7 +875,7 @@ async def list_threads(
             created_at=r.created_at,
             updated_at=r.updated_at,
         )
-        for r in rows
+        for r, _ in rows
     ]
 
 

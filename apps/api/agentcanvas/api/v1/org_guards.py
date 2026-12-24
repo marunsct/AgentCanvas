@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import guardrails, guards
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import AppUser, GuardEvent, OrgGuard, Project
@@ -147,7 +148,10 @@ async def _conn_out(
 
 @router.get("/guard-connections", response_model=list[GuardConnectionOut])
 async def list_guard_connections(
-    request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(),
 ) -> list[GuardConnectionOut]:
     """The organisation's guard connections, by name (keys are never returned: only which are set)."""
     rows = (
@@ -155,7 +159,7 @@ async def list_guard_connections(
             select(ConnectionRow).where(ConnectionRow.org_id == user.org_id).order_by(ConnectionRow.name)
         )
     ).all()
-    return [await _conn_out(session, request, r) for r in rows]
+    return [await _conn_out(session, request, r) for r in pages.window(rows, lambda r: r.id)]
 
 
 @router.post("/guard-connections", response_model=GuardConnectionOut, status_code=201)
@@ -390,11 +394,13 @@ async def _checked_guard(session: AsyncSession, org_id: str, body: OrgGuardIn) -
 
 @router.get("/guards", response_model=list[OrgGuardOut])
 async def list_org_guards(
-    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(),
 ) -> list[OrgGuardOut]:
     """The organisation's guards: checked on every run they cover, whatever the workflow says."""
     rows = (await session.scalars(select(OrgGuard).where(OrgGuard.org_id == user.org_id).order_by(OrgGuard.name))).all()
-    return [await _guard_out(session, r) for r in rows]
+    return [await _guard_out(session, r) for r in pages.window(rows, lambda r: r.id)]
 
 
 @router.post("/guards", response_model=OrgGuardOut, status_code=201)

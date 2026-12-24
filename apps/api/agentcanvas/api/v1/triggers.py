@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.deps import get_session
 from agentcanvas.api.urls import api_base
 from agentcanvas.db.models import Run, Trigger
@@ -202,9 +202,13 @@ async def webhook_presets() -> list[PresetOut]:
 
 @router.get("/workflows/{wf_id}/triggers", response_model=list[TriggerOut])
 async def list_triggers(
-    wf_id: str, request: Request, s: TriggerService = Depends(svc), session: AsyncSession = Depends(get_session)
+    wf_id: str,
+    request: Request,
+    s: TriggerService = Depends(svc),
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(),
 ) -> list[TriggerOut]:
-    triggers = await s.list(wf_id)
+    triggers = pages.window(await s.list(wf_id), lambda t: t.id)
     # how each schedule's last run went, in one query (the run may be gone: retention deletes runs)
     last = [t.last_run_id for t in triggers if t.last_run_id]
     status = (

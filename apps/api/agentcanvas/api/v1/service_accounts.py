@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, own_permissions, refuse_token
 from agentcanvas.db.models import AuditLog, PersonalToken, ServiceAccount
@@ -167,12 +168,14 @@ async def _holder(request: Request, session: AsyncSession, user: CurrentUser, ro
 
 @router.get("/service-accounts", response_model=list[ServiceAccountOut])
 async def list_service_accounts(
-    user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(),
 ) -> list[ServiceAccountOut]:
     """The organisation's service accounts, by name (admins)."""
     svc = sa.ServiceAccountService(session)
     active = await svc.active_tokens(user.org_id)
-    return [_account(r, active.get(r.id, 0)) for r in await svc.list(user.org_id)]
+    return [_account(r, active.get(r.id, 0)) for r in pages.window(await svc.list(user.org_id), lambda r: r.id)]
 
 
 @router.post("/service-accounts", response_model=ServiceAccountOut, status_code=201)
@@ -260,11 +263,15 @@ async def delete_service_account(
 
 @router.get("/service-accounts/{sa_id}/tokens", response_model=list[ServiceAccountTokenOut])
 async def list_service_account_tokens(
-    sa_id: str, user: CurrentUser = Depends(current_user), session: AsyncSession = Depends(get_session)
+    sa_id: str,
+    user: CurrentUser = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(),
 ) -> list[ServiceAccountTokenOut]:
     """The account's tokens, newest first: revoked, expired and exchanged ones too."""
     row = await sa.ServiceAccountService(session).get(user.org_id, sa_id)
-    return [_token(t) for t, _ in await TokenService(session).list(user.org_id, service_account_id=row.id)]
+    found = await TokenService(session).list(user.org_id, service_account_id=row.id)
+    return [_token(t) for t, _ in pages.window(found, lambda te: te[0].id)]
 
 
 @router.post("/service-accounts/{sa_id}/tokens", response_model=ServiceAccountTokenCreated, status_code=201)
