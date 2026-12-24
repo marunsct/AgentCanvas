@@ -58,7 +58,7 @@ async def test_enable_share_and_chat(api_client):
     assert info.json() == {
         "title": "Say hi", "greeting": "Tell me your name.", "suggestions": ["Ada", "Bo"],
         "input": {"field": "who", "chat": False}, "attachments": None, "frame_origins": [],
-        "ai_notice": DEFAULT_AI_NOTICE, "voice": False,
+        "ai_notice": DEFAULT_AI_NOTICE, "voice": False, "mode": "chat", "form": None, "submit_label": "",
     }  # fmt: skip
     # nothing internal: no workflow, deployment, key or version
     assert all(s not in info.text for s in ("wf_", "dep_", "ac_", "ver_", "n_g", "core.set"))

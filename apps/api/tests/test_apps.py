@@ -270,3 +270,26 @@ def test_the_form_and_the_result():
     assert "hidden" not in {i.field for i in items}
     chosen = result_of(wf, [{"field": "report", "kind": "text"}, {"field": "gone"}], {"report": "# Hi"})
     assert [(i.field, i.kind) for i in chosen] == [("report", "text")]
+
+
+async def test_a_share_link_of_a_form_app_shows_the_form(app, api_client):
+    """The deployment's app settings shape its public share link too: a form app's link is a form page whose result
+    is the output fields the app shows (HELP-6), each submission its own run."""
+    dep = await publish(api_client)
+    await app_on(api_client, dep, output_layout=[{"field": "out", "label": "Greeting"}], submit_label="Greet")
+    token = (await api_client.put(f"/v1/deployments/{dep}/share", json={"enabled": True})).json()["token"]
+    info = (await api_client.get(f"/v1/share/{token}")).json()
+    assert info["mode"] == "form" and info["submit_label"] == "Greet"
+    assert [f["name"] for f in info["form"]["fields"]] == ["who", "out"]
+    visitor = "visitor-ada-0123456789"
+    r = await api_client.post(f"/v1/share/{token}/runs/stream", json={"visitor": visitor, "input": {"who": "Ada"}})
+    done = events(r.text)[-1]
+    assert done["status"] == "success" and "output" not in done
+    assert done["result"] == [{"field": "out", "label": "Greeting", "kind": "text", "value": "Hello Ada"}]
+    bad = await api_client.post(f"/v1/share/{token}/runs/stream", json={"visitor": visitor, "input": {"x": 1}})
+    assert bad.status_code == 422
+    saved = (await api_client.get(f"/v1/share/{token}/conversation", headers={"x-visitor": visitor})).json()
+    assert saved["messages"][0] == {**saved["messages"][0], "role": "user", "text": "who: Ada"}
+    # a chat app (or none) keeps the chat page
+    await api_client.put(f"/v1/deployments/{dep}/app", json={"mode": "chat"})
+    assert (await api_client.get(f"/v1/share/{token}")).json()["mode"] == "chat"

@@ -18,7 +18,7 @@ import ipaddress
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Header, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -52,6 +52,7 @@ from agentcanvas.runtime import streaming
 from agentcanvas.runtime.runner import RunHandle
 from agentcanvas.runtime.types import ResumeSpec
 from agentcanvas.services import annotation, approvers, enduser_limits, networks
+from agentcanvas.services.apps import AppService, FormShape, form_input, form_shape, result_of
 from agentcanvas.services.deployments import DeploymentService
 from agentcanvas.services.disclosure import AI_HEADER
 from agentcanvas.services.files import FileService, ref_of
@@ -181,6 +182,11 @@ async def regenerate_share(
 # ------------------------------------------------------------------------------------- visitors ----
 class ShareInfo(BaseModel):
     title: str
+    mode: Literal["chat", "form"] = Field(
+        "chat", description="form: the deployment's app is a form (HELP-6), so the page shows its form and result"
+    )
+    form: FormShape | None = Field(None, description="a form page: the fields visitors fill in")
+    submit_label: str = Field("", description="a form page: its button's wording ('' = Run)")
     greeting: str
     suggestions: list[str]
     input: InputShape
@@ -217,7 +223,8 @@ def client_network(request: Request) -> str:
 
 
 class ShareRunIn(BaseModel):
-    message: str = Field(max_length=20_000, description="may be empty when files are attached")
+    message: str = Field("", max_length=20_000, description="may be empty when files are attached")
+    input: dict[str, Any] | None = Field(None, description="a form page (`mode: form`): the form's values")
     visitor: Visitor
     thread_id: str | None = Field(None, description="continue one of this visitor's conversations")
     files: list[str] = Field(default_factory=list, max_length=10, description="ids of files this visitor uploaded")
@@ -263,7 +270,11 @@ async def _open(request: Request, session: AsyncSession, token: str, count: bool
 async def share_info(token: str, request: Request, session: AsyncSession = Depends(get_session)) -> ShareInfo:
     """What a chat page shows before the first message. 404 when the link is off or the deployment unpublished."""
     share, dep, wf = await _open(request, session, token, count=False)
+    app = await AppService(session).settings(dep.id)
+    form = app is not None and app.mode == "form"
     return ShareInfo(
+        mode="form" if form else "chat", form=form_shape(wf) if form else None,
+        submit_label=(app.submit_label if app is not None else "") or "",
         title=share.title or wf.name, greeting=share.greeting, suggestions=list(share.suggestions or []),
         input=input_shape(wf, share.input_field), attachments=attach_shape(wf),
         frame_origins=list(share.frame_origins or []), ai_notice=ai_notice(share, dep), voice=bool(share.voice),
@@ -426,10 +437,13 @@ def _answer_steps(wf: Workflow, h: Any = None) -> set[str]:
 Record = Callable[[dict[str, Any]], Awaitable[None]]  # keeps a message in the visitor's saved conversation (G-15)
 
 
-def _visitor_events(h: RunHandle, runner: Any, shape: InputShape, wf: Workflow, record: Record) -> AsyncIterator[str]:
+def _visitor_events(
+    h: RunHandle, runner: Any, shape: InputShape, wf: Workflow, record: Record, layout: list[Any] | None = None
+) -> AsyncIterator[str]:
     """The run's stream as a visitor may see it: the answer text as it is written (`_answer_steps` only), then the
     final answer or the question a pause asks; step names, state and error details stay inside. What the visitor is
-    told is also kept (`record`), so a reload shows the same conversation."""
+    told is also kept (`record`), so a reload shows the same conversation. `layout`: a form page's (HELP-6), whose
+    RUN_FINISHED also carries the output fields its app shows (`result`)."""
     streamed = _answer_steps(wf, h)
     written: list[str] = []
 
@@ -470,6 +484,9 @@ def _visitor_events(h: RunHandle, runner: Any, shape: InputShape, wf: Workflow, 
                     "status": "interrupted" if paused else (ev.get("status") or "success"),
                     "answer": "" if interrupts else answer, "interrupts": interrupts,
                     "generated_by": {"kind": "ai"},  # which models answered stays inside, like the workflow
+                    **({"result": [
+                        i.model_dump() for i in result_of(wf, layout, None if paused else ev.get("output"))
+                    ]} if layout is not None else {}),
                 })  # fmt: skip
             elif kind == "RUN_ERROR":
                 busy = ev.get("code") == "redeploy"
@@ -482,7 +499,9 @@ def _visitor_events(h: RunHandle, runner: Any, shape: InputShape, wf: Workflow, 
     return gen()
 
 
-def _stream(request: Request, h: RunHandle, shape: InputShape, wf: Workflow) -> Response:
+def _stream(
+    request: Request, h: RunHandle, shape: InputShape, wf: Workflow, layout: list[Any] | None = None
+) -> Response:
     headers = {**SSE_HEADERS, "x-run-id": h.run_id, "x-thread-id": h.thread_id, **AI_HEADER}
     db = request.app.state.db
 
@@ -494,7 +513,7 @@ def _stream(request: Request, h: RunHandle, shape: InputShape, wf: Workflow) -> 
             log.exception("share.record_failed", thread_id=h.thread_id)
 
     return StreamingResponse(
-        counted_stream(_visitor_events(h, request.app.state.runner, shape, wf, record)),
+        counted_stream(_visitor_events(h, request.app.state.runner, shape, wf, record, layout)),
         media_type="text/event-stream",
         headers=headers,
     )
@@ -510,10 +529,19 @@ async def share_run_stream(
     shares = ShareService(session)
     shape = input_shape(wf, share.input_field)
     attached = await _attached(session, dep, wf, body)
-    if not body.message.strip() and not attached:
-        raise InvalidInput("write a message or attach a file")
-    message = body.message if body.message.strip() else "Please look at the attached file."
-    payload = {**run_input(shape, message), **attached}
+    app = await AppService(session).settings(dep.id)
+    layout = list(app.output_layout or []) if app is not None and app.mode == "form" else None
+    if layout is not None:  # a form page (HELP-6): the form's fields, each submission its own run
+        if body.thread_id:
+            raise InvalidInput("a form starts afresh every time: leave out thread_id")
+        payload = {**form_input(wf, body.input or {}), **attached}
+        said = _form_summary(body.input or {})
+    else:
+        if not body.message.strip() and not attached:
+            raise InvalidInput("write a message or attach a file")
+        message = body.message if body.message.strip() else "Please look at the attached file."
+        payload = {**run_input(shape, message), **attached}
+        said = body.message.strip()
     version_id, thread_id = dep.version_id, body.thread_id
     if thread_id:
         await shares.check_thread(dep.id, thread_id, body.visitor)
@@ -528,9 +556,16 @@ async def share_run_stream(
     )  # fmt: skip
     if new:
         await shares.claim_thread(dep.id, thread_id, body.visitor)
-    await shares.record(thread_id, {"role": "user", "text": body.message.strip(), "attached": _names(attached)})
+    await shares.record(thread_id, {"role": "user", "text": said, "attached": _names(attached)})
     await session.close()
-    return _stream(request, h, shape, wf)
+    return _stream(request, h, shape, wf, layout)
+
+
+def _form_summary(values: dict[str, Any]) -> str:
+    """What a visitor sent with a form, as their saved conversation shows it."""
+    parts = [f"{k}: {v if isinstance(v, str) else json.dumps(v, default=str)}" for k, v in values.items()]
+    text = "\n".join(parts)
+    return text if len(text) <= 2000 else text[:2000] + "…"
 
 
 @public_router.post("/share/{token}/threads/{thread_id}/resume")
