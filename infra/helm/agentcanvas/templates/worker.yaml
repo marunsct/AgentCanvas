@@ -63,6 +63,7 @@ spec:
             {{- include "agentcanvas.apiEnv" . | nindent 12 }}
             {{- include "agentcanvas.roleEnv" (dict "root" . "role" "worker") | nindent 12 }}
             {{- include "agentcanvas.versionCodeEnv" . | nindent 12 }}
+            {{- with include "agentcanvas.poolerEnv" . }}{{ . | trim | nindent 12 }}{{- end }}
           envFrom:
             - secretRef:
                 name: {{ include "agentcanvas.secret" . }}

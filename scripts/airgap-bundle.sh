@@ -7,7 +7,7 @@
 # One bundle holds the images of one processor architecture (docker save keeps one): amd64 by default, in
 # agentcanvas-<version>-airgap.tar; --arch arm64 writes agentcanvas-<version>-airgap-arm64.tar.
 # Images: the released ones (ghcr.io/marunsct/agentcanvas-api:<version>, -web), or API_IMAGE / WEB_IMAGE (e.g. CI's
-# local builds); Postgres as compose prod pins it, and the backup CronJob's image from the chart's values. Pulled when
+# local builds); Postgres as compose prod pins it, and the backup CronJob's and the pooler's images from the chart's values. Pulled when
 # not already present. --dry-run checks the inputs, packages the chart and prints what the bundle would hold, without
 # pulling or saving any image (CI runs it on every pull request).
 set -euo pipefail
@@ -34,8 +34,10 @@ WEB_IMAGE=${WEB_IMAGE:-$REGISTRY/agentcanvas-web:$VERSION}
 # the defaults compose prod and the chart name, read from the files so the bundle cannot drift from them
 POSTGRES_IMAGE=$(sed -nE 's/.*\$\{POSTGRES_IMAGE:-([^}]+)\}.*/\1/p' infra/compose.prod.yml | head -n 1)
 BACKUP_IMAGE=$(sed -nE 's/^  image: ([^ ]+) .*pg_dump.*/\1/p' infra/helm/agentcanvas/values.yaml | head -n 1)
-[ -n "$POSTGRES_IMAGE" ] && [ -n "$BACKUP_IMAGE" ] || { echo "airgap-bundle: could not read the Postgres images" >&2; exit 1; }
-IMAGES=("$API_IMAGE" "$WEB_IMAGE" "$POSTGRES_IMAGE" "$BACKUP_IMAGE")
+POOLER_IMAGE=$(sed -nE '/^pooler:/,/^[a-z]/s/^  image: ([^ ]+).*/\1/p' infra/helm/agentcanvas/values.yaml | head -n 1)
+[ -n "$POSTGRES_IMAGE" ] && [ -n "$BACKUP_IMAGE" ] && [ -n "$POOLER_IMAGE" ] \
+  || { echo "airgap-bundle: could not read the Postgres and pooler images" >&2; exit 1; }
+IMAGES=("$API_IMAGE" "$WEB_IMAGE" "$POSTGRES_IMAGE" "$BACKUP_IMAGE" "$POOLER_IMAGE")
 
 NAME=agentcanvas-$VERSION
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT

@@ -100,8 +100,7 @@ ask for more.
 ## A connection pooler
 
 You need none until the sum above passes what your Postgres takes; try a larger `max_connections` or smaller pools
-(`AGENTCANVAS_DB_POOL_SIZE`, `AGENTCANVAS_DB_MAX_OVERFLOW`, `AGENTCANVAS_PERSISTENCE_POOL_SIZE`) first. The chart ships
-no pooler. PgBouncer 1.21 or later works in **transaction mode for the control database only**:
+(`AGENTCANVAS_DB_POOL_SIZE`, `AGENTCANVAS_DB_MAX_OVERFLOW`, `AGENTCANVAS_PERSISTENCE_POOL_SIZE`) first. PgBouncer 1.21 or later works in **transaction mode for the control database only**:
 
 | What the API uses | Transaction mode | Why |
 |---|---|---|
@@ -116,6 +115,21 @@ no pooler. PgBouncer 1.21 or later works in **transaction mode for the control d
 **Session mode** is safe for everything, notices too, but saves little: the API's own pools keep their connections
 open, and each holds one of Postgres's. **Statement mode** does not work: the API needs transactions. The settings are
 in the [runbook](operations.md#runbooks) (DB connection exhaustion).
+
+**In the chart** it is `pooler.enabled` (off by default): two PgBouncers in transaction mode with the settings above, made
+from the Secret's `DATABASE_URL`.
+
+1. Add a key `POOLED_DATABASE_URL` (`pooler.secretKey`) to the Secret: `DATABASE_URL` with the host
+   `<release>-agentcanvas-pooler`, the port 6432 and `sslmode=disable`. (That stretch, inside the cluster, is not
+   encrypted; a NetworkPolicy lets only the API and worker pods in. PgBouncer keeps `DATABASE_URL`'s `sslmode` towards
+   Postgres.) A release named `agentcanvas` has the host `agentcanvas-pooler`.
+2. Set `pooler.enabled: true` and `pooler.poolSize`, the connections each of the two opens (50), then `helm upgrade`. Only the
+   API and worker pods go through it; the run store (the address under `pooler.runStoreKey`), migrations, backups and restores
+   go to Postgres itself. If the Secret has an `AGENTCANVAS_PERSISTENCE_URL`, name it in `runStoreKey`.
+3. After a change of the database password: `kubectl rollout restart deployment/<release>-agentcanvas-pooler`.
+
+The image (`pooler.image`) is not AgentCanvas's: mirror it, or name your own with a `pgbouncer` in it. To go back, set
+`pooler.enabled: false`.
 
 With a pooler of 200 connections, L needs 42 × 20 for the run store, 200 and 10: about 1,050. Checked with PgBouncer
 1.26 in transaction mode: 60 tasks of three kinds (two organisations and background work) over two server connections

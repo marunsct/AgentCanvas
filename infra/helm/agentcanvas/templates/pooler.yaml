@@ -1,0 +1,123 @@
+{{- /* PgBouncer in front of the control database (pooler.enabled, off by default; docs/user-guide/sizing.md "A connection
+pooler"). Its settings are made from the Secret's DATABASE_URL by the API's image (agentcanvas.ops.pooler), into a
+volume in memory: they hold the role's password. The API and worker pods reach it through pooler.secretKey; the run
+store, migrations, backups and restores go to Postgres itself. */}}
+{{- if .Values.pooler.enabled }}
+{{- $name := include "agentcanvas.fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-pooler
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pooler
+spec:
+  replicas: {{ .Values.pooler.replicas }}
+  selector:
+    matchLabels:
+      {{- include "agentcanvas.selector" (dict "root" . "component" "pooler") | nindent 6 }}
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        {{- include "agentcanvas.labels" . | nindent 8 }}
+        app.kubernetes.io/component: pooler
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "agentcanvas.podSecurity" . | nindent 8 }}
+        runAsUser: 10001   # the API image's user, for both containers: one writes the settings, the other reads them
+        runAsGroup: 10001
+        fsGroup: 10001
+      terminationGracePeriodSeconds: 45
+      {{- include "agentcanvas.spread" (dict "root" . "component" "pooler") | nindent 6 }}
+      initContainers:
+        - name: settings
+          image: {{ include "agentcanvas.image" (dict "root" . "component" "api") }}
+          imagePullPolicy: {{ .Values.image.api.pullPolicy }}
+          command: ["python", "-m", "agentcanvas.ops.pooler", "/etc/pgbouncer",
+                    "--pool-size", {{ .Values.pooler.poolSize | quote }}, "--max-clients", {{ .Values.pooler.maxClients | quote }}]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ include "agentcanvas.secret" . }}, key: DATABASE_URL }
+          volumeMounts:
+            - { name: settings, mountPath: /etc/pgbouncer }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            {{- include "agentcanvas.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+      containers:
+        - name: pgbouncer
+          image: {{ .Values.pooler.image }}
+          command: ["pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+          ports:
+            - { name: postgres, containerPort: 6432 }
+          lifecycle:
+            preStop:   # the Service drops the pod first; then transactions end, and no client is waited for
+              exec: { command: ["sh", "-c", "sleep 5; kill -INT 1; sleep 30"] }
+          volumeMounts:
+            - { name: settings, mountPath: /etc/pgbouncer, readOnly: true }
+          startupProbe:
+            tcpSocket: { port: postgres }
+            periodSeconds: 1
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket: { port: postgres }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: postgres }
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            {{- toYaml .Values.pooler.resources | nindent 12 }}
+          securityContext:
+            {{- include "agentcanvas.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: settings
+          emptyDir: { medium: Memory, sizeLimit: 4Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-pooler
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pooler
+spec:
+  selector:
+    {{- include "agentcanvas.selector" (dict "root" . "component" "pooler") | nindent 4 }}
+  ports:
+    - { name: postgres, port: 6432, targetPort: postgres }
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-pooler
+  labels:
+    {{- include "agentcanvas.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "agentcanvas.selector" (dict "root" . "component" "pooler") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range $component := list "api" "worker" }}
+        - podSelector:
+            matchLabels:
+              {{- include "agentcanvas.selector" (dict "root" $ "component" $component) | nindent 14 }}
+        {{- end }}
+      ports:
+        - { port: 6432 }
+{{- end }}
+{{- end }}

@@ -30,6 +30,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- if .Values.sandbox.enabled }}{{ $keys = append $keys "AGENTCANVAS_SANDBOX_TOKEN" }}{{ end -}}
 {{- if and .Values.sandbox.enabled .Values.sandbox.egress.enabled }}{{ $keys = append $keys "AGENTCANVAS_EGRESS_SECRET" }}{{ end -}}
 {{- with .Values.readReplica }}{{ if .enabled }}{{ $keys = append $keys .secretKey }}{{ end }}{{ end -}}
+{{- with .Values.pooler }}{{ if .enabled }}{{ $keys = append $keys .secretKey }}{{ if ne .runStoreKey "DATABASE_URL" }}{{ $keys = append $keys .runStoreKey }}{{ end }}{{ end }}{{ end -}}
 {{ join " " $keys }}
 {{- end -}}
 
@@ -246,6 +247,30 @@ AGENTCANVAS_RUN_EVENTS in config.extraEnv wins. */}}
 {{- if and (not $worker) (eq (include "agentcanvas.apiRole" $.root) "all") (or .autoscaling.enabled (gt (int .replicas) 1)) (not (hasKey $.root.Values.config.extraEnv "AGENTCANVAS_RUN_EVENTS")) }}
 - name: AGENTCANVAS_RUN_EVENTS
   value: shared
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* pooler.enabled: the control database through PgBouncer, the run store past it (it holds a session lock while it
+upgrades its tables). Only for the API and worker pods: Jobs keep the Secret's DATABASE_URL. A Secret whose own
+AGENTCANVAS_PERSISTENCE_URL this would hide fails the release: the conversations would seem gone. */}}
+{{- define "agentcanvas.poolerEnv" -}}
+{{- with .Values.pooler }}
+{{- if .enabled }}
+{{- $secret := include "agentcanvas.secret" $ }}
+{{- $found := lookup "v1" "Secret" $.Release.Namespace $secret }}
+{{- if and $found (hasKey (default dict $found.data) "AGENTCANVAS_PERSISTENCE_URL") (eq .runStoreKey "DATABASE_URL") }}
+{{- fail (printf "Secret %s has an AGENTCANVAS_PERSISTENCE_URL (the run store's own database): set pooler.runStoreKey=AGENTCANVAS_PERSISTENCE_URL" $secret) }}
+{{- end }}
+{{- if hasKey $.Values.config.extraEnv "AGENTCANVAS_PERSISTENCE_URL" }}
+{{- fail "pooler.enabled sets AGENTCANVAS_PERSISTENCE_URL: put it in the Secret and name its key in pooler.runStoreKey instead of config.extraEnv" }}
+{{- end }}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: {{ .secretKey }} }
+- name: AGENTCANVAS_PERSISTENCE_URL
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: {{ .runStoreKey }} }
 {{- end }}
 {{- end }}
 {{- end -}}

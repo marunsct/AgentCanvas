@@ -64,8 +64,8 @@ helm install agentcanvas ./agentcanvas-1.2.3.tgz -f my-values.yaml \
 architecture. A cluster with nodes of both takes both bundles: load the arm64 one with `TAG_SUFFIX=-arm64
 ./load.sh <registry>`, so its tags do not replace the others, and join each pair under one tag with `docker buildx
 imagetools create -t <image>:<version> <image>:<version> <image>:<version>-arm64`. The bundle holds the API and web images (the API
-image is also the sandbox's and the egress proxy's), the Postgres image compose prod runs and the one the backup
-CronJob runs. Model providers are not in it: an air-gapped server uses a model server inside your network (Ollama,
+image is also the sandbox's and the egress proxy's), the Postgres image compose prod runs the one the backup
+CronJob runs, and the optional pooler's (`pooler.image`). Model providers are not in it: an air-gapped server uses a model server inside your network (Ollama,
 vLLM, an OpenAI-compatible gateway; see [Models](models.md)).
 
 ## Upgrade

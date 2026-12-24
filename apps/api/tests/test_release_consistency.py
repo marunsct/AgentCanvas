@@ -164,7 +164,13 @@ def test_the_airgap_bundle_holds_every_image_the_chart_and_compose_run(tmp_path:
     assert done.returncode == 0, done.stderr
     compose = yaml.safe_load((ROOT / "infra" / "compose.prod.yml").read_text())
     postgres = compose["services"]["postgres"]["image"].split(":-", 1)[1].rstrip("}").split("@")[0]
-    for image in (f"agentcanvas-api:{version}", f"agentcanvas-web:{version}", postgres, "postgres:17-alpine"):
+    for image in (
+        f"agentcanvas-api:{version}",
+        f"agentcanvas-web:{version}",
+        postgres,
+        "postgres:17-alpine",
+        "edoburu/pgbouncer:",
+    ):
         assert "  image  " in done.stdout and image in done.stdout, image
     assert f"chart  agentcanvas-{version}.tgz" in done.stdout
     assert not list(tmp_path.iterdir())  # a dry run writes nothing
