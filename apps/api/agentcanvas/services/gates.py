@@ -379,8 +379,8 @@ async def evaluate(
 async def red_team_condition(
     db: Any, gate: ReleaseGate, candidate: Workflow, commit: str | None = None
 ) -> tuple[bool, str]:
-    """AIQ-05, N2: whether the red-team runs of exactly `candidate` within the gate's days covered what the gate asks for
-    and held, and the line the checklist shows. A run of another version, an older one, or one with other workspace
+    """AIQ-05, N2: whether the red-team runs of exactly `candidate` within the gate's days covered what the gate asks
+    for and held, and the line the checklist shows. A run of another version, an older one, or one with other workspace
     files (when it uses any) than `commit`'s, those released, does not count."""
     from agentcanvas.connectors import own
     from agentcanvas.services import red_teaming
