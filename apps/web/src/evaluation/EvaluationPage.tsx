@@ -545,7 +545,7 @@ function OutputDiff({ row, labels }: { row: ReturnType<typeof grid>[number]; lab
   const channels = [...new Set(row.cells.flatMap((c) => Object.keys(c?.output ?? {})))];
   return (
     <table className="table small" data-testid="output-diff">
-      <thead><tr><th>Channel</th>{labels.map((l) => <th key={l}>{l}</th>)}</tr></thead>
+      <thead><tr><th>Data field</th>{labels.map((l) => <th key={l}>{l}</th>)}</tr></thead>
       <tbody>
         {channels.map((ch) => {
           const values = row.cells.map((c) => JSON.stringify(c?.output?.[ch] ?? null));
