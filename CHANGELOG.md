@@ -499,7 +499,7 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - An S3 answer that contains a document type is refused.
 
 #### Upgrading
-- The new migrations run at start-up, in one chain ending at `e7d2b9f4a6c3` (the run archive); take a backup
+- The new migrations run at start-up, in one chain ending at `f3a8c1e6d4b2`; take a backup
   first (`python -m agentcanvas.ops.backup`, or `migrations.preDump` in Helm).
 - New Python dependency `signxml` 5.4.0 (SAML); the API image gains the `uv` binary (sandbox packages).
 - `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation
