@@ -8,7 +8,9 @@ application. This page covers what every call has in common. The endpoints for r
 ## The full reference
 
 The API is described by an OpenAPI 3.1 document, the reference of every endpoint, its parameters, its answers and
-its errors. Get the one of the server you call, so it matches its release:
+its errors. The [API reference](api-reference/index.md) on this site is made from it: every endpoint by area, with
+what signs in to it, its client method and its bodies' fields. Get the document of the server you call, so it
+matches its release:
 
 | Where | What |
 |---|---|
@@ -25,44 +27,22 @@ Open the file in any OpenAPI viewer (Swagger Editor, Redocly, Postman, Insomnia)
 
 ## Client libraries
 
-The repository has a Python and a TypeScript client, generated from that document for each release: one method per
+The repository has a Python client (`agentcanvas_client`, `packages/client-python`) and a TypeScript client
+(`@agentcanvas/client`, `packages/client-ts`), generated from that document for each release: one method per
 endpoint, with the types of every body. They follow the conventions on this page for you: the token, retries with
 one `Idempotency-Key` per request, `Retry-After`, the `RateLimit-*` headers, problem documents as errors, page
 iterators and server-sent events.
 
-| Client | Where | Needs |
-|---|---|---|
-| Python, `agentcanvas_client` | `packages/client-python` | Python 3.11+ and httpx |
-| TypeScript, `@agentcanvas/client` | `packages/client-ts` | `fetch`: Node.js 22.18+, Deno, Bun or a browser |
-
-They are not on PyPI or npm yet: install from a checkout of the release you run
-(`pip install ./packages/client-python`), or copy the package into your project.
-
-For pipelines and terminals there is also a [command line](cli.md), `agentcanvas`, on the Python client.
-
 ```python
-from agentcanvas_client import ApiError, Client
+from agentcanvas_client import Client
 
 with Client("https://<your AgentCanvas>/api", token="act_…") as api:  # or AGENTCANVAS_URL, AGENTCANVAS_TOKEN
     for version in api.iter_list_versions("wf_1", limit=50):  # every page
         print(version["semver"], version["message"])
-    try:
-        result = api.api_run_wait("dep_1", {"input": {"question": "…"}})  # retried safely, with one key
-    except ApiError as e:
-        print(e.status, e.code, e.detail)  # the problem document
 ```
 
-```ts
-import { AgentCanvasClient } from "@agentcanvas/client";
-
-const api = new AgentCanvasClient({ baseUrl: "https://<your AgentCanvas>/api", token: process.env.AGENTCANVAS_TOKEN });
-const stream = await api.apiRunStream("dep_1", { input: { question: "…" } });
-for await (const event of stream) console.log(event.json());
-```
-
-In CI, a job with its own identity token (GitHub Actions, a Kubernetes service account) needs no stored secret:
-`Client.from_workload_identity(service_account_id="sa_…", subject_token=…)` trades it for a one-hour service-account
-token ([Service accounts](accounts.md#service-accounts)). Each package's README has the rest.
+[Client libraries](clients.md) has how to install them and quick starts in both languages, the
+[cookbook](cookbook.md) whole tasks, and the [command line](cli.md), `agentcanvas`, is built on the Python client.
 
 ## Addresses and sign-in
 
@@ -193,18 +173,36 @@ Every answer to a counted request says where you stand, the tightest of the limi
 Over a limit the answer is `429` (`rate-limited`) with the same headers and `Retry-After`: wait that many seconds.
 A refused request is not counted.
 
-## Versioning
+## Versioning and deprecation
 
-The API's version is in its addresses: `/v1`. Within `/v1` changes only add: new endpoints, new optional request
-fields, new fields in answers, new error `type`s, new headers. Write clients that ignore fields and headers they do
-not know, and match errors on `type`.
+The API's version is in its addresses: `/v1`. Within `/v1` changes only add:
+
+- new endpoints, new optional request fields and query parameters, new fields in answers;
+- new values of an answer's text fields (a run's `status`, an event's `type`) and new error `type`s;
+- new headers, and new event types for [event webhooks](events.md).
+
+Write clients that ignore fields, values and headers they do not know, and match errors on `type`. The generated
+[clients](clients.md) do.
+
+**What counts as breaking.** Removing or renaming an endpoint, a field or a parameter; making an optional request
+field required; changing a field's type or meaning; changing what a status code means. A breaking change comes only
+as `/v2`, served alongside `/v1` for at least one release, and `/v1` keeps working for the whole of a major release
+line ([support policy](support-policy.md)).
 
 **Deprecation.** Something that is to go away is first marked `deprecated` in the OpenAPI document (an endpoint, or
 a parameter such as `before`) and announced in the changelog; the document says since when (`x-deprecated-since`)
-and what replaces it (`x-replaced-by`). A deprecated endpoint answers with the header `Deprecation: @<unix time>`
-([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), and once the day it stops working is set, with
-`Sunset: <date>` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) and the same date as `x-sunset`. It keeps
-working until then, and at least until the release after the one that deprecated it.
+and what replaces it (`x-replaced-by`). The [deprecated](api-reference/deprecated.md) page of the API reference
+lists everything marked so in this release. A deprecated endpoint answers with the header
+`Deprecation: @<unix time>` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), and once the day it stops working
+is set, with `Sunset: <date>` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) and the same date as
+`x-sunset`.
 
-**Breaking changes.** A change that cannot be made by adding would come as `/v2`, served alongside `/v1` for at
-least one release (see the [support policy](support-policy.md)).
+| Step | When |
+|---|---|
+| Marked deprecated, with what replaces it | in a minor release, announced in its changelog and upgrade notes |
+| The replacement works | from that same release, so you can move before anything stops |
+| A stop date (`Sunset`) is set | no earlier than the release after the one that deprecated it |
+| It stops working | on its `Sunset` date, and only in a new major release: until then `/v1` keeps it |
+
+To find what you still use, look for the `Deprecation` header in your client's logs, or compare the calls you make
+with the [deprecated](api-reference/deprecated.md) page when you upgrade.
