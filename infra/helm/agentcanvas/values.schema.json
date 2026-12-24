@@ -585,6 +585,72 @@
           "type": "integer",
           "minimum": 0
         },
+        "autoscaling": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "targetBusy": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "the share of each pod's slot in use the autoscaler aims for"
+            }
+          },
+          "additionalProperties": false
+        },
+        "keda": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "serverAddress": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtimeClassName": {
+          "type": "string"
+        },
+        "seccompProfile": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "RuntimeDefault",
+                "Localhost"
+              ]
+            },
+            "localhostProfile": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "hostUsers": {
+          "type": "boolean"
+        },
+        "shmSize": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
         "image": {
           "type": "string"
         },

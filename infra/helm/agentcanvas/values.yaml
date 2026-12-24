@@ -162,7 +162,38 @@ worker:
 # and, with networkPolicy.enabled, no route in except from the API and none out.
 sandbox:
   enabled: true
-  replicas: 4  # each pod runs one call at a time (calls of different projects never share a pod at once)
+  # each pod runs one call at a time (calls of different projects never share a pod at once) and is ready only while
+  # free, so calls go to free pods; unless autoscaling is on
+  replicas: 4
+  # replicas follow what the sandbox is asked for: the pods' slots in use (agentcanvas_sandbox_slots_busy) and the calls
+  # waiting for a free one (agentcanvas_sandbox_waiting, from the API and worker pods), aiming at targetBusy of each
+  # pod's slot. A HorizontalPodAutoscaler on those metrics (served by an adapter such as prometheus-adapter), or with
+  # keda.enabled a KEDA ScaledObject reading Prometheus itself (needs KEDA). Both need observability.metrics.enabled
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 20
+    targetBusy: 0.7
+  keda:
+    enabled: false
+    serverAddress: ""             # your Prometheus, e.g. http://prometheus-operated.monitoring:9090
+  # a pod that leaves (scaled down, replaced) finishes its call first: a call runs 600 s at most
+  terminationGracePeriodSeconds: 660
+  # hardening (docs/user-guide/security.md "The sandbox"): a RuntimeClass with a kernel of its own between workspace
+  # code and the node, e.g. gvisor (runsc) or kata, which the cluster must offer
+  runtimeClassName: ""
+  # RuntimeDefault (the container runtime's profile), or Localhost with the profile AgentCanvas ships
+  # (files/sandbox-seccomp.json: the runtime's default less ptrace, other processes' memory, io_uring and new
+  # namespaces) placed on each node under the kubelet's seccomp folder, e.g. localhostProfile:
+  # agentcanvas/sandbox-seccomp.json for /var/lib/kubelet/seccomp/agentcanvas/sandbox-seccomp.json
+  seccompProfile:
+    type: RuntimeDefault
+    localhostProfile: ""
+  # false: the pods get a user namespace of their own (Kubernetes 1.30+ with user namespaces on, and a runtime that
+  # supports them): a process that escaped the container would be no one on the node
+  hostUsers: true
+  # /dev/shm (POSIX shared memory; a browser needs more than the runtime's 64 MB), in the pod's memory
+  shmSize: 64Mi
   # the sandbox pods' image (empty: the API image). For local app connectors in the sandbox (config.extraEnv
   # AGENTCANVAS_SANDBOX_MCP: "true"), the API image built with --build-arg WITH_BROWSER=true, which adds Node.js,
   # Chromium and the gallery's sandbox connectors (docs/user-guide/deploy.md)
