@@ -3491,7 +3491,7 @@ export type DeploymentId8 = string | null;
 export type Enabled8 = boolean;
 export type Failures2 = number;
 export type Id73 = string;
-export type Kind21 = "webhook" | "cron";
+export type Kind21 = "webhook" | "cron" | "email" | "form" | "app";
 /**
  * cron: why its last run could not start
  */
@@ -5850,6 +5850,38 @@ export type Runtime1 = "off" | "warn" | "block";
  */
 export type Scope4 = "node" | "resource" | "workflow";
 export type Severity8 = "error" | "warning";
+/**
+ * the trigger was switched off: its connection needs a person
+ */
+export type Disabled1 = boolean;
+/**
+ * why the poll stopped, if it did
+ */
+export type Error17 = string | null;
+/**
+ * new items found (a switched-off trigger: items the app has now)
+ */
+export type Found = number;
+/**
+ * true: a poll as the schedule makes it (runs started for what is new); false: the trigger is off, so only a sample was fetched
+ */
+export type Polled = boolean;
+/**
+ * it was the trigger's first poll: it noted where the app is, ran nothing
+ */
+export type Primed = boolean;
+/**
+ * the newest item was kept as the trigger's sample (GET .../sample)
+ */
+export type Sample4 = boolean;
+/**
+ * items not run, and why
+ */
+export type Skipped5 = string[];
+/**
+ * the runs it started
+ */
+export type Started = string[];
 export type Adapter = string;
 export type Blockers = {
   [k: string]: unknown;
@@ -6446,7 +6478,7 @@ export type Notes8 = string[];
 /**
  * what could not be set up, and why
  */
-export type Skipped5 = string[];
+export type Skipped6 = string[];
 /**
  * the saved sample test the wizard runs
  */
@@ -6979,7 +7011,7 @@ export type Role15 = "user";
 export type Subagentrunid5 = string | null;
 export type Content11 = string | (TextPart | ImagePart | AudioPart | VideoPart | DocumentPart)[];
 export type Encryptedvalue6 = string | null;
-export type Error17 = string | null;
+export type Error18 = string | null;
 export type Id100 = string;
 export type Metadata19 = {
   [k: string]: unknown;
@@ -7017,7 +7049,7 @@ export type Answer1 = string;
  * what the answer cost, where the model's price is known
  */
 export type CostUsd6 = number | null;
-export type Error18 = string | null;
+export type Error19 = string | null;
 export type Model14 = string;
 /**
  * the runs its searches returned, in the order they were found
@@ -7102,7 +7134,7 @@ export type Until1 = string | null;
 export type MaxConcurrentRuns2 = number | null;
 export type CostUsd7 = number;
 export type EndedAt5 = string | null;
-export type Error19 = string | null;
+export type Error20 = string | null;
 export type Id102 = string;
 export type IrHash3 = string;
 export type Mode10 = string;
@@ -7238,7 +7270,7 @@ export type EndedAt6 = string | null;
 /**
  * a failed run: that it failed, in a sentence
  */
-export type Error20 = string | null;
+export type Error21 = string | null;
 export type ExpiresAt7 = string;
 /**
  * how many fields the page leaves out
@@ -7274,7 +7306,7 @@ export type AppliesInject = boolean;
  * an egress list gives code exactly those hosts
  */
 export type EnforcesEgress = boolean;
-export type Error21 = string | null;
+export type Error22 = string | null;
 /**
  * how this server runs workspace code (AGENTCANVAS_SCRIPT_EXECUTION)
  */
@@ -7298,7 +7330,7 @@ export type RefusesEgress = boolean;
  */
 export type Busy = boolean;
 export type Attached = string[];
-export type Error22 = boolean;
+export type Error23 = boolean;
 export type Question1 = {
   [k: string]: unknown;
 } | null;
@@ -7513,7 +7545,7 @@ export type RotationDueAt = string | null;
 export type ApiKey10 = string | null;
 export type BaseUrl6 = string | null;
 export type Provider14 = string;
-export type Error23 = string | null;
+export type Error24 = string | null;
 /**
  * model names, without the provider prefix
  */
@@ -7530,7 +7562,7 @@ export type Description44 = string | null;
 /**
  * true: every token of the account stops working at once
  */
-export type Disabled1 = boolean | null;
+export type Disabled2 = boolean | null;
 export type Environments7 = string[] | null;
 export type Federations =
   | []
@@ -7999,7 +8031,7 @@ export type At6 = string;
 /**
  * why the sync stopped (nothing was removed then)
  */
-export type Error24 = string | null;
+export type Error25 = string | null;
 /**
  * [{name, error}]: files that could not be fetched or read
  */
@@ -8014,7 +8046,7 @@ export type Removed4 = number;
 /**
  * files of a type the knowledge base cannot read
  */
-export type Skipped6 = number;
+export type Skipped7 = number;
 export type Unchanged1 = number;
 export type Updated1 = number;
 export type Name110 = string;
@@ -8484,7 +8516,7 @@ export type CreatedAt63 = string;
 export type Id121 = string;
 export type Name124 = string;
 export type Channel3 = string;
-export type Error25 = string | null;
+export type Error26 = string | null;
 export type Ok9 = boolean;
 /**
  * run only these cases (default: all)
@@ -8709,6 +8741,14 @@ export type ListeningUntil1 = string | null;
  */
 export type NextRuns = string[];
 /**
+ * app triggers: when the app was last polled
+ */
+export type PolledAt = string | null;
+/**
+ * app triggers: its first poll was made (it starts runs for what is new since)
+ */
+export type Primed1 = boolean;
+/**
  * webhooks: when the kept sample delivery arrived
  */
 export type SampleAt = string | null;
@@ -8730,7 +8770,7 @@ export type Url11 = string | null;
  */
 export type Warnings1 = string[];
 export type DeploymentId23 = string | null;
-export type Kind33 = "webhook" | "cron" | "email" | "form";
+export type Kind33 = "webhook" | "cron" | "email" | "form" | "app";
 /**
  * webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's public key); never shown again
  */
@@ -8777,6 +8817,14 @@ export type ListeningUntil2 = string | null;
  */
 export type NextRuns1 = string[];
 /**
+ * app triggers: when the app was last polled
+ */
+export type PolledAt1 = string | null;
+/**
+ * app triggers: its first poll was made (it starts runs for what is new since)
+ */
+export type Primed2 = boolean;
+/**
  * webhooks: when the kept sample delivery arrived
  */
 export type SampleAt1 = string | null;
@@ -8793,14 +8841,14 @@ export type Url12 = string | null;
  */
 export type Warnings2 = string[];
 /**
- * e-mail: senders, folder, skip_automatic; forms: the page's wording and fields (each given setting replaces the one kept)
+ * e-mail: senders, folder, skip_automatic; forms: the page's wording and fields; app triggers: params (each given setting replaces the one kept)
  */
 export type Config19 = {
   [k: string]: unknown;
 } | null;
 export type Enabled33 = boolean | null;
 /**
- * webhooks and e-mail: replace the mapping (null: the body or e-mail is the input)
+ * webhooks, e-mail and app triggers: replace the mapping (null: the body, e-mail or item is the input)
  */
 export type InputMapping = {
   [k: string]: string;
@@ -8813,6 +8861,10 @@ export type RotateSecret = boolean;
  * webhooks: set the app's signing secret
  */
 export type Secret9 = string | null;
+export type Connector2 = string;
+export type Description49 = string;
+export type Title29 = string;
+export type Trigger = string;
 /**
  * runs that asked it
  */
@@ -8917,14 +8969,14 @@ export type NextAt1 = string | null;
  */
 export type Status44 = string;
 export type Type20 = string;
-export type Description49 = string;
+export type Description50 = string;
 export type Type21 = string;
 export type Active7 = boolean;
-export type Description50 = string;
+export type Description51 = string;
 export type ProjectId13 = string | null;
 /**
  * @minItems 1
- * @maxItems 19
+ * @maxItems 20
  */
 export type Types1 =
   | [string]
@@ -9035,11 +9087,33 @@ export type Types1 =
       string,
       string,
       string
+    ]
+  | [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string
     ];
 export type Url14 = string;
 export type Active8 = boolean;
 export type CreatedAt72 = string;
-export type Description51 = string;
+export type Description52 = string;
 export type Id131 = string;
 /**
  * only this project's events; null: every project's
@@ -9052,7 +9126,7 @@ export type Types2 = string[];
 export type UpdatedAt26 = string;
 export type Url15 = string;
 export type Active9 = boolean | null;
-export type Description52 = string | null;
+export type Description53 = string | null;
 /**
  * replace the signing secret (the old one stops at once)
  */
@@ -9168,11 +9242,33 @@ export type Types3 =
       string,
       string
     ]
+  | [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string
+    ]
   | null;
 export type Url16 = string | null;
 export type Active10 = boolean;
 export type CreatedAt73 = string;
-export type Description53 = string;
+export type Description54 = string;
 export type Id132 = string;
 /**
  * only this project's events; null: every project's
@@ -9378,7 +9474,7 @@ export type Overwrite1 = boolean;
  * a version's semver; the draft when left out
  */
 export type Version28 = string | null;
-export type Error26 = string | null;
+export type Error27 = string | null;
 export type Ok10 = boolean;
 export type Reply1 = string | null;
 export type Detail9 = string;
@@ -9749,6 +9845,7 @@ export interface ApiSchemas {
   PolicyIn?: PolicyIn;
   PolicyInForce?: PolicyInForce;
   PolicyOut?: PolicyOut;
+  PollNowOut?: PollNowOut;
   PortSpec?: PortSpec;
   PortabilityOut?: PortabilityOut;
   Preferences?: Preferences;
@@ -9969,6 +10066,7 @@ export interface ApiSchemas {
   TriggerIn?: TriggerIn;
   TriggerOut?: TriggerOut;
   TriggerPatch?: TriggerPatch;
+  TriggerSampleOut?: TriggerSampleOut;
   Unanswered?: Unanswered;
   UpdateMeta?: UpdateMeta;
   UpdateNode?: UpdateNode;
@@ -15432,6 +15530,20 @@ export interface PolicyOut {
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "PollNowOut".
+ */
+export interface PollNowOut {
+  disabled?: Disabled1;
+  error?: Error17;
+  found?: Found;
+  polled: Polled;
+  primed?: Primed;
+  sample?: Sample4;
+  skipped?: Skipped5;
+  started?: Started;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
  * via the `definition` "PortabilityOut".
  */
 export interface PortabilityOut {
@@ -15820,7 +15932,7 @@ export interface RecipeApplied {
   made: Made;
   name: Name89;
   notes?: Notes8;
-  skipped?: Skipped5;
+  skipped?: Skipped6;
   test_id?: TestId;
   trigger?: AppliedTrigger | null;
   workflow_id: WorkflowId14;
@@ -16342,7 +16454,7 @@ export interface VideoPart {
 export interface ToolMessage {
   content: Content11;
   encryptedValue?: Encryptedvalue6;
-  error?: Error17;
+  error?: Error18;
   id: Id100;
   metadata?: Metadata19;
   role?: Role16;
@@ -16378,7 +16490,7 @@ export interface RunAskIn {
 export interface RunAskOut {
   answer: Answer1;
   cost_usd?: CostUsd6;
-  error?: Error18;
+  error?: Error19;
   model: Model14;
   runs: Runs7;
   searches: Searches;
@@ -16467,7 +16579,7 @@ export interface RunOut {
   callback?: RunCallbackOut | null;
   cost_usd?: CostUsd7;
   ended_at: EndedAt5;
-  error: Error19;
+  error: Error20;
   id: Id102;
   ir_hash: IrHash3;
   mode: Mode10;
@@ -16567,7 +16679,7 @@ export interface RunSummaryOut {
   ai_notice?: AiNotice2;
   approvals?: Approvals1;
   ended_at?: EndedAt6;
-  error?: Error20;
+  error?: Error21;
   expires_at: ExpiresAt7;
   hidden: Hidden;
   input: Input10;
@@ -16632,7 +16744,7 @@ export interface Headers3 {
 export interface SandboxOut {
   applies_inject: AppliesInject;
   enforces_egress: EnforcesEgress;
-  error?: Error21;
+  error?: Error22;
   mode: Mode14;
   /**
    * the saved policy; null when sandbox.json is invalid
@@ -16667,7 +16779,7 @@ export interface SavedConversation {
  */
 export interface SavedMessage {
   attached?: Attached;
-  error?: Error22;
+  error?: Error23;
   question?: Question1;
   role: Role17;
   run_id?: RunId16;
@@ -16859,7 +16971,7 @@ export interface ServerModelsIn {
  * via the `definition` "ServerModelsOut".
  */
 export interface ServerModelsOut {
-  error: Error23;
+  error: Error24;
   models: Models5;
   ok: Ok8;
 }
@@ -16881,7 +16993,7 @@ export interface ServerSetting {
  */
 export interface ServiceAccountChange {
   description?: Description44;
-  disabled?: Disabled1;
+  disabled?: Disabled2;
   environments?: Environments7;
   federations?: Federations;
   name?: Name103;
@@ -17198,11 +17310,11 @@ export interface Config14 {
 export interface SyncResult {
   added: Added4;
   at: At6;
-  error: Error24;
+  error: Error25;
   failed: Failed4;
   more: More;
   removed: Removed4;
-  skipped: Skipped6;
+  skipped: Skipped7;
   unchanged: Unchanged1;
   updated: Updated1;
 }
@@ -17749,7 +17861,7 @@ export interface Pins5 {
  */
 export interface TestResult {
   channel: Channel3;
-  error: Error25;
+  error: Error26;
   ok: Ok9;
 }
 /**
@@ -17969,6 +18081,8 @@ export interface TriggerCreated {
   last_run_status?: LastRunStatus1;
   listening_until?: ListeningUntil1;
   next_runs?: NextRuns;
+  polled_at?: PolledAt;
+  primed?: Primed1;
   sample_at?: SampleAt;
   secret?: Secret7;
   secret_set?: SecretSet2;
@@ -18012,6 +18126,8 @@ export interface TriggerOut {
   last_run_status?: LastRunStatus2;
   listening_until?: ListeningUntil2;
   next_runs?: NextRuns1;
+  polled_at?: PolledAt1;
+  primed?: Primed2;
   sample_at?: SampleAt1;
   secret_set?: SecretSet3;
   url?: Url12;
@@ -18030,6 +18146,30 @@ export interface TriggerPatch {
   input_mapping?: InputMapping;
   rotate_secret?: RotateSecret;
   secret?: Secret9;
+}
+/**
+ * This interface was referenced by `ApiSchemas`'s JSON-Schema
+ * via the `definition` "TriggerSampleOut".
+ */
+export interface TriggerSampleOut {
+  connector: Connector2;
+  description: Description49;
+  input_schema: InputSchema;
+  sample: Sample5;
+  title: Title29;
+  trigger: Trigger;
+}
+/**
+ * the trigger's settings (an app trigger's `params`)
+ */
+export interface InputSchema {
+  [k: string]: unknown;
+}
+/**
+ * one item as the app sends it: what an app trigger's mapping reads as `body`
+ */
+export interface Sample5 {
+  [k: string]: unknown;
 }
 /**
  * This interface was referenced by `ApiSchemas`'s JSON-Schema
@@ -18176,7 +18316,7 @@ export interface Payload2 {
  * via the `definition` "WebhookEventTypeOut".
  */
 export interface WebhookEventTypeOut {
-  description: Description49;
+  description: Description50;
   type: Type21;
 }
 /**
@@ -18185,7 +18325,7 @@ export interface WebhookEventTypeOut {
  */
 export interface WebhookIn {
   active?: Active7;
-  description?: Description50;
+  description?: Description51;
   project_id?: ProjectId13;
   types: Types1;
   url: Url14;
@@ -18197,7 +18337,7 @@ export interface WebhookIn {
 export interface WebhookOut {
   active: Active8;
   created_at: CreatedAt72;
-  description: Description51;
+  description: Description52;
   id: Id131;
   project_id: ProjectId14;
   types: Types2;
@@ -18212,7 +18352,7 @@ export interface WebhookOut {
  */
 export interface WebhookPatch {
   active?: Active9;
-  description?: Description52;
+  description?: Description53;
   new_secret?: NewSecret;
   project_id?: ProjectId15;
   types?: Types3;
@@ -18225,7 +18365,7 @@ export interface WebhookPatch {
 export interface WebhookSaved {
   active: Active10;
   created_at: CreatedAt73;
-  description: Description53;
+  description: Description54;
   id: Id132;
   project_id: ProjectId16;
   secret?: Secret10;
@@ -18354,7 +18494,7 @@ export interface PushIn1 {
  * via the `definition` "agentcanvas__api__v1__setup__TestOut".
  */
 export interface TestOut {
-  error?: Error26;
+  error?: Error27;
   ok: Ok10;
   reply?: Reply1;
 }

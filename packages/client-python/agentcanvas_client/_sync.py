@@ -526,6 +526,15 @@ class SyncOperations(SyncBase):
         """
         return self._request("PUT", "/v1/workflows/{wf_id}/git", path={"wf_id": wf_id}, json=body)
 
+    def connector_trigger_sample(self, connector_id: str, trigger_name: str) -> m.TriggerSampleOut:
+        r"""Connector Trigger Sample (`GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample`).
+
+        A connector trigger's settings and one item as its app sends it (from the connector's manifest, no call to the
+        app), to pick which of its fields fill a workflow's input before any real item arrived. A trigger's own newest
+        item is `GET /triggers/{trigger_id}/sample` once it polled.
+        """
+        return self._request("GET", "/v1/connectors/{connector_id}/triggers/{trigger_name}/sample", path={"connector_id": connector_id, "trigger_name": trigger_name})
+
     def continue_thread(self, thread_id: str, *, stream: bool | None = None, body: m.DebugOptions | None | None = None) -> Any:
         r"""Continue Thread (`POST /v1/threads/{thread_id}/continue`).
 
@@ -2555,6 +2564,14 @@ class SyncOperations(SyncBase):
         anyone who may read the project may plan.
         """
         return self._request("POST", "/v1/projects/{project_id}/manifest/plan", path={"project_id": project_id}, json=body)
+
+    def poll_trigger_now(self, trigger_id: str) -> m.PollNowOut:
+        r"""Poll Trigger Now (`POST /v1/triggers/{trigger_id}/poll-now`).
+
+        An app trigger: poll its app now instead of waiting for the next poll (409 within seconds of the last). A
+        switched-off trigger only fetches what the app has now and keeps the newest item as its sample, for mapping.
+        """
+        return self._request("POST", "/v1/triggers/{trigger_id}/poll-now", path={"trigger_id": trigger_id})
 
     def presence_stream(self, wf_id: str) -> EventStream:
         r"""Stream (`GET /v1/workflows/{wf_id}/presence/stream`).

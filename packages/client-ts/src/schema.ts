@@ -2868,7 +2868,7 @@ export interface LiveTriggerOut {
   enabled: boolean;
   failures?: number;
   id: string;
-  kind: "webhook" | "cron";
+  kind: "webhook" | "cron" | "email" | "form" | "app";
   /** cron: why its last run could not start */
   last_error?: string | null;
   /** cron: the minute it last fired for */
@@ -3926,6 +3926,25 @@ export interface PolicyOut {
   /** what each check is about: every step, every resource, or the workflow once */
   scope: "node" | "resource" | "workflow";
   severity: "error" | "warning";
+}
+
+export interface PollNowOut {
+  /** the trigger was switched off: its connection needs a person */
+  disabled?: boolean;
+  /** why the poll stopped, if it did */
+  error?: string | null;
+  /** new items found (a switched-off trigger: items the app has now) */
+  found?: number;
+  /** true: a poll as the schedule makes it (runs started for what is new); false: the trigger is off, so only a sample was fetched */
+  polled: boolean;
+  /** it was the trigger's first poll: it noted where the app is, ran nothing */
+  primed?: boolean;
+  /** the newest item was kept as the trigger's sample (GET .../sample) */
+  sample?: boolean;
+  /** items not run, and why */
+  skipped?: string[];
+  /** the runs it started */
+  started?: string[];
 }
 
 export interface PortSpec {
@@ -6381,6 +6400,10 @@ export interface TriggerCreated {
   listening_until?: string | null;
   /** cron: the next three times (UTC) its schedule fires, whether or not it is on */
   next_runs?: string[];
+  /** app triggers: when the app was last polled */
+  polled_at?: string | null;
+  /** app triggers: its first poll was made (it starts runs for what is new since) */
+  primed?: boolean;
   /** webhooks: when the kept sample delivery arrived */
   sample_at?: string | null;
   secret?: string | null;
@@ -6412,7 +6435,7 @@ export interface TriggerFormField {
 export interface TriggerIn {
   config?: { [key: string]: unknown };
   deployment_id?: string | null;
-  kind: "webhook" | "cron" | "email" | "form";
+  kind: "webhook" | "cron" | "email" | "form" | "app";
   /** webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's public key); never shown again */
   secret?: string | null;
 }
@@ -6442,6 +6465,10 @@ export interface TriggerOut {
   listening_until?: string | null;
   /** cron: the next three times (UTC) its schedule fires, whether or not it is on */
   next_runs?: string[];
+  /** app triggers: when the app was last polled */
+  polled_at?: string | null;
+  /** app triggers: its first poll was made (it starts runs for what is new since) */
+  primed?: boolean;
   /** webhooks: when the kept sample delivery arrived */
   sample_at?: string | null;
   /** webhooks: it has what it checks deliveries with */
@@ -6453,15 +6480,26 @@ export interface TriggerOut {
 }
 
 export interface TriggerPatch {
-  /** e-mail: senders, folder, skip_automatic; forms: the page's wording and fields (each given setting replaces the one kept) */
+  /** e-mail: senders, folder, skip_automatic; forms: the page's wording and fields; app triggers: params (each given setting replaces the one kept) */
   config?: { [key: string]: unknown } | null;
   enabled?: boolean | null;
-  /** webhooks and e-mail: replace the mapping (null: the body or e-mail is the input) */
+  /** webhooks, e-mail and app triggers: replace the mapping (null: the body, e-mail or item is the input) */
   input_mapping?: { [key: string]: string } | null;
   /** webhooks: make a new secret, token or password (shown once); forms: a new link */
   rotate_secret?: boolean;
   /** webhooks: set the app's signing secret */
   secret?: string | null;
+}
+
+export interface TriggerSampleOut {
+  connector: string;
+  description: string;
+  /** the trigger's settings (an app trigger's `params`) */
+  input_schema: { [key: string]: unknown };
+  /** one item as the app sends it: what an app trigger's mapping reads as `body` */
+  sample: { [key: string]: unknown };
+  title: string;
+  trigger: string;
 }
 
 export interface Unanswered {
