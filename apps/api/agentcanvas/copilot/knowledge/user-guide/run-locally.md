@@ -66,6 +66,7 @@ Models on your own computer are reached from inside Docker through `host.docker.
 | `make docker-up` | build and start (again); it prints the address the web app answers on |
 | `make docker-logs` | follow the logs |
 | `make docker-doctor` | check what the app's settings name: database, sandbox, egress proxy, your models |
+| `make docker-support-bundle` | one archive to send with a request for help ([what is in it](operations.md#support-bundle)) |
 | `make docker-down` | stop; your workflows and keys stay in Docker volumes |
 | `make backup` / `make restore DUMP=backups/<file>.dump` | back up into `backups/` / put a backup back (it replaces the data) |
 | `make docker-dumps` | copy the dumps taken before each start's migrations into `backups/` |

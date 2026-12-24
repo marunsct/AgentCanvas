@@ -74,10 +74,11 @@ one with `--build-arg MODELS=aws`. Without its integration, a model block of tha
 account](models.md#models-in-your-own-cloud-account).
 
 **Database connections.** Each API replica opens up to `AGENTCANVAS_DB_POOL_SIZE` + `AGENTCANVAS_DB_MAX_OVERFLOW` +
-`AGENTCANVAS_PERSISTENCE_POOL_SIZE` connections (10 + 20 + 20 = 50 by default). Postgres's `max_connections` must be
-at least `API_REPLICAS × 50 + 10` (the 10 for migrations, `psql` and backups). The compose file starts Postgres with
+`AGENTCANVAS_PERSISTENCE_POOL_SIZE` connections (10 + 20 + 20 = 50 by default), and two that listen for notices. Postgres's `max_connections` must be
+at least `API_REPLICAS × 52 + 10` (the 10 for migrations, `psql` and backups). The compose file starts Postgres with
 `max_connections=200` (`POSTGRES_MAX_CONNECTIONS`), enough for three replicas; for more, raise it or lower the pools
-in `infra/.env.prod`. A managed Postgres or PgBouncer needs the same sum.
+in `infra/.env.prod`. A managed Postgres needs the same sum; for PgBouncer see
+[Sizing](sizing.md#a-connection-pooler).
 
 **Which file is read.** The API containers (and the migration) read every setting in `infra/.env.prod`, so any
 setting on this page (retention, model prices, provider keys, `AGENTCANVAS_PUBLIC_URL`, `OTEL_*`, `LANGSMITH_*`,
@@ -699,7 +700,7 @@ and `COMPOSE` replaces the whole `docker compose ...` command for another stack.
 its own targets: `make backup` (into `backups/`; `BACKUP=backups/<name>.dump` to choose the name) and `make restore
 DUMP=backups/<name>.dump`, and `make docker-matura-backup` / `make docker-matura-restore DUMP=...` with Matura. The
 Docker app also takes a dump each time it starts on an existing database, before the API migrates it (the `predump`
-service; the newest three are kept in the `backups` volume, `PREMIGRATE_KEEP` changes that and
+service; the newest three, and the newest from before the last migration, are kept in the `backups` volume, `PREMIGRATE_KEEP` changes that and
 `PREMIGRATE_DUMP=false` in `infra/.env.local` turns it off): `make docker-dumps` copies them into `backups/`.
 
 **Keep the keys with the backup, stored apart from it.** A dump without them restores, but what they encrypted

@@ -4007,7 +4007,8 @@ export class AgentCanvasClient extends BaseClient {
    * Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the
    * workspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) and the blob store
    * (AGENTCANVAS_BLOB_STORE fs or s3) are checked too but do not make the server unready: everything but
-   * workspace code (or attached files and exports) still works, and taking every replica out of the load
+   * workspace code (or attached files and exports) still works, and the lists read the database while its
+   * read-only copy (AGENTCANVAS_DATABASE_READ_URL) does not answer; taking every replica out of the load
    * balancer for it would stop all of that as well; they are listed in `degraded`. `?verbose=1` lists each
    * check's result.
    */

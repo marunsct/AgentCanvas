@@ -12,7 +12,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_EDITION` | `"dev"` | hosted = a multi-tenant service: blocks that reach the server or private networks are refused |
 | `AGENTCANVAS_LICENCE_CONTACT_URL` | `""` | where Settings > About's "Get a licence" link goes: the page of whoever sells this server's licences (editions, prices, support, evaluation help); empty: the user guide's Editions page |
 | `DATABASE_URL` | `"sqlite+aiosqlite:///./agentcanvas.db"` | SQLAlchemy URL of the control DB. postgresql://… (production) or sqlite+aiosqlite:///… (local edition). |
-| `AGENTCANVAS_DATABASE_READ_URL` | `""` | a read-only copy of the database (a streaming replica's Postgres URL) for reads that may lag a little behind: the run and conversation lists, the run search, the spending report and the operator's usage. "" (default) = the database itself. Writes and everything else always use DATABASE_URL |
+| `AGENTCANVAS_DATABASE_READ_URL` | `""` | a read-only copy of the database (a streaming replica's Postgres URL) for reads that may lag a little behind: the run and conversation lists, the run search, the spending report and the operator's usage. "" (default) = the database itself. Writes and everything else always use DATABASE_URL. While it does not answer, those reads go to the database |
 | `AGENTCANVAS_PERSISTENCE_URL` |  | LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only) |
 | `AGENTCANVAS_AUTO_MIGRATE` | `True` | run Alembic `upgrade head` at startup; off: refuse a database not at head |
 | `AGENTCANVAS_SEED_DEV_DATA` | `True` | create the default organisation/project/user when missing |
@@ -208,7 +208,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_BACKUP_DIR` | `"./backups"` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_BACKUP_S3_BUCKET` | `""` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_BACKUP_S3_PREFIX` | `"backups"` | As the row above (one comment in settings.py covers these). |
-| `AGENTCANVAS_BACKUP_KEEP` | `7` | the newest backups kept; older ones are deleted after each backup |
+| `AGENTCANVAS_BACKUP_KEEP` | `7` | the newest backups kept of each label (the nightly ones have none); older ones are deleted after each backup |
 | `AGENTCANVAS_DRAIN_GRACE_S` | `20.0` | safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs to continue |
 | `AGENTCANVAS_HANDOVER_INTERVAL_S` | `10.0` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_ORPHAN_AFTER_S` | `60.0` | a running run whose instance has not refreshed it for this long lost its instance and is handed over |
