@@ -11,7 +11,7 @@ from typing import Any, ClassVar
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from test_runs_v1 import events, linear, make
 
 from agentcanvas.adapters.langchain import actions as acts
@@ -28,8 +28,9 @@ from agentcanvas.adapters.langchain.actions import (
 )
 from agentcanvas.adapters.langchain.nodes import Resources
 from agentcanvas.adapters.langchain.testing import DemoResources
-from agentcanvas.db.models import AuditLog, EventDedup
+from agentcanvas.db.models import AuditLog, EventDedup, Thread
 from agentcanvas.ir.models import Workflow
+from agentcanvas.runtime import previews
 from agentcanvas.validation import validate
 
 CHANNELS = ("who", "to", "tags", "reply", "response", "email_result", "decision", "doc")
@@ -390,3 +391,80 @@ async def test_an_exported_app_reads_its_connection_from_the_environment():
     assert "pw_hidden" not in repr(conn)  # the secret is never printed
     assert (await gw.policy()).limit == 3
     assert await gw.claim("k", "r") and not await gw.claim("k", "r")
+
+
+# ------------------------------------------------------- a test that pauses stays a test, whoever answers it ---
+ASK = {"id": "n_ok", "type": "core.approval", "name": "decide", "config": {"show": "reply", "output": "decision"}}
+
+
+async def _paused(app, api_client, **start: Any) -> tuple[str, str]:
+    """(thread, inbox item) of a run that waits for an approval before it sends."""
+    wf = await make(api_client, linear(DRAFT, ASK, http_step(), email_step(), channels=CHANNELS))
+    ir = Workflow.model_validate((await api_client.get(f"/v1/workflows/{wf}")).json()["ir"])
+    h = await app.state.runner.start(ir, input={"who": "Ada", "to": "ada@example.com"}, **start)
+    await asyncio.wait_for(h.done.wait(), 10)
+    [item] = [i for i in (await api_client.get("/v1/inbox")).json() if i["thread_id"] == h.thread_id]
+    return h.thread_id, item["id"]
+
+
+async def _approve(app, api_client, item: str, thread_id: str) -> list[dict]:
+    r = await api_client.post(f"/v1/inbox/{item}/decision?stream=true", json={"value": True})
+    assert r.status_code == 200, r.text
+    evs = events(r.text)
+    assert evs[-1]["type"] == "RUN_FINISHED" and evs[-1].get("output"), evs[-1]
+    return evs
+
+
+@pytest.mark.parametrize("start", [{"origin": "test"}, {"origin": "test", "dry_run": True}, {"dry_run": True}], ids=str)
+async def test_approving_a_test_in_the_inbox_sends_nothing(app, api_client, service, smtp, start):
+    """The wizard's sample says "Nothing is sent"; approving it in the Inbox started an ordinary run that sent."""
+    thread_id, item = await _paused(app, api_client, **start)
+    [shown] = [i for i in (await api_client.get("/v1/inbox")).json() if i["id"] == item]
+    assert shown["preview"] is True  # the Inbox says so before anyone decides
+    evs = await _approve(app, api_client, item, thread_id)
+    assert evs[-1]["output"]["response"]["status"] == "preview"
+    assert evs[-1]["output"]["email_result"]["status"] == "preview"
+    assert service.got == [] and smtp.sent == [] and await _audit(app) == []
+
+
+async def test_an_ordinary_run_still_sends_once_it_is_approved(app, api_client, service):
+    wf = await make(api_client, linear(DRAFT, ASK, http_step(), channels=CHANNELS))
+    ir = Workflow.model_validate((await api_client.get(f"/v1/workflows/{wf}")).json()["ir"])
+    h = await app.state.runner.start(ir, input={"who": "Ada"})
+    await asyncio.wait_for(h.done.wait(), 10)
+    [item] = (await api_client.get("/v1/inbox")).json()
+    assert item["preview"] is False
+    evs = await _approve(app, api_client, item["id"], h.thread_id)
+    assert evs[-1]["output"]["response"]["status"] == "sent" and len(service.got) == 1
+
+
+async def test_a_test_paused_before_the_upgrade_sends_nothing_either(app, api_client, service, smtp):
+    """Its conversation kept nothing yet: the run it continues says it was a test."""
+    thread_id, item = await _paused(app, api_client, origin="test")
+    async with app.state.db.sessionmaker() as s:
+        await s.execute(update(Thread).where(Thread.id == thread_id).values(preview=None))
+        await s.commit()
+    await _approve(app, api_client, item, thread_id)
+    assert service.got == [] and smtp.sent == []
+
+
+async def test_a_handed_over_dry_run_goes_on_as_one(app, api_client, service, smtp):
+    """Another server continues it with no input and without knowing how it was started."""
+    thread_id, _ = await _paused(app, api_client, dry_run=True)
+    async with app.state.db.sessionmaker() as s:
+        thread = await s.get(Thread, thread_id)
+        assert await previews.continued(s, thread, "user", False) == ("user", True)
+
+
+async def test_a_new_message_in_a_tested_conversation_does_what_its_sender_asked(app, api_client, service):
+    """Only what continues a test is a test: a person who then runs the same conversation for real gets a real run."""
+    wf = await make(api_client, linear(DRAFT, http_step(), channels=CHANNELS))
+    ir = Workflow.model_validate((await api_client.get(f"/v1/workflows/{wf}")).json()["ir"])
+    h = await app.state.runner.start(ir, input={"who": "Ada"}, origin="test")
+    await asyncio.wait_for(h.done.wait(), 10)
+    assert service.got == []
+    h = await app.state.runner.start(ir, thread_id=h.thread_id, input={"who": "Ada"})
+    await asyncio.wait_for(h.done.wait(), 10)
+    assert len(service.got) == 1
+    async with app.state.db.sessionmaker() as s:
+        assert (await s.get(Thread, h.thread_id)).preview is None

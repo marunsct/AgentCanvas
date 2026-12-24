@@ -2828,6 +2828,8 @@ export interface InterruptOut {
   /** the waiting block's label (or name) in the workflow's draft */
   node_label?: string | null;
   payload: { [key: string]: unknown };
+  /** a test or a dry run waits: deciding it continues the test, and nothing is sent */
+  preview?: boolean;
   /** the workflow's project: the Inbox spans the organisation */
   project_id?: string | null;
   project_name?: string | null;

@@ -122,6 +122,10 @@ export function InboxPage() {
                 <span className="badge" data-testid="inbox-project" title="The Inbox shows every project; opening it switches to this one">
                   {item.project_name}</span>
               )}
+              {item.preview && (
+                <span className="badge" data-testid="inbox-preview" title="A test or a dry run: deciding it continues the test, and nothing is sent">
+                  Test: nothing is sent</span>
+              )}
               <small className="muted">
                 at <b>{item.node_label ?? "a step"}</b> · <span title={exact(item.created_at)}>{ago(item.created_at)}</span>
                 {item.workflow_id && <> · <Link to={`/workflows/${item.workflow_id}?thread=${item.thread_id}`}>see the run</Link></>}

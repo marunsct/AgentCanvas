@@ -13712,6 +13712,12 @@
             "title": "Payload",
             "type": "object"
           },
+          "preview": {
+            "default": false,
+            "description": "a test or a dry run waits: deciding it continues the test, and nothing is sent",
+            "title": "Preview",
+            "type": "boolean"
+          },
           "project_id": {
             "anyOf": [
               {

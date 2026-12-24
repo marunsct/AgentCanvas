@@ -759,6 +759,9 @@ class Thread(Base):
     end_user: Mapped[str | None] = mapped_column(Text)
     # OPS-12: when its checkpoints were last cut to the latest one (AGENTCANVAS_CHECKPOINT_PRUNE_DAYS); NULL = never
     pruned_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    # it only shows what it would do: "test", "shadow" and "dry_run", joined with "+" (runtime/previews.py). Whatever
+    # continues it does the same; NULL = its runs act
+    preview: Mapped[str | None] = mapped_column(Text)
 
 
 class Run(Base):

@@ -45,7 +45,7 @@ from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Budget, Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.registry import MODEL_OVERLAY, ModelOverlay, model_info
-from agentcanvas.runtime import masking
+from agentcanvas.runtime import masking, previews
 from agentcanvas.runtime.admission import Admission, PodFull, Priority, QueueTimeout, priority_of
 from agentcanvas.runtime.event_stream import TERMINAL, EventStream, background, remote_events, status_of
 from agentcanvas.runtime.identity import CURRENT, GUARDS, RunIdentity
@@ -751,6 +751,9 @@ class Runner:
                     )
                 if thread is not None and thread.status == "running":  # claimed after the checks; refused now
                     raise Conflict(f"thread '{thread_id}' already has an active run")
+                if thread is not None and (resume is not None or input is None or handed_over):
+                    # a test or a dry run that paused goes on as one, whoever answers it: it never starts to act
+                    origin, dry_run = await previews.continued(s, thread, origin, dry_run)
                 if context is None:
                     context = await self._last_context(s, context_from or thread_id)
                 org_id = await ScopeRepo(s).org_of("workflow", wf.id)  # None for workflows outside the database
@@ -792,13 +795,15 @@ class Runner:
                             created_by=user_id,
                             title=_title(input),
                             end_user=end_user,
+                            preview=previews.kept(origin, dry_run),
                         )
                     )
                 else:
                     # claimed in the database, not only in this process: two replicas cannot run one conversation at
                     # once (an orphaned run's thread is released by the hand-over sweep)
                     free = (Thread.id == thread_id, Thread.status != "running")
-                    claimed = await s.execute(update(Thread).where(*free).values(status="running"))
+                    now = {"status": "running", "preview": previews.kept(origin, dry_run)}
+                    claimed = await s.execute(update(Thread).where(*free).values(**now))
                     if claimed.rowcount == 0:  # type: ignore[attr-defined]
                         raise Conflict(f"thread '{thread_id}' already has an active run")
                 input = check.changes.get("input", input)  # the organisation's input guards hid what they found

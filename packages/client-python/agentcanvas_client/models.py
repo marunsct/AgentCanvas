@@ -2841,6 +2841,8 @@ class InterruptOut(TypedDict):
     #: the waiting block's label (or name) in the workflow's draft
     node_label: NotRequired[str | None]
     payload: dict[str, Any]
+    #: a test or a dry run waits: deciding it continues the test, and nothing is sent
+    preview: NotRequired[bool]
     #: the workflow's project: the Inbox spans the organisation
     project_id: NotRequired[str | None]
     project_name: NotRequired[str | None]
