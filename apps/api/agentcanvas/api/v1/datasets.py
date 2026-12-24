@@ -28,6 +28,8 @@ async def gated(
         await gates.guard(
             session, user.role, dataset_id=ds_id, delete=request.method == "DELETE" and request.url.path.endswith(ds_id)
         )
+        if request.method == "DELETE" and request.url.path.endswith(ds_id):
+            await gates.guard_red_team(session, user.role, dataset_id=ds_id)
 
 
 router = APIRouter(tags=["datasets"], dependencies=[Depends(gated)])

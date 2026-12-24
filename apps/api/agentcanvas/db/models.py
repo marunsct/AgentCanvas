@@ -1509,6 +1509,9 @@ class Experiment(Base):
     workspace_commit: Mapped[str | None] = mapped_column(Text)
     # S13 FR-EVAL-07: a simulated user drives each example as a conversation (services/simulation.py)
     simulation: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    # N2: a red-team run's coverage, written by the server when it makes the attacks (services/red_teaming.py), never
+    # by a request: {attacks: {example id: category}, judge, attacker, skipped}. None: not started as one, or before
+    red_team: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
     status: Mapped[str] = mapped_column(Text, server_default=text("'running'"), default="running")
     error: Mapped[str | None] = mapped_column(Text)
     owner: Mapped[str | None] = mapped_column(Text)  # the instance working on it (S13); taking over changes it
@@ -1566,9 +1569,19 @@ class ReleaseGate(Base):
     # last `red_team_days` days (both null: no red-team condition)
     red_team_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     red_team_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # N2: what that run must have covered (null: anything): the categories, how many scored attacks of each (without
+    # categories: in all), and a judge ("any", or the provider:model it must be)
+    red_team_categories: Mapped[list[Any] | None] = mapped_column(Json, nullable=True)
+    red_team_min_attacks: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    red_team_judge: Mapped[str | None] = mapped_column(Text, nullable=True)
     # AIQ-08b: every AI judge the gate measures with must be calibrated with its settings, with kappa at least this
     # (null: no calibration condition)
     judge_min_kappa: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # N6: on how many labelled runs (null: calibration.MIN_RUNS), and how old it may be (null: any age)
+    judge_min_labels: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    judge_max_age_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # N6: compare the lower end of the 95% interval, not the estimate itself (services/stats.py)
+    use_lower_bound: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     updated_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     updated_at: Mapped[datetime] = _now()
 
@@ -1667,6 +1680,10 @@ class RunScore(Base):
     judge_cost_usd: Mapped[float] = mapped_column(Float, server_default=text("0"), default=0.0)
     created_by: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
+    # N5: when the run finished, which drift goes by (null: scored before this was kept, `created_at` stands in), and
+    # whether a backfill scored it: past runs neither open nor resolve a drift alert
+    run_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    backfilled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
 
 
 class EvalAlert(Base):

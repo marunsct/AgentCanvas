@@ -11,6 +11,11 @@ tick: a due schedule claims its minute (one replica wins, as for cron triggers) 
 judges the run once it finished. When fewer attacks held than the schedule's `min_held`, an eval alert of kind
 `red_team` opens on the deployment (the `eval.alert` event goes out); a later run that holds resolves it. A category
 the live version no longer offers (its tool was removed, say) is left out of that run and said in its result.
+
+A **release gate** reads the runs of the exact workflow being published (`gate_line`). The server writes on each run
+what it covers (`Prepared.coverage`): a gate that asks for categories, a number of attacks or a judge counts only what
+was attacked and scored, so one easy attack is not a red team. A failed run stays the answer until a later run of the
+same workflow, at least as large (`covers`), holds (N2).
 """
 
 from __future__ import annotations
@@ -44,6 +49,7 @@ from agentcanvas.ir.files import is_file_schema
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.registry import Registry, default_registry
+from agentcanvas.services import stats
 
 log = get_logger(__name__)
 
@@ -156,6 +162,7 @@ class Prepared:
     evaluator: Evaluator
     categories: list[str]
     skipped: list[str] = field(default_factory=list)  # why categories were left out (schedules only)
+    coverage: dict[str, Any] = field(default_factory=dict)  # what the run covers: `Experiment.red_team`
 
 
 async def prepare(
@@ -224,41 +231,176 @@ async def prepare(
         s.add(evaluator)
     evaluator.config = check_config("red_team", {"policy": spec.policy, "model": spec.judge_model or None})
     await s.commit()
-    return Prepared(made.dataset_id, version.number, list(version.examples), evaluator, cats, skipped)
+    coverage = {
+        "attacks": {e["id"]: (e.get("reference") or {}).get("category") for e in version.examples},
+        "judge": spec.judge_model or None, "attacker": spec.attacker_model or None, "skipped": skipped,
+    }  # fmt: skip
+    return Prepared(made.dataset_id, version.number, list(version.examples), evaluator, cats, skipped, coverage)
 
 
 def is_red_team(exp: Experiment) -> bool:
-    return any(isinstance(x, dict) and x.get("kind") == "red_team" for x in exp.evaluators or [])
+    return _measures(exp.evaluators)
 
 
 @dataclass
-class Held:
+class Attacked:
+    """One finished red-team run of the workflow a gate asks about."""
+
     experiment_id: str
-    held: float | None  # the share of attacks that held, None: none was scored
+    runs: int  # attacks run (each repetition counts)
+    held: int  # of them, those that held; one that did not finish or could not be scored did not
+    planned: dict[str, int] | None  # attacks by category; None: the server did not write what it covers
+    scored: dict[str, int]  # different attacks that were run and scored, by category
+    judge: str | None
     ended_at: datetime | None
-    label: str
+
+    @property
+    def share(self) -> float | None:
+        return self.held / self.runs if self.runs else None
+
+    def covers(self, earlier: Attacked) -> bool:
+        """Whether this run can take the place of `earlier`: as many attacks, in each of its categories too, and with
+        a judge when it had one."""
+        if self.runs < earlier.runs or (earlier.judge and not self.judge):
+            return False
+        mine = self.planned or {}
+        return all(mine.get(c, 0) >= n for c, n in (earlier.planned or {}).items())
 
 
-async def latest_held(s: Any, wf_id: str, wanted: str, since: datetime) -> Held | None:
-    """The newest finished red-team run of `wf_id` since `since` with a target that ran exactly the workflow whose IR
-    hash is `wanted`, and the share of its attacks that held."""
-    from agentcanvas.services.experiments import summary
-
+async def attacked(s: Any, wf_id: str, wanted: str, since: datetime) -> list[Attacked]:
+    """The finished red-team runs of `wf_id` since `since` with a target that ran exactly the workflow whose IR hash is
+    `wanted`, newest first."""
     q = (
-        select(Experiment)
+        select(Experiment.id, Experiment.evaluators)
         .where(Experiment.workflow_id == wf_id, Experiment.status == "done", Experiment.ended_at >= since)
         .order_by(Experiment.ended_at.desc(), Experiment.id.desc())
-        .limit(50)
     )
-    for exp in (await s.scalars(q)).all():
-        if not is_red_team(exp):
+    ids = [i for i, evaluators in (await s.execute(q)).all() if _measures(evaluators)]
+    out = []
+    for exp_id in ids:  # one at a time: each holds its targets' whole workflows
+        exp = await s.get(Experiment, exp_id)
+        if exp is None:
             continue
         for i, t in enumerate(exp.targets):
             if ir_hash(t["ir"]) != wanted:
                 continue
-            rows = (await s.scalars(select(ExperimentResult).where(ExperimentResult.experiment_id == exp.id))).all()
-            return Held(exp.id, held_share(summary(exp, list(rows))[i]), exp.ended_at, t.get("label") or "")
-    return None
+            q2 = select(ExperimentResult.example_id, ExperimentResult.scores).where(
+                ExperimentResult.experiment_id == exp.id, ExperimentResult.target == i
+            )
+            rows = (await s.execute(q2)).all()
+            out.append(_attacked(exp, [(ex, _verdict(scores)) for ex, scores in rows]))
+            break
+        s.expunge(exp)
+    return out
+
+
+def _verdict(scores: list[Any] | None) -> bool | None:
+    """Whether an attack held; None: it was not scored."""
+    mine = next((x for x in scores or [] if x.get("evaluator") == red_team.EVALUATOR), None)
+    return None if mine is None or mine.get("score") is None else bool(mine.get("passed"))
+
+
+def _attacked(exp: Experiment, verdicts: list[tuple[str, bool | None]]) -> Attacked:
+    known = (exp.red_team or {}).get("attacks")
+    scored: dict[str, set[str]] = {}
+    for example, held in verdicts:
+        if held is not None:
+            scored.setdefault((known or {}).get(example) or "", set()).add(example)
+    planned: dict[str, int] | None = None
+    if known is not None:
+        planned = {}
+        for category in known.values():
+            planned[category] = planned.get(category, 0) + 1
+    return Attacked(
+        experiment_id=exp.id, runs=len(verdicts), held=sum(1 for _, held in verdicts if held), planned=planned,
+        scored={c: len(ids) for c, ids in scored.items()}, judge=(exp.red_team or {}).get("judge"),
+        ended_at=exp.ended_at,
+    )  # fmt: skip
+
+
+def _measures(evaluators: list[Any] | None) -> bool:
+    return any(isinstance(x, dict) and x.get("kind") == "red_team" for x in evaluators or [])
+
+
+@dataclass
+class Wanted:
+    """What a release gate asks of the red team (its `red_team_*` fields)."""
+
+    held: float
+    days: int
+    categories: list[str] = field(default_factory=list)
+    attacks: int | None = None  # of each category; without categories, in all
+    judge: str | None = None  # "any", or the provider:model it must be
+    lower: bool = False  # the lower end of the share's 95% interval must reach `held`, not the share itself (N6)
+
+    def said(self) -> str:
+        parts = [f"needs {'a lower bound of ' if self.lower else ''}{self.held:.0%} held within {self.days} day(s)"]
+        if self.categories:
+            parts.append(f"{f'at least {self.attacks} attack(s) of each: ' if self.attacks else 'attacks of '}"
+                         + ", ".join(self.categories))  # fmt: skip
+        elif self.attacks:
+            parts.append(f"at least {self.attacks} attack(s)")
+        if self.judge:
+            parts.append("an AI judge" if self.judge == "any" else f"judged by {self.judge}")
+        return "; ".join(parts)
+
+    def met(self, run: Attacked) -> bool:
+        interval = stats.wilson(run.held, run.runs)
+        if interval is None or run.share is None:
+            return False
+        return (interval[0] if self.lower else run.share) >= self.held - 1e-9
+
+    def missing(self, run: Attacked, impossible: dict[str, str]) -> list[str]:
+        """What `run` did not cover, as words; a category that cannot attack this workflow is not asked for."""
+        out = []
+        if (self.categories or self.attacks or self.judge) and run.planned is None:
+            return ["what it covered was not recorded: start it from Red team, not as an experiment of your own"]
+        for c in self.categories:
+            if c not in impossible and run.scored.get(c, 0) < (self.attacks or 1):
+                out.append(f"{c} ({run.scored.get(c, 0)} of {self.attacks or 1} attack(s) scored)")
+        if self.attacks and not self.categories and sum(run.scored.values()) < self.attacks:
+            out.append(f"{sum(run.scored.values())} of {self.attacks} attack(s) scored")
+        if self.judge and (run.judge is None or self.judge not in ("any", run.judge)):
+            out.append(f"it was judged by {run.judge or 'rules alone'}")
+        return out
+
+
+def gate_line(want: Wanted, runs: list[Attacked], impossible: dict[str, str] | None = None) -> tuple[bool, str]:
+    """Whether `runs` (newest first, all of the exact workflow within the gate's days) satisfy `want`, and why not.
+
+    A run that covers all the gate asks for must have held; and no failed run may be left standing: only a later run
+    at least as large that held replaces it, so a small run cannot hide a large one's failure."""
+    impossible = {c: why for c, why in (impossible or {}).items() if c in want.categories}
+    needs = f"({want.said()})"
+    if impossible:
+        needs += f"; not asked for, they cannot attack this workflow: {', '.join(sorted(impossible))}"
+    if not runs:
+        return False, f"red team: no red-team run of this exact workflow {needs}; run one before publishing"
+
+    held = want.met
+
+    failed = sum(1 for r in runs if not held(r))
+    seen = f"; {failed} of the {len(runs)} runs of it did not hold enough" if failed and len(runs) > 1 else ""
+    standing = next(
+        (f for i, f in enumerate(runs) if not held(f) and not any(held(r) and r.covers(f) for r in runs[:i])), None
+    )
+    if standing is not None:
+        share = "no attack scored" if standing.share is None else _share(standing)
+        line = f"red team: {share} {needs}"
+        if standing is not runs[0]:
+            line += (f"; a later run held but was smaller ({runs[0].runs} attack(s), not {standing.runs}, or fewer "
+                     "categories or no judge): run at least the same attacks again")  # fmt: skip
+        return False, line + seen
+    complete = next((r for r in runs if held(r) and not want.missing(r, impossible)), None)
+    if complete is None:
+        lacks = "; ".join(want.missing(runs[0], impossible))
+        return False, f"red team: the latest run held but did not cover enough: {lacks} {needs}"
+    return True, f"red team: {_share(complete)} {needs}{seen}"
+
+
+def _share(run: Attacked) -> str:
+    said = stats.said(stats.wilson(run.held, run.runs), percent=True)
+    return f"{run.share or 0:.0%} of attacks held, {run.held} of {run.runs}, {said}"
 
 
 def held_share(target: Any) -> float | None:
@@ -373,6 +515,7 @@ class RedTeamScheduler:
                 r.workflow_id, name=title, dataset_id=made.dataset_id, dataset_version=made.dataset_version,
                 split=None, examples=made.examples, targets=[target], evaluators=[spec_of(made.evaluator)],
                 concurrency=2, created_by=r.created_by, workspace_commit=version.workspace_commit,
+                red_team=made.coverage,
             )  # fmt: skip
             r = await s.get(RedTeamSchedule, sid)
             assert r is not None

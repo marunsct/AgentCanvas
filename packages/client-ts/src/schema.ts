@@ -397,8 +397,12 @@ export interface ApproveOut {
 }
 
 export interface ArmStats {
+  /** the 95% interval of `error_rate` */
+  error_interval?: number[] | null;
   error_rate: number | null;
   errors: number;
+  /** the interval of `guard_block_rate` */
+  guard_block_interval?: number[] | null;
   guard_block_rate: number | null;
   /** runs a guard or safety block stopped */
   guard_blocked: number;
@@ -722,10 +726,14 @@ export interface CalibrationOut {
   criterion?: string | null;
   /** where they disagreed most */
   disagreements?: Disagreement[];
+  /** the calibrations before it with the same settings, newest first */
+  earlier?: EarlierCalibration[];
   judge_cost_usd?: number;
   judge_tokens?: number;
   /** Cohen's kappa: agreement beyond chance (null: one verdict only) */
   kappa: number | null;
+  /** its 95% interval: what so many runs can show (null: kappa undefined) */
+  kappa_interval?: number[] | null;
   labels: "annotation" | "feedback";
   /** good: kappa >= 0.6; fair: >= 0.4; one_sided: kappa undefined; too_few: under 20 runs */
   level: "good" | "fair" | "poor" | "one_sided" | "too_few";
@@ -740,7 +748,7 @@ export interface CalibrationOut {
   runs: number;
   /** runs left out because the reviewers split evenly */
   split?: number;
-  /** why it no longer describes the evaluator (its settings changed); null: fresh */
+  /** why it no longer describes the evaluator (its settings, or the instructions AgentCanvas gives judges, changed); null: fresh */
   stale: string | null;
   /** labelled runs the evaluator could not score */
   unscored: number;
@@ -991,6 +999,8 @@ export interface Comparison {
   /** the candidate has enough runs for the rules to be judged */
   judged: boolean;
   live: ArmStats;
+  /** too little data: what is still missing before every rule can be judged (null: nothing). A canary does not move on by itself until then */
+  waiting_for?: string | null;
 }
 
 export interface Confusion {
@@ -1593,9 +1603,27 @@ export interface DocumentPatch {
   meta: { [key: string]: unknown } | null;
 }
 
+export interface DraftTriggerOut {
+  enabled: boolean;
+  /** what it can be bound to; none: publish the workflow first */
+  environments: ServedOut[];
+  id: string;
+  kind: string;
+  project_id: string;
+  project_name: string;
+  workflow_id: string;
+  workflow_name: string;
+}
+
 export interface DuplicateIn {
   /** default: '<name> (copy)' */
   name?: string | null;
+}
+
+export interface EarlierCalibration {
+  at?: string | null;
+  kappa?: number | null;
+  runs?: number | null;
 }
 
 export interface Edge {
@@ -2321,16 +2349,28 @@ export interface GateIn {
   dataset_id: string;
   /** the dataset version to gate on (default: latest) */
   dataset_version?: number | null;
+  /** how old that calibration may be, in days (null: any age; left out when the judge condition is new: 180) */
+  judge_max_age_days?: number | null;
   /** AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition) */
   judge_min_kappa?: number | null;
+  /** on how many labelled runs a judge must have been calibrated (null: 20; left out when the judge condition is new: 40) */
+  judge_min_labels?: number | null;
   /** largest allowed drop in pass rate against the live version */
   max_regression?: number | null;
   /** evaluator name -> minimum mean score (none: each evaluator's threshold) */
   min_scores?: { [key: string]: number };
+  /** attack categories that run must have covered (null: any); one that cannot attack the workflow is not asked for, and the checklist says so (N2) */
+  red_team_categories?: string[] | null;
   /** how recent that red-team run must be, in days (default 30) */
   red_team_days?: number | null;
+  /** 'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone will do) */
+  red_team_judge?: string | null;
   /** a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) */
   red_team_min?: number | null;
+  /** how many different attacks must have run and been scored: of each of red_team_categories (at most 10), or in all without them (null: one) */
+  red_team_min_attacks?: number | null;
+  /** the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself */
+  use_lower_bound?: boolean;
 }
 
 export interface GateOut {
@@ -2341,17 +2381,29 @@ export interface GateOut {
   /** the evaluators the gate measures with, as saved (null: a gate saved before they were kept) */
   evaluators: string[] | null;
   id: string;
+  /** how old that calibration may be, in days (null: any age; left out when the judge condition is new: 180) */
+  judge_max_age_days?: number | null;
   /** AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition) */
   judge_min_kappa?: number | null;
+  /** on how many labelled runs a judge must have been calibrated (null: 20; left out when the judge condition is new: 40) */
+  judge_min_labels?: number | null;
   /** largest allowed drop in pass rate against the live version */
   max_regression?: number | null;
   /** evaluator name -> minimum mean score (none: each evaluator's threshold) */
   min_scores?: { [key: string]: number };
+  /** attack categories that run must have covered (null: any); one that cannot attack the workflow is not asked for, and the checklist says so (N2) */
+  red_team_categories?: string[] | null;
   /** how recent that red-team run must be, in days (default 30) */
   red_team_days?: number | null;
+  /** 'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone will do) */
+  red_team_judge?: string | null;
   /** a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) */
   red_team_min?: number | null;
+  /** how many different attacks must have run and been scored: of each of red_team_categories (at most 10), or in all without them (null: one) */
+  red_team_min_attacks?: number | null;
   updated_at: string;
+  /** the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself */
+  use_lower_bound?: boolean;
   workflow_id: string;
 }
 
@@ -3552,12 +3604,12 @@ export interface ModelInfoOut {
 export interface ModelMeasureOut {
   /** model calls runs made in the last 14 days */
   calls: number;
-  /** what a block that picks by it compares: fastest, best_quality */
+  /** what a block compares of these numbers: fastest (`best_quality` compares within one workflow) */
   compared: string[];
   /** the average timed call, in milliseconds */
   latency_ms: number | null;
   model: string;
-  /** the share of those scores that passed */
+  /** the share of those scores that passed, over all workflows: models that did different work cannot be compared by it */
   pass_rate: number | null;
   /** scores of deployment runs it answered, last 30 days */
   scores: number;
@@ -3569,7 +3621,7 @@ export interface ModelMeasuresOut {
   latency_days: number;
   /** timed calls before a model's speed is compared */
   min_calls: number;
-  /** scores before a model's rating is compared */
+  /** scores in one workflow before a model's rating is compared */
   min_scores: number;
   models: ModelMeasureOut[];
   quality_days: number;
@@ -4056,10 +4108,14 @@ export interface OrgLimits {
   audit_reads?: "off" | "sensitive" | "all" | null;
   /** not below the server's; 0 = forever */
   audit_retention_days?: number | null;
+  /** true: a release of a system marked high risk is refused while its AI-system record is incomplete; not false when the server has it on */
+  complete_high_risk_records?: boolean | null;
   /** the share of a spending cap at which a cost alert is raised */
   cost_warn_percent?: number | null;
   /** the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English) */
   default_locale?: "en" | "de" | "auto" | null;
+  /** whether a trigger may run a workflow's draft: unless_rules = a new one may, unless the project has release rules; no_new = every new one names an environment; never = those that run a draft are stopped too; not looser than the server's */
+  draft_triggers?: "unless_rules" | "no_new" | "never" | null;
   /** true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's */
   encrypt_run_content?: boolean | null;
   /** the most actions (e-mails sent, web requests) one run may make */
@@ -4416,7 +4472,7 @@ export interface PolicyIn {
   /** shown with every violation */
   description?: string;
   enabled?: boolean;
-  /** enforce only when publishing to these (empty: always, also in the editor) */
+  /** enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor) */
   environments?: string[];
   /** CEL: which elements the policy is about */
   match?: string;
@@ -4441,7 +4497,7 @@ export interface PolicyOut {
   /** shown with every violation */
   description: string;
   enabled: boolean;
-  /** enforce only when publishing to these (empty: always, also in the editor) */
+  /** enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor) */
   environments: string[];
   id: string;
   /** CEL: which elements the policy is about */
@@ -5202,7 +5258,7 @@ export interface ReleaseRule {
   approver_roles?: ("reviewer" | "builder" | "admin")[];
   /** an admin set this rule (false: the defaults) */
   configured?: boolean;
-  /** false: the draft is never published here, only promoted */
+  /** false: the draft is never published here, only promoted, and only a version that an environment of the workflow has served */
   direct_publish?: boolean;
   environment: string;
   /** versions come only by promotion from this environment; publishing the draft is refused */
@@ -5501,7 +5557,7 @@ export interface RolloutPlan {
 
 /** When the controller rolls a rollout back on its own, and when a healthy canary moves on. */
 export interface RolloutRules {
-  /** canary: roll back when an online evaluator's alert opens on the deployment */
+  /** canary: roll back when the candidate's own scores break an online evaluator's alert rules (below its floor while live is not, or further below live than it allows), with `min_scores` of them */
   abort_on_eval_alert?: boolean;
   /** canary: move on to the next step after this long when healthy (not past the last; null: by hand) */
   advance_after_minutes?: number | null;
@@ -6050,6 +6106,12 @@ export interface SecretOut {
   rotation_due?: boolean;
   /** when it is due for rotation; null: no reminder (a reference is rotated at its provider) */
   rotation_due_at?: string | null;
+}
+
+export interface ServedOut {
+  deployment_id: string;
+  environment: string;
+  semver: string;
 }
 
 export interface ServerModelsIn {
@@ -7238,6 +7300,8 @@ export interface TriggerCreated {
   created_at: string;
   deployment_id: string | null;
   enabled: boolean;
+  /** the environment whose published version it runs; null: it runs the draft */
+  environment?: string | null;
   /** cron: runs that could not start in a row */
   failures?: number;
   /** forms: the page's path (`/f/<token>`), for builders only: the link is the key */
@@ -7291,6 +7355,8 @@ export interface TriggerFormField {
 export interface TriggerIn {
   config?: { [key: string]: unknown };
   deployment_id?: string | null;
+  /** or the environment whose published version it runs, by name; neither: the draft, where the project's release rules and the organisation allow it */
+  environment?: string | null;
   kind: "webhook" | "cron" | "email" | "form" | "app";
   /** webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's public key); never shown again */
   secret?: string | null;
@@ -7303,6 +7369,8 @@ export interface TriggerOut {
   created_at: string;
   deployment_id: string | null;
   enabled: boolean;
+  /** the environment whose published version it runs; null: it runs the draft */
+  environment?: string | null;
   /** cron: runs that could not start in a row */
   failures?: number;
   /** forms: the page's path (`/f/<token>`), for builders only: the link is the key */
@@ -7339,12 +7407,26 @@ export interface TriggerPatch {
   /** e-mail: senders, folder, skip_automatic; forms: the page's wording and fields; app triggers: params (each given setting replaces the one kept) */
   config?: { [key: string]: unknown } | null;
   enabled?: boolean | null;
+  /** bind it to what this environment serves (its address, secret and settings stay); null: back to the draft, where that is allowed */
+  environment?: string | null;
   /** webhooks, e-mail and app triggers: replace the mapping (null: the body, e-mail or item is the input) */
   input_mapping?: { [key: string]: string } | null;
   /** webhooks: make a new secret, token or password (shown once); forms: a new link */
   rotate_secret?: boolean;
   /** webhooks: set the app's signing secret */
   secret?: string | null;
+}
+
+/** Whether a trigger of the workflow may run its draft (services/draft_triggers.py). */
+export interface TriggerRuleOut {
+  /** the organisation's setting as it applies: unless_rules, no_new or never */
+  draft_triggers: string;
+  /** what a trigger can be bound to: they serve the workflow now */
+  environments: ServedOut[];
+  /** a new trigger (or one switched on) must name an environment */
+  needs_environment: boolean;
+  /** why it must: the release rules and the organisation's setting */
+  why: string | null;
 }
 
 export interface TriggerSampleOut {

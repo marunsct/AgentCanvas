@@ -54,7 +54,7 @@ export function rulesText(r: RolloutRules, mode: string): string {
     r.max_error_rate_increase != null && `its error rate is ${pct(r.max_error_rate_increase)} above live's`,
     r.max_guard_block_rate_increase != null && `guards stop ${pct(r.max_guard_block_rate_increase)} more of its runs`,
     r.max_score_drop != null && `its mean online score is ${r.max_score_drop} lower`,
-    mode === "canary" && r.abort_on_eval_alert !== false && "an online evaluation alert opens",
+    mode === "canary" && r.abort_on_eval_alert !== false && "its own scores break an online evaluator's alert rules",
   ].filter(Boolean);
   const when = parts.length ? `Rolled back on its own, after ${r.min_runs ?? 20} finished runs, when ${parts.join(", or ")}.` : "No rule rolls it back.";
   return r.advance_after_minutes ? `${when} Moves to its next step by itself after ${r.advance_after_minutes} min when healthy.` : when;

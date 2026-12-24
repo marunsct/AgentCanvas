@@ -607,7 +607,7 @@ Create Policy
 |---|---|---|---|
 | `description` | string |  | shown with every violation Default `""`. |
 | `enabled` | boolean |  | Default `true`. |
-| `environments` | array of string |  | enforce only when publishing to these (empty: always, also in the editor) |
+| `environments` | array of string |  | enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor) |
 | `match` | string |  | CEL: which elements the policy is about Default `"true"`. |
 | `name` | string | yes |  |
 | `require` | string | yes | CEL: what must hold for each of them |
@@ -637,7 +637,7 @@ Replace Policy
 |---|---|---|---|
 | `description` | string |  | shown with every violation Default `""`. |
 | `enabled` | boolean |  | Default `true`. |
-| `environments` | array of string |  | enforce only when publishing to these (empty: always, also in the editor) |
+| `environments` | array of string |  | enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor) |
 | `match` | string |  | CEL: which elements the policy is about Default `"true"`. |
 | `name` | string | yes |  |
 | `require` | string | yes | CEL: what must hold for each of them |

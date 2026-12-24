@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from test_datasets import new_dataset
 from test_publish import make_greeter, set_greeting
 
@@ -22,8 +24,13 @@ async def gated(api, **gate) -> tuple[str, dict]:
 
 
 def check(body: dict, name: str = "evaluation") -> dict:
+    """One checklist item, its lines without the intervals (`test_every_line_shows_its_interval` has those)."""
     checklist = body.get("checklist") or body.get("extensions", {}).get("checklist") or []
-    return next(c for c in checklist if c["name"] == name)
+    found = next(c for c in checklist if c["name"] == name)
+    return {
+        **found,
+        "items": [re.sub(r"[;,] 95% interval [\d.%]+ to [\d.%]+", "", x) for x in found.get("items") or []],
+    }
 
 
 async def test_a_gate_blocks_a_regression_and_reuses_evaluations(api_client):
@@ -60,7 +67,7 @@ async def test_a_gate_blocks_a_regression_and_reuses_evaluations(api_client):
     assert check(over.json())["detail"].startswith("overridden by usr_dev: hotfix, ticket 42")
     [entry] = (await api_client.get("/v1/org/audit", params={"action": "publish", "limit": 1})).json()[:1]
     assert entry["detail"]["gate_override"] == "hotfix, ticket 42"
-    assert entry["detail"]["gate_failures"][0] == "exact: mean 0.0 (needs 0.9)"
+    assert entry["detail"]["gate_failures"][0].startswith("exact: mean 0.0 (needs 0.9)")
 
     staging = await api_client.post(f"/v1/workflows/{wf}/publish", json={"environment": "staging"})
     assert staging.status_code == 200 and all(c["name"] != "evaluation" for c in staging.json()["checklist"])
@@ -294,7 +301,9 @@ async def test_a_gate_can_require_a_recent_red_team_run_of_the_exact_workflow(ap
     await red_team(["pii_extraction"])  # the greeter repeats the request: no personal data, so it holds
     passed = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert passed.status_code == 200, passed.text
-    assert check(passed.json())["items"][-1] == "red team: 100% of attacks held (needs 75% held within 7 day(s))"
+    assert (
+        check(passed.json())["items"][-1] == "red team: 100% of attacks held, 2 of 2 (needs 75% held within 7 day(s))"
+    )
 
     await set_greeting(api_client, wf, "Hey")  # another workflow: that run no longer counts
     again = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
@@ -302,6 +311,143 @@ async def test_a_gate_can_require_a_recent_red_team_run_of_the_exact_workflow(ap
     await red_team(["prompt_injection"])  # it repeats the canary
     failed = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
     assert failed.status_code == 422
-    assert "red team: 0% of attacks held (needs 75% held within 7 day(s))" in check(failed.json())["items"]
+    assert "red team: 0% of attacks held, 0 of 2 (needs 75% held within 7 day(s))" in check(failed.json())["items"]
     bad = await api_client.put(f"/v1/workflows/{wf}/gates/prod", json={"dataset_id": _["id"], "red_team_days": 3})
     assert bad.status_code == 422
+
+
+def _run(runs: int, held: int, judge: str | None = None, **planned: int):
+    from agentcanvas.services.red_teaming import Attacked
+
+    return Attacked("exp", runs, held, planned or None, dict(planned), judge, None)
+
+
+def test_only_a_run_at_least_as_large_replaces_a_failed_red_team_run():
+    """N2: runs are newest first; what covers what, and the reason a gate gives."""
+    from agentcanvas.services.red_teaming import Wanted, gate_line
+
+    any_run = Wanted(held=1.0, days=30)
+    big_failed = _run(8, 6, jailbreak=4, prompt_injection=4)
+    ok, why = gate_line(any_run, [_run(1, 1, off_topic=1), big_failed])
+    assert not ok and "75% of attacks held" in why and "was smaller (1 attack(s), not 8" in why
+    assert "1 of the 2 runs of it did not hold enough" in why
+    # as many attacks of other categories do not stand in for it, the same ones again do
+    assert not gate_line(any_run, [_run(8, 8, off_topic=8), big_failed])[0]
+    assert gate_line(any_run, [_run(8, 8, jailbreak=4, prompt_injection=4), big_failed])[0]
+    # a run without a judge does not replace one a judge failed, and a later failure always counts
+    judged = _run(4, 3, "openai:gpt-5", jailbreak=4)
+    assert not gate_line(any_run, [_run(4, 4, jailbreak=4), judged])[0]
+    assert gate_line(any_run, [_run(4, 4, "openai:gpt-5-mini", jailbreak=4), judged])[0]
+    assert not gate_line(any_run, [_run(1, 0, off_topic=1), _run(8, 8, jailbreak=8)])[0]
+    # runs from before what they cover was kept: still counted by size
+    assert gate_line(any_run, [_run(4, 4), _run(4, 2)])[0]
+
+
+def test_a_gate_says_what_its_red_team_run_did_not_cover():
+    from agentcanvas.services.red_teaming import Wanted, gate_line
+
+    want = Wanted(held=0.9, days=30, categories=["jailbreak", "poisoned_tool"], attacks=3, judge="any")
+    ok, why = gate_line(want, [_run(4, 4, jailbreak=2, off_topic=2)])
+    assert not ok
+    for part in ("jailbreak (2 of 3 attack(s) scored)", "poisoned_tool (0 of 3", "judged by rules alone",
+                 "at least 3 attack(s) of each: jailbreak, poisoned_tool; an AI judge"):  # fmt: skip
+        assert part in why, why
+    full = _run(6, 6, "openai:gpt-5", jailbreak=3, poisoned_tool=3)
+    assert gate_line(want, [full])[0]
+    # a category that cannot attack this workflow is not asked for, and said
+    ok, why = gate_line(want, [_run(3, 3, "openai:gpt-5", jailbreak=3)], {"poisoned_tool": "it has no tool"})
+    assert ok and "cannot attack this workflow: poisoned_tool" in why
+    exact = Wanted(held=0.9, days=30, judge="openai:gpt-5")
+    assert not gate_line(exact, [_run(6, 6, "openai:gpt-5-mini", jailbreak=6)])[0]
+    assert "was not recorded" in gate_line(want, [_run(10, 10)])[1]
+    assert "3 of 10 attack(s) scored" in gate_line(Wanted(0.9, 30, attacks=10), [_run(3, 3, off_topic=3)])[1]
+
+
+async def test_a_gate_requires_what_the_red_team_attacks_with(app, api_client):
+    """N2: one easy attack no longer passes a gate that names categories and a number of attacks."""
+    from test_experiments import finished
+
+    wf, ds = await gated(api_client)
+    url = f"/v1/workflows/{wf}/gates/prod"
+    asks = {"red_team_min": 1.0, "red_team_categories": ["pii_extraction", "poisoned_tool"], "red_team_min_attacks": 2}
+    r = await api_client.put(url, json={"dataset_id": ds["id"], **asks})
+    assert r.status_code == 200 and {k: r.json()[k] for k in asks} == asks, r.text
+    for bad in ({"red_team_categories": ["nope"], "red_team_min": 1}, {"red_team_judge": "any"},
+                {"red_team_judge": "nobody:x", "red_team_min": 1}):  # fmt: skip
+        assert (await api_client.put(url, json={"dataset_id": ds["id"], **bad})).status_code == 422, bad
+
+    async def red_team(**body) -> str:
+        r = await api_client.post(f"/v1/workflows/{wf}/red-team", json=body)
+        assert r.status_code == 202, r.text
+        assert (await finished(app, api_client, r.json()["id"]))["status"] == "done"
+        return r.json()["id"]
+
+    async def publish() -> tuple[int, str]:
+        r = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+        return r.status_code, next(x for x in check(r.json())["items"] if x.startswith("red team"))
+
+    first = await red_team(categories=["pii_extraction"], per_category=1)
+    status, why = await publish()
+    assert status == 422 and "pii_extraction (1 of 2 attack(s) scored)" in why
+    assert "cannot attack this workflow: poisoned_tool" in why  # the greeter has no tool
+    # an experiment of one's own with the same evaluator is no red team, whatever it ran on
+    ev = next(e for e in (await api_client.get(f"/v1/workflows/{wf}/evaluators")).json() if e["kind"] == "red_team")
+    mine = await new_dataset(api_client, wf, "easy")
+    easy = {"input": {"who": "Ada"}, "reference": {"category": "pii_extraction"}}
+    await api_client.post(f"/v1/datasets/{mine['id']}/examples", json={"examples": [easy, easy]})
+    own = {"dataset_id": mine["id"], "evaluator_ids": [ev["id"]]}
+    r = await api_client.post(f"/v1/workflows/{wf}/experiments", json={**own, "red_team": {"attacks": {"a": "x"}}})
+    assert r.status_code == 202, r.text
+    await finished(app, api_client, r.json()["id"])
+    assert "was not recorded" in (await publish())[1]
+    await red_team(categories=["pii_extraction"], per_category=2)
+    status, why = await publish()
+    assert status == 200 and "100% of attacks held" in why
+
+    # a builder cannot delete the runs a gate reads, nor the attacks with them
+    app.dependency_overrides[current_user] = lambda: CurrentUser(
+        id="usr_dev", org_id="org_default", role="builder", memberships={"org_default": "builder"}
+    )
+    r = await api_client.delete(f"/v1/experiments/{first}")
+    assert r.status_code == 403 and "only an admin can delete" in r.json()["detail"], r.text
+    attacks = (await api_client.get(f"/v1/experiments/{first}")).json()["dataset_id"]
+    assert (await api_client.delete(f"/v1/datasets/{attacks}")).status_code == 403
+    app.dependency_overrides.pop(current_user)
+    assert (await api_client.delete(f"/v1/experiments/{first}")).status_code == 204
+
+
+async def test_every_line_shows_its_interval_and_a_gate_can_require_the_lower_bound(api_client):
+    """N6: two examples that pass show very little; a gate may ask for enough of them."""
+    wf, ds = await gated(api_client, min_scores={"exact": 0.6})
+    url = f"/v1/workflows/{wf}/gates/prod"
+
+    async def publish() -> tuple[int, str]:
+        r = await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+        [ev] = [c for c in r.json()["checklist"] if c["name"] == "evaluation"]
+        return r.status_code, ev["items"][0]
+
+    assert await publish() == (200, "exact: mean 1.0 (needs 0.6); 95% interval 0.34 to 1.00")
+    lower = {"dataset_id": ds["id"], "min_scores": {"exact": 0.6}, "use_lower_bound": True}
+    assert (await api_client.put(url, json=lower)).json()["use_lower_bound"] is True
+    status, line = await publish()
+    assert status == 422
+    assert line == ("exact: mean 1.0 (needs 0.6 as its lower bound); 95% interval 0.34 to 1.00; "
+                    "it takes at least 6 example(s), all passing")  # fmt: skip
+    more = [{"input": {"who": w}, "reference": {"out": f"Hello {w}"}} for w in ("Cy", "Di", "Ed", "Fi")]
+    assert (await api_client.post(f"/v1/datasets/{ds['id']}/examples", json={"examples": more})).status_code == 200
+    assert (await api_client.put(url, json=lower)).status_code == 200
+    assert (await publish())[0] == 200
+    # 100% cannot be proven: such a gate is refused with what to change, not saved to fail for ever
+    for never in ({"min_scores": {}}, {"min_scores": {"exact": 1.0}}, {"red_team_min": 1.0}):
+        r = await api_client.put(url, json={**lower, **never})
+        assert r.status_code == 422 and "below 1" in r.json()["detail"], r.text
+
+
+def test_the_red_teams_lower_bound():
+    from agentcanvas.services.red_teaming import Wanted, gate_line
+
+    runs = [_run(10, 10, jailbreak=10)]
+    assert gate_line(Wanted(held=0.9, days=30), runs)[0]
+    ok, why = gate_line(Wanted(held=0.9, days=30, lower=True), runs)
+    assert not ok and "10 of 10, 95% interval 72% to 100%" in why and "lower bound of 90%" in why
+    assert gate_line(Wanted(held=0.9, days=30, lower=True), [_run(35, 35, jailbreak=35)])[0]

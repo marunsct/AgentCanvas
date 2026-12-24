@@ -184,3 +184,75 @@ async def test_a_rule_names_only_the_organisations_environments(api_client):
     r = await api_client.put("/v1/org/environments/prod/rule", json={"must_come_from": "staging"})
     assert r.status_code == 422
     assert (await api_client.put("/v1/org/environments/prod/rule", json={"must_come_from": "dev"})).status_code == 200
+
+
+async def _served(app, dep_id: str, versions: list[str], days_apart: int) -> None:
+    """A history as if each version was released `days_apart` days after the one before, the last one today."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    async with app.state.db.sessionmaker() as s:
+        rows = (await s.scalars(select(DeploymentRelease).where(DeploymentRelease.deployment_id == dep_id))).all()
+        for r in rows:
+            r.created_at = now - timedelta(days=days_apart * (len(versions) - 1 - versions.index(r.version_id)))
+        await s.commit()
+
+
+async def test_a_rollback_reaches_only_versions_served_lately_where_a_rule_protects_the_environment(app, api_client):
+    """N8: a rollback needs no approval and skips the gate, so a year-old version was one call away."""
+    wf = await make_greeter(api_client)
+    versions = []
+    for greeting in ("One", "Two", "Three", "Four", "Five", "Six", "Seven"):
+        await set_greeting(api_client, wf, greeting)
+        dep = (await _publish(api_client, wf, "prod"))["deployment"]
+        versions.append(dep["version_id"])
+    url = f"/v1/deployments/{dep['id']}/rollback"
+    await _served(app, dep["id"], versions, days_apart=100)
+    first = {"version": versions[0]}
+    free = await api_client.post(url, json=first)
+    assert free.status_code == 200, free.text  # no rule, no gate: as before
+    assert (await api_client.post(url, json={"version": versions[-1]})).status_code == 200
+    async with app.state.db.sessionmaker() as s:  # forget those two
+        for r in (await s.scalars(select(DeploymentRelease).where(DeploymentRelease.action == "rollback"))).all():
+            await s.delete(r)
+        await s.commit()
+    await _rule(api_client, "prod", required_approvals=1)
+    old = await api_client.post(url, json=first)
+    assert old.status_code == 409 and "promote it instead" in old.json()["detail"], old.text
+    await _served(app, dep["id"], versions, days_apart=4)  # served 24 days ago: a rollback again
+    assert (await api_client.post(url, json=first)).status_code == 200
+
+
+async def test_the_fifth_last_version_is_still_a_rollback_away(app, api_client):
+    wf = await make_greeter(api_client)
+    versions = []
+    for greeting in ("One", "Two", "Three", "Four", "Five", "Six"):
+        await set_greeting(api_client, wf, greeting)
+        dep = (await _publish(api_client, wf, "prod"))["deployment"]
+        versions.append(dep["version_id"])
+    await _rule(api_client, "prod", required_approvals=1)
+    await _served(app, dep["id"], versions, days_apart=100)
+    url = f"/v1/deployments/{dep['id']}/rollback"
+    assert (await api_client.post(url, json={"version": versions[0]})).status_code == 409
+    assert (await api_client.post(url, json={"version": versions[1]})).status_code == 200
+
+
+async def test_where_the_draft_is_not_taken_neither_is_a_version_nobody_released(app, api_client):
+    """N8: with "promoted versions only" and no source environment, saving a version and promoting it by number put the
+    draft live."""
+    wf = await make_greeter(api_client)
+    await _rule(api_client, "prod", direct_publish=False)
+    saved = await api_client.post(f"/v1/workflows/{wf}/versions", json={"message": "mine"})
+    assert saved.status_code == 201, saved.text
+    body = {"version": saved.json()["id"], "to_environment": "prod"}
+    r = await api_client.post(f"/v1/workflows/{wf}/promote", json=body)
+    assert r.status_code == 403 and "has not been released to any environment" in r.json()["detail"], r.text
+    staging = await _publish(api_client, wf, "staging")
+    body["version"] = staging["deployment"]["version_id"]
+    assert (await api_client.post(f"/v1/workflows/{wf}/promote", json=body)).status_code == 200
+    # an organisation with this one environment has nowhere else to release first: a saved version may still go there
+    assert (await api_client.put("/v1/org/settings", json={"environments": ["prod"]})).status_code == 200
+    await set_greeting(api_client, wf, "Howdy")
+    mine = (await api_client.post(f"/v1/workflows/{wf}/versions", json={"message": "mine"})).json()["id"]
+    only = await api_client.post(f"/v1/workflows/{wf}/promote", json={"version": mine, "to_environment": "prod"})
+    assert only.status_code == 200, only.text

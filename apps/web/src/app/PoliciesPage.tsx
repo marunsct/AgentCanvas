@@ -8,6 +8,8 @@ import { maturaMode } from "../api/auth";
 import { canOrg, orgPortalUrl } from "../api/session";
 import { QueryStatus } from "../ui/QueryStatus";
 import { ApprovedLists } from "./ApprovedLists";
+import { DraftTriggers } from "./DraftTriggers";
+import { rich } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 
 /** The form: every field of a policy, filled in. */
@@ -70,6 +72,7 @@ export function PoliciesPage() {
       <p className="small muted">
         Each policy checks every step, resource or workflow its <b>match</b> picks and requires <b>require</b> to hold.
         Policies for named environments block publishing there and show as warnings in the editor.
+        {rich("policies.draftEnvironment", { draft: <code>draft</code> })}{" "}
         Names: <code>node</code> (<code>type</code>, <code>config</code>, <code>effects</code>, <code>ungated</code>,{" "}
         <code>models</code>, <code>tools</code>), <code>resource</code>, <code>workflow</code>, <code>env</code>.
       </p>
@@ -136,6 +139,7 @@ export function PoliciesPage() {
           ))}
         </tbody>
       </table>
+      <DraftTriggers />
       <ApprovedLists />
     </section>
   );

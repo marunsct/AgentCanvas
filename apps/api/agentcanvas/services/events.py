@@ -200,7 +200,8 @@ class EventService:
         if kind in ("start_workflow", "resume") and depth >= MAX_DEPTH:  # its run's events would be one level deeper
             raise InvalidInput(f"events led to runs more than {MAX_DEPTH} levels deep")
         if kind == "start_workflow":
-            wf = await self._workflow(project_id, str(action["workflow"]))
+            environment = str(action["environment"]) if action.get("environment") else None
+            wf, where = await self._workflow(project_id, str(action["workflow"]), environment)
             context = {f.name: user_id for f in wf.context.fields if f.source == "user" and user_id}
             h = await self.runner.start(
                 wf,
@@ -210,6 +211,7 @@ class EventService:
                 context=context,
                 origin="event",
                 event_depth=depth + 1,
+                **where,
             )
             return [h.run_id]
         if kind == "resume":
@@ -257,18 +259,34 @@ class EventService:
             return []
         raise InvalidInput(f"unknown action '{kind}'")
 
-    async def _workflow(self, project_id: str, ref: str) -> Workflow:
+    async def _workflow(
+        self, project_id: str, ref: str, environment: str | None = None
+    ) -> tuple[Workflow, dict[str, Any]]:
+        """The workflow a handler starts, by id or name: what `environment` serves, or its draft where the organisation
+        lets a draft run without a person (services/draft_triggers.py); and `Runner.start`'s kwargs for it."""
+        from agentcanvas.db.models import WorkflowVersion
+        from agentcanvas.services import draft_triggers, rollout
+
         async with self.db.sessionmaker() as s:
             q = select(WorkflowRow).where(
                 WorkflowRow.project_id == project_id, or_(WorkflowRow.id == ref, WorkflowRow.name == ref)
             )
             rows = list((await s.scalars(q)).all())
-        if len(rows) != 1:
-            raise InvalidInput(f"{'no' if not rows else 'more than one'} workflow named '{ref}' in this project")
+            if len(rows) != 1:
+                raise InvalidInput(f"{'no' if not rows else 'more than one'} workflow named '{ref}' in this project")
+            found: tuple[Workflow, dict[str, Any]] | None = None
+            if environment is not None:
+                dep = await draft_triggers.bind(s, rows[0].id, environment)
+                ver = await s.get(WorkflowVersion, dep.version_id)
+                assert ver is not None
+                wf, version_id = await rollout.serve(s, dep, Workflow.model_validate(ver.ir))
+                found = wf, {"deployment_id": dep.id, "version_id": version_id}
+            else:
+                await draft_triggers.refuse_run(s, project_id, f"start_workflow('{ref}')")
         from agentcanvas.services.projects import PROJECT_OF
 
         PROJECT_OF[rows[0].id] = project_id
-        return Workflow.model_validate(rows[0].draft_ir)
+        return found or (Workflow.model_validate(rows[0].draft_ir), {})
 
     # -------------------------------------------------------------- lifecycle ----
     async def on_run_finished(self, h: Any, status: str, error: str | None, interrupts: list[dict[str, Any]]) -> None:

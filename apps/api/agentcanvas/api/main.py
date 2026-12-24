@@ -359,7 +359,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.runner = runner
             runner.environment_resources = lambda thread_id, wf, env: _resources(app, thread_id, wf, env)
             # runs report app connector tools changed since publishing (E-4) like any security-relevant entry
-            runner.router = lambda session, wf, project_id: routing.route_run(app, session, wf, project_id)
+            runner.router = lambda session, wf, project_id, scored: routing.route_run(
+                app, session, wf, project_id, scored
+            )
             runner.prompts = prompts.resolve_run  # a draft's saved prompts, as their labels point now (AIQ-10)
             runner.max_file_bytes = int(settings.max_upload_mb * 1024 * 1024)
             runner.max_project_file_bytes = int(settings.max_project_files_mb * 1024 * 1024)

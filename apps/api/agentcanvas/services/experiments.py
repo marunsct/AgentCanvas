@@ -420,8 +420,10 @@ class ExperimentService:
         workspace_commit: str | None = None,
         simulation: dict[str, Any] | None = None,
         repetitions: int = 1,
+        red_team: dict[str, Any] | None = None,
     ) -> Experiment:
-        """`targets` are resolved: {label, version, version_id, overrides, ir}."""
+        """`targets` are resolved: {label, version, version_id, overrides, ir}. `red_team`: what a red-team run covers
+        (`red_teaming.Prepared.coverage`), never what a request says."""
         if split is not None:
             examples = [e for e in examples if e.get("split", "") == split]
         waiting = sum(pending(e) for e in examples)
@@ -449,6 +451,7 @@ class ExperimentService:
             repetitions=repetitions,
             workspace_commit=workspace_commit,
             simulation=simulation,
+            red_team=red_team,
             status="running",
             heartbeat_at=datetime.now(UTC),
             created_by=created_by,

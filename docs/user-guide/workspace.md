@@ -15,7 +15,8 @@ Each project has a **workspace**: a git repository of Python code used by its wo
 Click a file to edit it (with lint markers), **New file** to add one. Changes are kept only when you press **Save**
 (or Ctrl/Cmd+S): leaving a file with unsaved changes (opening another file, going to another page, **Back to
 workflow**, the browser's Back, or closing the tab) asks first. Every save is a git commit, and a workflow
-**version** pins the workspace commit it was made with.
+**version** records the workspace commit it was made with. Published workflows run the code as it is now, so saving a
+file a deployment uses changes that deployment at once ([Publish](publish.md#publish)).
 
 If the file changes elsewhere while it is open (a teammate saves it, you accept a Copilot proposal that edits it, or a
 Git pull updates it), the editor shows the new version as long as you have not typed anything. With unsaved changes,
@@ -326,6 +327,10 @@ from agentcanvas.sdk import on
 def qualify(event, act):
     act.start_workflow("Lead qualification", input={"lead": event.data})
 ```
+
+`start_workflow` runs the workflow's draft, past release gates and approvals, unless it names an environment:
+`act.start_workflow("Lead qualification", input={...}, environment="prod")` runs what `prod` serves. An organisation can
+refuse drafts here ([What a trigger runs](publish.md#what-a-trigger-runs)).
 
 Handlers only *describe* actions (`act.start_workflow`, `act.resume`, `act.emit`); the platform performs them, so
 handler code never holds credentials. Steps can emit events during a run with `agentcanvas.sdk.emit(type, data)`.

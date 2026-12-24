@@ -179,10 +179,11 @@ class _Actions:
     def __init__(self):
         self.recorded: list[dict] = []
 
-    def start_workflow(self, workflow, *, input=None, thread_id=None):
-        self.recorded.append(
-            {"action": "start_workflow", "workflow": workflow, "input": input or {}, "thread_id": thread_id}
-        )
+    def start_workflow(self, workflow, *, input=None, thread_id=None, environment=None):
+        action = {"action": "start_workflow", "workflow": workflow, "input": input or {}, "thread_id": thread_id}
+        if environment:
+            action["environment"] = environment
+        self.recorded.append(action)
 
     def resume(self, thread_id, value=None):
         self.recorded.append({"action": "resume", "thread_id": thread_id, "value": value})

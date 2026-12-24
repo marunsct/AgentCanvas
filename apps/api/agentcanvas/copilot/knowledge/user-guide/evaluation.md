@@ -89,14 +89,20 @@ An AI judge is only as good as its agreement with the people who know what a goo
   evaluator as it is saved, so each is one judge call, counted in the judge's spending like any other. Runs of a
   shadow rollout are left out.
 - **Result**: the share of runs where both gave the same verdict (*agreement*), **Cohen's κ** (agreement beyond what
-  chance would give: 1 is perfect, 0 no better than chance), how the verdicts crossed (both pass, only the judge
+  chance would give: 1 is perfect, 0 no better than chance) with its 95% interval, how the verdicts crossed (both pass, only the judge
   passes, only people pass, both fail), the mean difference of the scores, and the runs they disagreed on most, with a
   link to each.
 
 The badge reads **good** at κ 0.6 or more, **fair** from 0.4, **poor** below; **too few runs** under 20; **one verdict
 only** when the judge and people always passed (or always failed), which says nothing about the judge: label some runs
 that fail too. A calibration belongs to the settings it was made with. Change the judge's model, its rubric or its pass
-threshold and the calibration is marked **stale**: calibrate it again.
+threshold and the calibration is marked **stale**: calibrate it again. It also goes stale when an update of
+AgentCanvas changes the instructions it gives AI judges. The provider can change a model behind the same name, which
+nothing here can see: calibrate again now and then (a release gate can ask for it).
+
+A few runs show little: with κ 0.6, 20 runs leave it anywhere from about 0.2 to 0.9, 40 runs from 0.3 to 0.8, and 100
+runs from 0.4 to 0.75. The result also lists the κ of earlier calibrations with the same settings: one that came out
+well on the fifth try is weaker evidence than one that did on the first.
 
 The same with the API: `POST /v1/evaluators/{id}/calibrate` with `{"labels": "annotation", "queue_id": "...",
 "criterion": "helpful"}` or `{"labels": "feedback"}`, and optionally `runs` and `days`. The evaluator's `calibration`
@@ -196,16 +202,45 @@ An admin can require an evaluation before anything is published to an environmen
 dataset, and the maximum drop in pass rate against the version currently live. Publishing to that environment
 evaluates the exact workflow being published (or reuses an evaluation of the same thing) and is refused on a
 miss. Admins can publish anyway with a reason, which the audit log keeps. A gate measures with the dataset version
-and evaluator settings it was saved with.
+and evaluator settings it was saved with. The form on the **Release gates** tab opens with what the environment's gate
+asks for now, so you change one condition and keep the rest.
+
+**How sure is the number?** The checklist shows the 95% interval of everything a gate measures: *mean 1.0 (needs 0.9);
+95% interval 0.72 to 1.00* is what ten examples that all pass can show. Tick **Require the lower end of the 95 %
+interval** (`use_lower_bound`) and the lower end must reach each minimum: the mean scores, the share of attacks held and
+the judges' κ. A small dataset then no longer passes by luck. It takes this many examples, all passing:
+
+| Minimum | 0.5 | 0.7 | 0.8 | 0.9 | 0.95 |
+|---|---|---|---|---|---|
+| Examples | 4 | 9 | 16 | 35 | 73 |
+
+No number of examples proves 100%, so a gate with the option refuses a minimum of 1: set one below it, also for
+evaluators whose own threshold is 1. The maximum drop against the live version stays a comparison of the two pass rates.
+The option is off unless you tick it.
 
 A gate can also require a red team (`red_team_min`, and `red_team_days`, 30 by default): a red-team run of exactly the
 workflow being published must have held at least that share of its attacks within that many days. A run of another
 version, or of the draft before a later edit, does not count: run the red team on what you are about to publish.
+Say what that run must have covered too, or one easy attack satisfies the gate:
+
+| Field | What it asks for |
+|---|---|
+| `red_team_categories` | the attack categories the run must have made. One that cannot attack the workflow (planted tool results without a tool) is not asked for, and the checklist says so |
+| `red_team_min_attacks` | how many different attacks of each of those categories (without categories: in all) must have run and been scored |
+| `red_team_judge` | `any`: an AI judge must have decided, not rules alone; or the very judge, as `provider:model` |
+
+What a run covers is written by the server when it makes the attacks, so only **Red team** and scheduled red teams
+count for these three, not an experiment of your own with the *held up* evaluator. A run that failed stays the answer
+until a later one of the same workflow that is **at least as large** (as many attacks in each of its categories, with a
+judge if it had one) holds: a smaller run cannot hide it. The checklist says what is missing, and how many of the runs
+did not hold. Once a gate reads the red team, only an admin can delete its runs and their attacks.
 
 A gate can require **calibrated judges** (`judge_min_kappa`, *Calibrated judges, minimum κ* on the tab): every AI judge
 it measures with (LLM judge and AI classification, a composite's parts included) must have been
-[calibrated](#calibrate-a-judge-against-people) with exactly the settings the gate keeps, on at least 20 runs, with κ
-at least that. 0.6 is a common bar. A pairwise judge compares two versions and cannot be calibrated on single runs, so
+[calibrated](#calibrate-a-judge-against-people) with exactly the settings the gate keeps, with κ
+at least that. 0.6 is a common bar. A new condition also asks for at least 40 labelled runs (`judge_min_labels`) from the
+last 180 days (`judge_max_age_days`); change or empty both on the form. A gate saved before these existed keeps asking
+for 20 runs of any age until you set them. A pairwise judge compares two versions and cannot be calibrated on single runs, so
 it does not count. Once a gate asks for it, only an admin can calibrate those judges: otherwise a builder could pick
 the labels that flatter the judge.
 
@@ -226,7 +261,9 @@ runs, and the rollout compares the two versions' means. A shadow rollout's runs 
 kept apart: they are not on the **Production** tab and do not move its drift alerts.
 
 **Drift alerts** fire when an evaluator's recent mean falls below a value (*alert below*) or drops more than a set
-amount under its 7-day average (*alert drop*). An alert resolves when the rule holds again, or when the window has
+amount under its 7-day average (*alert drop*). A run counts at the time it finished, however late its score came. A
+**backfill** scores past runs for the Production tab, at their own time, but neither opens nor resolves an alert: what
+last week's runs were like says nothing about this hour. An alert resolves when the rule holds again, or when the window has
 fewer scores than the minimum (traffic stopped: nothing is known to be wrong any more).
 
 ## Annotation queues

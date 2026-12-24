@@ -36,7 +36,7 @@ const ACTIVE = {
     abort_on_eval_alert: true, advance_after_minutes: null, min_scores: 10 },
   reason: null, release_request_id: null, message: "", started_by: "usr_a", started_at: new Date().toISOString(),
   step_started_at: null, ended_by: null, ended_at: null, created_at: new Date().toISOString(),
-  comparison: { live: arm(200, 4, 0.82), candidate: arm(40, 1, 0.85), breach: null, judged: true, at: new Date().toISOString() },
+  comparison: { live: arm(200, 4, 0.82), candidate: arm(40, 1, 0.85), breach: null, judged: true, waiting_for: null, at: new Date().toISOString() },
 } as unknown as RolloutOut;
 const ENDED = { ...ACTIVE, id: "rol_0", status: "rolled_back", reason: "its error rate was 12 points above live's", comparison: null,
   ended_at: new Date().toISOString() } as unknown as RolloutOut;
@@ -77,6 +77,16 @@ describe("Publish › Staged rollout", () => {
     expect(say(ACTIVE)).toBe("canary: 25 % of new conversations get v1.1.0 (step 2 of 4: 5 → 25 → 50 → 100 %)");
     expect(planText({ mode: "canary", steps: [5, 50, 100], percent: 5 }, "1.1.0", "1.0.0")).toBe(
       "Approving starts a canary rollout: 5 % of new conversations get v1.1.0 first, then 50, 100 %; v1.0.0 keeps serving the rest. Someone completes it to release the version.");
+  });
+
+  it("says when there is too little data to judge", async () => {
+    const cmp = { ...ACTIVE.comparison!, candidate: { ...arm(40, 1, 0.85), error_interval: [0.0044, 0.1288] }, waiting_for: "4 of 10 online scores of the candidate" };
+    api({ ...ACTIVE, comparison: cmp } as RolloutOut);
+    show();
+    expect((await screen.findByTestId("rollout-waiting")).textContent).toBe(
+      "No rule is broken so far, but there is too little data to judge them all: 4 of 10 online scores of the candidate. It does not move on by itself until then.");
+    expect(screen.getByTestId("rollout-stats").textContent).toContain("2.5 % (1) · 0.4 % to 12.9 %");
+    expect(screen.queryByText("Healthy so far.")).toBeNull();
   });
 
   it("starts a canary of another version with its steps and rules", async () => {

@@ -8,6 +8,7 @@ import type {
   DatasetDetail, DatasetOut, GateOut, DatasetVersionOut, EvaluatorOut, ExperimentOut, ExperimentResultOut, Score, VersionOut,
 } from "../api/generated";
 import { useFrameworks } from "../api/queries";
+import { useT } from "../i18n";
 import { can } from "../api/session";
 import { QueryStatus, errorText } from "../ui/QueryStatus";
 import { compare, fmt, frameworksToCompare, grid, passed, pct } from "./compare";
@@ -22,6 +23,7 @@ import { GenerateExamples } from "./GenerateExamples";
 import { fromRows, OverrideEditor } from "./OverrideEditor";
 import { PageHeader } from "../ui/PageHeader";
 import { NEW_RED_TEAM, RedTeamFields, redTeamBody, type RedTeamDraft } from "./RedTeam";
+import { GateForm, useRedTeamText } from "./GateForm";
 import { CALIBRATED_KINDS, CalibrateForm, CalibrationBadge } from "./Calibration";
 
 type Tab = "datasets" | "evaluators" | "experiments" | "gates" | "production" | "queues" | "finetune";
@@ -635,29 +637,8 @@ export function Gates({ wfId }: { wfId: string }) {
   const list = useQuery({ queryKey: key, queryFn: () => apiFetch<GateOut[]>(`/workflows/${wfId}/gates`) });
   const datasets = useQuery({ queryKey: ["datasets", wfId], queryFn: () => apiFetch<DatasetOut[]>(`/workflows/${wfId}/datasets`) });
   const evaluators = useQuery({ queryKey: ["evaluators", wfId], queryFn: () => apiFetch<EvaluatorOut[]>(`/workflows/${wfId}/evaluators`) });
-  const [environment, setEnvironment] = useState("prod");
-  const [dataset, setDataset] = useState("");
-  const [mins, setMins] = useState<Record<string, string>>({});
-  const [regression, setRegression] = useState("");
-  const [kappa, setKappa] = useState("");
-  const save = useMutation({
-    mutationFn: () => {
-      // the form has no red-team inputs: send the gate's own, or the PUT would clear its red-team condition
-      const now = list.data?.find((g) => g.environment === environment);
-      return apiFetch<GateOut>(`/workflows/${wfId}/gates/${environment}`, {
-        method: "PUT",
-        json: {
-          dataset_id: dataset || datasets.data?.[0]?.id,
-          min_scores: Object.fromEntries(Object.entries(mins).filter(([, v]) => v.trim()).map(([k, v]) => [k, Number(v)])),
-          max_regression: regression.trim() ? Number(regression) / 100 : null,
-          judge_min_kappa: kappa.trim() ? Number(kappa) : null,
-          red_team_min: now?.red_team_min ?? null,
-          red_team_days: now?.red_team_days ?? null,
-        },
-      });
-    },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
-  });
+  const t = useT();
+  const redTeam = useRedTeamText();
   const remove = useMutation({ mutationFn: (env: string) => apiFetch(`/workflows/${wfId}/gates/${env}`, { method: "DELETE" }), onSuccess: () => void qc.invalidateQueries({ queryKey: key }) });
   const name = (id: string) => datasets.data?.find((d) => d.id === id)?.name ?? id;
   // the AI judges a gate measures with (its saved copy's names; a gate saved before S13: every judge of the workflow)
@@ -673,19 +654,20 @@ export function Gates({ wfId }: { wfId: string }) {
       <QueryStatus q={list} what="release gates" empty={<p className="muted">No release gates: publishing needs no evaluation.</p>} />
       {list.data && list.data.length > 0 && (
         <table className="table" data-testid="gates">
-          <thead><tr><th>Environment</th><th>Dataset</th><th>Minimum mean</th><th>Max drop vs live</th><th>AI judges vs people</th><th /></tr></thead>
+          <thead><tr><th>Environment</th><th>Dataset</th><th>Minimum mean</th><th>Max drop vs live</th><th>AI judges vs people</th><th>{t("gate.redTeam")}</th><th /></tr></thead>
           <tbody>
             {list.data.map((g) => (
               <tr key={g.id}>
                 <td>{g.environment}</td>
                 <td>{name(g.dataset_id)}{g.dataset_version != null && ` v${g.dataset_version}`}{g.evaluators && <span className="muted small"> · {g.evaluators.join(", ")}</span>}</td>
-                <td className="small">{Object.entries(g.min_scores ?? {}).map(([k, v]) => `${k} ≥ ${v}`).join(", ") || "each evaluator's threshold"}</td>
+                <td className="small">{Object.entries(g.min_scores ?? {}).map(([k, v]) => `${k} ≥ ${v}`).join(", ") || "each evaluator's threshold"}{g.use_lower_bound && ` · ${t("gate.lowerShort")}`}</td>
                 <td>{g.max_regression == null ? "—" : pct(g.max_regression)}</td>
                 <td className="small" data-testid="gate-judges">
-                  {g.judge_min_kappa != null && <span>needs κ ≥ {g.judge_min_kappa} </span>}
+                  {g.judge_min_kappa != null && <span>{t("gate.needsKappa", { kappa: g.judge_min_kappa, n: g.judge_min_labels ?? 20 })}{g.judge_max_age_days != null && ` · ${t("gate.within", { days: g.judge_max_age_days })}`} </span>}
                   {judges(g).map((e) => <span key={e.id}>{e.name} <CalibrationBadge c={e.calibration} /></span>)}
                   {!judges(g).length && g.judge_min_kappa == null && "—"}
                 </td>
+                <td className="small" data-testid="gate-red-team">{redTeam(g) ?? "—"}</td>
                 <td>{can("admin") && (
                   <button type="button" className="link small" onClick={async () => {
                     if (await confirmDialog({
@@ -701,26 +683,7 @@ export function Gates({ wfId }: { wfId: string }) {
       )}
       {remove.error && <p role="alert" className="error-text">{errorText(remove.error)}</p>}
       {can("admin") && (
-        <form className="policy-form" onSubmit={(e) => { e.preventDefault(); save.mutate(); }} data-testid="gate-form">
-          <div className="row gap">
-            <input aria-label="gate environment" value={environment} onChange={(e) => setEnvironment(e.target.value)} style={{ width: 110 }} />
-            <select aria-label="gate dataset" value={dataset} onChange={(e) => setDataset(e.target.value)}>
-              {datasets.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-            <input aria-label="max regression" placeholder="max drop in pass rate, %" value={regression} onChange={(e) => setRegression(e.target.value)} style={{ width: 190 }} />
-            <input aria-label="calibrated judges minimum kappa" title="Every AI judge the gate measures with must be calibrated against people with at least this Cohen's κ (0.6 is a common bar); empty: no such condition" placeholder="calibrated judges, minimum κ" value={kappa} onChange={(e) => setKappa(e.target.value)} style={{ width: 200 }} />
-            <button type="submit" disabled={save.isPending || !datasets.data?.length}>Save gate</button>
-          </div>
-          <div className="row gap small">
-            Minimum mean (empty: the evaluator's threshold):
-            {evaluators.data?.map((e) => (
-              <label key={e.id} className="row">{e.name}
-                <input aria-label={`minimum ${e.name}`} style={{ width: 60 }} value={mins[e.name] ?? ""} onChange={(x) => setMins((m) => ({ ...m, [e.name]: x.target.value }))} />
-              </label>
-            ))}
-          </div>
-          {save.error && <p role="alert" className="error-text">{errorText(save.error)}</p>}
-        </form>
+        <GateForm wfId={wfId} gates={list.data ?? []} datasets={datasets.data ?? []} evaluators={evaluators.data ?? []} />
       )}
     </section>
   );

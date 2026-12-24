@@ -10,6 +10,8 @@ history (`DeploymentRelease`):
 - **rollback**: the deployment goes back to a version it served before (by default the release before the current
   one, skipping versions that were rolled back from). It needs no new approval: the version was released there
   before. Only the quick checks run (validation, policies, secrets): a rollback is for when something is wrong now.
+  Where a rule or a release gate protects the environment it reaches only a version served there lately (N8:
+  `ROLLBACK_VERSIONS`, `ROLLBACK_DAYS`); an older one is promoted, past the gate and the approvers.
 
 An organisation's admin may set a rule per environment (`EnvironmentRule`, Settings > Organisation > Environments):
 
@@ -21,7 +23,8 @@ An organisation's admin may set a rule per environment (`EnvironmentRule`, Setti
 - `approver_roles`: project roles that may approve besides admins (organisation or project admins always may);
 - `allow_self`: whether the requester counts as an approver (off: four eyes);
 - `must_come_from`: versions come only by promotion from that environment (publishing the draft is refused);
-- `direct_publish`: off: the draft is never published there, only promoted;
+- `direct_publish`: off: the draft is never published there, only promoted, and only a version that some environment
+  of the workflow has served (N8: saving the draft as a version and promoting it by number was a way around);
 - `request_ttl_hours`: a request nobody decides in time expires.
 
 No rule (the default) keeps publishing exactly as before. A request keeps the rule as it was when it was asked.
@@ -53,6 +56,7 @@ from agentcanvas.db.models import (
     DeploymentRelease,
     DeploymentRollout,
     EnvironmentRule,
+    Organization,
     Project,
     ReleaseGate,
     ReleaseRequest,
@@ -73,10 +77,15 @@ from agentcanvas.services.versions import VersionService
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 
 log = get_logger(__name__)
+COMPLETE = "complete_high_risk_records"  # the organisation setting `record_check` reads
 
 ROLES = ("reviewer", "builder", "admin")  # who a rule may name as approvers (admins always approve)
 DEFAULT_TTL_HOURS = 168
 HISTORY = 50  # releases a history shows
+# how far back a rollback goes where a rule or a gate protects the environment: the versions it served last, and any
+# it stopped serving within so many days
+ROLLBACK_VERSIONS = 5
+ROLLBACK_DAYS = 30
 ENV_PATTERN = r"^[a-z][a-z0-9-]{0,30}$"
 
 
@@ -95,7 +104,11 @@ class ReleaseRule(BaseModel):
     must_come_from: str | None = Field(default=None, pattern=ENV_PATTERN,
         description="versions come only by promotion from this environment; publishing the draft is refused",
     )  # fmt: skip
-    direct_publish: bool = Field(default=True, description="false: the draft is never published here, only promoted")
+    direct_publish: bool = Field(
+        default=True,
+        description="false: the draft is never published here, only promoted, and only a version that an environment "
+        "of the workflow has served",
+    )
     request_ttl_hours: int = Field(default=DEFAULT_TTL_HOURS, ge=1, le=720, description="a request expires after this")
     configured: bool = Field(default=False, description="an admin set this rule (false: the defaults)")
     updated_by: str | None = None
@@ -186,10 +199,28 @@ async def contract_check(s: AsyncSession, wf_id: str, environment: str, wf: Work
     return Check(name="contract", ok=True, detail=detail, items=[c.message for c in breaking])
 
 
-async def record_check(s: AsyncSession, wf_id: str, environment: str, wf: Workflow, org_id: str) -> Check | None:
-    """Informational (E-13): the reminders of the environment's AI-system record, once someone has filled it in (a
-    high-risk system without evaluation evidence or an approval step, an owner who left, a review date passed)."""
+async def complete_records(s: AsyncSession, org_id: str) -> bool:
+    """Whether the organisation (or the server) refuses high-risk releases with an incomplete record (N4)."""
+    from agentcanvas.services import org_settings, projects
+
+    server = getattr(projects.CURRENT, "settings", None)
+    own = await s.scalar(select(Organization.settings).where(Organization.id == org_id))
+    return bool(getattr(server, COMPLETE, False)) or org_settings.stored(own).get(COMPLETE) is True
+
+
+async def record_check(
+    s: AsyncSession, wf_id: str, environment: str, wf: Workflow, org_id: str, quick: bool = False
+) -> Check | None:
+    """The reminders of the environment's AI-system record, once someone has filled it in (E-13: a high-risk system
+    without evaluation evidence or an approval step, an owner who left, a review date passed). They stop nothing, unless
+    the organisation refuses high-risk releases with an incomplete record (N4); a rollback and an approval's last look
+    (`quick`) go ahead then too."""
     dep, _ = await live_of(s, wf_id, environment)
+    if not quick and await complete_records(s, org_id):
+        lacks = await system_record.missing_for_high_risk(s, wf_id, dep, wf, org_id)
+        if lacks:
+            detail = f"marked high risk, and its AI-system record lacks {len(lacks)} thing(s) you must add"
+            return Check(name="system record", ok=False, detail=detail, items=lacks)
     if dep is None or not dep.system_record:
         return None
     notes = await system_record.notes_at_publish(s, dep, wf, org_id)
@@ -229,7 +260,7 @@ async def check(
         project_variables=checker.variables(environment) if checker.variables else set(), environment=environment,
     )  # fmt: skip
     checks.append(await contract_check(s, wf_id, environment, wf))
-    if (record := await record_check(s, wf_id, environment, wf, org_id)) is not None:
+    if (record := await record_check(s, wf_id, environment, wf, org_id, quick)) is not None:
         checks.append(record)
     out = Checked(checks)
     if quick:
@@ -376,7 +407,8 @@ class ReleaseService:
         from_environment: str | None = None,
     ) -> ReleaseRule:
         """The environment's rule, once it allows this release (403 otherwise): the draft only where the rule takes
-        it, a promotion only of a version its `must_come_from` environment has served."""
+        it, a promotion only of a version its `must_come_from` environment (without one, where the draft is not
+        taken: any environment) has served."""
         rule = await self.rule(org_id, environment)
         if action == "publish" and not rule.takes_draft:
             how = f"publish to {rule.must_come_from}, then promote" if rule.must_come_from else "promote a version"
@@ -386,6 +418,14 @@ class ReleaseService:
                 raise Forbidden(
                     f"{environment} takes versions from {rule.must_come_from}: v{version.semver} has not been released "
                     f"to {rule.must_come_from}"
+                )
+        elif action == "promote" and not rule.takes_draft and version is not None:
+            org = await self.s.get(Organization, org_id)
+            elsewhere = org is None or not org.environments or set(org.environments) - {environment}
+            if elsewhere and not await self.served_anywhere(wf_id, version.id):
+                raise Forbidden(
+                    f"{environment} takes only promoted versions: v{version.semver} has not been released to any "
+                    "environment yet. Publish it to another one first, then promote it"
                 )
         return rule
 
@@ -402,6 +442,18 @@ class ReleaseService:
             .limit(1)
         )
         return found is not None
+
+    async def served_anywhere(self, wf_id: str, version_id: str) -> bool:
+        """Whether any environment of the workflow serves the version, or released it before."""
+        released = (
+            select(DeploymentRelease.id)
+            .join(Deployment, Deployment.id == DeploymentRelease.deployment_id)
+            .where(Deployment.workflow_id == wf_id, DeploymentRelease.version_id == version_id)
+        )
+        serving = select(Deployment.id).where(
+            Deployment.workflow_id == wf_id, Deployment.version_id == version_id, Deployment.active
+        )
+        return any([await self.s.scalar(q.limit(1)) is not None for q in (released, serving)])
 
     # ------------------------------------------------------------------------------------------ promotion ----
     async def promote(
@@ -452,9 +504,41 @@ class ReleaseService:
         )
         return list((await self.s.scalars(q)).all())
 
-    async def rollback_target(self, dep: Deployment, ref: str | None) -> WorkflowVersion:
+    async def _protected(self, org_id: str, dep: Deployment) -> bool:
+        """Whether a release into the deployment's environment has to pass anything: a rule, or a release gate."""
+        rule = await self.rule(org_id, dep.environment)
+        if rule.needs_approval or not rule.takes_draft:
+            return True
+        gate = select(ReleaseGate.id).where(
+            ReleaseGate.workflow_id == dep.workflow_id, ReleaseGate.environment == dep.environment
+        )
+        return await self.s.scalar(gate.limit(1)) is not None
+
+    async def _within_reach(
+        self, org_id: str, dep: Deployment, version: WorkflowVersion, history: list[DeploymentRelease]
+    ) -> None:
+        """Refuse a rollback to a version a protected environment stopped serving long ago (409, naming the way)."""
+        if not await self._protected(org_id, dep):
+            return
+        since = datetime.now(UTC) - timedelta(days=ROLLBACK_DAYS)
+        lately: list[str] = []
+        until: datetime | None = None  # when the release looked at stopped being served (None: it still is)
+        for r in history:  # newest first
+            if r.version_id and r.version_id not in lately:
+                recent = until is None or until.replace(tzinfo=until.tzinfo or UTC) >= since
+                if recent or len(lately) < ROLLBACK_VERSIONS:
+                    lately.append(r.version_id)
+            until = r.created_at
+        if version.id not in lately:
+            raise Conflict(
+                f"v{version.semver} is not among the last {ROLLBACK_VERSIONS} versions {dep.environment} served, nor "
+                f"was it served in the last {ROLLBACK_DAYS} days: promote it instead (the environment's checks apply)"
+            )
+
+    async def rollback_target(self, dep: Deployment, ref: str | None, org_id: str) -> WorkflowVersion:
         """The version a rollback goes back to: `ref` (an id or semver) when given, which must have been released
-        here before; else the newest earlier release, skipping versions that were rolled back from."""
+        here before; else the newest earlier release, skipping versions that were rolled back from. Where a rule or
+        a gate protects the environment, only one it served lately."""
         history = await self.history(dep.id, limit=500)
         if ref:
             version = await VersionService(self.s).get(dep.workflow_id, ref)
@@ -464,6 +548,7 @@ class ReleaseService:
                 raise Conflict(
                     f"{dep.environment} never served v{version.semver}: promote it instead (its rule applies)"
                 )
+            await self._within_reach(org_id, dep, version, history)
             return version
         abandoned: set[str] = set()
         for r in history:  # newest first
@@ -472,6 +557,7 @@ class ReleaseService:
             if r.version_id and r.version_id != dep.version_id and r.version_id not in abandoned:
                 found = await self.s.get(WorkflowVersion, r.version_id)
                 if found is not None:
+                    await self._within_reach(org_id, dep, found, history)
                     return found
         raise Conflict(f"{dep.environment} has no earlier release to go back to")
 

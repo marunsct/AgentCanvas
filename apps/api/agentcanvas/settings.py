@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # itself when this is off. Existing rows stay readable; `python -m agentcanvas.security.run_content seal`
     # encrypts them
     encrypt_run_content: bool = False
+    # a release of a system marked high risk is refused while its AI-system record is incomplete (no evaluation
+    # evidence, no approval step, no owner, whom it affects...); an organisation may turn it on when this is off
+    complete_high_risk_records: bool = False
     # the secret-manager references a project secret may name instead of a value (vault://, azurekv://, awssm://,
     # gcpsm://), read with this server's credentials: a JSON list of prefixes such as
     # ["vault://secret/agentcanvas/{org}/"], where {org} is the organisation's id; empty = references are off
@@ -185,6 +188,10 @@ class Settings(BaseSettings):
     # exports, the audit log, tokens, keys and secret names) or all; a person's repeats within a minute count once.
     # The least for every organisation: an organisation may record more, not less
     audit_reads: Literal["off", "sensitive", "all"] = "off"
+    # whether a trigger may run a workflow's draft rather than what an environment serves (services/draft_triggers.py):
+    # unless_rules (a new one may, unless the project has release rules), no_new, or never (those that do are stopped
+    # too). The least for every organisation: one may be stricter, not looser
+    draft_triggers: Literal["unless_rules", "no_new", "never"] = "unless_rules"
     matura_sync_interval_s: int = 3600  # how often the change feed is read (webhooks bring changes in between)
     # emails that become admins of the default organisation on first sign-in (bootstraps an empty install)
     bootstrap_admin_emails: list[str] = []

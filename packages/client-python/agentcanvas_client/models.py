@@ -399,8 +399,12 @@ class ApproveOut(TypedDict):
 
 
 class ArmStats(TypedDict):
+    #: the 95% interval of `error_rate`
+    error_interval: NotRequired[list[float] | None]
     error_rate: float | None
     errors: int
+    #: the interval of `guard_block_rate`
+    guard_block_interval: NotRequired[list[float] | None]
     guard_block_rate: float | None
     #: runs a guard or safety block stopped
     guard_blocked: int
@@ -724,10 +728,14 @@ class CalibrationOut(TypedDict):
     criterion: NotRequired[str | None]
     #: where they disagreed most
     disagreements: NotRequired['list[Disagreement]']
+    #: the calibrations before it with the same settings, newest first
+    earlier: NotRequired['list[EarlierCalibration]']
     judge_cost_usd: NotRequired[float]
     judge_tokens: NotRequired[int]
     #: Cohen's kappa: agreement beyond chance (null: one verdict only)
     kappa: float | None
+    #: its 95% interval: what so many runs can show (null: kappa undefined)
+    kappa_interval: NotRequired[list[float] | None]
     labels: Literal["annotation", "feedback"]
     #: good: kappa >= 0.6; fair: >= 0.4; one_sided: kappa undefined; too_few: under 20 runs
     level: Literal["good", "fair", "poor", "one_sided", "too_few"]
@@ -742,7 +750,7 @@ class CalibrationOut(TypedDict):
     runs: int
     #: runs left out because the reviewers split evenly
     split: NotRequired[int]
-    #: why it no longer describes the evaluator (its settings changed); null: fresh
+    #: why it no longer describes the evaluator (its settings, or the instructions AgentCanvas gives judges, changed); null: fresh
     stale: str | None
     #: labelled runs the evaluator could not score
     unscored: int
@@ -994,6 +1002,8 @@ class Comparison(TypedDict):
     #: the candidate has enough runs for the rules to be judged
     judged: bool
     live: 'ArmStats'
+    #: too little data: what is still missing before every rule can be judged (null: nothing). A canary does not move on by itself until then
+    waiting_for: NotRequired[str | None]
 
 
 class Confusion(TypedDict):
@@ -1596,9 +1606,27 @@ class DocumentPatch(TypedDict):
     meta: dict[str, Any] | None
 
 
+class DraftTriggerOut(TypedDict):
+    enabled: bool
+    #: what it can be bound to; none: publish the workflow first
+    environments: 'list[ServedOut]'
+    id: str
+    kind: str
+    project_id: str
+    project_name: str
+    workflow_id: str
+    workflow_name: str
+
+
 class DuplicateIn(TypedDict):
     #: default: '<name> (copy)'
     name: NotRequired[str | None]
+
+
+class EarlierCalibration(TypedDict):
+    at: NotRequired[str | None]
+    kappa: NotRequired[float | None]
+    runs: NotRequired[int | None]
 
 
 class Edge(TypedDict):
@@ -2329,16 +2357,28 @@ class GateIn(TypedDict):
     dataset_id: str
     #: the dataset version to gate on (default: latest)
     dataset_version: NotRequired[int | None]
+    #: how old that calibration may be, in days (null: any age; left out when the judge condition is new: 180)
+    judge_max_age_days: NotRequired[int | None]
     #: AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)
     judge_min_kappa: NotRequired[float | None]
+    #: on how many labelled runs a judge must have been calibrated (null: 20; left out when the judge condition is new: 40)
+    judge_min_labels: NotRequired[int | None]
     #: largest allowed drop in pass rate against the live version
     max_regression: NotRequired[float | None]
     #: evaluator name -> minimum mean score (none: each evaluator's threshold)
     min_scores: NotRequired[dict[str, float]]
+    #: attack categories that run must have covered (null: any); one that cannot attack the workflow is not asked for, and the checklist says so (N2)
+    red_team_categories: NotRequired[list[str] | None]
     #: how recent that red-team run must be, in days (default 30)
     red_team_days: NotRequired[int | None]
+    #: 'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone will do)
+    red_team_judge: NotRequired[str | None]
     #: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
     red_team_min: NotRequired[float | None]
+    #: how many different attacks must have run and been scored: of each of red_team_categories (at most 10), or in all without them (null: one)
+    red_team_min_attacks: NotRequired[int | None]
+    #: the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself
+    use_lower_bound: NotRequired[bool]
 
 
 class GateOut(TypedDict):
@@ -2349,17 +2389,29 @@ class GateOut(TypedDict):
     #: the evaluators the gate measures with, as saved (null: a gate saved before they were kept)
     evaluators: list[str] | None
     id: str
+    #: how old that calibration may be, in days (null: any age; left out when the judge condition is new: 180)
+    judge_max_age_days: NotRequired[int | None]
     #: AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)
     judge_min_kappa: NotRequired[float | None]
+    #: on how many labelled runs a judge must have been calibrated (null: 20; left out when the judge condition is new: 40)
+    judge_min_labels: NotRequired[int | None]
     #: largest allowed drop in pass rate against the live version
     max_regression: NotRequired[float | None]
     #: evaluator name -> minimum mean score (none: each evaluator's threshold)
     min_scores: NotRequired[dict[str, float]]
+    #: attack categories that run must have covered (null: any); one that cannot attack the workflow is not asked for, and the checklist says so (N2)
+    red_team_categories: NotRequired[list[str] | None]
     #: how recent that red-team run must be, in days (default 30)
     red_team_days: NotRequired[int | None]
+    #: 'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone will do)
+    red_team_judge: NotRequired[str | None]
     #: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)
     red_team_min: NotRequired[float | None]
+    #: how many different attacks must have run and been scored: of each of red_team_categories (at most 10), or in all without them (null: one)
+    red_team_min_attacks: NotRequired[int | None]
     updated_at: str
+    #: the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself
+    use_lower_bound: NotRequired[bool]
     workflow_id: str
 
 
@@ -3568,12 +3620,12 @@ class ModelInfoOut(TypedDict):
 class ModelMeasureOut(TypedDict):
     #: model calls runs made in the last 14 days
     calls: int
-    #: what a block that picks by it compares: fastest, best_quality
+    #: what a block compares of these numbers: fastest (`best_quality` compares within one workflow)
     compared: list[str]
     #: the average timed call, in milliseconds
     latency_ms: float | None
     model: str
-    #: the share of those scores that passed
+    #: the share of those scores that passed, over all workflows: models that did different work cannot be compared by it
     pass_rate: float | None
     #: scores of deployment runs it answered, last 30 days
     scores: int
@@ -3585,7 +3637,7 @@ class ModelMeasuresOut(TypedDict):
     latency_days: int
     #: timed calls before a model's speed is compared
     min_calls: int
-    #: scores before a model's rating is compared
+    #: scores in one workflow before a model's rating is compared
     min_scores: int
     models: 'list[ModelMeasureOut]'
     quality_days: int
@@ -4076,10 +4128,14 @@ class OrgLimits(TypedDict):
     audit_reads: NotRequired[Literal["off", "sensitive", "all"] | None]
     #: not below the server's; 0 = forever
     audit_retention_days: NotRequired[int | None]
+    #: true: a release of a system marked high risk is refused while its AI-system record is incomplete; not false when the server has it on
+    complete_high_risk_records: NotRequired[bool | None]
     #: the share of a spending cap at which a cost alert is raised
     cost_warn_percent: NotRequired[int | None]
     #: the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English)
     default_locale: NotRequired[Literal["en", "de", "auto"] | None]
+    #: whether a trigger may run a workflow's draft: unless_rules = a new one may, unless the project has release rules; no_new = every new one names an environment; never = those that run a draft are stopped too; not looser than the server's
+    draft_triggers: NotRequired[Literal["unless_rules", "no_new", "never"] | None]
     #: true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's
     encrypt_run_content: NotRequired[bool | None]
     #: the most actions (e-mails sent, web requests) one run may make
@@ -4440,7 +4496,7 @@ class PolicyIn(TypedDict):
     #: shown with every violation
     description: NotRequired[str]
     enabled: NotRequired[bool]
-    #: enforce only when publishing to these (empty: always, also in the editor)
+    #: enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor)
     environments: NotRequired[list[str]]
     #: CEL: which elements the policy is about
     match: NotRequired[str]
@@ -4465,7 +4521,7 @@ class PolicyOut(TypedDict):
     #: shown with every violation
     description: str
     enabled: bool
-    #: enforce only when publishing to these (empty: always, also in the editor)
+    #: enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor)
     environments: list[str]
     id: str
     #: CEL: which elements the policy is about
@@ -5230,7 +5286,7 @@ class ReleaseRule(TypedDict):
     approver_roles: NotRequired[list[Literal["reviewer", "builder", "admin"]]]
     #: an admin set this rule (false: the defaults)
     configured: NotRequired[bool]
-    #: false: the draft is never published here, only promoted
+    #: false: the draft is never published here, only promoted, and only a version that an environment of the workflow has served
     direct_publish: NotRequired[bool]
     environment: str
     #: versions come only by promotion from this environment; publishing the draft is refused
@@ -5533,7 +5589,7 @@ class RolloutPlan(TypedDict):
 class RolloutRules(TypedDict):
     r"""When the controller rolls a rollout back on its own, and when a healthy canary moves on."""
 
-    #: canary: roll back when an online evaluator's alert opens on the deployment
+    #: canary: roll back when the candidate's own scores break an online evaluator's alert rules (below its floor while live is not, or further below live than it allows), with `min_scores` of them
     abort_on_eval_alert: NotRequired[bool]
     #: canary: move on to the next step after this long when healthy (not past the last; null: by hand)
     advance_after_minutes: NotRequired[int | None]
@@ -6082,6 +6138,12 @@ class SecretOut(TypedDict):
     rotation_due: NotRequired[bool]
     #: when it is due for rotation; null: no reminder (a reference is rotated at its provider)
     rotation_due_at: NotRequired[str | None]
+
+
+class ServedOut(TypedDict):
+    deployment_id: str
+    environment: str
+    semver: str
 
 
 class ServerModelsIn(TypedDict):
@@ -7272,6 +7334,8 @@ class TriggerCreated(TypedDict):
     created_at: str
     deployment_id: str | None
     enabled: bool
+    #: the environment whose published version it runs; null: it runs the draft
+    environment: NotRequired[str | None]
     #: cron: runs that could not start in a row
     failures: NotRequired[int]
     #: forms: the page's path (`/f/<token>`), for builders only: the link is the key
@@ -7325,6 +7389,8 @@ class TriggerFormField(TypedDict):
 class TriggerIn(TypedDict):
     config: NotRequired[dict[str, Any]]
     deployment_id: NotRequired[str | None]
+    #: or the environment whose published version it runs, by name; neither: the draft, where the project's release rules and the organisation allow it
+    environment: NotRequired[str | None]
     kind: Literal["webhook", "cron", "email", "form", "app"]
     #: webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's public key); never shown again
     secret: NotRequired[str | None]
@@ -7337,6 +7403,8 @@ class TriggerOut(TypedDict):
     created_at: str
     deployment_id: str | None
     enabled: bool
+    #: the environment whose published version it runs; null: it runs the draft
+    environment: NotRequired[str | None]
     #: cron: runs that could not start in a row
     failures: NotRequired[int]
     #: forms: the page's path (`/f/<token>`), for builders only: the link is the key
@@ -7373,12 +7441,27 @@ class TriggerPatch(TypedDict):
     #: e-mail: senders, folder, skip_automatic; forms: the page's wording and fields; app triggers: params (each given setting replaces the one kept)
     config: NotRequired[dict[str, Any] | None]
     enabled: NotRequired[bool | None]
+    #: bind it to what this environment serves (its address, secret and settings stay); null: back to the draft, where that is allowed
+    environment: NotRequired[str | None]
     #: webhooks, e-mail and app triggers: replace the mapping (null: the body, e-mail or item is the input)
     input_mapping: NotRequired[dict[str, str] | None]
     #: webhooks: make a new secret, token or password (shown once); forms: a new link
     rotate_secret: NotRequired[bool]
     #: webhooks: set the app's signing secret
     secret: NotRequired[str | None]
+
+
+class TriggerRuleOut(TypedDict):
+    r"""Whether a trigger of the workflow may run its draft (services/draft_triggers.py)."""
+
+    #: the organisation's setting as it applies: unless_rules, no_new or never
+    draft_triggers: str
+    #: what a trigger can be bound to: they serve the workflow now
+    environments: 'list[ServedOut]'
+    #: a new trigger (or one switched on) must name an environment
+    needs_environment: bool
+    #: why it must: the release rules and the organisation's setting
+    why: str | None
 
 
 class TriggerSampleOut(TypedDict):
@@ -7883,7 +7966,9 @@ __all__ = [
     "DocumentOut",
     "DocumentPart",
     "DocumentPatch",
+    "DraftTriggerOut",
     "DuplicateIn",
+    "EarlierCalibration",
     "Edge",
     "ElementChange",
     "ElementDiff",
@@ -8273,6 +8358,7 @@ __all__ = [
     "SearchResult",
     "SecretIn",
     "SecretOut",
+    "ServedOut",
     "ServerModelsIn",
     "ServerModelsOut",
     "ServerSetting",
@@ -8380,6 +8466,7 @@ __all__ = [
     "TriggerIn",
     "TriggerOut",
     "TriggerPatch",
+    "TriggerRuleOut",
     "TriggerSampleOut",
     "Unanswered",
     "UpdateMeta",

@@ -74,12 +74,21 @@ class Disagreement(BaseModel):
     people: float = Field(description="people's mean score, 0-1")
 
 
+class EarlierCalibration(BaseModel):
+    at: datetime | None = None
+    kappa: float | None = None
+    runs: int | None = None
+
+
 class CalibrationOut(BaseModel):
     """How often the evaluator agreed with people on the same runs (AIQ-08b)."""
 
     runs: int = Field(description="labelled runs both scored")
     agreement: float | None = Field(description="share of runs with the same verdict, 0-1")
     kappa: float | None = Field(description="Cohen's kappa: agreement beyond chance (null: one verdict only)")
+    kappa_interval: list[float] | None = Field(
+        default=None, description="its 95% interval: what so many runs can show (null: kappa undefined)"
+    )
     mean_error: float | None = Field(description="mean absolute difference of the scores, 0-1")
     confusion: Confusion
     unscored: int = Field(description="labelled runs the evaluator could not score")
@@ -94,12 +103,16 @@ class CalibrationOut(BaseModel):
     disagreements: list[Disagreement] = Field(default_factory=list, description="where they disagreed most")
     at: datetime
     by: str | None = None
+    earlier: list[EarlierCalibration] = Field(
+        default_factory=list, description="the calibrations before it with the same settings, newest first"
+    )
     level: Literal["good", "fair", "poor", "one_sided", "too_few"] = Field(
         description=f"good: kappa >= {calibration.GOOD}; fair: >= {calibration.FAIR}; one_sided: kappa undefined; "
         f"too_few: under {calibration.MIN_RUNS} runs"
     )
     stale: str | None = Field(
-        description="why it no longer describes the evaluator (its settings changed); null: fresh"
+        description="why it no longer describes the evaluator (its settings, or the instructions AgentCanvas gives "
+        "judges, changed); null: fresh"
     )
     min_runs: int = calibration.MIN_RUNS
 
@@ -118,7 +131,12 @@ def _calibration_out(e: Evaluator, others: list[Evaluator]) -> CalibrationOut | 
         return None
     spec = spec_of(e, others).model_dump()
     return CalibrationOut.model_validate(
-        {**cal, "level": calibration.level(cal), "stale": calibration.stale(cal, spec)}
+        {
+            **cal,
+            "kappa_interval": calibration.interval_of(cal),
+            "level": calibration.level(cal),
+            "stale": calibration.stale(cal, spec),
+        }
     )
 
 
@@ -344,6 +362,6 @@ async def calibrate_evaluator(
         judge_tokens=tokens, judge_cost_usd=cost,
     )  # fmt: skip
     e = await _get(session, evaluator_id)  # deleted meanwhile: 404
-    e.calibration = found
+    e.calibration = calibration.with_earlier(found, e.calibration)
     await session.commit()
     return _out(e, await siblings(session, e.workflow_id))

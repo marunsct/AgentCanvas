@@ -356,6 +356,15 @@ async def save(session: AsyncSession, dep: Deployment, org_id: str, fields: Reco
     await session.commit()
 
 
+RISK_ORDER = {None: 0, "minimal": 1, "limited": 2, "high": 3}
+
+
+def lowers_risk(before: str | None, after: str | None) -> bool:
+    """Whether a change of risk class asks for less care than before (N4): a high-risk system keeps its logs longer,
+    drafts incidents and may have to complete its record, so a builder does not take that off."""
+    return RISK_ORDER[after] < RISK_ORDER[before]
+
+
 # ------------------------------------------------------------------------------------- the evidence ----
 def _flat(wf: Workflow, path: str = "") -> tuple[list[tuple[str, Node]], list[tuple[str, Resource]], Workflow]:
     """(display name, element) of every enabled step and every resource, subgraphs included as "group/inner"."""
@@ -701,6 +710,8 @@ async def _history(session: AsyncSession, org_id: str, dep: Deployment) -> list[
         detail = f"over a failed release gate: {d['gate_override']}" if d.get("gate_override") else ""
         if row.action == "update_system_record" and d.get("risk_class") is not None:
             detail = f"risk class {d['risk_class']}"
+        if row.action == "update_system_record" and d.get("risk_class_before"):
+            detail = f"risk class {d.get('risk_class') or 'cleared'} (was {d['risk_class_before']})"
         out.append(HistoryEntry(at=row.created_at, action=row.action, who=email or row.actor_id,
                                 environment=env, version=d.get("version"), detail=detail))  # fmt: skip
         if len(out) >= HISTORY:
@@ -760,6 +771,25 @@ async def notes_at_publish(session: AsyncSession, dep: Deployment, wf: Workflow,
         approvals = approvals_of(wf, default_registry())
     found = notes_for(fields, evaluation, approvals, member, datetime.now(UTC).date(), dep.environment)
     return [n for n in found if not n.startswith("No purpose")]
+
+
+async def missing_for_high_risk(
+    session: AsyncSession, wf_id: str, dep: Deployment | None, wf: Workflow, org_id: str
+) -> list[str] | None:
+    """What the record of a high-risk system still lacks, before `wf` is released to `dep`'s environment; None: it is
+    not marked high risk. An environment without a record of its own (a first release there) is judged by the record of
+    another of the workflow's environments that is marked high risk: it is the same system."""
+    record_of = dep if dep is not None and dep.system_record else None
+    if record_of is None:
+        q = select(Deployment).where(Deployment.workflow_id == wf_id, Deployment.system_record.is_not(None))
+        others = (await session.scalars(q.order_by(Deployment.environment))).all()
+        record_of = next((d for d in others if incidents_svc.high_risk(d)), None)
+    if record_of is None or not incidents_svc.high_risk(record_of):
+        return None
+    out = await notes_at_publish(session, record_of, wf, org_id)
+    if not stored(record_of).purpose:
+        out.append("Marked high risk without a purpose: say what the system is for.")
+    return out
 
 
 async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id: str) -> SystemRecordOut:

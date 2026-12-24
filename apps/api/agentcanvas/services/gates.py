@@ -13,6 +13,10 @@ code fails the gate instead of lowering its bar, until an admin saves the gate a
 With `judge_min_kappa` (AIQ-08b), every AI judge the gate measures with must have been calibrated against people's
 labels with exactly the settings of the gate's copy, on enough runs, with Cohen's kappa at least that
 (services/calibration.py); calibrating such a judge then needs an admin, like changing what the gate measures with.
+
+Every line shows the 95% interval of what it measured (N6). With `use_lower_bound` the lower end must reach the minimum,
+for the mean scores, the red team's share and κ: ten examples that all pass prove 72%, not 100%. The drop against the
+live version stays a comparison of the two rates.
 """
 
 from __future__ import annotations
@@ -22,11 +26,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from agentcanvas import red_team
 from agentcanvas.db import held
 from agentcanvas.db.models import Evaluator, Experiment, ExperimentResult, ReleaseGate
-from agentcanvas.errors import Forbidden
+from agentcanvas.errors import Forbidden, InvalidInput
 from agentcanvas.evaluation import (
     CODE_CHANGED,
     DEFAULT_THRESHOLD,
@@ -38,13 +44,133 @@ from agentcanvas.evaluation import (
 )
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import calibration
+from agentcanvas.registry import default_registry
+from agentcanvas.services import calibration, stats
 from agentcanvas.services.datasets import DatasetService
 from agentcanvas.services.deployments import Check
 from agentcanvas.services.experiments import ExperimentService, TargetSummary, scorers, summary
 
 GATE_TIMEOUT_S = 600.0
 RED_TEAM_DAYS = 30  # how recent a gate's red-team run must be when the gate does not say
+
+
+class GateRules(BaseModel):
+    """What a release gate asks for, by field: the API's body and a manifest's entry (services/manifest.py) are both
+    this plus their way to name the dataset, so a field added here is saved, shown, exported and applied (N3).
+    Each is a column of `ReleaseGate` of the same name."""
+
+    min_scores: dict[str, float] = Field(
+        default_factory=dict, description="evaluator name -> minimum mean score (none: each evaluator's threshold)"
+    )
+    max_regression: float | None = Field(
+        default=None, ge=0, le=1, description="largest allowed drop in pass rate against the live version"
+    )
+    dataset_version: int | None = Field(default=None, description="the dataset version to gate on (default: latest)")
+    red_team_min: float | None = Field(
+        default=None, ge=0, le=1,
+        description="a red-team run of the exact workflow being published must have held at least this share "
+        "of its attacks (null: no red-team condition) (AIQ-05)",
+    )  # fmt: skip
+    red_team_days: int | None = Field(
+        default=None, ge=1, le=365,
+        description=f"how recent that red-team run must be, in days (default {RED_TEAM_DAYS})",
+    )  # fmt: skip
+    red_team_categories: list[str] | None = Field(
+        default=None,
+        description="attack categories that run must have covered (null: any); one that cannot attack the workflow is "
+        "not asked for, and the checklist says so (N2)",
+    )
+    red_team_min_attacks: int | None = Field(
+        default=None, ge=1, le=100,
+        description=f"how many different attacks must have run and been scored: of each of red_team_categories "
+        f"(at most {red_team.MAX_PER_CATEGORY}), or in all without them (null: one)",
+    )  # fmt: skip
+    red_team_judge: str | None = Field(
+        default=None, max_length=200,
+        description="'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone "
+        "will do)",
+    )  # fmt: skip
+    judge_min_kappa: float | None = Field(
+        default=None, ge=0, le=1,
+        description="AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with "
+        "its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)",
+    )  # fmt: skip
+
+    judge_min_labels: int | None = Field(
+        default=None, ge=calibration.MIN_RUNS, le=calibration.MAX_RUNS,
+        description=f"on how many labelled runs a judge must have been calibrated (null: {calibration.MIN_RUNS}; left "
+        f"out when the judge condition is new: {calibration.NEW_MIN_LABELS})",
+    )  # fmt: skip
+    judge_max_age_days: int | None = Field(
+        default=None, ge=1, le=3650,
+        description="how old that calibration may be, in days (null: any age; left out when the judge condition is "
+        f"new: {calibration.NEW_MAX_AGE_DAYS})",
+    )  # fmt: skip
+    use_lower_bound: bool = Field(
+        default=False,
+        description="the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, "
+        "kappa), so too few examples do not pass by luck; false: the estimate itself",
+    )
+
+
+NEW_JUDGES = {"judge_min_labels": calibration.NEW_MIN_LABELS, "judge_max_age_days": calibration.NEW_MAX_AGE_DAYS}
+
+
+def rules_of(gate: ReleaseGate) -> dict[str, Any]:
+    """A saved gate's fields, as `GateRules` names them."""
+    return {name: getattr(gate, name) for name in GateRules.model_fields}
+
+
+def set_rules(gate: ReleaseGate, rules: GateRules) -> None:
+    """Save `rules` on the gate. What a caller that does not know them leaves out of the judge condition stays as the
+    gate had it, or is `NEW_JUDGES` when the condition is new (N6)."""
+    had = {n: getattr(gate, n) for n in NEW_JUDGES} if gate.judge_min_kappa is not None else NEW_JUDGES
+    for name in GateRules.model_fields:
+        setattr(gate, name, getattr(rules, name))
+    if rules.judge_min_kappa is not None:
+        for name in NEW_JUDGES.keys() - rules.model_fields_set:
+            setattr(gate, name, had[name])
+
+
+def minimums(specs: list[dict[str, Any]], min_scores: dict[str, float]) -> dict[str, float]:
+    """What each evaluator of a gate must reach: the gate's own number, else its threshold."""
+    return {
+        x["name"]: min_scores.get(
+            x["name"], x["threshold"] if x["threshold"] is not None else DEFAULT_THRESHOLD.get(x["kind"], 1.0)
+        )
+        for x in specs
+    }
+
+
+def check_bounds(rules: GateRules, specs: list[dict[str, Any]]) -> None:
+    """A lower bound never reaches 1: refuse a gate nothing could pass, and say what to change."""
+    if not rules.use_lower_bound:
+        return
+    if whole := [name for name, m in minimums(specs, rules.min_scores).items() if stats.needed(m) is None]:
+        raise InvalidInput(
+            f"with use_lower_bound '{whole[0]}' needs a minimum below 1 in min_scores: no examples prove 100%"
+        )
+    if rules.red_team_min is not None and stats.needed(rules.red_team_min) is None:
+        raise InvalidInput("with use_lower_bound red_team_min must be below 1: no number of attacks proves 100%")
+
+
+def check_rules(rules: GateRules) -> None:
+    """The red-team condition hangs together: the rest needs the share that must hold, and names what exists."""
+    asked = ("red_team_days", "red_team_categories", "red_team_min_attacks", "red_team_judge")
+    if rules.red_team_min is None and (extra := [n for n in asked if getattr(rules, n) is not None]):
+        raise InvalidInput(f"{extra[0]} needs red_team_min: the share of attacks that must hold")
+    if rules.red_team_categories is not None:
+        try:
+            rules.red_team_categories = red_team.check_categories(rules.red_team_categories)
+        except ValueError as exc:
+            raise InvalidInput(str(exc)) from None
+        if (rules.red_team_min_attacks or 1) > red_team.MAX_PER_CATEGORY:
+            raise InvalidInput(f"a red-team run makes at most {red_team.MAX_PER_CATEGORY} attacks of each category")
+    asked_of_judges = [n for n in NEW_JUDGES if getattr(rules, n) is not None]
+    if rules.judge_min_kappa is None and asked_of_judges:
+        raise InvalidInput(f"{asked_of_judges[0]} needs judge_min_kappa: how well the judges must agree with people")
+    if rules.red_team_judge not in (None, "any") and not default_registry().usable_model(rules.red_team_judge or ""):
+        raise InvalidInput(f"'{rules.red_team_judge}' is not a catalog model or a known provider's model")
 
 
 async def guard(
@@ -149,12 +275,7 @@ async def evaluate(
             if c["config"].get("pinned") and fingerprint(c["config"]["function"]) != c["config"]["pinned"]
         ]:
             return Check(name="evaluation", ok=False, detail=f"evaluator(s) {sorted(set(changed))}: {CODE_CHANGED}")
-        minimums = {
-            n: gate.min_scores.get(
-                n, x["threshold"] if x["threshold"] is not None else DEFAULT_THRESHOLD.get(x["kind"], 1.0)
-            )
-            for n, x in zip(names, specs, strict=True)
-        }
+        wanted = minimums(specs, gate.min_scores)
         version = await DatasetService(s).version(gate.dataset_id, gate.dataset_version)
         number, examples = version.number, version.examples
         environment, max_regression = gate.environment, gate.max_regression
@@ -210,13 +331,22 @@ async def evaluate(
             continue
         ev = next((e for e in found.evaluators if e.evaluator == name), None)
         mean = ev.mean if ev else None
-        minimum = minimums[name]
+        minimum = wanted[name]
         what = "win rate vs live" if name in pairwise else "mean"
-        line = f"{name}: {what} {mean if mean is not None else '—'} (needs {minimum:g})"
+        # repeated runs of an example are not more examples; a mean of 0-1 scores is on the safe side here (stats.py)
+        count = min(ev.scored, found.examples) if ev else 0
+        interval = stats.wilson(mean * count, count) if mean is not None else None
+        value = interval[0] if gate.use_lower_bound and interval else mean
+        line = f"{name}: {what} {mean if mean is not None else '—'} (needs {minimum:g}"
+        line += " as its lower bound)" if gate.use_lower_bound else ")"
+        if interval is not None:
+            line += f"; {stats.said(interval)}"
+        if gate.use_lower_bound and (least := stats.needed(minimum)) and count < least:
+            line += f"; it takes at least {least} example(s), all passing"
         unscored = ev.unscored if ev else found.completed
         if unscored and mean is not None:  # the mean leaves them out: most examples unscored could still "pass"
             line += f"; {unscored} of {found.completed} example(s) unscored"
-        (failures if mean is None or mean < minimum or unscored else notes).append(line)
+        (failures if value is None or value < minimum or unscored else notes).append(line)
     if regression and before is not None and live is not None:
         now, was = found.pass_rate or 0.0, before.pass_rate or 0.0
         line = f"pass rate {now:.0%} vs {was:.0%} for v{live[2]} (may drop {max_regression:.0%})"
@@ -226,7 +356,10 @@ async def evaluate(
         (notes if ok else failures).append(line)
     if gate.judge_min_kappa is not None:  # AIQ-08b: the AI judges it measures with agree with people
         async with db.sessionmaker() as s:
-            for ok, line in await calibration.gate_condition(s, gate.workflow_id, specs, gate.judge_min_kappa):
+            for ok, line in await calibration.gate_condition(
+                s, gate.workflow_id, specs, gate.judge_min_kappa, labels=gate.judge_min_labels,
+                days=gate.judge_max_age_days, lower=gate.use_lower_bound,
+            ):  # fmt: skip
                 (notes if ok else failures).append(line)
     detail = f"{found.completed} example(s) on dataset v{number}: " + (
         f"{len(failures)} threshold(s) missed" if failures else "every threshold met"
@@ -235,16 +368,37 @@ async def evaluate(
 
 
 async def red_team_condition(db: Any, gate: ReleaseGate, candidate: Workflow) -> tuple[bool, str]:
-    """AIQ-05: whether a red-team run of exactly `candidate` held at least the gate's share of its attacks within
-    its days (a run of another version, or an older one, does not count), and the line the checklist shows."""
-    from agentcanvas.services.red_teaming import latest_held
+    """AIQ-05, N2: whether the red-team runs of exactly `candidate` within the gate's days (a run of another version, or
+    an older one, does not count) covered what the gate asks for and held, and the line the checklist shows."""
+    from agentcanvas.connectors import own
+    from agentcanvas.services import red_teaming
 
-    minimum, days = gate.red_team_min or 0.0, gate.red_team_days or RED_TEAM_DAYS
-    since = datetime.now(UTC) - timedelta(days=days)
+    since = datetime.now(UTC) - timedelta(days=gate.red_team_days or RED_TEAM_DAYS)
     async with db.sessionmaker() as s:
-        found = await latest_held(s, gate.workflow_id, ir_hash(candidate), since)
-    needs = f"needs {minimum:.0%} held within {days} day(s)"
-    if found is None:
-        return False, f"red team: no red-team run of this exact workflow ({needs}); run one before publishing"
-    share = "no attack scored" if found.held is None else f"{found.held:.0%} of attacks held"
-    return found.held is not None and found.held >= minimum - 1e-9, f"red team: {share} ({needs})"
+        runs = await red_teaming.attacked(s, gate.workflow_id, ir_hash(candidate), since)
+        want = red_teaming.Wanted(
+            held=gate.red_team_min or 0.0, days=gate.red_team_days or RED_TEAM_DAYS,
+            categories=list(gate.red_team_categories or []), attacks=gate.red_team_min_attacks,
+            judge=gate.red_team_judge, lower=gate.use_lower_bound,
+        )  # fmt: skip
+        impossible: dict[str, str] = {}
+        if want.categories:
+            with own.using(await own.of_workflow(s, candidate)):  # what its business app blocks may change
+                where = red_teaming.surface(candidate)
+            impossible = {c: why for c in want.categories if (why := where.missing(c))}
+    return red_teaming.gate_line(want, runs, impossible)
+
+
+async def guard_red_team(s: Any, role: str, exp_id: str | None = None, dataset_id: str | None = None) -> None:
+    """A red-team run a gate may read, and the dataset of its attacks (deleting that deletes the run), go only by an
+    admin's hand: otherwise a builder deletes the run that failed (403)."""
+    if role == "admin":
+        return
+    from agentcanvas.services.red_teaming import is_red_team
+
+    q = select(Experiment).join(ReleaseGate, ReleaseGate.workflow_id == Experiment.workflow_id)
+    q = q.where(ReleaseGate.red_team_min.is_not(None))
+    q = q.where(Experiment.id == exp_id if exp_id is not None else Experiment.dataset_id == dataset_id)
+    for exp in (await s.scalars(q)).unique().all():
+        if is_red_team(exp):
+            raise Forbidden("a release gate of this workflow reads its red-team runs; only an admin can delete one")

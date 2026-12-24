@@ -933,6 +933,7 @@ CREATE TABLE public.experiment (
     owner text,
     simulation jsonb,
     repetitions integer DEFAULT 1 NOT NULL,
+    red_team jsonb,
     CONSTRAINT experiment_status CHECK ((status = ANY (ARRAY['running'::text, 'done'::text, 'cancelled'::text, 'error'::text])))
 );
 
@@ -1953,7 +1954,13 @@ CREATE TABLE public.release_gate (
     evaluators jsonb,
     red_team_min double precision,
     red_team_days integer,
-    judge_min_kappa double precision
+    judge_min_kappa double precision,
+    red_team_categories jsonb,
+    red_team_min_attacks integer,
+    red_team_judge text,
+    use_lower_bound boolean DEFAULT false NOT NULL,
+    judge_min_labels integer,
+    judge_max_age_days integer
 );
 
 ALTER TABLE ONLY public.release_gate FORCE ROW LEVEL SECURITY;
@@ -2175,7 +2182,9 @@ CREATE TABLE public.run_score (
     judge_tokens integer DEFAULT 0 NOT NULL,
     judge_cost_usd double precision DEFAULT 0 NOT NULL,
     created_by text,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    run_at timestamp with time zone,
+    backfilled boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.run_score FORCE ROW LEVEL SECURITY;
@@ -6048,6 +6057,7 @@ CREATE POLICY agentcanvas_tenant ON public.data_row USING (((current_setting('ag
 CREATE POLICY agentcanvas_tenant ON public.data_table USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.project p
   WHERE ((p.id)::text = (data_table.project_id)::text)))));
+
 --
 -- Name: dataset agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --

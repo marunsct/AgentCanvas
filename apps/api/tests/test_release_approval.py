@@ -156,7 +156,7 @@ async def test_an_override_is_part_of_the_evidence_and_audited(app, api_client):
     assert req["override_reason"] == "hotfix 9"
     ev = req["evidence"]
     assert ev["gate"]["ok"] and ev["gate"]["detail"].startswith("overridden by usr_dev: hotfix 9")
-    assert ev["override_reason"] == "hotfix 9" and ev["gate_failures"][0] == "exact: mean 0.0 (needs 0.9)"
+    assert ev["override_reason"] == "hotfix 9" and ev["gate_failures"][0].startswith("exact: mean 0.0 (needs 0.9)")
     entry = (await api_client.get("/v1/org/audit", params={"action": "publish", "limit": 1})).json()[0]
     assert entry["detail"]["gate_override"] == "hotfix 9" and entry["detail"]["release_request"] == req["id"]
 

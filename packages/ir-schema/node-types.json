@@ -1114,7 +1114,7 @@
           ],
           "title": "Pick by",
           "default": "cheapest",
-          "description": "How a run picks from the list above. cheapest = lowest price; fastest = shortest average call your organisation's runs measured in the last 14 days; best_quality = highest share of passing scores (online evaluators, thumbs up or down, reviews) of your deployments' runs in the last 30 days. A model measured too little to compare (10 calls or 10 scores) comes after the measured ones, so a block picks the cheapest until there is something to compare."
+          "description": "How a run picks from the list above. cheapest = lowest price; fastest = shortest average call your organisation's runs measured in the last 14 days; best_quality = highest share of passing scores (online evaluators, thumbs up or down, reviews) of this workflow's deployment runs in the last 30 days, compared by the same evaluators; up to 1 in 10 of those runs tries a listed model that has fewer than 30 scores. A model measured too little to compare (10 calls or 10 scores) comes after the measured ones, so a block picks the cheapest until there is something to compare."
         },
         "cache_ttl": {
           "type": "integer",

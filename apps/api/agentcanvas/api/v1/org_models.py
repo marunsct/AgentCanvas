@@ -345,15 +345,20 @@ class ModelMeasureOut(BaseModel):
     latency_ms: float | None = Field(description="the average timed call, in milliseconds")
     timed: int = Field(description="of those calls, the ones whose duration is known (LangGraph runs time them)")
     scores: int = Field(description=f"scores of deployment runs it answered, last {model_stats.QUALITY_DAYS} days")
-    pass_rate: float | None = Field(description="the share of those scores that passed")
-    compared: list[str] = Field(description="what a block that picks by it compares: fastest, best_quality")
+    pass_rate: float | None = Field(
+        description="the share of those scores that passed, over all workflows: models that did "
+        "different work cannot be compared by it"
+    )
+    compared: list[str] = Field(
+        description="what a block compares of these numbers: fastest (`best_quality` compares within one workflow)"
+    )
 
 
 class ModelMeasuresOut(BaseModel):
     latency_days: int
     quality_days: int
     min_calls: int = Field(description="timed calls before a model's speed is compared")
-    min_scores: int = Field(description="scores before a model's rating is compared")
+    min_scores: int = Field(description="scores in one workflow before a model's rating is compared")
     models: list[ModelMeasureOut]
 
 
@@ -362,8 +367,8 @@ async def org_model_stats(
     session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
 ) -> ModelMeasuresOut:
     """What the organisation measured of each model lately: how many calls its runs made and how long they took,
-    and how its deployment runs were rated. A model block whose 'Pick by' is fastest or best_quality compares
-    these."""
+    and how its deployment runs were rated. A model block whose 'Pick by' is fastest compares the times; one whose is
+    best_quality compares its models' scores within its own workflow, by the same evaluators, not these."""
     found = await model_stats.load(session, user.org_id)
     return ModelMeasuresOut(
         latency_days=model_stats.LATENCY_DAYS, quality_days=model_stats.QUALITY_DAYS,
@@ -372,7 +377,7 @@ async def org_model_stats(
             ModelMeasureOut(
                 model=m.model, calls=m.calls, latency_ms=round(m.latency_ms, 1) if m.latency_ms is not None else None,
                 timed=m.timed, scores=m.scores, pass_rate=m.pass_rate,
-                compared=[k for k, v in (("fastest", m.speed), ("best_quality", m.quality)) if v is not None],
+                compared=[k for k, v in (("fastest", m.speed),) if v is not None],
             )
             for m in sorted(found.values(), key=lambda m: m.model)
         ],

@@ -413,8 +413,10 @@ one parent.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `error_interval` | array of number or null |  | the 95% interval of `error_rate` |
 | `error_rate` | number or null | yes |  |
 | `errors` | integer | yes |  |
+| `guard_block_interval` | array of number or null |  | the interval of `guard_block_rate` |
 | `guard_block_rate` | number or null | yes |  |
 | `guard_blocked` | integer | yes | runs a guard or safety block stopped |
 | `mean_score` | number or null | yes |  |
@@ -737,9 +739,11 @@ How often the evaluator agreed with people on the same runs (AIQ-08b).
 | `confusion` | [`Confusion`](#confusion) | yes |  |
 | `criterion` | string or null |  |  |
 | `disagreements` | array of [`Disagreement`](#disagreement) |  | where they disagreed most |
+| `earlier` | array of [`EarlierCalibration`](#earliercalibration) |  | the calibrations before it with the same settings, newest first |
 | `judge_cost_usd` | number |  | Default `0.0`. |
 | `judge_tokens` | integer |  | Default `0`. |
 | `kappa` | number or null | yes | Cohen's kappa: agreement beyond chance (null: one verdict only) |
+| `kappa_interval` | array of number or null |  | its 95% interval: what so many runs can show (null: kappa undefined) |
 | `labels` | one of `"annotation"`, `"feedback"` | yes |  |
 | `level` | one of `"good"`, `"fair"`, `"poor"`, `"one_sided"`, `"too_few"` | yes | good: kappa &gt;= 0.6; fair: &gt;= 0.4; one_sided: kappa undefined; too_few: under 20 runs |
 | `mean_error` | number or null | yes | mean absolute difference of the scores, 0-1 |
@@ -749,7 +753,7 @@ How often the evaluator agreed with people on the same runs (AIQ-08b).
 | `queue_id` | string or null |  |  |
 | `runs` | integer | yes | labelled runs both scored |
 | `split` | integer |  | runs left out because the reviewers split evenly Default `0`. |
-| `stale` | string or null | yes | why it no longer describes the evaluator (its settings changed); null: fresh |
+| `stale` | string or null | yes | why it no longer describes the evaluator (its settings, or the instructions AgentCanvas gives judges, changed); null: fresh |
 | `unscored` | integer | yes | labelled runs the evaluator could not score |
 
 ## CallbackIn { #callbackin }
@@ -1015,6 +1019,7 @@ One field of the shared graph state.
 | `candidate` | [`ArmStats`](#armstats) | yes |  |
 | `judged` | boolean | yes | the candidate has enough runs for the rules to be judged |
 | `live` | [`ArmStats`](#armstats) | yes |  |
+| `waiting_for` | string or null |  | too little data: what is still missing before every rule can be judged (null: nothing). A canary does not move on by itself until then |
 
 ## Confusion { #confusion }
 
@@ -1639,11 +1644,32 @@ A document part.
 |---|---|---|---|
 | `meta` | object or null | yes | what a Search knowledge step's filter matches: {"team": "sales", "tags": ["policy"]}; null clears |
 
+## DraftTriggerOut { #drafttriggerout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `enabled` | boolean | yes |  |
+| `environments` | array of [`ServedOut`](#servedout) | yes | what it can be bound to; none: publish the workflow first |
+| `id` | string | yes |  |
+| `kind` | string | yes |  |
+| `project_id` | string | yes |  |
+| `project_name` | string | yes |  |
+| `workflow_id` | string | yes |  |
+| `workflow_name` | string | yes |  |
+
 ## DuplicateIn { #duplicatein }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `name` | string or null |  | default: '&lt;name&gt; (copy)' |
+
+## EarlierCalibration { #earliercalibration }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `at` | string (date-time) or null |  |  |
+| `kappa` | number or null |  |  |
+| `runs` | integer or null |  |  |
 
 ## Edge { #edge }
 
@@ -2393,11 +2419,17 @@ One pack in the gallery: the organisation's own (source organisation) or the pub
 |---|---|---|---|
 | `dataset_id` | string | yes |  |
 | `dataset_version` | integer or null |  | the dataset version to gate on (default: latest) |
+| `judge_max_age_days` | integer or null |  | how old that calibration may be, in days (null: any age; left out when the judge condition is new: 180) |
 | `judge_min_kappa` | number or null |  | AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition) |
+| `judge_min_labels` | integer or null |  | on how many labelled runs a judge must have been calibrated (null: 20; left out when the judge condition is new: 40) |
 | `max_regression` | number or null |  | largest allowed drop in pass rate against the live version |
 | `min_scores` | object of number |  | evaluator name -&gt; minimum mean score (none: each evaluator's threshold) |
+| `red_team_categories` | array of string or null |  | attack categories that run must have covered (null: any); one that cannot attack the workflow is not asked for, and the checklist says so (N2) |
 | `red_team_days` | integer or null |  | how recent that red-team run must be, in days (default 30) |
+| `red_team_judge` | string or null |  | 'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone will do) |
 | `red_team_min` | number or null |  | a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) |
+| `red_team_min_attacks` | integer or null |  | how many different attacks must have run and been scored: of each of red_team_categories (at most 10), or in all without them (null: one) |
+| `use_lower_bound` | boolean |  | the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself Default `false`. |
 
 ## GateOut { #gateout }
 
@@ -2408,12 +2440,18 @@ One pack in the gallery: the organisation's own (source organisation) or the pub
 | `environment` | string | yes |  |
 | `evaluators` | array of string or null | yes | the evaluators the gate measures with, as saved (null: a gate saved before they were kept) |
 | `id` | string | yes |  |
+| `judge_max_age_days` | integer or null |  | how old that calibration may be, in days (null: any age; left out when the judge condition is new: 180) |
 | `judge_min_kappa` | number or null |  | AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition) |
+| `judge_min_labels` | integer or null |  | on how many labelled runs a judge must have been calibrated (null: 20; left out when the judge condition is new: 40) |
 | `max_regression` | number or null |  | largest allowed drop in pass rate against the live version |
 | `min_scores` | object of number |  | evaluator name -&gt; minimum mean score (none: each evaluator's threshold) |
+| `red_team_categories` | array of string or null |  | attack categories that run must have covered (null: any); one that cannot attack the workflow is not asked for, and the checklist says so (N2) |
 | `red_team_days` | integer or null |  | how recent that red-team run must be, in days (default 30) |
+| `red_team_judge` | string or null |  | 'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone will do) |
 | `red_team_min` | number or null |  | a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) |
+| `red_team_min_attacks` | integer or null |  | how many different attacks must have run and been scored: of each of red_team_categories (at most 10), or in all without them (null: one) |
 | `updated_at` | string (date-time) | yes |  |
+| `use_lower_bound` | boolean |  | the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself Default `false`. |
 | `workflow_id` | string | yes |  |
 
 ## GeneratedBy { #generatedby }
@@ -3593,10 +3631,10 @@ Leave a purpose out to keep its default; null clears it (the project's model, or
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `calls` | integer | yes | model calls runs made in the last 14 days |
-| `compared` | array of string | yes | what a block that picks by it compares: fastest, best_quality |
+| `compared` | array of string | yes | what a block compares of these numbers: fastest (`best_quality` compares within one workflow) |
 | `latency_ms` | number or null | yes | the average timed call, in milliseconds |
 | `model` | string | yes |  |
-| `pass_rate` | number or null | yes | the share of those scores that passed |
+| `pass_rate` | number or null | yes | the share of those scores that passed, over all workflows: models that did different work cannot be compared by it |
 | `scores` | integer | yes | scores of deployment runs it answered, last 30 days |
 | `timed` | integer | yes | of those calls, the ones whose duration is known (LangGraph runs time them) |
 
@@ -3606,7 +3644,7 @@ Leave a purpose out to keep its default; null clears it (the project's model, or
 |---|---|---|---|
 | `latency_days` | integer | yes |  |
 | `min_calls` | integer | yes | timed calls before a model's speed is compared |
-| `min_scores` | integer | yes | scores before a model's rating is compared |
+| `min_scores` | integer | yes | scores in one workflow before a model's rating is compared |
 | `models` | array of [`ModelMeasureOut`](#modelmeasureout) | yes |  |
 | `quality_days` | integer | yes |  |
 
@@ -4062,8 +4100,10 @@ What an organisation sets for itself; a field left out keeps its value, null ret
 | `approve_own_runs` | boolean or null |  | false: nobody approves or answers an Inbox item of a run they started |
 | `audit_reads` | one of `"off"`, `"sensitive"`, `"all"` or null |  | which reads the audit log records: sensitive = run details and traces, conversation state, downloads, exports, the audit log, tokens and secret names; all = every read; not less than the server's |
 | `audit_retention_days` | integer or null |  | not below the server's; 0 = forever |
+| `complete_high_risk_records` | boolean or null |  | true: a release of a system marked high risk is refused while its AI-system record is incomplete; not false when the server has it on |
 | `cost_warn_percent` | integer or null |  | the share of a spending cap at which a cost alert is raised |
 | `default_locale` | one of `"en"`, `"de"`, `"auto"` or null |  | the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English) |
+| `draft_triggers` | one of `"unless_rules"`, `"no_new"`, `"never"` or null |  | whether a trigger may run a workflow's draft: unless_rules = a new one may, unless the project has release rules; no_new = every new one names an environment; never = those that run a draft are stopped too; not looser than the server's |
 | `encrypt_run_content` | boolean or null |  | true: runs' inputs, answers, events and approvals are stored encrypted with the organisation's key; not false when the server encrypts every organisation's |
 | `max_actions_per_run` | integer or null |  | the most actions (e-mails sent, web requests) one run may make |
 | `max_concurrent_runs` | integer or null |  | runs in flight at once; past it runs wait in a queue by priority |
@@ -4372,7 +4412,7 @@ What the person exporting a pack says about it.
 |---|---|---|---|
 | `description` | string |  | shown with every violation Default `""`. |
 | `enabled` | boolean |  | Default `true`. |
-| `environments` | array of string |  | enforce only when publishing to these (empty: always, also in the editor) |
+| `environments` | array of string |  | enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor) |
 | `match` | string |  | CEL: which elements the policy is about Default `"true"`. |
 | `name` | string | yes |  |
 | `require` | string | yes | CEL: what must hold for each of them |
@@ -4395,7 +4435,7 @@ What the person exporting a pack says about it.
 | `created_at` | string (date-time) | yes |  |
 | `description` | string | yes | shown with every violation |
 | `enabled` | boolean | yes |  |
-| `environments` | array of string | yes | enforce only when publishing to these (empty: always, also in the editor) |
+| `environments` | array of string | yes | enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor) |
 | `id` | string | yes |  |
 | `match` | string | yes | CEL: which elements the policy is about |
 | `name` | string | yes |  |
@@ -5137,7 +5177,7 @@ What it takes to release into an environment. The defaults are what an environme
 | `allow_self` | boolean |  | the requester may approve their own release Default `false`. |
 | `approver_roles` | array of one of `"reviewer"`, `"builder"`, `"admin"` |  | project roles that may approve besides admins, who always may |
 | `configured` | boolean |  | an admin set this rule (false: the defaults) Default `false`. |
-| `direct_publish` | boolean |  | false: the draft is never published here, only promoted Default `true`. |
+| `direct_publish` | boolean |  | false: the draft is never published here, only promoted, and only a version that an environment of the workflow has served Default `true`. |
 | `environment` | string | yes |  |
 | `must_come_from` | string or null |  | versions come only by promotion from this environment; publishing the draft is refused |
 | `request_ttl_hours` | integer |  | a request expires after this Default `168`. |
@@ -5454,7 +5494,7 @@ When the controller rolls a rollout back on its own, and when a healthy canary m
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `abort_on_eval_alert` | boolean |  | canary: roll back when an online evaluator's alert opens on the deployment Default `true`. |
+| `abort_on_eval_alert` | boolean |  | canary: roll back when the candidate's own scores break an online evaluator's alert rules (below its floor while live is not, or further below live than it allows), with `min_scores` of them Default `true`. |
 | `advance_after_minutes` | integer or null |  | canary: move on to the next step after this long when healthy (not past the last; null: by hand) |
 | `max_error_rate_increase` | number or null |  | roll back when the candidate's error rate is this much above live's (null: off) Default `0.05`. |
 | `max_guard_block_rate_increase` | number or null |  | roll back when the share of runs a guard stopped is this much above live's (null: off) Default `0.05`. |
@@ -5977,6 +6017,14 @@ set.
 | `rotate_after_days` | integer or null |  | its own rotation reminder; null: the organisation's |
 | `rotation_due` | boolean |  | it is due for rotation now Default `false`. |
 | `rotation_due_at` | string (date-time) or null |  | when it is due for rotation; null: no reminder (a reference is rotated at its provider) |
+
+## ServedOut { #servedout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `deployment_id` | string | yes |  |
+| `environment` | string | yes |  |
+| `semver` | string | yes |  |
 
 ## ServerModelsIn { #servermodelsin }
 
@@ -7145,6 +7193,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `created_at` | string (date-time) | yes |  |
 | `deployment_id` | string or null | yes |  |
 | `enabled` | boolean | yes |  |
+| `environment` | string or null |  | the environment whose published version it runs; null: it runs the draft |
 | `failures` | integer |  | cron: runs that could not start in a row Default `0`. |
 | `form_url` | string or null |  | forms: the page's path (`/f/<token>`), for builders only: the link is the key |
 | `id` | string | yes |  |
@@ -7183,6 +7232,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 |---|---|---|---|
 | `config` | object |  |  |
 | `deployment_id` | string or null |  |  |
+| `environment` | string or null |  | or the environment whose published version it runs, by name; neither: the draft, where the project's release rules and the organisation allow it |
 | `kind` | one of `"webhook"`, `"cron"`, `"email"`, `"form"`, `"app"` | yes |  |
 | `secret` | string or null |  | webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's public key); never shown again |
 
@@ -7195,6 +7245,7 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | `created_at` | string (date-time) | yes |  |
 | `deployment_id` | string or null | yes |  |
 | `enabled` | boolean | yes |  |
+| `environment` | string or null |  | the environment whose published version it runs; null: it runs the draft |
 | `failures` | integer |  | cron: runs that could not start in a row Default `0`. |
 | `form_url` | string or null |  | forms: the page's path (`/f/<token>`), for builders only: the link is the key |
 | `id` | string | yes |  |
@@ -7218,9 +7269,21 @@ A project's trace destination (stored in the project's settings under `trace_exp
 |---|---|---|---|
 | `config` | object or null |  | e-mail: senders, folder, skip_automatic; forms: the page's wording and fields; app triggers: params (each given setting replaces the one kept) |
 | `enabled` | boolean or null |  |  |
+| `environment` | string or null |  | bind it to what this environment serves (its address, secret and settings stay); null: back to the draft, where that is allowed |
 | `input_mapping` | object of string or null |  | webhooks, e-mail and app triggers: replace the mapping (null: the body, e-mail or item is the input) |
 | `rotate_secret` | boolean |  | webhooks: make a new secret, token or password (shown once); forms: a new link Default `false`. |
 | `secret` | string or null |  | webhooks: set the app's signing secret |
+
+## TriggerRuleOut { #triggerruleout }
+
+Whether a trigger of the workflow may run its draft (services/draft_triggers.py).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `draft_triggers` | string | yes | the organisation's setting as it applies: unless_rules, no_new or never |
+| `environments` | array of [`ServedOut`](#servedout) | yes | what a trigger can be bound to: they serve the workflow now |
+| `needs_environment` | boolean | yes | a new trigger (or one switched on) must name an environment |
+| `why` | string or null | yes | why it must: the release rules and the organisation's setting |
 
 ## TriggerSampleOut { #triggersampleout }
 

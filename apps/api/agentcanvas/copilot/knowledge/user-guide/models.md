@@ -186,7 +186,14 @@ OpenAI Agents SDK, CrewAI and Google ADK) and for every step and agent the block
   - **fastest**: the shortest average call your organisation's runs measured in the last 14 days. Every run counts
     its model calls and how long they took (LangGraph workflows time each call; other frameworks count calls only).
   - **best_quality**: the highest share of passing scores in the last 30 days: online evaluators, people's thumbs up
-    or down and annotation reviews of your deployments' runs. A score counts for every model that answered the run.
+    or down and annotation reviews of **this workflow's** deployment runs. Models are compared only by evaluators that
+    scored each of them at least 10 times, so one that did easier work does not win by it. A run counts when just one
+    of the listed models answered it. Once the workflow's runs are scored, **up to 1 in 10 of its deployment runs tries
+    a listed model** that has fewer than 30 scores, so a new or unlucky model gets its chance: list only models you
+    would accept for a real answer. Without scores (no online evaluator, thumbs or reviews) nothing is tried and the
+    cheapest is picked. When another step of the workflow always uses one of the listed models, scores cannot tell them
+    apart, and the cheapest is picked too. It compares averages, not your prompt changes: after a large change to the
+    workflow, an [experiment](evaluation.md) on the same examples says more, sooner.
   A model measured too little to compare (fewer than 10 timed calls, or 10 scores) comes after the measured ones,
   and those go by price; so a new block picks the cheapest until there is something to compare. Ready and allowed
   still come first: a fast model without a key here is never picked. A rollout's shadow runs are not counted. The
@@ -260,8 +267,9 @@ keeps the catalogue's value); `DELETE /v1/org/models/{org_model_id}` removes one
 saved on at once, and on the others within a few seconds.
 
 The **Measured** column shows what your organisation's runs measured of each model: the average call over the last
-14 days, and the share of passing scores over the last 30 days. A block that picks the fastest or the best rated of
-its models compares these (see **Pick by** above). `GET /v1/org/models/stats` returns them, with how many calls and
+14 days, and the share of passing scores over the last 30 days. A block that picks the fastest of its models compares
+these times. The passing share here is over all workflows, so models that did different work cannot be ranked by it: a
+block that picks the best rated compares them within its own workflow (see **Pick by** above). `GET /v1/org/models/stats` returns them, with how many calls and
 scores each figure rests on.
 
 ### Retiring models

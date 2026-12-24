@@ -31,7 +31,8 @@
   what is sent (`POST /v1/forms/{token}`). The token is kept as its SHA-256 in `trigger.token_hash` (looked up by
   it) and, so builders can copy the link again, encrypted with the organisation's data key in `config.token_enc`.
 
-A trigger runs its deployment's pinned version when it has one, otherwise the draft.
+A trigger runs its deployment's pinned version when it has one, otherwise the draft (services/draft_triggers.py says
+where a trigger must name an environment).
 """
 
 from __future__ import annotations
@@ -65,7 +66,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.security import token_hash
 from agentcanvas.security.kms import Keyring
-from agentcanvas.services import webhook_auth
+from agentcanvas.services import draft_triggers, webhook_auth
 from agentcanvas.services.run_hold import RunsHeld
 from agentcanvas.services.webhook_auth import Delivery, HmacSpec, Refused
 
@@ -302,6 +303,10 @@ FORM_PREFIX = "fm_"
 class TriggerIn(BaseModel):
     kind: Literal["webhook", "cron", "email", "form", "app"]  # the table also allows channel, for what comes next
     deployment_id: str | None = None
+    environment: str | None = Field(
+        default=None, max_length=31, description="or the environment whose published version it runs, by name; "
+        "neither: the draft, where the project's release rules and the organisation allow it",
+    )  # fmt: skip
     config: dict[str, Any] = Field(default_factory=dict)
     secret: str | None = Field(
         default=None, max_length=4096,
@@ -312,6 +317,10 @@ class TriggerIn(BaseModel):
 
 class TriggerPatch(BaseModel):
     enabled: bool | None = None
+    environment: str | None = Field(
+        default=None, max_length=31, description="bind it to what this environment serves (its address, secret and "
+        "settings stay); null: back to the draft, where that is allowed",
+    )  # fmt: skip
     secret: str | None = Field(default=None, max_length=4096, description="webhooks: set the app's signing secret")
     rotate_secret: bool = Field(
         default=False, description="webhooks: make a new secret, token or password (shown once); forms: a new link"
@@ -468,9 +477,12 @@ class TriggerService:
             raise NotFound(f"workflow '{wf_id}' not found")
         return await self.keys.fernet(self.s, org_id)
 
-    async def create(self, wf_id: str, body: TriggerIn, enabled: bool = True) -> tuple[Trigger, str | None]:
+    async def create(
+        self, wf_id: str, body: TriggerIn, enabled: bool = True, replaces: bool = False
+    ) -> tuple[Trigger, str | None]:
         """A new trigger and what is shown of its secret once; `enabled` False: made switched off (an outcome
-        wizard's, until the Go-live checklist turns it on)."""
+        wizard's, until the Go-live checklist turns it on). `replaces`: it stands in for one that runs the draft
+        already (a manifest changed its settings), so it may go on doing so."""
         row = await self.s.get(WorkflowRow, wf_id)
         if row is None:
             raise NotFound(f"workflow '{wf_id}' not found")
@@ -478,6 +490,17 @@ class TriggerService:
             dep = await self.s.get(Deployment, body.deployment_id)
             if dep is None or dep.workflow_id != wf_id:
                 raise InvalidInput(f"deployment '{body.deployment_id}' is not a deployment of this workflow")
+            if body.environment and dep.environment != body.environment:
+                raise InvalidInput(
+                    f"that deployment is {dep.environment}'s, not {body.environment}'s: name one of them"
+                )
+            deployment_id: str | None = dep.id
+        elif body.environment:
+            deployment_id = (await draft_triggers.bind(self.s, wf_id, body.environment)).id
+        else:
+            deployment_id = None
+            if enabled and not replaces:  # one made switched off is bound when the Go-live list switches it on
+                await draft_triggers.refuse_new(self.s, row.project_id, wf_id)
         secret = None
         trig_id = new_id("trg")
         form_hash: str | None = None
@@ -516,7 +539,7 @@ class TriggerService:
         trig = Trigger(
             id=trig_id,
             workflow_id=wf_id,
-            deployment_id=body.deployment_id,
+            deployment_id=deployment_id,
             kind=body.kind,
             config=config,
             token_hash=form_hash,
@@ -630,7 +653,7 @@ class TriggerService:
         mapping; returns the trigger and what is shown once (a new secret, token or password)."""
         trig = await self.require(trigger_id)
         shown = None
-        changes = patch.model_fields_set - {"enabled"}
+        changes = patch.model_fields_set - {"enabled", "environment"}
         allowed = {
             "webhook": {"secret", "rotate_secret", "input_mapping"},
             "email": {"secret", "rotate_secret", "input_mapping", "config"} if trig.config.get("auth")
@@ -696,6 +719,8 @@ class TriggerService:
                     raise InvalidInput(f"{p.label} makes this secret: paste the new one as `secret`")
                 shown = await self._set_secret(trig.workflow_id, config, patch.secret)
             trig.config = config
+        if "environment" in patch.model_fields_set:
+            await self.bind(trig, patch.environment)
         if patch.enabled is not None:
             await self.set_enabled(trigger_id, patch.enabled, commit=False)
         await self.s.commit()
@@ -771,8 +796,18 @@ class TriggerService:
         await self.s.delete(await self.require(trigger_id))
         await self.s.commit()
 
+    async def bind(self, trig: Trigger, environment: str | None) -> None:
+        """Run what `environment` serves from now on (None: the draft, where that is allowed). Does not commit."""
+        if environment is not None:
+            trig.deployment_id = (await draft_triggers.bind(self.s, trig.workflow_id, environment)).id
+        elif trig.deployment_id is not None:
+            await draft_triggers.refuse_new(self.s, await self.project_of(trig), trig.workflow_id)
+            trig.deployment_id = None
+
     async def set_enabled(self, trigger_id: str, enabled: bool, commit: bool = True) -> Trigger:
         trig = await self.require(trigger_id)
+        if enabled and not trig.enabled and trig.deployment_id is None:  # it starts running the draft: as a new one
+            await draft_triggers.refuse_new(self.s, await self.project_of(trig), trig.workflow_id)
         if enabled and not trig.enabled and trig.kind == "cron":  # what it missed while off is not caught up
             before = (datetime.now(UTC) - timedelta(minutes=1)).strftime(MINUTE)
             trig.last_fired = max(trig.last_fired or before, before)
@@ -971,6 +1006,7 @@ class TriggerService:
             # each of its runs starts a conversation: a canary's share of them runs its candidate (AIQ-03)
             wf, version_id = await rollout.serve(self.s, dep, Workflow.model_validate(ver.ir))
             return wf, {"deployment_id": dep.id, "version_id": version_id}
+        await draft_triggers.refuse_run(self.s, row.project_id)
         return Workflow.model_validate(row.draft_ir), {}
 
 

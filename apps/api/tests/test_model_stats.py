@@ -41,8 +41,8 @@ def workflow(**config: Any) -> Workflow:
     return Workflow.model_validate({"id": "wf_r", "name": "routed", "resources": [block], "nodes": []})
 
 
-def pick(wf: Workflow, measures: dict[str, Measured] | None) -> dict[str, Any]:
-    out, (note,) = routing.route(wf, default_registry(), KEYS, [], measures=measures)
+def pick(wf: Workflow, measures: dict[str, Measured] | None = None, **kw: Any) -> dict[str, Any]:
+    out, (note,) = routing.route(wf, default_registry(), KEYS, [], measures=measures, **kw)
     assert out.resources[0].config["model"] == note["chosen"]
     return note
 
@@ -51,8 +51,9 @@ def fast(model: str, ms: float, timed: int = 50) -> Measured:
     return Measured(model, calls=timed, timed=timed, latency_ms=ms)
 
 
-def rated(model: str, passed: int, scores: int = 20) -> Measured:
-    return Measured(model, scores=scores, passed=passed)
+def rated(*of: tuple[str | tuple[str, ...], int, int], by: str = "online:e") -> dict:
+    """What an evaluator scored in the workflow: (the model or models that answered, passed, scores)."""
+    return {(by, frozenset([m] if isinstance(m, str) else m)): [n, passed] for m, passed, n in of}
 
 
 # ------------------------------------------------------------------------------------------- the choice ----
@@ -68,8 +69,8 @@ def test_fastest_picks_the_shortest_average_call_and_says_why():
 
 
 def test_best_quality_picks_the_highest_share_of_passing_scores_over_price():
-    measures = {MINI: rated(MINI, 10), BIG: rated(BIG, 19), NANO: rated(NANO, 12)}
-    note = pick(workflow(cheapest_of=[NANO, MINI, BIG], route_by="best_quality"), measures)
+    ratings = rated((MINI, 10, 20), (BIG, 19, 20), (NANO, 12, 20))
+    note = pick(workflow(cheapest_of=[NANO, MINI, BIG], route_by="best_quality"), ratings=ratings)
     assert note["chosen"] == BIG and note["reason"].startswith("best rated")
     assert {c["model"]: c.get("reason") for c in note["considered"]}[NANO] == f"rated lower than {BIG}"
     assert next(c for c in note["considered"] if c["model"] == BIG)["pass_rate"] == 0.95
@@ -83,8 +84,56 @@ def test_a_model_measured_too_little_comes_after_the_measured_ones():
     assert note["chosen"] == MINI
     [nano] = [c for c in note["considered"] if c["model"] == NANO]
     assert nano["measured"] is False and "not measured enough" in nano["reason"]
-    few = {BIG: rated(BIG, 3, scores=3), MINI: rated(MINI, 6, scores=model_stats.MIN_SCORES)}
-    assert pick(workflow(cheapest_of=[BIG, MINI], route_by="best_quality"), few)["chosen"] == MINI
+    few = rated((BIG, 3, 3), (MINI, 6, model_stats.MIN_SCORES))
+    assert pick(workflow(cheapest_of=[BIG, MINI], route_by="best_quality"), ratings=few)["chosen"] == MINI
+
+
+def test_models_are_compared_on_the_same_evaluators_only():
+    """N7: pooled, the model that a lenient evaluator scored more often won, though it lost with each of them."""
+    lenient = rated((MINI, 90, 100), (BIG, 19, 20), by="online:lenient")
+    strict = rated((MINI, 2, 20), (BIG, 40, 100), by="online:strict")
+    ratings = {**lenient, **strict}
+    pooled = {MINI: 92 / 120, BIG: 59 / 120}
+    assert pooled[MINI] > pooled[BIG]
+    found = model_stats.compare(ratings, [MINI, BIG])
+    assert found[MINI].quality == pytest.approx(0.5) and found[BIG].quality == pytest.approx(0.675)
+    # an evaluator that saw only one of them says nothing about which is better
+    assert model_stats.compare({**ratings, **rated((MINI, 500, 500), by="feedback:thumbs")}, [MINI, BIG]) == found
+    # nor does a run that both answered
+    assert model_stats.compare({**ratings, **rated(((MINI, BIG), 0, 500), by="online:strict")}, [MINI, BIG]) == found
+    apart = {**rated((MINI, 20, 20), by="a"), **rated((BIG, 1, 20), by="b")}  # nothing in common: not compared
+    assert [m for m, x in model_stats.compare(apart, [MINI, BIG]).items() if x.quality is not None] == [MINI]
+
+
+def test_a_model_scored_too_little_is_tried_on_a_few_runs():
+    wf = workflow(cheapest_of=[NANO, MINI, BIG], route_by="best_quality")
+    ratings = rated((NANO, 30, 40), (MINI, 2, 12))
+    assert pick(wf, ratings=ratings)["chosen"] == NANO  # most runs: the best so far
+    note = pick(wf, ratings=ratings, explore=True)
+    assert note["chosen"] == BIG and note["reason"].startswith("tried on up to 10% of runs until it has 30 scores")
+    assert {c["model"]: c.get("reason") for c in note["considered"]}[NANO] == f"this run tries {BIG}"
+    unlucky = rated((NANO, 30, 40), (MINI, 2, 12), (BIG, 30, 40))
+    assert pick(wf, ratings=unlucky, explore=True)["chosen"] == MINI  # 12 unlucky scores do not settle it
+    settled = rated((NANO, 30, 40), (MINI, 5, 30), (BIG, 30, 40))
+    assert pick(wf, ratings=settled, explore=True)["chosen"] == NANO
+    assert pick(wf, ratings={}, explore=True)["chosen"] == NANO  # nothing scores its runs: nothing to learn
+    assert pick(workflow(cheapest_of=[NANO, MINI]), ratings=ratings, explore=True)["chosen"] == NANO  # cheapest
+
+
+def test_when_another_step_uses_a_listed_model_scores_are_not_compared():
+    other = {"id": "r_o", "type": "model.chat", "name": "o", "config": {"model": BIG}}
+    wf = workflow(cheapest_of=[NANO, BIG], route_by="best_quality")
+    wf = Workflow.model_validate({**wf.model_dump(mode="json"), "resources": [*wf.model_dump()["resources"], other]})
+    note = pick(wf, ratings=rated((NANO, 1, 40), (BIG, 40, 40)), explore=True)
+    assert note["chosen"] == NANO and "cannot tell them apart" in note["reason"]
+
+
+def test_two_steps_that_pick_from_the_same_list_try_the_same_model():
+    first = workflow(cheapest_of=[NANO, BIG], route_by="best_quality").model_dump(mode="json")
+    second = {**first["resources"][0], "id": "r_2", "name": "m2"}
+    wf = Workflow.model_validate({**first, "resources": [first["resources"][0], second]})
+    _, notes = routing.route(wf, default_registry(), KEYS, [], ratings=rated((NANO, 30, 40)), explore=True)
+    assert [n["chosen"] for n in notes] == [BIG, BIG]  # so the run's scores speak for one model
 
 
 def test_with_nothing_measured_yet_the_cheapest_is_picked():
@@ -159,9 +208,15 @@ async def test_scores_of_deployment_runs_count_for_the_models_that_answered(app,
         found = await model_stats.load(s, DEV_ORG)
     assert (found[BIG].scores, found[BIG].passed) == (20, 13)
     assert (found[MINI].scores, found[MINI].passed) == (10, 4)
-    assert found[BIG].quality == 0.65 and found[MINI].quality == 0.4
-    note = pick(workflow(cheapest_of=[MINI, BIG], route_by="best_quality"), found)
-    assert note["chosen"] == BIG
+    await _scored(app, wf, dep, [MINI], [True] * 5 + [False] * 5)
+    other, elsewhere = await _deployed(app, api_client)  # easy work elsewhere: it must not count for this workflow
+    await _scored(app, other, elsewhere, [MINI], [True] * 50)
+    async with app.state.db.sessionmaker() as s:
+        ratings = await model_stats.ratings(s, wf)
+    assert ratings == {("online:e", frozenset({BIG})): [10, 9], ("online:e", frozenset({MINI, BIG})): [10, 4],
+                       ("online:e", frozenset({MINI})): [10, 5]}  # fmt: skip
+    note = pick(workflow(cheapest_of=[MINI, BIG], route_by="best_quality"), ratings=ratings)
+    assert note["chosen"] == BIG and "in this workflow" in note["reason"]
     async with app.state.db.sessionmaker() as s:  # another organisation sees none of it
         assert await model_stats.load(s, "org_other") == {}
 
@@ -250,3 +305,31 @@ async def test_a_run_picks_the_fastest_model_the_organisation_measured(app, api_
     (note,) = [e["value"] for e in events if e.get("name") == "ac.route"]
     assert note["chosen"] == BIG and note["by"] == "fastest", note
     assert {e["value"]["model"] for e in events if e.get("name") == "ac.usage"} == {BIG}
+
+
+async def test_only_a_deployments_scored_runs_try_a_model_and_only_a_tenth_of_them(app, api_client):
+    """N7: a draft's or a shadow run's scores do not count, so trying a model there would only cost money."""
+    wf, dep = await _deployed(app, api_client)
+    await _scored(app, wf, dep, [NANO], [True] * 12)
+    assert (await api_client.put("/v1/projects/prj_default/secrets/OPENAI_API_KEY", json={"value": "sk-test-key-123"})
+            ).status_code == 204  # fmt: skip
+    ir = Workflow.model_validate({**workflow(cheapest_of=[NANO, BIG], route_by="best_quality").model_dump(), "id": wf})
+
+    async def chosen(run_id: str | None) -> str:
+        async with app.state.db.sessionmaker() as s:
+            _, (note,) = await routing.route_run(app, s, ir, "prj_default", run_id)
+        return note["chosen"]
+
+    picked = [await chosen(f"run_{i}") for i in range(300)]
+    assert 0.04 < picked.count(BIG) / 300 < 0.17
+    assert {await chosen(None) for _ in range(5)} == {NANO}
+    with_id: list[str | None] = []
+
+    async def router(_s: Any, w: Workflow, _p: str, scored: str | None):
+        with_id.append(scored)
+        return w, []
+
+    app.state.runner.router = router
+    draft = await _make(api_client, _llm_ir({"model": MINI}))
+    await api_client.post(f"/v1/workflows/{draft}/runs/stream", json={"input": {"q": "hi"}})
+    assert with_id == [None]

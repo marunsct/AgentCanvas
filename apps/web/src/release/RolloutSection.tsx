@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { ApiError, apiFetch } from "../api/client";
 import type { ArmStats, Check, DeploymentOut, RolloutIn, RolloutOut, RolloutPage, VersionOut } from "../api/generated";
 import { can } from "../api/session";
+import { useT } from "../i18n";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
 import { CheckList } from "./ApprovalSection";
@@ -89,10 +90,12 @@ export function RolloutSection({ deployment, wfId }: { deployment: DeploymentOut
 }
 
 function Stats({ live, candidate, liveSemver, candidateSemver }: { live: ArmStats; candidate: ArmStats; liveSemver: string; candidateSemver: string }) {
+  const t = useT();
+  const between = (i?: number[] | null) => (i ? ` · ${t("rollout.interval", { low: pct(i[0]), high: pct(i[1]) })}` : "");
   const rows: [string, (a: ArmStats) => string][] = [
     ["Finished runs", (a) => String(a.runs)],
-    ["Error rate", (a) => `${pct(a.error_rate)} (${a.errors})`],
-    ["Stopped by a guard", (a) => `${pct(a.guard_block_rate)} (${a.guard_blocked})`],
+    ["Error rate", (a) => `${pct(a.error_rate)} (${a.errors})${between(a.error_interval)}`],
+    ["Stopped by a guard", (a) => `${pct(a.guard_block_rate)} (${a.guard_blocked})${between(a.guard_block_interval)}`],
     ["Mean online score", (a) => (a.mean_score == null ? "–" : `${a.mean_score.toFixed(2)} (${a.scored} scores)`)],
   ];
   return (
@@ -104,6 +107,7 @@ function Stats({ live, candidate, liveSemver, candidateSemver }: { live: ArmStat
 }
 
 function Current({ ro, onChange }: { ro: RolloutOut; onChange: () => void }) {
+  const t = useT();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const last = ro.mode === "shadow" || ro.step + 1 >= ro.steps.length;
@@ -158,7 +162,7 @@ function Current({ ro, onChange }: { ro: RolloutOut; onChange: () => void }) {
         <>
           <Stats live={cmp.live} candidate={cmp.candidate} liveSemver={ro.live_semver ?? "?"} candidateSemver={ro.candidate_semver} />
           {cmp.breach ? <p className="error-text" role="alert" data-testid="rollout-breach">Breaks a rule: {cmp.breach}. It is rolled back at the next check.</p>
-            : !cmp.judged ? <p className="muted">Too early to judge: the rules apply once the candidate has {ro.rules.min_runs ?? 20} finished runs.</p>
+            : cmp.waiting_for ? <p className="muted" data-testid="rollout-waiting">{cmp.judged ? t("rollout.waitingScores", { what: cmp.waiting_for }) : t("rollout.tooEarly", { what: cmp.waiting_for })}</p>
               : <p className="muted">Healthy so far.</p>}
         </>
       )}
@@ -179,6 +183,7 @@ function Current({ ro, onChange }: { ro: RolloutOut; onChange: () => void }) {
 }
 
 function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut; wfId: string; onStarted: () => void }) {
+  const t = useT();
   const versions = useQuery({ queryKey: ["versions", wfId], queryFn: () => apiFetch<VersionOut[]>(`/workflows/${wfId}/versions`) });
   const others = (versions.data ?? []).filter((v) => v.id !== deployment.version_id);
   const [version, setVersion] = useState("");
@@ -251,7 +256,7 @@ function StartForm({ deployment, wfId, onStarted }: { deployment: DeploymentOut;
         {rule("score_drop", "Score drop", "Its mean online score (0 to 1) is this much below live's", "0.01")}
         {mode === "canary" && (
           <label><input type="checkbox" checked={rules.abort_on_eval_alert}
-            onChange={(e) => setRules((r) => ({ ...r, abort_on_eval_alert: e.target.checked }))} /> an evaluation alert opens</label>
+            onChange={(e) => setRules((r) => ({ ...r, abort_on_eval_alert: e.target.checked }))} /> {t("rollout.ownAlert")}</label>
         )}
         {mode === "canary" && rule("advance_after_minutes", "Next step after (min)", "A healthy canary moves on by itself after this long; it never completes by itself")}
       </fieldset>

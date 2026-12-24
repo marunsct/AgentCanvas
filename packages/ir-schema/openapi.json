@@ -1831,6 +1831,21 @@
       },
       "ArmStats": {
         "properties": {
+          "error_interval": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the 95% interval of `error_rate`",
+            "title": "Error Interval"
+          },
           "error_rate": {
             "anyOf": [
               {
@@ -1845,6 +1860,21 @@
           "errors": {
             "title": "Errors",
             "type": "integer"
+          },
+          "guard_block_interval": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the interval of `guard_block_rate`",
+            "title": "Guard Block Interval"
           },
           "guard_block_rate": {
             "anyOf": [
@@ -3356,6 +3386,14 @@
             "title": "Disagreements",
             "type": "array"
           },
+          "earlier": {
+            "description": "the calibrations before it with the same settings, newest first",
+            "items": {
+              "$ref": "#/components/schemas/EarlierCalibration"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
           "judge_cost_usd": {
             "default": 0.0,
             "title": "Judge Cost Usd",
@@ -3377,6 +3415,21 @@
             ],
             "description": "Cohen's kappa: agreement beyond chance (null: one verdict only)",
             "title": "Kappa"
+          },
+          "kappa_interval": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its 95% interval: what so many runs can show (null: kappa undefined)",
+            "title": "Kappa Interval"
           },
           "labels": {
             "enum": [
@@ -3469,7 +3522,7 @@
                 "type": "null"
               }
             ],
-            "description": "why it no longer describes the evaluator (its settings changed); null: fresh",
+            "description": "why it no longer describes the evaluator (its settings, or the instructions AgentCanvas gives judges, changed); null: fresh",
             "title": "Stale"
           },
           "unscored": {
@@ -4762,6 +4815,18 @@
           },
           "live": {
             "$ref": "#/components/schemas/ArmStats"
+          },
+          "waiting_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "too little data: what is still missing before every rule can be judged (null: nothing). A canary does not move on by itself until then",
+            "title": "Waiting For"
           }
         },
         "required": [
@@ -7583,6 +7648,58 @@
         "title": "DocumentPatch",
         "type": "object"
       },
+      "DraftTriggerOut": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "environments": {
+            "description": "what it can be bound to; none: publish the workflow first",
+            "items": {
+              "$ref": "#/components/schemas/ServedOut"
+            },
+            "title": "Environments",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "enabled",
+          "workflow_id",
+          "workflow_name",
+          "project_id",
+          "project_name",
+          "environments"
+        ],
+        "title": "DraftTriggerOut",
+        "type": "object"
+      },
       "DuplicateIn": {
         "properties": {
           "name": {
@@ -7601,6 +7718,46 @@
           }
         },
         "title": "DuplicateIn",
+        "type": "object"
+      },
+      "EarlierCalibration": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "kappa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kappa"
+          },
+          "runs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs"
+          }
+        },
+        "title": "EarlierCalibration",
         "type": "object"
       },
       "Edge": {
@@ -11031,6 +11188,20 @@
             "description": "the dataset version to gate on (default: latest)",
             "title": "Dataset Version"
           },
+          "judge_max_age_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how old that calibration may be, in days (null: any age; left out when the judge condition is new: 180)",
+            "title": "Judge Max Age Days"
+          },
           "judge_min_kappa": {
             "anyOf": [
               {
@@ -11044,6 +11215,20 @@
             ],
             "description": "AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)",
             "title": "Judge Min Kappa"
+          },
+          "judge_min_labels": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 20.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on how many labelled runs a judge must have been calibrated (null: 20; left out when the judge condition is new: 40)",
+            "title": "Judge Min Labels"
           },
           "max_regression": {
             "anyOf": [
@@ -11067,6 +11252,21 @@
             "title": "Min Scores",
             "type": "object"
           },
+          "red_team_categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "attack categories that run must have covered (null: any); one that cannot attack the workflow is not asked for, and the checklist says so (N2)",
+            "title": "Red Team Categories"
+          },
           "red_team_days": {
             "anyOf": [
               {
@@ -11081,6 +11281,19 @@
             "description": "how recent that red-team run must be, in days (default 30)",
             "title": "Red Team Days"
           },
+          "red_team_judge": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone will do)",
+            "title": "Red Team Judge"
+          },
           "red_team_min": {
             "anyOf": [
               {
@@ -11094,6 +11307,26 @@
             ],
             "description": "a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)",
             "title": "Red Team Min"
+          },
+          "red_team_min_attacks": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how many different attacks must have run and been scored: of each of red_team_categories (at most 10), or in all without them (null: one)",
+            "title": "Red Team Min Attacks"
+          },
+          "use_lower_bound": {
+            "default": false,
+            "description": "the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself",
+            "title": "Use Lower Bound",
+            "type": "boolean"
           }
         },
         "required": [
@@ -11143,6 +11376,20 @@
             "title": "Id",
             "type": "string"
           },
+          "judge_max_age_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how old that calibration may be, in days (null: any age; left out when the judge condition is new: 180)",
+            "title": "Judge Max Age Days"
+          },
           "judge_min_kappa": {
             "anyOf": [
               {
@@ -11156,6 +11403,20 @@
             ],
             "description": "AIQ-08b: every AI judge the gate measures with must be calibrated against people's labels, with its saved settings, on enough runs, with Cohen's kappa at least this (null: no calibration condition)",
             "title": "Judge Min Kappa"
+          },
+          "judge_min_labels": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 20.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on how many labelled runs a judge must have been calibrated (null: 20; left out when the judge condition is new: 40)",
+            "title": "Judge Min Labels"
           },
           "max_regression": {
             "anyOf": [
@@ -11179,6 +11440,21 @@
             "title": "Min Scores",
             "type": "object"
           },
+          "red_team_categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "attack categories that run must have covered (null: any); one that cannot attack the workflow is not asked for, and the checklist says so (N2)",
+            "title": "Red Team Categories"
+          },
           "red_team_days": {
             "anyOf": [
               {
@@ -11192,6 +11468,19 @@
             ],
             "description": "how recent that red-team run must be, in days (default 30)",
             "title": "Red Team Days"
+          },
+          "red_team_judge": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'any': an AI judge must have decided that run; provider:model: that very judge (null: rules alone will do)",
+            "title": "Red Team Judge"
           },
           "red_team_min": {
             "anyOf": [
@@ -11207,10 +11496,30 @@
             "description": "a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)",
             "title": "Red Team Min"
           },
+          "red_team_min_attacks": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how many different attacks must have run and been scored: of each of red_team_categories (at most 10), or in all without them (null: one)",
+            "title": "Red Team Min Attacks"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "use_lower_bound": {
+            "default": false,
+            "description": "the lower end of the 95% interval must reach each minimum (mean scores, the red team's share, kappa), so too few examples do not pass by luck; false: the estimate itself",
+            "title": "Use Lower Bound",
+            "type": "boolean"
           },
           "workflow_id": {
             "title": "Workflow Id",
@@ -17198,7 +17507,7 @@
             "type": "integer"
           },
           "compared": {
-            "description": "what a block that picks by it compares: fastest, best_quality",
+            "description": "what a block compares of these numbers: fastest (`best_quality` compares within one workflow)",
             "items": {
               "type": "string"
             },
@@ -17230,7 +17539,7 @@
                 "type": "null"
               }
             ],
-            "description": "the share of those scores that passed",
+            "description": "the share of those scores that passed, over all workflows: models that did different work cannot be compared by it",
             "title": "Pass Rate"
           },
           "scores": {
@@ -17268,7 +17577,7 @@
             "type": "integer"
           },
           "min_scores": {
-            "description": "scores before a model's rating is compared",
+            "description": "scores in one workflow before a model's rating is compared",
             "title": "Min Scores",
             "type": "integer"
           },
@@ -19882,6 +20191,18 @@
             "description": "not below the server's; 0 = forever",
             "title": "Audit Retention Days"
           },
+          "complete_high_risk_records": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: a release of a system marked high risk is refused while its AI-system record is incomplete; not false when the server has it on",
+            "title": "Complete High Risk Records"
+          },
           "cost_warn_percent": {
             "anyOf": [
               {
@@ -19912,6 +20233,23 @@
             ],
             "description": "the language members see until they choose their own, and that public pages and notifications use: en, de, or auto (the reader's browser language; e-mails then go in English)",
             "title": "Default Locale"
+          },
+          "draft_triggers": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unless_rules",
+                  "no_new",
+                  "never"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "whether a trigger may run a workflow's draft: unless_rules = a new one may, unless the project has release rules; no_new = every new one names an environment; never = those that run a draft are stopped too; not looser than the server's",
+            "title": "Draft Triggers"
           },
           "encrypt_run_content": {
             "anyOf": [
@@ -21835,7 +22173,7 @@
             "type": "boolean"
           },
           "environments": {
-            "description": "enforce only when publishing to these (empty: always, also in the editor)",
+            "description": "enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor)",
             "items": {
               "type": "string"
             },
@@ -21944,7 +22282,7 @@
             "type": "boolean"
           },
           "environments": {
-            "description": "enforce only when publishing to these (empty: always, also in the editor)",
+            "description": "enforce only when publishing to these, and in their runs; 'draft' names the runs of a draft, a trigger's that names no environment included (empty: always, also in the editor)",
             "items": {
               "type": "string"
             },
@@ -25516,7 +25854,7 @@
           },
           "direct_publish": {
             "default": true,
-            "description": "false: the draft is never published here, only promoted",
+            "description": "false: the draft is never published here, only promoted, and only a version that an environment of the workflow has served",
             "title": "Direct Publish",
             "type": "boolean"
           },
@@ -26942,7 +27280,7 @@
         "properties": {
           "abort_on_eval_alert": {
             "default": true,
-            "description": "canary: roll back when an online evaluator's alert opens on the deployment",
+            "description": "canary: roll back when the candidate's own scores break an online evaluator's alert rules (below its floor while live is not, or further below live than it allows), with `min_scores` of them",
             "title": "Abort On Eval Alert",
             "type": "boolean"
           },
@@ -29782,6 +30120,29 @@
           "created_at"
         ],
         "title": "SecretOut",
+        "type": "object"
+      },
+      "ServedOut": {
+        "properties": {
+          "deployment_id": {
+            "title": "Deployment Id",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "semver": {
+            "title": "Semver",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "deployment_id",
+          "semver"
+        ],
+        "title": "ServedOut",
         "type": "object"
       },
       "ServerModelsIn": {
@@ -35992,6 +36353,18 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the environment whose published version it runs; null: it runs the draft",
+            "title": "Environment"
+          },
           "failures": {
             "default": 0,
             "description": "cron: runs that could not start in a row",
@@ -36271,6 +36644,19 @@
             ],
             "title": "Deployment Id"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "maxLength": 31,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "or the environment whose published version it runs, by name; neither: the draft, where the project's release rules and the organisation allow it",
+            "title": "Environment"
+          },
           "kind": {
             "enum": [
               "webhook",
@@ -36340,6 +36726,18 @@
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the environment whose published version it runs; null: it runs the draft",
+            "title": "Environment"
           },
           "failures": {
             "default": 0,
@@ -36534,6 +36932,19 @@
             ],
             "title": "Enabled"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "maxLength": 31,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "bind it to what this environment serves (its address, secret and settings stay); null: back to the draft, where that is allowed",
+            "title": "Environment"
+          },
           "input_mapping": {
             "anyOf": [
               {
@@ -36570,6 +36981,49 @@
           }
         },
         "title": "TriggerPatch",
+        "type": "object"
+      },
+      "TriggerRuleOut": {
+        "description": "Whether a trigger of the workflow may run its draft (services/draft_triggers.py).",
+        "properties": {
+          "draft_triggers": {
+            "description": "the organisation's setting as it applies: unless_rules, no_new or never",
+            "title": "Draft Triggers",
+            "type": "string"
+          },
+          "environments": {
+            "description": "what a trigger can be bound to: they serve the workflow now",
+            "items": {
+              "$ref": "#/components/schemas/ServedOut"
+            },
+            "title": "Environments",
+            "type": "array"
+          },
+          "needs_environment": {
+            "description": "a new trigger (or one switched on) must name an environment",
+            "title": "Needs Environment",
+            "type": "boolean"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it must: the release rules and the organisation's setting",
+            "title": "Why"
+          }
+        },
+        "required": [
+          "draft_triggers",
+          "needs_environment",
+          "why",
+          "environments"
+        ],
+        "title": "TriggerRuleOut",
         "type": "object"
       },
       "TriggerSampleOut": {
@@ -48535,7 +48989,7 @@
     },
     "/v1/deployments/{dep_id}/rollback": {
       "post": {
-        "description": "Point the deployment back at a version it served before (by default the release before this one), in one\ncall: its keys, share link and endpoints stay. No new approval (the version was released here before); the quick\nchecks run (validation, policies, secrets).",
+        "description": "Point the deployment back at a version it served before (by default the release before this one), in one\ncall: its keys, share link and endpoints stay. No new approval (the version was released here before); the quick\nchecks run (validation, policies, secrets). Where a release rule or gate protects the environment, only to one of\nthe last 5 versions it served, or one it served in the last 30 days: promote an older one.",
         "operationId": "rollback_v1_deployments__dep_id__rollback_post",
         "parameters": [
           {
@@ -50892,7 +51346,7 @@
         ]
       },
       "put": {
-        "description": "Replace what people wrote in the record (every field; leave one empty to clear it). The owner must be a\nmember, and a risk class needs a rationale. The audit log keeps the risk class, owner and review date.",
+        "description": "Replace what people wrote in the record (every field; leave one empty to clear it). The owner must be a\nmember, and a risk class needs a rationale. Lowering the risk class, or clearing it, needs the permission to manage\npolicies (an admin): it lifts what a high-risk system must keep and report. The audit log keeps the risk class (the\none before too, when it changed), owner and review date.",
         "operationId": "update_system_record_v1_deployments__dep_id__system_record_put",
         "parameters": [
           {
@@ -59223,6 +59677,77 @@
         ]
       }
     },
+    "/v1/org/draft-triggers": {
+      "get": {
+        "description": "The organisation's triggers that run a draft instead of what an environment serves, past release gates,\napprovals and environment policies, in the projects you see. `PATCH /triggers/{id}` with `environment` binds one.",
+        "operationId": "list_draft_triggers_v1_org_draft_triggers_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DraftTriggerOut"
+                  },
+                  "title": "Response List Draft Triggers V1 Org Draft Triggers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Draft Triggers",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
     "/v1/org/encryption-key": {
       "delete": {
         "description": "Go back to the server's master key (the organisation's own key must still work to unwrap the data key).",
@@ -63342,7 +63867,7 @@
     },
     "/v1/org/models/stats": {
       "get": {
-        "description": "What the organisation measured of each model lately: how many calls its runs made and how long they took,\nand how its deployment runs were rated. A model block whose 'Pick by' is fastest or best_quality compares\nthese.",
+        "description": "What the organisation measured of each model lately: how many calls its runs made and how long they took,\nand how its deployment runs were rated. A model block whose 'Pick by' is fastest compares the times; one whose is\nbest_quality compares its models' scores within its own workflow, by the same evaluators, not these.",
         "operationId": "org_model_stats_v1_org_models_stats_get",
         "parameters": [
           {
@@ -85187,7 +85712,7 @@
         ]
       },
       "put": {
-        "description": "Require an evaluation before publishing to `environment` (admins only). The gate keeps the dataset version\nand a copy of the evaluators (with the hash of the code a code evaluator runs) as they are now: save it again to\npick up later changes. With `red_team_min`, a recent red-team run of the exact workflow being published must\nhave held that share of its attacks too; with `judge_min_kappa`, every AI judge it measures with must be calibrated\nagainst people's labels at least that well (POST /evaluators/{id}/calibrate).",
+        "description": "Require an evaluation before publishing to `environment` (admins only). The gate keeps the dataset version\nand a copy of the evaluators (with the hash of the code a code evaluator runs) as they are now: save it again to\npick up later changes. With `red_team_min`, a recent red-team run of the exact workflow being published must\nhave held that share of its attacks too, and covered what `red_team_categories`, `red_team_min_attacks` and\n`red_team_judge` ask for; with `judge_min_kappa`, every AI judge it measures with must be calibrated\nagainst people's labels at least that well (POST /evaluators/{id}/calibrate). With `use_lower_bound` the lower end\nof each number's 95% interval must reach its minimum, so a handful of examples does not pass by luck.",
         "operationId": "set_gate_v1_workflows__wf_id__gates__environment__put",
         "parameters": [
           {
@@ -88533,6 +89058,82 @@
         "summary": "Delete Test Case",
         "tags": [
           "versions"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/trigger-rule": {
+      "get": {
+        "description": "Whether a trigger of this workflow may run its draft, and the environments one can be bound to.",
+        "operationId": "trigger_rule_v1_workflows__wf_id__trigger_rule_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Trigger Rule",
+        "tags": [
+          "triggers"
         ]
       }
     },

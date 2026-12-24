@@ -45,7 +45,7 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import approver_notices, notifier, org_settings, spend_caps
+from agentcanvas.services import approver_notices, draft_triggers, notifier, org_settings, spend_caps
 from agentcanvas.services.org_models import usd_budget
 from agentcanvas.services.workflows import PROJECT_MODEL, model_blocks
 from agentcanvas.settings import Settings
@@ -463,6 +463,7 @@ async def _trigger(
     deps: list[Deployment],
     where: str | None,
     warnings: Callable[[Trigger], Awaitable[list[str]]],
+    rule: draft_triggers.DraftRule,
 ) -> GoLiveCheck:
     title = "Something starts it"
     if not triggers:
@@ -497,13 +498,17 @@ async def _trigger(
         )
     words = ", ".join(dict.fromkeys(TRIGGER_WORDS.get(t.kind, t.kind) for t in on))
     draft = [t for t in on if t.deployment_id is None]
-    if draft and deps:
+    if draft and (deps or rule.needs_environment):
+        past = f" That goes past your release rules ({rule.why})." if rule.needs_environment else ""
+        target = next((d.environment for d in deps if d.environment == "prod"), deps[0].environment if deps else "")
         return GoLiveCheck(
             id="trigger",
             title=title,
-            status="warn",
-            why=f"Starts on {words}, but runs the draft, not the published version.",
-            fix=GoLiveFix(kind="open", label="Open the triggers", to="publish:triggers"),
+            status="todo" if rule.needs_environment else "warn",
+            why=f"Starts on {words}, but runs the draft, not the published version.{past}",
+            fix=GoLiveFix(kind="action", label=f"Run what {target} serves")
+            if deps
+            else GoLiveFix(kind="open", label="Publish it", to="publish:api"),
         )
     return GoLiveCheck(id="trigger", title=title, status="ok", why=f"Starts on {words}.")
 
@@ -545,7 +550,8 @@ async def checklist(
     ]
     if where and (shared := _share(where, reach)) is not None:
         checks.append(shared)
-    checks.append(await _trigger(triggers, deps, where, trigger_warnings))
+    rule = await draft_triggers.rule(s, row.project_id, row.id)
+    checks.append(await _trigger(triggers, deps, where, trigger_warnings, rule))
     applies = [c for c in checks if c.status != "skip"]
     return GoLiveOut(
         workflow_id=row.id,
@@ -559,12 +565,19 @@ async def checklist(
 # ------------------------------------------------------------------------------------------------- fixes ---
 async def turn_on_triggers(s: AsyncSession, wf_id: str) -> int:
     """The workflow's switched-off triggers on; those without a deployment run the newest published version from
-    now on, when there is one (never the draft behind people's backs)."""
+    now on, when there is one (never the draft behind people's backs). While some that are on run the draft, those are
+    bound to the published version instead, and the rest left as they are."""
     deps = await _deployments(s, wf_id)
     target = next((d for d in deps if d.environment == "prod"), deps[0] if deps else None)
-    triggers = (await s.scalars(select(Trigger).where(Trigger.workflow_id == wf_id, Trigger.enabled.is_(False)))).all()
+    every = (await s.scalars(select(Trigger).where(Trigger.workflow_id == wf_id))).all()
+    # those on that run the draft are bound to the published version, and nothing else is switched on with them (N1)
+    triggers = [t for t in every if t.enabled and t.deployment_id is None and target is not None]
+    triggers = triggers or [t for t in every if not t.enabled]
     if not triggers:
         raise InvalidInput("its triggers are on already")
+    if target is None and any(t.deployment_id is None for t in triggers):
+        project_id = await s.scalar(select(WorkflowRow.project_id).where(WorkflowRow.id == wf_id))
+        await draft_triggers.refuse_new(s, project_id or "", wf_id)
     for t in triggers:
         t.enabled = True
         if t.deployment_id is None and target is not None:

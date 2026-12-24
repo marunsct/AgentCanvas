@@ -18,8 +18,9 @@ candidate is released to the deployment like a promotion). A shadow rollout has 
 
 **Rules.** A controller (`RolloutJob`, on the servers that run runs, one at a time per rollout under a lease in the
 database) compares the candidate with the live version every `INTERVAL_S`: error rate, the share of runs an
-organisation guard or a safety block stopped, and the online evaluators' mean score; for a canary also any online
-evaluation alert opened on the deployment since the rollout began. Once the candidate has `min_runs` finished runs,
+organisation guard or a safety block stopped, and the online evaluators' mean score; for a canary also each online
+evaluator's own alert rules, on the candidate's scores alone (N6: a drift alert of the deployment mixes both versions,
+so one that live caused rolled the candidate back). Once the candidate has `min_runs` finished runs,
 breaking a rule **rolls the rollout back** on its own: no more traffic to the candidate, an audit entry, the
 `rollout.rolled_back` event for the organisation's webhooks, and for a high-risk system a drafted AI incident. With
 `advance_after_minutes` a healthy canary moves on to its next step by itself; it never completes by itself (a person
@@ -58,9 +59,10 @@ from agentcanvas.db.models import (
     AuditLog,
     Deployment,
     DeploymentRollout,
-    EvalAlert,
+    Evaluator,
     GuardEvent,
     InterruptTask,
+    OnlineEvaluator,
     ReleaseRequest,
     Run,
     RunScore,
@@ -73,6 +75,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.services import incidents, outbound
+from agentcanvas.services import stats as intervals
 from agentcanvas.services.online import sampled
 
 log = get_logger(__name__)
@@ -115,7 +118,9 @@ class RolloutRules(BaseModel):
         default=10, ge=1, le=100_000, description="online scores each side needs before scores count"
     )
     abort_on_eval_alert: bool = Field(
-        default=True, description="canary: roll back when an online evaluator's alert opens on the deployment"
+        default=True,
+        description="canary: roll back when the candidate's own scores break an online evaluator's alert rules "
+        "(below its floor while live is not, or further below live than it allows), with `min_scores` of them",
     )
     advance_after_minutes: int | None = Field(
         default=None, ge=1, le=10_080,
@@ -165,8 +170,10 @@ class ArmStats(BaseModel):
     runs: int = Field(description="finished runs (success or error)")
     errors: int
     error_rate: float | None
+    error_interval: list[float] | None = Field(default=None, description="the 95% interval of `error_rate`")
     guard_blocked: int = Field(description="runs a guard or safety block stopped")
     guard_block_rate: float | None
+    guard_block_interval: list[float] | None = Field(default=None, description="the interval of `guard_block_rate`")
     scored: int = Field(description="online scores")
     mean_score: float | None
 
@@ -176,6 +183,11 @@ class Comparison(BaseModel):
     candidate: ArmStats
     breach: str | None = Field(None, description="the rule the candidate breaks (none: healthy, or too early)")
     judged: bool = Field(description="the candidate has enough runs for the rules to be judged")
+    waiting_for: str | None = Field(
+        default=None,
+        description="too little data: what is still missing before every rule can be judged (null: nothing). A canary "
+        "does not move on by itself until then",
+    )
     at: datetime
 
 
@@ -267,6 +279,11 @@ def _rate(n: int, of: int) -> float | None:
     return round(n / of, 4) if of else None
 
 
+def _interval(n: int, of: int) -> list[float] | None:
+    found = intervals.wilson(n, of)
+    return None if found is None else [round(found[0], 4), round(found[1], 4)]
+
+
 async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None = None) -> Comparison:
     """The candidate's runs since the rollout began against the live version's (from `BASELINE_DAYS` before)."""
     now = now or datetime.now(UTC)
@@ -306,41 +323,81 @@ async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None =
     for a, n in (await s.execute(q)).all():
         if a in blocked:
             blocked[a] = int(n or 0)
-    scores: dict[str, tuple[int, float | None]] = dict.fromkeys(arms, (0, None))
+    scores: dict[str, dict[str, tuple[int, float]]] = {a: {} for a in arms}  # by evaluator: how many, their mean
     q = (
-        select(arm, func.count(RunScore.score), func.avg(RunScore.score))
+        select(arm, RunScore.evaluator, func.count(RunScore.score), func.avg(RunScore.score))
         .join(Run, Run.id == RunScore.run_id)
         .join(Thread, Thread.id == Run.thread_id)
         .where(RunScore.source == "online", RunScore.score.is_not(None), RunScore.created_at >= since, *of_dep)
-        .group_by(arm)
+        .group_by(arm, RunScore.evaluator)
     )
-    for a, n, mean in (await s.execute(q)).all():
-        if a in scores:
-            scores[a] = (int(n or 0), round(float(mean), 4) if mean is not None else None)
+    for a, name, n, mean in (await s.execute(q)).all():
+        if a in scores and n:
+            scores[a][name] = (int(n), float(mean))
 
     def stats(a: str) -> ArmStats:
         n, errors = runs[a]
+        scored = sum(k for k, _ in scores[a].values())
+        mean = sum(k * m for k, m in scores[a].values()) / scored if scored else None
         return ArmStats(
-            runs=n, errors=errors, error_rate=_rate(errors, n), guard_blocked=blocked[a],
-            guard_block_rate=_rate(blocked[a], n), scored=scores[a][0], mean_score=scores[a][1],
+            runs=n, errors=errors, error_rate=_rate(errors, n), error_interval=_interval(errors, n),
+            guard_blocked=blocked[a], guard_block_rate=_rate(blocked[a], n),
+            guard_block_interval=_interval(blocked[a], n), scored=scored,
+            mean_score=None if mean is None else round(mean, 4),
         )  # fmt: skip
 
     live, cand = stats("live"), stats("candidate")
     rules = RolloutRules.model_validate(ro.rules or {})
     judged = cand.runs >= rules.min_runs
+    q = (
+        select(Evaluator.name, OnlineEvaluator)
+        .join(Evaluator, Evaluator.id == OnlineEvaluator.evaluator_id)
+        .where(OnlineEvaluator.deployment_id == ro.deployment_id, OnlineEvaluator.sampling > 0)
+        .order_by(Evaluator.name)
+    )
+    onlines = [(name, online) for name, online in (await s.execute(q)).all()]
+    own = ro.mode == "canary" and rules.abort_on_eval_alert
     breach = None
     if judged:
         breach = _breach(rules, live, cand)
-        if breach is None and ro.mode == "canary" and rules.abort_on_eval_alert:
-            alert = await s.scalar(
-                select(EvalAlert.message).where(
-                    EvalAlert.deployment_id == ro.deployment_id, EvalAlert.resolved_at.is_(None),
-                    EvalAlert.kind != "red_team", EvalAlert.created_at >= began,
-                ).limit(1)
-            )  # fmt: skip
-            if alert is not None:
-                breach = f"an online evaluation alert opened: {alert}"
-    return Comparison(live=live, candidate=cand, breach=breach, judged=judged, at=now)
+        if breach is None and own:
+            breach = _own_alert(rules, onlines, scores["live"], scores["candidate"])
+    return Comparison(
+        live=live, candidate=cand, breach=breach, judged=judged, at=now,
+        waiting_for=_waiting(rules, live, cand, bool(onlines) and (rules.max_score_drop is not None or own)),
+    )  # fmt: skip
+
+
+def _waiting(rules: RolloutRules, live: ArmStats, cand: ArmStats, by_score: bool) -> str | None:
+    """What there is still too little of to judge every rule; None: there is enough."""
+    missing = []
+    if cand.runs < rules.min_runs:
+        missing.append(f"{cand.runs} of {rules.min_runs} finished runs of the candidate")
+    if by_score:
+        for who, arm in (("the candidate", cand), ("the live version", live)):
+            if arm.scored < rules.min_scores:
+                missing.append(f"{arm.scored} of {rules.min_scores} online scores of {who}")
+    return "; ".join(missing) or None
+
+
+def _own_alert(
+    rules: RolloutRules, onlines: list[tuple[str, OnlineEvaluator]],
+    live: dict[str, tuple[int, float]], cand: dict[str, tuple[int, float]],
+) -> str | None:  # fmt: skip
+    """The first online evaluator whose alert rules the candidate's own scores break. Not when live is below the same
+    floor: that is the deployment's trouble, not the candidate's."""
+    for name, online in onlines:
+        n, mean = cand.get(name, (0, 0.0))
+        ln, base = live.get(name, (0, 0.0))
+        if n < rules.min_scores:
+            continue
+        known = ln >= rules.min_scores
+        if online.alert_below is not None and mean < online.alert_below and not (known and base < online.alert_below):
+            return f"online evaluator {name}: the candidate's own mean {mean:.2f} is below {online.alert_below:g}"
+        if online.alert_drop is not None and known and base - mean > online.alert_drop + 1e-9:
+            return (f"online evaluator {name}: the candidate's own mean {mean:.2f} against live's {base:.2f} "
+                    f"(allowed {online.alert_drop:g} lower)")  # fmt: skip
+    return None
 
 
 def _breach(rules: RolloutRules, live: ArmStats, cand: ArmStats) -> str | None:
@@ -713,6 +770,8 @@ class RolloutJob:
         rules = RolloutRules.model_validate(ro.rules or {})
         if ro.mode != "canary" or rules.advance_after_minutes is None or not found.judged:
             return False
+        if found.waiting_for is not None:
+            return False  # nothing broke a rule only because there are no scores yet: a person may still move it on
         if ro.step + 1 >= len(ro.steps or []):
             return False  # the last step: a person completes it
         began = ro.step_started_at or ro.started_at or ro.created_at
