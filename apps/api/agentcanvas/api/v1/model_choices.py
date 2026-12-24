@@ -27,12 +27,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import cloudmodels
-from agentcanvas.api.deps import get_session, if_match
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, if_match
 from agentcanvas.api.v1 import setup
 from agentcanvas.api.v1.setup import list_server_models
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import Conflict
 from agentcanvas.registry import ProviderInfo, Registry, default_registry, installed_providers
+from agentcanvas.security import outbound_errors
 from agentcanvas.services import model_defaults
 from agentcanvas.services.secrets import redact
 from agentcanvas.services.workflows import WorkflowService
@@ -273,12 +274,17 @@ async def project_model_health(
 
 @router.post("/projects/{project_id}/model-health/test", response_model=setup.TestOut)
 async def test_model_block(
-    project_id: str, body: ModelTestIn, request: Request, session: AsyncSession = Depends(get_session)
+    project_id: str,
+    body: ModelTestIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> setup.TestOut:
     """Test connection on a model block: one short message with the block's model, address and key (a project
     secret it names), as a run would send it. Nothing is saved. A slow answer from a busy local server is reported
     as such, not as a failure."""
     await ProjectRepo(session).require(project_id)
+    await setup.before_test(request, project_id, user.id)
     projects = request.app.state.projects
     secrets = projects.secrets.get(project_id, {})
     config: dict[str, Any] = {k: v for k, v in {"base_url": body.base_url, "api_key": body.api_key}.items() if v}
@@ -295,7 +301,7 @@ async def test_model_block(
                              "still be working through its queue (runs wait for it)")  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - any provider error is the answer to "does this work?"
         hidden = [v for v in secrets.values() if len(v) >= 6]
-        return setup.TestOut(ok=False, error=redact(f"{type(exc).__name__}: {exc}", hidden)[:300])
+        return setup.TestOut(ok=False, error=redact(outbound_errors.describe(exc, "model test"), hidden)[:300])
     return setup.TestOut(ok=True, reply=reply[:200])
 
 

@@ -22,6 +22,7 @@ from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.registry import ProviderInfo, default_registry, installed_providers
+from agentcanvas.security import outbound_errors
 from agentcanvas.services.secrets import SecretService, redact
 
 router = APIRouter(prefix="/projects/{project_id}/setup", tags=["setup"])
@@ -169,12 +170,32 @@ async def skip_setup(project_id: str, request: Request, session: AsyncSession = 
     return await get_setup(project_id, request, session)
 
 
+TESTS_PER_MINUTE = 10  # Test connection calls a person makes in a project (each is a real, paid model call)
+PROJECT_TESTS_PER_MINUTE = 30  # and everyone in the project together
+
+
+async def before_test(request: Request, project_id: str, user_id: str) -> None:
+    """A Test button sends a real request to an address the caller typed: rate-limited (429) like the public API,
+    and refused (429) when the organisation or project reached a spending cap, like a run."""
+    await request.app.state.ratelimit.hit(
+        (f"connection test:{project_id}:{user_id}", TESTS_PER_MINUTE),
+        (f"connection test:{project_id}", PROJECT_TESTS_PER_MINUTE),
+    )
+    await request.app.state.spend_caps.refuse(project_id)
+
+
 @router.post("/test", response_model=TestOut)
 async def test_model(
-    project_id: str, body: SetupIn, request: Request, session: AsyncSession = Depends(get_session)
+    project_id: str,
+    body: SetupIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> TestOut:
-    """Send one short message to the model with these settings (nothing is saved)."""
+    """Send one short message to the model with these settings (nothing is saved). Errors say the error's class,
+    the HTTP status and a hint, never the server's answer."""
     project = await ProjectRepo(session).require(project_id)
+    await before_test(request, project_id, user.id)
     p = _provider(body.model)
     projects = request.app.state.projects
     secrets = dict(projects.secrets.get(project_id, {}))
@@ -200,19 +221,21 @@ async def test_model(
         return TestOut(ok=False, error=f"no answer within {TEST_TIMEOUT_S} s")
     except Exception as exc:  # noqa: BLE001 - any provider error is the answer to "does this work?"
         hidden = [v for v in secrets.values() if len(v) >= 6]
-        return TestOut(ok=False, error=redact(f"{type(exc).__name__}: {exc}", hidden)[:300])
+        return TestOut(ok=False, error=redact(outbound_errors.describe(exc, "model test"), hidden)[:300])
     return TestOut(ok=True, reply=reply[:200])
 
 
 @router.post("/server-models", response_model=ServerModelsOut)
 async def server_models(project_id: str, body: ServerModelsIn, request: Request,
-                        session: AsyncSession = Depends(get_session)) -> ServerModelsOut:  # fmt: skip
+                        session: AsyncSession = Depends(get_session),
+                        user: CurrentUser = Depends(current_user)) -> ServerModelsOut:  # fmt: skip
     """The models a local server (Ollama, LM Studio, vLLM, llama.cpp) or an OpenAI-compatible API offers, read from
     its model list (`/api/tags` for Ollama, `/models` otherwise), so the model name can be picked instead of typed."""
     project = await ProjectRepo(session).require(project_id)
     p = next((x for x in installed_providers() if x.id == body.provider), None)
     if p is None or not (p.local or p.base_url_required):
         raise InvalidInput(f"'{body.provider}' is not a local server or an OpenAI-compatible API")
+    await request.app.state.ratelimit.hit((f"connection test:{project_id}:{user.id}", TESTS_PER_MINUTE))
     base = (body.base_url or "").strip() or p.base_url  # installed_providers() maps localhost for Docker
     if not base:
         return ServerModelsOut(ok=False, error=f"{p.label} needs a base URL")

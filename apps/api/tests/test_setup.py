@@ -81,14 +81,18 @@ def test_with_default_model_keeps_other_settings():
 
 
 async def test_connection_errors_never_show_the_key(api_client, app):
+    class Refused(RuntimeError):
+        status_code = 401
+
     class Leaky(DemoResources):
         def model(self, name, config):
-            raise RuntimeError(f"401 Unauthorized: bad key {config['api_key']}")
+            raise Refused(f"401 Unauthorized: bad key {config['api_key']}; <html>internal admin page</html>")
 
     app.state.projects.resources_class = Leaky
     body = {"model": "openai_compatible:m", "base_url": "https://llm.example.com/v1", "api_key": "sk-very-secret-1"}
     r = (await api_client.post(f"{URL}/test", json=body)).json()
-    assert not r["ok"] and "401 Unauthorized" in r["error"] and "sk-very-secret-1" not in r["error"]
+    assert not r["ok"] and r["error"] == "Refused (401): the key was refused: check it"
+    assert "sk-very-secret-1" not in r["error"] and "internal" not in r["error"]  # SEC-10: no echo of the answer
 
 
 async def test_local_server_with_a_key(api_client, app):
