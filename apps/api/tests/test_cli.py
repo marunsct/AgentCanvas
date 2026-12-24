@@ -228,6 +228,7 @@ async def test_validate_test_eval_publish_promote_rollback_export(api_client, cl
     assert code == 0 and back["release"]["action"] == "rollback"
     assert back["deployment"]["semver"] != second["deployment"]["semver"]
     assert (await cli.ajson("rollback", "-w", "greeter", "-e", "nowhere"))[0] == 2
+    assert (await cli.ajson("rollback", "-w", "greeter", "-w", "greeter", "-e", "prod"))[0] == 2  # which one?
 
     code, exported = await cli.ajson("export", "-w", "greeter", str(tmp_path / "greeter.zip"))
     assert code == 0 and (tmp_path / "greeter.zip").read_bytes()[:2] == b"PK" and exported["bytes"] > 100

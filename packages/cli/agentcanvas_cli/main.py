@@ -158,6 +158,13 @@ class Ctx:
             raise Usage(f"several workflows are called {given!r}: give its id (wf_…)")
         return found[0]["id"], slug(found[0]["name"])
 
+    def one(self) -> tuple[str, str]:
+        """The one workflow a command acts on (`-w` once)."""
+        given: list[str] = self.args.workflow
+        if len(given) != 1:
+            raise Usage(f"one workflow: -w was given {len(given)} times")
+        return self.workflow(given[0])
+
     def chosen(self) -> list[tuple[str, str]]:
         given: list[str] = getattr(self.args, "workflow", None) or []
         return [self.workflow(w) for w in given] if given else self.workflows()
@@ -371,7 +378,7 @@ def _thresholds(given: Sequence[str]) -> dict[str, float]:
 
 
 def cmd_eval(ctx: Ctx) -> Result:
-    wf_id, name = ctx.workflow(ctx.args.workflow[0])
+    wf_id, name = ctx.one()
     datasets = list(ctx.api.iter_list_datasets(wf_id, limit=100))
     found = [d for d in datasets if ctx.args.dataset in (d["id"], d["name"])]
     if len(found) != 1:
@@ -472,7 +479,7 @@ def _released(ctx: Ctx, got: Mapping[str, Any], verb: str) -> Result:
 
 
 def cmd_publish(ctx: Ctx) -> Result:
-    wf_id, _ = ctx.workflow(ctx.args.workflow[0])
+    wf_id, _ = ctx.one()
     body: dict[str, Any] = {"environment": ctx.args.environment}
     if ctx.args.message:
         body["message"] = ctx.args.message
@@ -483,7 +490,7 @@ def cmd_publish(ctx: Ctx) -> Result:
 
 
 def cmd_promote(ctx: Ctx) -> Result:
-    wf_id, _ = ctx.workflow(ctx.args.workflow[0])
+    wf_id, _ = ctx.one()
     if bool(ctx.args.from_environment) == bool(ctx.args.version):
         raise Usage("promote what: give --from ENVIRONMENT or --version VERSION")
     body: dict[str, Any] = {"to_environment": ctx.args.to}
@@ -500,7 +507,7 @@ def cmd_promote(ctx: Ctx) -> Result:
 
 
 def cmd_rollback(ctx: Ctx) -> Result:
-    wf_id, name = ctx.workflow(ctx.args.workflow[0])
+    wf_id, name = ctx.one()
     deps = [d for d in ctx.api.list_deployments(wf_id) if d["environment"] == ctx.args.environment]
     if not deps:
         raise Usage(f"{name} has no deployment in {ctx.args.environment}")
@@ -560,7 +567,7 @@ def _event_line(ev: Mapping[str, Any]) -> str:
 
 
 def cmd_export(ctx: Ctx) -> Result:
-    wf_id, name = ctx.workflow(ctx.args.workflow[0])
+    wf_id, name = ctx.one()
     query = {"framework": ctx.args.framework, "target": ctx.args.target, "version": ctx.args.version}
     data = ctx.api.request("GET", f"/v1/workflows/{quote(wf_id, safe='')}/export.zip", query=query)
     if not isinstance(data, bytes):
