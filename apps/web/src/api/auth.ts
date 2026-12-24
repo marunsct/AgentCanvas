@@ -4,6 +4,8 @@
  * session behind an HttpOnly cookie, so this page holds no token. Signing in is a visit to `/api/v1/auth/login`; every
  * call sends the session cookie (same origin) and the readable CSRF cookie's value in `X-CSRF-Token`.
  *
+ * `saml` (SAML 2.0) always uses cookie sessions: `/api/v1/auth/login` starts a SAML sign-in instead.
+ *
  * The API says which at `GET /v1/auth/config`. `matura` is OIDC against Matura (TS9a): the token names one
  * organisation, so switching organisation signs in again with Matura's tenant parameter (from the app's own switcher,
  * or an address that names one: Matura's launch page), and members and roles are managed in Matura's portal.
@@ -12,7 +14,7 @@
 import type { User, UserManager } from "oidc-client-ts";
 
 export interface AuthConfig {
-  mode: "dev" | "oidc" | "matura";
+  mode: "dev" | "oidc" | "matura" | "saml";
   session?: "token" | "cookie";
   issuer?: string | null;
   client_id?: string | null;

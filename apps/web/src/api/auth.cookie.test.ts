@@ -36,6 +36,13 @@ describe("cookie sessions", () => {
     void pending; // never resolves: the page is navigating away
   });
 
+  it("SAML sign-in is a cookie session too: the API's login address starts it", async () => {
+    const pending = initAuth({ mode: "saml", session: "cookie" });
+    await Promise.resolve();
+    expect(assign).toHaveBeenCalledWith(`/api/v1/auth/login?return_to=${encodeURIComponent(path)}`);
+    void pending; // never resolves: the page is navigating away
+  });
+
   it("holds no token, and sends the CSRF value with every call", async () => {
     document.cookie = "ac_csrf=csrf-value; path=/";
     await expect(initAuth({ mode: "oidc", session: "cookie" })).resolves.toBeNull();
