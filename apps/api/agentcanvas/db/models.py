@@ -6,7 +6,7 @@ JSONB on Postgres, `inet` becomes text, `bytea` becomes a blob.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, ClassVar
 
@@ -15,6 +15,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Dialect,
     Float,
@@ -1663,6 +1664,42 @@ class OrgGuard(Base):
     fail_open: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), default=True)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
+    )
+
+
+class OrgModel(Base):
+    """An organisation's entry in its model registry (AIQ-06a, services/org_models.py, Settings > Models): a model of
+    its own (`custom`: a fine-tune, a model behind its own gateway, a local model it prices), or what it says of a
+    catalogue model: its own prices (negotiated, or 0 for a model on its own hardware), the day it stops using it
+    and the model to move to, where it serves requests and whether the provider keeps prompts. A field left empty
+    keeps the catalogue's. Which models are approved or blocked is not here: the organisation's approved lists
+    (`Organization.settings["run_policy"]`, validation/allow_lists.py) say, and this page edits them."""
+
+    __tablename__ = "org_model"
+    __table_args__ = (UniqueConstraint("org_id", "model_id"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # omd_<ulid>
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
+    model_id: Mapped[str] = mapped_column(Text)  # provider:model, lower case
+    custom: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    label: Mapped[str | None] = mapped_column(Text)
+    price_in_per_mtok: Mapped[float | None] = mapped_column(Float)  # USD per 1M input tokens
+    price_out_per_mtok: Mapped[float | None] = mapped_column(Float)
+    price_cache_read_per_mtok: Mapped[float | None] = mapped_column(Float)
+    price_cache_write_per_mtok: Mapped[float | None] = mapped_column(Float)
+    context_window: Mapped[int | None] = mapped_column(Integer)
+    vision: Mapped[bool | None] = mapped_column(Boolean)
+    tools: Mapped[bool | None] = mapped_column(Boolean)
+    reasoning: Mapped[bool | None] = mapped_column(Boolean)
+    retires: Mapped[date | None] = mapped_column(Date)  # the organisation stops using it (W023 from then on)
+    replacement: Mapped[str | None] = mapped_column(Text)  # the model to move to
+    region: Mapped[str | None] = mapped_column(Text)
+    zero_retention: Mapped[bool | None] = mapped_column(Boolean)
+    notes: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
+    updated_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = mapped_column(
         UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False

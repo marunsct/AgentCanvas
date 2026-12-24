@@ -68,6 +68,9 @@ SECURITY_ACTIONS = frozenset({
     "put_project_member", "delete_project_member",  # who works in a project, with what role
     "put_org_settings", "create_policy", "replace_policy", "delete_policy",  # organisation settings and policies
     "put_run_policy",  # the approved models and connectors every run start checks
+    # the organisation's model registry: approved and blocked models, the prices budgets and caps count, the regions
+    # and retention policies read, and whether a run may call a model without a price
+    "put_org_model", "delete_org_model", "put_model_approval", "put_model_registry_settings",
     # the organisation's guards on every run, and where their outside checking services are (with their keys)
     "create_org_guard", "replace_org_guard", "delete_org_guard",
     "create_guard_connection", "update_guard_connection", "delete_guard_connection",

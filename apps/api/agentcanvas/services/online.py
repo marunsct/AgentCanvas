@@ -35,7 +35,7 @@ from agentcanvas.evaluation import Observation, calls_of, score, spec_of
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.runtime.runner import price, usage_cost
+from agentcanvas.runtime.runner import COST_KEY, price, usage_cost
 from agentcanvas.services import outbound
 
 log = get_logger(__name__)
@@ -114,8 +114,13 @@ def judge_cost(usage: dict[str, dict[str, int]]) -> tuple[int, float]:
 
 
 def unpriced(usage: dict[str, dict[str, int]]) -> list[str]:
-    """The judge models that were called but have no catalog price (`judge_cost` counts them as free)."""
-    return sorted(m for m, u in usage.items() if any(u.values()) and price(m, 1_000_000, 1_000_000) is None)
+    """The judge models that were called but have no price (`judge_cost` counts them as free). A record whose calls
+    were priced as they were made (COST_KEY: with the organisation's registry, services/experiments.py `scorers`) is
+    priced; one without is judged by the catalogue."""
+    return sorted(
+        m for m, u in usage.items()
+        if any(u.values()) and COST_KEY not in u and price(m, 1_000_000, 1_000_000) is None
+    )  # fmt: skip
 
 
 async def resolve(s: Any, deployment_id: str, evaluator: str, kinds: tuple[str, ...] = ("below", "drop")) -> None:

@@ -202,6 +202,7 @@ CHILD_PARAMS = {
     "conn_id": "an action connection looked up within {project_id} (HELP-1a), or a guard connection whose organisation"
     " org_guards._conn_row compares with the caller's (AIQ-02b)",
     "guard_id": "org_guards._guard_row compares the guard's organisation with the caller's (AIQ-02b)",
+    "org_model_id": "org_models._entry compares the model entry's organisation with the caller's (AIQ-06a)",
     "table_id": "a project table looked up within {project_id} (HELP-1b)",
     "row_id": "a table row looked up within {table_id} (HELP-1b)",
 }

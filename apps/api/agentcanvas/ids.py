@@ -69,6 +69,7 @@ PREFIXES = {
     "trw",  # a row of a project's table (HELP-1b)
     "gcn",  # a guard connection: an outside safety-checking service the organisation uses (AIQ-02)
     "ogd",  # an organisation guard: a safety check on every run it covers (AIQ-02)
+    "omd",  # an organisation's entry in its model registry: a model of its own, or its prices and dates (AIQ-06a)
     "gev",  # one guard decision, without the text it checked (AIQ-02)
 }
 

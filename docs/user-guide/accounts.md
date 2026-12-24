@@ -408,13 +408,15 @@ Refused runs also send the `run.refused` [event](events.md).
 
 ### Approved models and connectors
 
-Under the policies, **Approved models and connectors** keeps two lists. An empty list approves everything of its kind.
+Under the policies, **Approved models and connectors** keeps two lists, and a list of blocked models. An empty list approves everything of its kind. [Settings › Models](models.md#approving-and-blocking-models) approves and blocks one model at a time on the same lists.
 
 - **Models**: `provider:model` names, or a prefix ending in `*` (`anthropic:*`). Every model a block may call counts:
   its model, its backup models and the models it may pick the cheapest of.
 - **Connectors**: app connectors and business connectors by their gallery or connector id (`github`, `slack`), or
   an app connector by the host of its address (`mcp.example.com`, or `*.example.com` for every subdomain). A local
   (stdio) app connector is approved only by the id of the gallery entry it starts.
+- **Blocked models**: refused whatever the models list says (an exception to `anthropic:*`), or while no list is
+  kept. Same patterns.
 
 Anything not on a list shows in the editor (`E098` for a model, `E099` for a connector), stops publishing, and at run
 start is refused (**Refuse the run**) or noted in the run's `ac.policy` event (**Let it run and note it**, shown as

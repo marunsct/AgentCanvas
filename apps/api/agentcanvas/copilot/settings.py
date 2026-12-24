@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Resource, Workflow
 from agentcanvas.registry import Registry
+from agentcanvas.validation.allow_lists import AllowLists
 from agentcanvas.validation.policies import Policy, check_policies
 
 DEFAULT_TOKEN_CAP = 400_000
@@ -73,9 +74,11 @@ def resolve(
     policies: list[Policy],
     mode: str = "build",
     override: str | None = None,
+    lists: AllowLists | None = None,
 ) -> ResolvedModel:
     """The Copilot's model for this workflow (and mode), or InvalidInput saying what to change. `override` is the
-    model the person chose for this conversation; it passes the same checks (policies, local-only)."""
+    model the person chose for this conversation; it passes the same checks (policies, local-only, the
+    organisation's approved models: `lists`)."""
     if override:
         chosen = ResolvedModel(
             model=override, config=endpoint_for(override, settings, project_settings), origin="chosen for this chat"
@@ -104,7 +107,7 @@ def resolve(
         config = {k: v for k, v in res.config.items() if k in ("base_url", "api_key")}
         chosen = ResolvedModel(model=str(res.config["model"]), config=config, origin=f"workflow model '{res.name}'")
     base_url = chosen.config.get("base_url")
-    check_model(chosen.model, settings, policies, registry, base_url if isinstance(base_url, str) else None)
+    check_model(chosen.model, settings, policies, registry, base_url if isinstance(base_url, str) else None, lists)
     return chosen.model_copy(update={"context_tokens": settings.context_tokens})
 
 
@@ -124,9 +127,17 @@ def local_address(base_url: str) -> bool:
 
 
 def check_model(
-    model: str, settings: CopilotSettings, policies: list[Policy], registry: Registry, base_url: str | None = None
+    model: str,
+    settings: CopilotSettings,
+    policies: list[Policy],
+    registry: Registry,
+    base_url: str | None = None,
+    lists: AllowLists | None = None,
 ) -> None:
-    """A model the Copilot may use: local when the settings say so, able to call tools, allowed by policies."""
+    """A model the Copilot may use: local when the settings say so, able to call tools, allowed by policies and by
+    the organisation's approved models (`lists`, when they refuse: mode block)."""
+    if lists is not None and (why := lists.refuses(model)):
+        raise InvalidInput(f"{why}, so the Copilot cannot use it; choose an approved model (Settings > Models)")
     if settings.privacy == "local_only":
         provider = registry.provider(model.partition(":")[0])
         if base_url and not local_address(base_url):

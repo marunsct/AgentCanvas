@@ -66,6 +66,7 @@ from agentcanvas.services.notifier import NotifierJob
 from agentcanvas.services.offboarding import OffboardingJob
 from agentcanvas.services.online import OnlineScorer
 from agentcanvas.services.org_guards import OrgGuards
+from agentcanvas.services.org_models import OrgModels
 from agentcanvas.services.org_settings import OrgSettingsCache
 from agentcanvas.services.outbound import EventWebhookJob
 from agentcanvas.services.policy_gate import PolicyGate
@@ -329,6 +330,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ttl=0 if settings.env == "test" else 5.0,
             )
             runner.start_checks.append(app.state.policy_gate)
+            # AIQ-06a: each run is priced with its organisation's model registry, and one that may call a model
+            # without a price under a USD limit is refused when the organisation says so
+            app.state.org_models = OrgModels(db, app.state.spend_caps, ttl=0 if settings.env == "test" else 5.0)
+            app.state.policy_gate.models = app.state.org_models.of_org
+            runner.org_models = app.state.org_models  # AI judges' models: approved, priced as the organisation says
+            runner.start_checks.append(app.state.org_models)
             # AIQ-02b: the organisation's guards, in the same run-start check (environments as the policy gate reads
             # them): input before the run is saved, output before its last event, tools and knowledge on the way
             app.state.org_guards = OrgGuards(

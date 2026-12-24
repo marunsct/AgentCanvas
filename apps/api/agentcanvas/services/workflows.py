@@ -31,7 +31,7 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.commands import Command, CommandError, apply_batch
 from agentcanvas.ir.models import Workflow
-from agentcanvas.registry import Registry, without_sampling
+from agentcanvas.registry import ModelOverlay, Registry, without_sampling
 from agentcanvas.services import oauth, org_settings
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.settings import Settings
@@ -233,6 +233,7 @@ class WorkflowService:
         self._policies: dict[str, list[Policy]] = {}  # project id -> its organisation's policies (FR-X-19)
         self._org: dict[str, Settings] = {}  # project id -> the server's settings as its organisation has them
         self._lists: dict[str, allow_lists.AllowLists] = {}  # project id -> its organisation's approved lists
+        self._models: dict[str, ModelOverlay] = {}  # project id -> its organisation's model registry (AIQ-06a)
 
     def registry(self, project_id: str) -> Registry | None:
         from agentcanvas.services import projects
@@ -256,13 +257,30 @@ class WorkflowService:
             self._lists[project_id] = allow_lists.of(own)
         return self._lists[project_id]
 
+    async def models(self, project_id: str) -> ModelOverlay:
+        """The organisation's model registry (Settings > Models): its own models, prices, dates and notes."""
+        if project_id not in self._models:
+            from agentcanvas.services import org_models
+
+            self._models[project_id], self._lists[project_id] = await org_models.load_for_project(
+                self.repo.s, project_id
+            )
+        return self._models[project_id]
+
+    async def org_registry(self, project_id: str) -> Registry | None:
+        """The project's registry (workspace nodes included) with the organisation's models; None without one."""
+        registry = await asyncio.to_thread(self.registry, project_id)
+        overlay = await self.models(project_id)
+        return overlay.registry(registry) if overlay.models else registry
+
     async def _validate(
         self, wf: Workflow, project_id: str | None = None, *, environment: str | None = None
     ) -> list[Diagnostic]:
         """Validation diagnostics, with the organisation's policies for `environment` (None: as the editor sees
         them)."""
-        # the registry reads the project's workspace (a walk of its folders, its node code): off the event loop
-        registry = await asyncio.to_thread(self.registry, project_id) if project_id else None
+        # the registry reads the project's workspace (a walk of its folders, its node code): off the event loop; the
+        # organisation's models are in it (their prices, dates, regions: AIQ-06a)
+        registry = await self.org_registry(project_id) if project_id else None
         if follows_project_model(wf.model_dump(mode="json")):  # checked as it runs: with the project's model
             wf = with_project_model(wf, await project_default_model(self.repo.s, project_id))
         if project_id and project_id not in self._org:

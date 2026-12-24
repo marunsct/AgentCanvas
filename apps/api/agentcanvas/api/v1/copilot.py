@@ -48,13 +48,14 @@ from agentcanvas.ir.commands import CommandError, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.observability import counted_stream
-from agentcanvas.registry import Registry, billed_tokens, default_registry
+from agentcanvas.registry import ModelOverlay, Registry, billed_tokens, default_registry, use_models
 from agentcanvas.runtime.runner import tokens_of, usage_cost
 from agentcanvas.services.knowledge import KnowledgeService
 from agentcanvas.services.run_search import FoundRun
 from agentcanvas.services.testcases import Expect
 from agentcanvas.services.workflows import WorkflowService, WorkflowView, list_templates
 from agentcanvas.settings import Settings
+from agentcanvas.validation.allow_lists import AllowLists
 from agentcanvas.validation.policies import Policy
 
 router = APIRouter(tags=["copilot"])
@@ -175,9 +176,20 @@ async def _model(
     mode: str = "build",
     override: str | None = None,
 ) -> ResolvedModel:
-    registry = svc.registry(view.row.project_id) or default_registry()
+    registry = await svc.org_registry(view.row.project_id) or default_registry()
     policies = await svc.policies(view.row.project_id)
-    return copilot_settings.resolve(cs, project_settings, view.workflow, registry, policies, mode, override)
+    lists = await svc.allow_lists(view.row.project_id)  # the organisation's approved models (AIQ-06a)
+    return copilot_settings.resolve(cs, project_settings, view.workflow, registry, policies, mode, override, lists)
+
+
+async def _pricing(request: Request, svc: WorkflowService, project_id: str, model: str) -> ModelOverlay:
+    """The organisation's model registry the Copilot's calls are priced with; refused (422) when the organisation
+    refuses models without a price, this one has none and a spending cap binds the project."""
+    overlay = await svc.models(project_id)
+    org_models = getattr(request.app.state, "org_models", None)
+    if org_models is not None:
+        await org_models.refuse_unpriced(project_id, model, overlay)
+    return overlay
 
 
 def _pending(conv: CopilotConversation | None, view: WorkflowView) -> dict[str, Any] | None:
@@ -338,6 +350,7 @@ async def _start_turn(
     now = datetime.now(UTC)
     conv = await _conversation(session, wf_id, user.id, lock=True)  # the lease: one turn at a time, on any replica
     model = await _model(svc, view, project.settings or {}, cs, body.mode, conv.model if conv else None)
+    overlay = await _pricing(request, svc, project_id, model.model)
     if conv is None:
         conv = CopilotConversation(id=new_id("cpc"), workflow_id=wf_id, user_id=user.id, messages=[], proposals=[])
         conv.usage = {}
@@ -402,7 +415,7 @@ async def _start_turn(
     async def save() -> None:
         """Merge this turn into the row as it is now: decisions taken meanwhile (another tab) are kept."""
         spent = {k: v - usage_before.get(k, 0) for k, v in turn.usage.items() if v > usage_before.get(k, 0)}
-        cost = usage_cost(model.model, spent) if spent else None  # each model call priced on its own
+        cost = usage_cost(model.model, spent, overlay) if spent else None  # each model call priced on its own
         if spent:  # the spending caps count it, whatever becomes of the conversation
             await caps.record(project_id, "copilot", cost, spent.get("input_tokens", 0), spent.get("output_tokens", 0))
         async with db.sessionmaker() as s:
@@ -430,7 +443,7 @@ async def _start_turn(
         if event["type"] in ("usage", "done"):  # what the conversation has cost so far, when the price is known
             used = event["usage"]
             turn_used = {k: v - usage_before.get(k, 0) for k, v in used.items() if isinstance(v, int)}
-            now = usage_cost(model.model, turn_used)  # this turn, on top of the earlier answers (as a reload)
+            now = usage_cost(model.model, turn_used, overlay)  # this turn, on top of the earlier answers (as a reload)
             total = None if now is None and spent_before is None else (spent_before or 0) + (now or 0)
             return {**event, "usage": tokens_of(used), "cost_usd": total}
         return event
@@ -438,8 +451,9 @@ async def _start_turn(
     async def pump(queue: asyncio.Queue[Any]) -> None:
         """The turn runs in a task of its own, so `POST …/copilot/stop` can end it however long a model call takes."""
         try:
-            async for event in turn.run(body.text.strip(), body.mode):
-                queue.put_nowait(event)
+            with use_models(overlay):  # each call is priced with the organisation's registry as it is made
+                async for event in turn.run(body.text.strip(), body.mode):
+                    queue.put_nowait(event)
         except Exception as exc:  # noqa: BLE001 - the stream turns it into an `error` event
             queue.put_nowait(exc)
         finally:
@@ -856,9 +870,10 @@ async def _ready_models(
     wf: Workflow,
     registry: Registry,
     policies: list[Policy],
+    lists: AllowLists | None = None,
 ) -> list[ModelOption]:
     """The models set up to answer here (`model_choices`), with the Copilot's own and the workflow's among them, that
-    pass the Copilot's checks (tool calling, local-only, policies)."""
+    pass the Copilot's checks (tool calling, local-only, policies, the organisation's approved models)."""
     default = (project_settings.get("default_model") or {}).get("model")
     configured = [m for m in (cs.model, cs.ask_model, default) if m] + [
         str(r.config["model"])
@@ -876,7 +891,9 @@ async def _ready_models(
     for option in ready:
         url = base_url(option.id)
         try:
-            copilot_settings.check_model(option.id, cs, policies, registry, url if isinstance(url, str) else None)
+            copilot_settings.check_model(
+                option.id, cs, policies, registry, url if isinstance(url, str) else None, lists
+            )
         except InvalidInput:
             continue
         options.append(option)
@@ -896,10 +913,10 @@ async def chat_models(
     view = await svc.get(wf_id)
     project_id = view.row.project_id
     project = await ProjectRepo(session).require(project_id)
-    registry = svc.registry(project_id) or default_registry()
+    registry = await svc.org_registry(project_id) or default_registry()
     return await _ready_models(
         request, project_id, project.settings or {}, copilot_settings.load(project.settings), view.workflow,
-        registry, await svc.policies(project_id),
+        registry, await svc.policies(project_id), await svc.allow_lists(project_id),
     )  # fmt: skip
 
 
@@ -990,10 +1007,11 @@ async def put_copilot_settings(
         raise InvalidInput("choose the Copilot's model, or use the workflow's model")
     chosen = [m for m in (body.model if body.source == "separate" else None, body.ask_model) if m]
     if chosen:  # the question model too: a bad one would only fail later, on every question
-        registry = request.app.state.projects.registry(project_id) or default_registry()
-        policies = await WorkflowService(session, settings).policies(project_id)
+        svc = WorkflowService(session, settings, request.app.state.projects.registry)
+        registry = await svc.org_registry(project_id) or default_registry()
+        policies, lists = await svc.policies(project_id), await svc.allow_lists(project_id)
         for m in chosen:
-            copilot_settings.check_model(m, body, policies, registry, body.base_url if m == body.model else None)
+            copilot_settings.check_model(m, body, policies, registry, body.base_url if m == body.model else None, lists)
     project.settings = {**(project.settings or {}), "copilot": body.model_dump(exclude_none=True)}
     await session.commit()
     return await get_copilot_settings(project_id, session)
@@ -1093,6 +1111,7 @@ async def code_help(
     caps = request.app.state.spend_caps
     await caps.refuse(view.row.project_id)
     model = await _model(svc, view, project.settings or {}, cs, "ask" if body.action == "explain" else "build")
+    overlay = await _pricing(request, svc, view.row.project_id, model.model)
     factory = getattr(request.app.state, "resources_factory", None)
     resources = (
         factory(f"copilot-code:{wf_id}", view.workflow)
@@ -1101,14 +1120,15 @@ async def code_help(
     )
     usage: dict[str, int] = {}
     try:
-        reply = await request.app.state.models.chat(
-            resources, model.model, code_prompt(body), [], usage=usage, config=model.config
-        )
+        with use_models(overlay):
+            reply = await request.app.state.models.chat(
+                resources, model.model, code_prompt(body), [], usage=usage, config=model.config
+            )
     except Exception as exc:
         raise InvalidInput(f"the model call failed: {type(exc).__name__}: {exc}"[:500]) from exc
     finally:  # a failed call may have used tokens too
         if usage:
-            cost = usage_cost(model.model, usage)
+            cost = usage_cost(model.model, usage, overlay)
             await caps.record(view.row.project_id, "copilot", cost, usage.get("input_tokens", 0),
                               usage.get("output_tokens", 0))  # fmt: skip
     text, code = split_reply(str(reply.get("content") or ""), body.action)
@@ -1159,18 +1179,20 @@ async def ask_about_runs(
     caps = request.app.state.spend_caps
     await caps.refuse(project_id)
     svc = _service(request, session, settings)
-    registry = svc.registry(project_id) or default_registry()
+    registry = await svc.org_registry(project_id) or default_registry()
     stand_in = Workflow(id=f"wf_runs_{project_id}", name="Runs")  # no workflow is open: the project's model decides
     try:
         model = copilot_settings.resolve(
-            cs, project.settings or {}, stand_in, registry, await svc.policies(project_id), "ask"
-        )
+            cs, project.settings or {}, stand_in, registry, await svc.policies(project_id), "ask",
+            lists=await svc.allow_lists(project_id),
+        )  # fmt: skip
     except InvalidInput as exc:
         if "needs a model" not in str(exc):
             raise
         raise InvalidInput(
             "the Copilot needs a model: finish first-run setup or choose one in the project's Copilot settings"
         ) from None
+    overlay = await _pricing(request, svc, project_id, model.model)
     await session.commit()  # no transaction held open while the model answers
     factory = getattr(request.app.state, "resources_factory", None)
     resources = (
@@ -1179,12 +1201,13 @@ async def ask_about_runs(
     finder = RunFinder(request.app.state.run_search, project_id)
     usage: dict[str, int] = {}
     try:
-        out = await ask_runs(
-            request.app.state.models, resources, model, finder, body.question.strip(), usage=usage,
-            token_cap=cs.token_cap, workflow=workflow,
-        )  # fmt: skip
+        with use_models(overlay):
+            out = await ask_runs(
+                request.app.state.models, resources, model, finder, body.question.strip(), usage=usage,
+                token_cap=cs.token_cap, workflow=workflow,
+            )  # fmt: skip
     finally:  # a failed call may have used tokens too
-        cost = usage_cost(model.model, usage) if usage else None
+        cost = usage_cost(model.model, usage, overlay) if usage else None
         if usage:
             await caps.record(project_id, "copilot", cost, usage.get("input_tokens", 0),
                               usage.get("output_tokens", 0))  # fmt: skip
