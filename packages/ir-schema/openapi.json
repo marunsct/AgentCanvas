@@ -2202,6 +2202,275 @@
         "title": "AuthorizeOut",
         "type": "object"
       },
+      "BatchOut": {
+        "properties": {
+          "app_id": {
+            "description": "the app (its deployment) the rows run through",
+            "title": "App Id",
+            "type": "string"
+          },
+          "concurrency": {
+            "description": "the most rows that run at once",
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "rows by state: queued, running, waiting, success, error, cancelled",
+            "title": "Counts",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "the uploaded file's name",
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why its rows wait, or why it stopped",
+            "title": "Note"
+          },
+          "started_by": {
+            "description": "the member whose runs these are",
+            "title": "Started By",
+            "type": "string"
+          },
+          "status": {
+            "description": "running, done (every row started and none runs) or cancelled",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "description": "the app's title",
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "waiting_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its rows wait for a limit or a hold until then",
+            "title": "Waiting Until"
+          }
+        },
+        "required": [
+          "id",
+          "app_id",
+          "title",
+          "name",
+          "status",
+          "total",
+          "counts",
+          "concurrency",
+          "started_by",
+          "created_at"
+        ],
+        "title": "BatchOut",
+        "type": "object"
+      },
+      "BatchPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BatchPage",
+        "type": "object"
+      },
+      "BatchPreview": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "fields": {
+            "description": "the app's form fields a column may fill",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "mapping": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "field -> column: the columns named like a field",
+            "title": "Mapping",
+            "type": "object"
+          },
+          "rows": {
+            "description": "how many runs the file makes",
+            "title": "Rows",
+            "type": "integer"
+          },
+          "sample": {
+            "description": "its first rows, as read",
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Sample",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "sample",
+          "fields",
+          "mapping"
+        ],
+        "title": "BatchPreview",
+        "type": "object"
+      },
+      "BatchRowOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it did not start, or what went wrong, in a sentence",
+            "title": "Error"
+          },
+          "input": {
+            "additionalProperties": true,
+            "title": "Input",
+            "type": "object"
+          },
+          "position": {
+            "description": "its row in the file, the first row after the column names being 1",
+            "title": "Position",
+            "type": "integer"
+          },
+          "result": {
+            "description": "a finished row's result, as the app shows it",
+            "items": {
+              "$ref": "#/components/schemas/ResultItem"
+            },
+            "title": "Result",
+            "type": "array"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "description": "queued, running, waiting (for an approval), success, error or cancelled",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "status",
+          "input"
+        ],
+        "title": "BatchRowOut",
+        "type": "object"
+      },
+      "BatchRowPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BatchRowPage",
+        "type": "object"
+      },
       "Beat": {
         "properties": {
           "selected": {
@@ -2316,6 +2585,21 @@
         "title": "Body_backchannel_logout_v1_auth_backchannel_logout_post",
         "type": "object"
       },
+      "Body_preview_batch_v1_apps__app_id__batches_preview_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "a CSV file: its first row names the columns, each next row is a run",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_preview_batch_v1_apps__app_id__batches_preview_post",
+        "type": "object"
+      },
       "Body_saml_acs_v1_auth_saml_acs_post": {
         "properties": {
           "RelayState": {
@@ -2405,6 +2689,48 @@
           "file"
         ],
         "title": "Body_share_upload_v1_share__token__files_post",
+        "type": "object"
+      },
+      "Body_start_batch_v1_apps__app_id__batches_post": {
+        "properties": {
+          "concurrency": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "rows at once (at most the server's)",
+            "title": "Concurrency"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "a CSV file: its first row names the columns, each next row is a run",
+            "title": "File",
+            "type": "string"
+          },
+          "mapping": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "JSON: field -> column, e.g. {\"email\": \"E-mail address\"}",
+            "title": "Mapping"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_start_batch_v1_apps__app_id__batches_post",
         "type": "object"
       },
       "Body_upload_documents_v1_knowledge__kb_id__documents_post": {
@@ -12339,29 +12665,59 @@
         "title": "LinkDecision",
         "type": "object"
       },
-      "LinkIn": {
+      "LinkMade": {
         "properties": {
-          "token": {
-            "description": "the link's token (after `#` in its address)",
-            "maxLength": 2048,
-            "title": "Token",
-            "type": "string"
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "title": "LinkIn",
-        "type": "object"
-      },
-      "LinkOut": {
-        "properties": {
-          "action": {
-            "description": "approve or deny",
-            "title": "Action",
+          "active": {
+            "description": "it still opens: not revoked and not expired",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "audience": {
+            "enum": [
+              "org",
+              "anyone"
+            ],
+            "title": "Audience",
             "type": "string"
           },
-          "decided_at": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "hidden": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hidden",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "the page, relative to the web app",
+            "title": "Path",
+            "type": "string"
+          },
+          "revoked_at": {
             "anyOf": [
               {
                 "format": "date-time",
@@ -12371,91 +12727,35 @@
                 "type": "null"
               }
             ],
-            "title": "Decided At"
+            "title": "Revoked At"
           },
-          "deciders": {
-            "title": "Deciders",
+          "run_id": {
+            "title": "Run Id",
             "type": "string"
           },
-          "expires_at": {
-            "description": "when the link stops working",
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "inbox_path": {
-            "title": "Inbox Path",
-            "type": "string"
-          },
-          "interrupt_id": {
-            "title": "Interrupt Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "project_name": {
-            "title": "Project Name",
-            "type": "string"
-          },
-          "recipient": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "the e-mail address the link was sent to; null: a channel",
-            "title": "Recipient"
-          },
-          "sign_in": {
-            "description": "the link cannot decide by itself: open the item in the Inbox and sign in",
-            "title": "Sign In",
+          "show_steps": {
+            "title": "Show Steps",
             "type": "boolean"
           },
-          "status": {
-            "description": "the item's: pending, decided, expired or cancelled",
-            "title": "Status",
-            "type": "string"
-          },
-          "step": {
-            "title": "Step",
-            "type": "string"
-          },
-          "why_sign_in": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Why Sign In"
-          },
-          "workflow_name": {
-            "title": "Workflow Name",
+          "token": {
+            "description": "shown once: the page is at /r/<token> of the web app",
+            "title": "Token",
             "type": "string"
           }
         },
         "required": [
-          "interrupt_id",
-          "action",
-          "kind",
-          "status",
-          "workflow_name",
-          "project_name",
-          "step",
-          "deciders",
-          "recipient",
+          "id",
+          "run_id",
+          "audience",
+          "hidden",
+          "show_steps",
+          "created_at",
           "expires_at",
-          "sign_in",
-          "inbox_path"
+          "active",
+          "token",
+          "path"
         ],
-        "title": "LinkOut",
+        "title": "LinkMade",
         "type": "object"
       },
       "LintItem": {
@@ -22343,6 +22643,104 @@
         "title": "RunSearchResult",
         "type": "object"
       },
+      "RunSummaryOut": {
+        "properties": {
+          "ai_notice": {
+            "default": "Made with an AI assistant: check the result before you rely on it.",
+            "title": "Ai Notice",
+            "type": "string"
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryApproval"
+            },
+            "title": "Approvals",
+            "type": "array"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a failed run: that it failed, in a sentence",
+            "title": "Error"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "how many fields the page leaves out",
+            "title": "Hidden",
+            "type": "integer"
+          },
+          "input": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryField"
+            },
+            "title": "Input",
+            "type": "array"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/ResultItem"
+            },
+            "title": "Result",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "description": "running, success, interrupted (waiting), error or cancelled",
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "description": "what ran, in words (empty when not shown)",
+            "items": {
+              "$ref": "#/components/schemas/SummaryStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "description": "the app's or the workflow's name",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "status",
+          "started_at",
+          "input",
+          "result",
+          "hidden",
+          "expires_at"
+        ],
+        "title": "RunSummaryOut",
+        "type": "object"
+      },
       "SampleOut": {
         "properties": {
           "body": {
@@ -26313,6 +26711,95 @@
           "node_ids"
         ],
         "title": "SubgraphRequest",
+        "type": "object"
+      },
+      "SummaryApproval": {
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "who decided: only on links for the organisation",
+            "title": "Decided By"
+          },
+          "kind": {
+            "description": "approval or tool_approval",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "approved, rejected, answered, waiting, expired or cancelled",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "step": {
+            "description": "the step that asked",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "kind",
+          "outcome"
+        ],
+        "title": "SummaryApproval",
+        "type": "object"
+      },
+      "SummaryField": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field",
+          "label"
+        ],
+        "title": "SummaryField",
+        "type": "object"
+      },
+      "SummaryStep": {
+        "properties": {
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "text"
+        ],
+        "title": "SummaryStep",
         "type": "object"
       },
       "SupportIn": {
@@ -31126,6 +31613,125 @@
         "title": "ToolCall",
         "type": "object"
       },
+      "agentcanvas__api__v1__approval_links__LinkIn": {
+        "properties": {
+          "token": {
+            "description": "the link's token (after `#` in its address)",
+            "maxLength": 2048,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "LinkIn",
+        "type": "object"
+      },
+      "agentcanvas__api__v1__approval_links__LinkOut": {
+        "properties": {
+          "action": {
+            "description": "approve or deny",
+            "title": "Action",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "deciders": {
+            "title": "Deciders",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "when the link stops working",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "inbox_path": {
+            "title": "Inbox Path",
+            "type": "string"
+          },
+          "interrupt_id": {
+            "title": "Interrupt Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "recipient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the e-mail address the link was sent to; null: a channel",
+            "title": "Recipient"
+          },
+          "sign_in": {
+            "description": "the link cannot decide by itself: open the item in the Inbox and sign in",
+            "title": "Sign In",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "the item's: pending, decided, expired or cancelled",
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "why_sign_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Sign In"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interrupt_id",
+          "action",
+          "kind",
+          "status",
+          "workflow_name",
+          "project_name",
+          "step",
+          "deciders",
+          "recipient",
+          "expires_at",
+          "sign_in",
+          "inbox_path"
+        ],
+        "title": "LinkOut",
+        "type": "object"
+      },
       "agentcanvas__api__v1__datasets__PushIn": {
         "properties": {
           "version": {
@@ -31317,6 +31923,125 @@
           "name"
         ],
         "title": "ToolCall",
+        "type": "object"
+      },
+      "agentcanvas__services__run_summaries__LinkIn": {
+        "properties": {
+          "audience": {
+            "default": "org",
+            "description": "org: members of the organisation, signed in; anyone: whoever has the link",
+            "enum": [
+              "org",
+              "anyone"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "expires_in_days": {
+            "default": 30,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Expires In Days",
+            "type": "integer"
+          },
+          "hidden": {
+            "description": "fields the page leaves out",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Hidden",
+            "type": "array"
+          },
+          "show_steps": {
+            "default": true,
+            "description": "show the steps the run took, in words",
+            "title": "Show Steps",
+            "type": "boolean"
+          }
+        },
+        "title": "LinkIn",
+        "type": "object"
+      },
+      "agentcanvas__services__run_summaries__LinkOut": {
+        "properties": {
+          "active": {
+            "description": "it still opens: not revoked and not expired",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "audience": {
+            "enum": [
+              "org",
+              "anyone"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "hidden": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hidden",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "show_steps": {
+            "title": "Show Steps",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "audience",
+          "hidden",
+          "show_steps",
+          "created_at",
+          "expires_at",
+          "active"
+        ],
+        "title": "LinkOut",
         "type": "object"
       }
     },
@@ -32951,7 +33676,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LinkIn"
+                "$ref": "#/components/schemas/agentcanvas__api__v1__approval_links__LinkIn"
               }
             }
           },
@@ -32962,7 +33687,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LinkOut"
+                  "$ref": "#/components/schemas/agentcanvas__api__v1__approval_links__LinkOut"
                 }
               }
             },
@@ -33137,6 +33862,682 @@
           }
         ],
         "summary": "Get App Info",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/batches": {
+      "get": {
+        "description": "Your bulk runs of this app, newest first: nobody else's.",
+        "operationId": "list_batches_v1_apps__app_id__batches_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Batches",
+        "tags": [
+          "apps"
+        ]
+      },
+      "post": {
+        "description": "Run the app once for every row of a CSV file, a few rows at a time. Each row's run is yours as the app's\nend user: the organisation's policies and holds, the app's limits and your own limits hold for each. Every row\nis checked before any starts (422 lists the first problems).",
+        "operationId": "start_batch_v1_apps__app_id__batches_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          },
+          {
+            "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "any unique value (a UUID): a retry with the same key and request is done once, and answers the first answer again (`Idempotency-Replayed: true`) for 24 hours",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_start_batch_v1_apps__app_id__batches_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "`true` when this is the kept answer to an earlier request with the same `Idempotency-Key`",
+                "schema": {
+                  "enum": [
+                    "true"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Batch",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/batches/preview": {
+      "post": {
+        "description": "What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of\nthe app's fields (columns named like a field). Starts nothing.",
+        "operationId": "preview_batch_v1_apps__app_id__batches_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_batch_v1_apps__app_id__batches_preview_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Batch",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/batches/{app_batch_id}": {
+      "get": {
+        "description": "One of your bulk runs: how far it is, and why its rows wait if they do.",
+        "operationId": "get_batch_v1_apps__app_id__batches__app_batch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_batch_id",
+            "required": true,
+            "schema": {
+              "title": "App Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Batch",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/batches/{app_batch_id}/cancel": {
+      "post": {
+        "description": "Stop one of your bulk runs: no more rows start, and the rows running now stop. Rows waiting for an approval\nstay in the Inbox.",
+        "operationId": "cancel_batch_v1_apps__app_id__batches__app_batch_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_batch_id",
+            "required": true,
+            "schema": {
+              "title": "App Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Batch",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/batches/{app_batch_id}/results": {
+      "get": {
+        "description": "The results of one of your bulk runs as a CSV file: a line a row, with its state, its input and its result\n(as it is now: rows decided later show their result once they have one).",
+        "operationId": "get_batch_results_v1_apps__app_id__batches__app_batch_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_batch_id",
+            "required": true,
+            "schema": {
+              "title": "App Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Batch Results",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/batches/{app_batch_id}/rows": {
+      "get": {
+        "description": "The rows of one of your bulk runs, in the file's order: each one's state, input and result. Open a row's run\nwith `GET /v1/apps/{app_id}/runs/{run_id}`.",
+        "operationId": "list_batch_rows_v1_apps__app_id__batches__app_batch_id__rows_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_batch_id",
+            "required": true,
+            "schema": {
+              "title": "App Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchRowPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Batch Rows",
         "tags": [
           "apps"
         ]
@@ -33564,6 +34965,275 @@
         "summary": "Get App Run File",
         "tags": [
           "apps"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/runs/{app_run_id}/summary-links": {
+      "get": {
+        "description": "The summary links of one of your runs of this app.",
+        "operationId": "list_app_summary_links_v1_apps__app_id__runs__app_run_id__summary_links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_run_id",
+            "required": true,
+            "schema": {
+              "title": "App Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/agentcanvas__services__run_summaries__LinkOut"
+                  },
+                  "title": "Response List App Summary Links V1 Apps  App Id  Runs  App Run Id  Summary Links Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List App Summary Links",
+        "tags": [
+          "runs"
+        ]
+      },
+      "post": {
+        "description": "A link to the summary of one of your runs of this app, for members of your organisation (signed in).",
+        "operationId": "create_app_summary_link_v1_apps__app_id__runs__app_run_id__summary_links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_run_id",
+            "required": true,
+            "schema": {
+              "title": "App Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/agentcanvas__services__run_summaries__LinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkMade"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create App Summary Link",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}": {
+      "delete": {
+        "description": "Revoke a summary link of one of your runs of this app.",
+        "operationId": "revoke_app_summary_link_v1_apps__app_id__runs__app_run_id__summary_links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "app_run_id",
+            "required": true,
+            "schema": {
+              "title": "App Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke App Summary Link",
+        "tags": [
+          "runs"
         ]
       }
     },
@@ -34265,6 +35935,230 @@
         "summary": "Token Exchange",
         "tags": [
           "service accounts"
+        ]
+      }
+    },
+    "/v1/batches/{batch_id}": {
+      "get": {
+        "description": "One bulk run of the project's apps.",
+        "operationId": "get_project_batch_v1_batches__batch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Project Batch",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/batches/{batch_id}/cancel": {
+      "post": {
+        "description": "Stop a bulk run of the project's apps (whoever started it): no more rows start, and the rows running now\nstop.",
+        "operationId": "cancel_project_batch_v1_batches__batch_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Project Batch",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
+    "/v1/batches/{batch_id}/results": {
+      "get": {
+        "description": "A bulk run's results as a CSV file, as its starter downloads them.",
+        "operationId": "get_project_batch_results_v1_batches__batch_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Project Batch Results",
+        "tags": [
+          "apps"
         ]
       }
     },
@@ -45375,6 +47269,82 @@
         ]
       }
     },
+    "/v1/me/run-summaries/{token}": {
+      "get": {
+        "description": "A run's summary page for a signed-in member of the run's organisation (any link); another organisation's\nlink answers the same 404 as an unknown one.",
+        "operationId": "read_member_run_summary_v1_me_run_summaries__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Member Run Summary",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/v1/me/sessions": {
       "delete": {
         "description": "Sign out everywhere: every web session of yours ends (with `others=true`, all but this one), and the identity\nprovider's bearer tokens issued until now are refused, so other browsers and scripts that use them must sign in\nagain. API tokens are not affected (revoke them under API tokens).",
@@ -55021,6 +56991,113 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/batches": {
+      "get": {
+        "description": "Every bulk run of the project's apps, newest first: who started it, how far it is, why it waits.",
+        "operationId": "list_project_batches_v1_projects__project_id__batches_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "where the page starts: the previous page's next cursor (opaque)",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "where the page starts: the previous page's next cursor (opaque)",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Project Batches",
+        "tags": [
+          "apps"
+        ]
+      }
+    },
     "/v1/projects/{project_id}/chat-models": {
       "get": {
         "description": "The chat models set up to answer in this project (judges, simulated users, AI blocks): the organisation's own\nmodels among them, and none it does not allow (Settings > Models).",
@@ -61636,6 +63713,59 @@
         ]
       }
     },
+    "/v1/run-summaries/{token}": {
+      "get": {
+        "description": "A run's summary page, for a link for anyone (no sign-in). A link for the organisation answers 401: sign in\nand read `GET /v1/me/run-summaries/{token}`. Revoked, expired and unknown links answer the same 404.",
+        "operationId": "read_run_summary_v1_run_summaries__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "summary": "Read Run Summary",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/v1/runs/{run_id}": {
       "get": {
         "operationId": "get_run_v1_runs__run_id__get",
@@ -61869,6 +63999,248 @@
           }
         ],
         "summary": "Run Events",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/v1/runs/{run_id}/summary-links": {
+      "get": {
+        "description": "The run's summary links, newest first (their tokens are not kept, so not shown).",
+        "operationId": "list_summary_links_v1_runs__run_id__summary_links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/agentcanvas__services__run_summaries__LinkOut"
+                  },
+                  "title": "Response List Summary Links V1 Runs  Run Id  Summary Links Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Summary Links",
+        "tags": [
+          "runs"
+        ]
+      },
+      "post": {
+        "description": "A link to the run's summary page: its input, result, steps in words and approvals, without the fields you\nhide. For the organisation (signed in) unless `audience` is anyone, which needs the permission to manage the\nproject's deployments. The token is shown once.",
+        "operationId": "create_summary_link_v1_runs__run_id__summary_links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/agentcanvas__services__run_summaries__LinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkMade"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Summary Link",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/v1/runs/{run_id}/summary-links/{link_id}": {
+      "delete": {
+        "description": "Revoke a summary link: it opens nothing from now on.",
+        "operationId": "revoke_summary_link_v1_runs__run_id__summary_links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Summary Link",
         "tags": [
           "runs"
         ]
