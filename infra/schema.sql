@@ -1370,6 +1370,11 @@ CREATE TABLE public.personal_token (
     last_used_at timestamp with time zone,
     revoked_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    service_account_id character varying,
+    scopes jsonb,
+    project_ids jsonb,
+    environments jsonb,
+    exchanged boolean DEFAULT false NOT NULL,
     CONSTRAINT personal_token_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text, 'user'::text])))
 );
 
@@ -1736,6 +1741,30 @@ CREATE TABLE public.secret (
 );
 
 ALTER TABLE ONLY public.secret FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: service_account; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.service_account (
+    id character varying NOT NULL,
+    org_id character varying NOT NULL,
+    user_id character varying NOT NULL,
+    name text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    role text NOT NULL,
+    scopes jsonb,
+    project_ids jsonb,
+    environments jsonb,
+    federations jsonb DEFAULT '[]'::jsonb NOT NULL,
+    disabled_at timestamp with time zone,
+    created_by text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT service_account_role CHECK ((role = ANY (ARRAY['admin'::text, 'builder'::text, 'reviewer'::text, 'viewer'::text, 'user'::text])))
+);
+
+ALTER TABLE ONLY public.service_account FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: share_thread; Type: TABLE; Schema: public; Owner: -
@@ -2756,6 +2785,27 @@ ALTER TABLE ONLY public.secret
     ADD CONSTRAINT secret_pkey PRIMARY KEY (id);
 
 --
+-- Name: service_account service_account_name; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_account
+    ADD CONSTRAINT service_account_name UNIQUE (org_id, name);
+
+--
+-- Name: service_account service_account_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_account
+    ADD CONSTRAINT service_account_pkey PRIMARY KEY (id);
+
+--
+-- Name: service_account service_account_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_account
+    ADD CONSTRAINT service_account_user_id_key UNIQUE (user_id);
+
+--
 -- Name: share_thread share_thread_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3335,6 +3385,12 @@ CREATE INDEX org_export_status_idx ON public.org_export USING btree (status);
 --
 
 CREATE INDEX personal_token_owner_idx ON public.personal_token USING btree (org_id, user_id);
+
+--
+-- Name: personal_token_service_account_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX personal_token_service_account_idx ON public.personal_token USING btree (service_account_id);
 
 --
 -- Name: presence_seen_idx; Type: INDEX; Schema: public; Owner: -
@@ -4214,6 +4270,13 @@ ALTER TABLE ONLY public.personal_token
     ADD CONSTRAINT personal_token_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
 
 --
+-- Name: personal_token personal_token_service_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.personal_token
+    ADD CONSTRAINT personal_token_service_account_id_fkey FOREIGN KEY (service_account_id) REFERENCES public.service_account(id) ON DELETE CASCADE;
+
+--
 -- Name: personal_token personal_token_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4471,6 +4534,20 @@ ALTER TABLE ONLY public.secret
 
 ALTER TABLE ONLY public.secret
     ADD CONSTRAINT secret_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
+
+--
+-- Name: service_account service_account_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_account
+    ADD CONSTRAINT service_account_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: service_account service_account_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_account
+    ADD CONSTRAINT service_account_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.app_user(id) ON DELETE CASCADE;
 
 --
 -- Name: share_thread share_thread_deployment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -5099,6 +5176,12 @@ CREATE POLICY agentcanvas_tenant ON public.secret USING (((current_setting('agen
   WHERE ((p.id)::text = (secret.project_id)::text)))));
 
 --
+-- Name: service_account agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.service_account USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR ((org_id)::text = current_setting('matura.tenant_id'::text, true))));
+
+--
 -- Name: share_thread agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5569,6 +5652,12 @@ ALTER TABLE public.scim_group_member ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.secret ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: service_account; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.service_account ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: share_thread; Type: ROW SECURITY; Schema: public; Owner: -
