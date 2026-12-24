@@ -5,6 +5,7 @@
 [![License: BSL 1.1](https://img.shields.io/badge/license-BSL%201.1-blue)](docs/user-guide/licensing.md)
 
 **Draw an AI agent workflow, run and debug it, then take it with you as code for the framework you choose.**
+Design visually, gate with evaluations, ship as code on your framework.
 
 A visual canvas for agentic workflows: drag blocks, wire them up, press **▶ Run** and watch each step light up. Behind
 the picture is a real project for **LangGraph** (with LangChain and Deep Agents), the **OpenAI Agents SDK**,
@@ -119,3 +120,5 @@ AgentCanvas is source-available under the [Business Source License 1.1](LICENSE)
 - **Each version** becomes Apache-2.0 four years after its release.
 
 [Licensing](docs/user-guide/licensing.md) explains it in plain words; the LICENSE file governs.
+Evaluating a commercial licence? See [Editions and support](docs/user-guide/editions.md),
+[Evaluate AgentCanvas](docs/user-guide/evaluate.md) and [How AgentCanvas compares](docs/user-guide/compare.md).
