@@ -51,10 +51,11 @@ def polls(cid: str) -> list[list[dict[str, Any]]]:
 
 
 @pytest.fixture(autouse=True)
-def models(app, monkeypatch):
+def models(app, monkeypatch, tmp_path):
     """Demo models that really act (a demo previews what it would send), each with its replies by name."""
     demo = demo_resources(app)
     demo.preview_actions = False
+    monkeypatch.setenv("AGENTCANVAS_TABLES_DIR", str(tmp_path / "tables"))
     app.state.resources_factory = lambda thread_id, wf: demo
 
     async def ready(request, project_id, model, base_url=None, own_key=False):
