@@ -762,7 +762,11 @@ CREATE TABLE public.git_link (
     last_error text,
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    provider text DEFAULT 'github'::text NOT NULL,
+    host text DEFAULT ''::text NOT NULL,
+    auth text DEFAULT 'pat'::text NOT NULL,
+    installation_id bigint
 );
 
 ALTER TABLE ONLY public.git_link FORCE ROW LEVEL SECURITY;
