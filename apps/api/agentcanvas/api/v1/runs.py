@@ -46,10 +46,12 @@ from agentcanvas.runtime.tracing import web_url
 from agentcanvas.runtime.trajectory import compact
 from agentcanvas.runtime.types import ResumeSpec, ThreadState, is_tool_recording
 from agentcanvas.services import approvers, org_settings, timers
+from agentcanvas.services.environments import require_environment
 from agentcanvas.services.explain import explain
 from agentcanvas.services.redeploy import thread_version
+from agentcanvas.services.releases import ReleaseService
 from agentcanvas.services.run_search import RunSearchResult, RunSearchService
-from agentcanvas.services.secrets import hide_secrets
+from agentcanvas.services.secrets import hide_secrets, to_hide
 from agentcanvas.services.trajectory import ThreadTrajectory, build_run
 from agentcanvas.services.workflows import WorkflowService
 from agentcanvas.settings import Settings
@@ -97,6 +99,29 @@ class RunRequest(DebugOptions):
         description="its place in the organisation's run queue, when a concurrent-run limit holds it back "
         "(default: normal)",
     )
+    environment: str | None = Field(
+        None, pattern=r"^[a-z][a-z0-9-]{0,30}$",
+        description="run the draft with this environment's secrets, variables and connections (people who may "
+        "publish, in an environment that takes the draft without approval); left out: every environment's values",
+    )  # fmt: skip
+
+
+async def _run_as(session: AsyncSession, user: CurrentUser, environment: str | None) -> str | None:
+    """The environment a draft run may use the values of (DEV-2). Its values reach the run, so only someone who could
+    publish the draft there unapproved may: an environment whose rule asks for approvals, or takes versions only by
+    promotion, keeps its values for its deployments."""
+    environment = await require_environment(session, user.org_id, environment)
+    if environment is None:
+        return None
+    if "deployment.publish" not in (user.permissions or frozenset()):
+        raise Forbidden(f"running as {environment} needs the permission to publish ('deployment.publish')")
+    rule = await ReleaseService(session).rule(user.org_id, environment)
+    if rule.needs_approval or not rule.takes_draft:
+        raise Forbidden(
+            f"{environment} releases only with approval or by promotion, so its values are for its deployments: "
+            "run the draft without an environment, or in one that takes the draft"
+        )
+    return environment
 
 
 class ResumeRequest(DebugOptions):
@@ -393,6 +418,7 @@ async def start_run(
         # the organisation's service connection is its admins', not a project admin's (E-10)
         service_connection=user.org_role == "admin",
         priority=body.priority,
+        environment=await _run_as(session, user, body.environment),
         **_debug(wf, body, body.mode),
     )
     return _respond(r, h, body.stream)
@@ -670,7 +696,7 @@ def _idle(r: Runner, thread_id: str) -> None:
 
 
 def _secrets(resources: Any) -> dict[str, str]:
-    return getattr(resources, "_secrets", None) or {}
+    return to_hide(resources)
 
 
 @router.get("/threads/{thread_id}/history")
