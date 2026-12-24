@@ -25,7 +25,7 @@ from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.contract import output_names
 from agentcanvas.ir.models import SECRET_NAME, Workflow
 
-KIT_DIR = Path(__file__).with_name("kit")
+KIT_DIR = Path(__file__).with_name("kit")  # the generated service, doctor and smoke, as templates
 # Base images by version and digest, so a build next month gets the same bytes (bump them together, deliberately)
 PYTHON_IMAGE = "python:3.12.16-slim@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07"
 UV_IMAGE = "ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7"

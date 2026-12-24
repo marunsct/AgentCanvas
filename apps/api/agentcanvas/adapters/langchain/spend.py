@@ -1,6 +1,6 @@
 """A run's spending limits outside AgentCanvas: the per-run part of the workflow budget (`settings.budget`).
 
-The LangGraph deploy kit (`kit/app.py.tmpl`) gives every run a `SpendLimit` callback: it adds up the tokens each
+The LangGraph deploy kit (`adapters/kit/app.py.tmpl`) gives every run a `SpendLimit` callback: it adds up the tokens each
 model reply reports and prices them from the vendored model catalog (`registry/models.json`), and stops the run
 with `BudgetExceeded` once `max_tokens` or `max_cost_usd` is passed, as the AgentCanvas runner does
 (`runtime/runner.check_budget`). `max_seconds` is the service's run time limit. The limits for a conversation, a day

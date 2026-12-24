@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from agentcanvas.adapters.langchain import deploykit
+from agentcanvas.adapters import deploykit
 from agentcanvas.adapters.langchain.nodes import Resources
 from agentcanvas.adapters.langchain.packager import package_name
 from agentcanvas.copilot.settings import CopilotSettings, check_model

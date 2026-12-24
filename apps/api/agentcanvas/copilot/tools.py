@@ -594,7 +594,7 @@ async def export_plan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """What exporting the workflow (as it would be with your proposal) gives and what it lacks, from the same code as
     the Export box: the framework's portability, designed agents' export problems, the deploy kit's prerequisites and
     the knowledge bases the export ships."""
-    from agentcanvas.adapters.langchain import deploykit
+    from agentcanvas.adapters import deploykit
 
     wf = ctx.workflow
     framework = str(args.get("framework") or wf.framework)

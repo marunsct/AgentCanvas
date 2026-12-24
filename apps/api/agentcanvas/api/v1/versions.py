@@ -184,7 +184,7 @@ async def export_plan(
     svc: WorkflowService = Depends(service),
 ) -> ExportPlanOut:
     """What deploying the export to `target` will need, before downloading it (S16)."""
-    from agentcanvas.adapters.langchain import deploykit
+    from agentcanvas.adapters import deploykit
 
     view, wf, semver = await _export_source(session, svc, wf_id, version)
     if framework and framework != wf.framework:

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from agentcanvas import knowledge_search as ks
 from agentcanvas.adapters import get_adapter
-from agentcanvas.adapters.langchain.deploykit import TARGETS
+from agentcanvas.adapters.deploykit import TARGETS
 from agentcanvas.errors import WorkflowHasErrors
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import default_registry

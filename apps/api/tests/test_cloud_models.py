@@ -338,7 +338,7 @@ def test_the_api_image_installs_the_cloud_model_providers_from_the_lock():
 
 # ------------------------------------------------------------------ exports ----
 def test_an_export_builds_cloud_models_the_same_way_and_allows_their_regions_address(triage, monkeypatch):
-    from agentcanvas.adapters.langchain import deploykit
+    from agentcanvas.adapters import deploykit
     from agentcanvas.adapters.langchain.packager import RUNTIME_FILES, dependencies
 
     monkeypatch.setenv("AWS_REGION", "us-west-2")  # the exporting server's default is not the export's
