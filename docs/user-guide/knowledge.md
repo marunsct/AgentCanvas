@@ -184,6 +184,12 @@ that fails (down, a wrong key, an answer it cannot read) leaves the search's own
 because of it. `"rerank": null` removes it. Exports search their knowledge files without a reranker, and the filter
 and reranker apply on LangGraph workflows (the other frameworks search without them).
 
+A `model` reranker's calls cost like any model call. In a run they are the run's own: in its tokens and cost, its
+budget and the spending caps. A search on the knowledge page counts against the spending caps too (listed under
+**Outside runs** in Settings › Organisation › Spending); at a cap it keeps the search's own order. Where your
+organisation refuses models without a price under a cap, a reranker model without one is not used. An `http`
+service is billed by its provider: AgentCanvas does not know its price and counts nothing for it.
+
 ### Unanswered questions
 
 When a Search knowledge step in a run finds nothing (no passage above its minimum score), the question is noted.

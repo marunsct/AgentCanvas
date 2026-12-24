@@ -359,3 +359,65 @@ async def test_questions_a_run_found_nothing_for_are_reported_until_cleared(app,
     assert (await api_client.get(url)).json()[0]["count"] == 1
     assert (await api_client.delete(url)).status_code == 204
     assert (await api_client.get(url)).json() == []
+
+
+# ---------------------------------------------------------- what reranking costs ----
+@pytest.fixture
+def priced_reranker(monkeypatch):
+    """A model reranker on gpt-5-mini, faked, priced 1000 USD per million tokens both ways: 0.015 USD a call."""
+    from test_gateway import Counting
+
+    from agentcanvas.adapters.langchain import nodes
+    from agentcanvas.registry import default_registry
+
+    class Ranker(Counting):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            from langchain_core.messages import AIMessage
+            from langchain_core.outputs import ChatGeneration, ChatResult
+
+            self.calls += 1
+            reply = AIMessage(content="[2, 1]",
+                              usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15})  # fmt: skip
+            return ChatResult(generations=[ChatGeneration(message=reply)])
+
+    info = default_registry().model("openai:gpt-5-mini")
+    monkeypatch.setattr(info, "price_in_per_mtok", 1000.0)
+    monkeypatch.setattr(info, "price_out_per_mtok", 1000.0)
+    ranker = Ranker()
+    monkeypatch.setattr(nodes, "init_chat_model", lambda *a, **kw: ranker)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    return ranker
+
+
+RERANK_CALL = (10 * 1000.0 + 5 * 1000.0) / 1_000_000
+
+
+async def test_a_model_rerankers_calls_count_in_the_runs_cost_and_the_caps(app, api_client, priced_reranker):
+    """FIX-1 (AIQ-07 follow-up): a model reranker's calls are model calls like any other: in a run they are the
+    run's cost and tokens; a search outside runs (the knowledge page's) counts against the spending caps."""
+    from sqlalchemy import select
+
+    from agentcanvas.db.models import ModelSpend, Run
+
+    kb = await handbook(api_client)
+    reranker = {"rerank": {"kind": "model", "model": "openai:gpt-5-mini"}}
+    r = await api_client.patch(f"/v1/knowledge/{kb['id']}", json=reranker)
+    assert r.status_code == 200, r.text
+    await run(api_client, await make_flow(api_client), {"question": "vacation days"})
+    assert priced_reranker.calls == 1
+    async with app.state.db.sessionmaker() as s:
+        [row] = (await s.scalars(select(Run))).all()
+    assert (row.tokens_in, row.tokens_out) == (10, 5)
+    assert float(row.cost_usd) == pytest.approx(RERANK_CALL)
+
+    r = await api_client.post(f"/v1/knowledge/{kb['id']}/search", json={"query": "vacation days"})
+    assert r.status_code == 200 and priced_reranker.calls == 2, r.text
+    async with app.state.db.sessionmaker() as s:
+        [spend] = (await s.scalars(select(ModelSpend))).all()
+    assert (spend.kind, spend.calls, float(spend.cost_usd)) == ("rerank", 1, pytest.approx(RERANK_CALL))
+    assert (spend.tokens_in, spend.tokens_out) == (10, 5)
+    # at a cap (the run and the search spent two calls' worth today) the knowledge page's search reranks no more
+    cap = await api_client.put("/v1/org/settings", json={"limits": {"max_cost_usd_day": RERANK_CALL * 1.5}})
+    assert cap.status_code == 200, cap.text
+    r = await api_client.post(f"/v1/knowledge/{kb['id']}/search", json={"query": "vacation days"})
+    assert r.status_code == 200 and r.json()["results"] and priced_reranker.calls == 2, r.text

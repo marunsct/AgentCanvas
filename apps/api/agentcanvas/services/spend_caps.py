@@ -10,9 +10,10 @@ project_access.py), may spend a UTC day and a calendar month (UTC).
   organisation's caps bind its projects as well.
 - Spending counts every run of the scope, whatever started it (the editor's draft and debug runs, test cases,
   experiments, deployments, schedules, webhooks, event handlers), what conversations deleted since had spent
-  (`spend_archive`), and the model calls outside runs: the Copilot's answers and AI judges (`model_spend`, written
-  by `SpendCaps.record`). A new Copilot answer is refused at a cap like a run; judges are counted, not stopped (they
-  score runs that the caps already stop).
+  (`spend_archive`), and the model calls outside runs: the Copilot's answers, AI judges and model rerankers of
+  knowledge searches (`model_spend`, written by `SpendCaps.record`). A new Copilot answer is refused at a cap like a
+  run, and a reranker reranks no more (its search keeps its own order); judges are counted, not stopped (they score
+  runs that the caps already stop). A reranker's call inside a run is the run's own.
 
 Where they are enforced: before a run starts (`Runner.start`), a scope at or over a cap refuses the run with 429;
 and after each model call of a run in flight (`Runner._pump`), the run saves what it has spent on its row, and stops
