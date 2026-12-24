@@ -103,6 +103,10 @@ says whether a version may be published, this one says what is left before the w
 Each line says why, and offers one fix: a button that does it, a change you can undo like any edit, or a link to
 where it is done.
 
+The same list, with the drawer's tabs below it, has a page of its own: **Go live** beside a workflow on the **Live**
+page, and the end of a [wizard](getting-started.md). Its address is the workflow's with `/go-live` after it
+(`?publish=triggers` opens that tab). Only a run, a test or a step's settings lead from there into the editor.
+
 | Check | Done when | Its fix |
 |---|---|---|
 | The AI model answers | the workflow's model answers now (checked live) | set up or fix the model |

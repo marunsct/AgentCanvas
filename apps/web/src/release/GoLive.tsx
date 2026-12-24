@@ -24,16 +24,19 @@ const MARK: Record<string, { icon: string; word: string }> = {
 export const goLiveKey = (wfId: string) => ["go-live", wfId] as const;
 
 /** Where an "open" fix goes: a page (`/settings/…`), a Publish tab (`publish:triggers`), a side tab (`run`, `tests`)
- * or a step on the canvas (`node:n_send`). */
-export function openTarget(to: string, navigate: (path: string) => void) {
+ * or a step on the canvas (`node:n_send`). Outside the editor (`editor`: its address) the last two lead into it. */
+export function openTarget(to: string, navigate: (path: string) => void, editor?: string) {
   const ui = useUi.getState();
   if (to.startsWith("/")) navigate(to);
   else if (to.startsWith("publish:")) ui.setPublish(to.slice("publish:".length) as PublishTab);
+  else if (editor && (to === "run" || to === "tests")) navigate(`${editor}?side=${to}`);
+  else if (editor && to.startsWith("node:")) navigate(`${editor}?node=${encodeURIComponent(to.slice("node:".length))}`);
   else if (to === "run" || to === "tests") ui.showSide(to);
   else if (to.startsWith("node:")) { useEditor.getState().select(to.slice("node:".length)); ui.showSide("inspect"); }
 }
 
-export function GoLive({ wfId }: { wfId: string }) {
+/** `outside`: shown on a page of its own, not over the editor. */
+export function GoLive({ wfId, outside = false }: { wfId: string; outside?: boolean }) {
   const t = useT();
   const canBuild = useCan("builder");
   const navigate = useNavigate();
@@ -58,7 +61,7 @@ export function GoLive({ wfId }: { wfId: string }) {
       useEditor.getState().dispatch("commands" in edit ? edit.commands : [edit]); // undo takes it back, like any change
       await useEditor.getState().flush();
       void qc.invalidateQueries({ queryKey: goLiveKey(wfId) });
-    } else if (f.to) openTarget(f.to, navigate);
+    } else if (f.to) openTarget(f.to, navigate, outside ? `/workflows/${wfId}` : undefined);
   };
   const data = list.data;
   const left = data ? data.checks.filter((c) => c.status === "todo" || c.status === "warn") : [];

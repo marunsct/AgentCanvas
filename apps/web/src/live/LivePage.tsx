@@ -96,6 +96,7 @@ function Trigger({ t, deployments }: { t: LiveTrigger; deployments: LiveDeployme
 }
 
 function WorkflowCard({ w }: { w: WorkflowLive }) {
+  const t = useT();
   const pub = publishState(w);
   const run = w.last_run;
   return (
@@ -107,6 +108,7 @@ function WorkflowCard({ w }: { w: WorkflowLive }) {
         {run && <span className="small" title={`${exact(run.started_at)}${run.error ? ` — ${run.error}` : ""}`}>
           Last run <Badge tone={runState(run.status).tone}>{runState(run.status).label}</Badge> <span className="muted">{ago(run.started_at)}</span>
         </span>}
+        <Link to={`/workflows/${w.id}/go-live`} className="button small" data-testid={`live-go-live-${w.id}`}>{t("goLive.title")}</Link>
         <Link to={`/workflows/${w.id}`} className="button small" title="Publishing and triggers are under Publish in the editor's top bar">Open</Link>
       </div>
       {w.deployments.length > 0 && <ul className="live-list" aria-label="deployments">{w.deployments.map((d) => <Deployment key={d.id} d={d} />)}</ul>}

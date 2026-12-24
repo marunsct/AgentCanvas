@@ -49,8 +49,8 @@ that takes outside text (an e-mail, a question, a form) first checks it for prom
 runs on its own until you go live. The next page shows what was made, the form's link or the secret address to copy
 (shown once), and **Try the sample**, which runs the saved test case with your model and shows in plain words what
 came of it: what a person would be asked to approve, and the e-mail, message or table row it would send. Nothing is
-sent, not even when somebody approves the sample in the Inbox. **Go live: open the checklist** opens the workflow with the
-[Go-live checklist](publish.md#the-go-live-checklist).
+sent, not even when somebody approves the sample in the Inbox. **Go live: open the checklist** opens a page with the
+[Go-live checklist](publish.md#the-go-live-checklist) and everything about publishing it; you need not open the canvas.
 
 ## Option A: the guided build
 

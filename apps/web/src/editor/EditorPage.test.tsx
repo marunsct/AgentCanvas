@@ -113,4 +113,14 @@ describe("the editor bar's actions", () => {
     expect(useUi.getState().publish).toBe("triggers");
     act(() => useUi.getState().setPublish(null));
   });
+
+  it("opens the step or the side tab a link names, where the go-live page sends people", async () => {
+    const { linkedSide } = await import("./EditorPage");
+    const at = (q: string) => linkedSide(new URLSearchParams(q));
+    expect([at("side=tests"), at("side=run"), at("side=code"), at("node=n_1"), at("")]).toEqual(["tests", "run", null, "inspect", null]);
+    openEditor("a?node=n_1");
+    const out = wfOut("a");
+    await act(async () => loads.get("a")!.resolve({ ...out, ir: { ...out.ir, nodes: [{ id: "n_1", type: "core.set", name: "one", config: {} }] } }));
+    expect(useEditor.getState().selected).toBe("n_1");
+  });
 });

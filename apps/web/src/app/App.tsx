@@ -34,6 +34,7 @@ const PlaygroundPage = lazy(() => import("../playground/PlaygroundPage").then((m
 const LivePage = lazy(() => import("../live/LivePage").then((m) => ({ default: m.LivePage })));
 const AppsPage = lazy(() => import("../apps/AppsPage").then((m) => ({ default: m.AppsPage })));
 const AppPage = lazy(() => import("../apps/AppPage").then((m) => ({ default: m.AppPage })));
+const GoLivePage = lazy(() => import("../release/GoLivePage").then((m) => ({ default: m.GoLivePage })));
 const WorkspacePage = lazy(() => import("../workspace/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
 // the operator console (OPS-7b): only operators see its link; the API refuses everyone else
 const OperatorPage = lazy(() => import("../operator/OperatorPage").then((m) => ({ default: m.OperatorPage })));
@@ -83,6 +84,7 @@ const routes = createRoutesFromElements(
       <Route path="/apps" element={<AppsPage />} />
       <Route path="/apps/:id" element={<AppPage />} />
       <Route path="/workflows/:id/evaluation" element={<EvaluationPage />} />
+      <Route path="/workflows/:id/go-live" element={<GoLivePage />} />
       <Route path="/evaluation" element={<EvaluationIndex />} />
       <Route path="/workflows/:id/workspace" element={<WorkspacePage />} />
       <Route path="/settings/:section?" element={<SettingsPage />} />

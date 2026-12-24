@@ -348,7 +348,7 @@ function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
         </div>
       )}
       <div className="row gap">
-        <button type="button" className="primary" data-testid="wizard-go-live" onClick={() => navigate(`/workflows/${out.workflow_id}?publish=api`)}>
+        <button type="button" className="primary" data-testid="wizard-go-live" onClick={() => navigate(`/workflows/${out.workflow_id}/go-live`)}>
           {t("wizard.goLive")}</button>
         <Link to={`/workflows/${out.workflow_id}`}>{t("wizard.openWorkflow")}</Link>
       </div>

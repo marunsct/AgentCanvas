@@ -47,6 +47,7 @@ describe("LivePage", () => {
     const card = await screen.findByTestId("live-wf_b");
     expect(screen.queryByTestId("live-wf_q")).toBeNull();
     expect(card.textContent).toContain("Live 1.2.0 · edited");
+    expect(screen.getByTestId("live-go-live-wf_b").getAttribute("href")).toBe("/workflows/wf_b/go-live");
     expect(card.textContent).toContain("https://x/api/v1/deployments/dep_1/runs/wait");
     expect(card.textContent).toContain("https://x/api/v1/deployments/dep_1/mcp");
     expect(card.textContent).toContain("/s/sh_abc");

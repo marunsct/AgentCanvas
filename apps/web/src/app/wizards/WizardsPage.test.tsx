@@ -82,6 +82,7 @@ function renderAt(path: string) {
         <Routes>
           <Route path="/wizards/:key?" element={<WizardsPage />} />
           <Route path="/workflows/:id" element={<p data-testid="editor">editor</p>} />
+          <Route path="/workflows/:id/go-live" element={<p data-testid="go-live-page">go live</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -128,7 +129,7 @@ describe("outcome wizards (HELP-8)", () => {
     expect(screen.getByTestId("would-send-row").textContent).toContain("TableSupport logRowCategorybilling");
     expect(screen.getByTestId("wizard-nothing-sent").textContent).toContain("Nothing was sent or saved");
     fireEvent.click(screen.getByTestId("wizard-go-live"));
-    expect(await screen.findByTestId("editor")).toBeTruthy(); // the workflow, with the Go-live checklist open
+    expect(await screen.findByTestId("go-live-page")).toBeTruthy(); // the checklist, not the canvas
   });
 
   it("says a folder's link can be pasted while its app is not connected (P5)", async () => {

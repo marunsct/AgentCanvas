@@ -60,8 +60,9 @@ test("a wizard is found from the top bar, and its sample shows what it would sen
   await expect(outcome).toContainText("asks a person and shows them:");
   await expect(outcome.getByTestId("would-send-email")).toContainText("sam@example.com");
   await expect(outcome.getByTestId("wizard-nothing-sent")).toBeVisible();
-  // then on to the checklist, where the people who approve have a line
+  // then on to the checklist, on a page of its own, where the people who approve have a line
   await page.getByTestId("wizard-go-live").click();
+  await expect(page).toHaveURL(/\/workflows\/[^/]+\/go-live$/);
   await expect(page.getByTestId("go-live-approver_notices")).toContainText("The people who approve are told");
 });
 
