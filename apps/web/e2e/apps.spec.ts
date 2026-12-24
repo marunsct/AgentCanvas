@@ -24,7 +24,7 @@ test("an admin switches an app on, connects an account with a key and tests it",
   await page.goto("/settings/connectors");
   const row = page.getByTestId("connector-airtable");
   await expect(row.getByText("off", { exact: true })).toBeVisible();
-  await row.getByRole("button", { name: "open Airtable" }).click();
+  await row.getByRole("button", { name: "Set up: Airtable" }).click();
   await row.getByRole("checkbox", { name: "Airtable switched on" }).click();
   await expect(row.getByRole("checkbox", { name: "Airtable switched on" })).toBeChecked();
   await expect(row.getByText("on", { exact: true })).toBeVisible();
@@ -47,7 +47,7 @@ test("an app that signs in with OAuth takes the client of the app made at the pr
   await switched(page.request, "github", true);
   await page.goto("/settings/connectors");
   const row = page.getByTestId("connector-github");
-  await row.getByRole("button", { name: "open GitHub" }).click();
+  await row.getByRole("button", { name: "Connect and test: GitHub" }).click();
   const setup = row.getByRole("form", { name: "GitHub set-up" });
   await expect(setup).toContainText("/oauth/callback"); // the redirect address to register
   await setup.getByLabel("client id").fill("e2e-client");

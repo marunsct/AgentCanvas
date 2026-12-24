@@ -7,7 +7,9 @@ test("event map, dry run and delivery of a workspace event handler", async ({ pa
   const wfName = `Greeter ${stamp}`;
   const type = `e2e${stamp}.ping`;
   const api = page.request;
-  const wf = await (await api.post("/api/v1/projects/prj_default/workflows", { data: { name: wfName } })).json();
+  // a project of its own: a release gate another journey leaves in the shared one refuses a handler that runs a draft
+  const project = await (await api.post("/api/v1/projects", { data: { name: `Events ${stamp}` } })).json();
+  const wf = await (await api.post(`/api/v1/projects/${project.id}/workflows`, { data: { name: wfName } })).json();
   const ir = {
     ...wf.ir, state: { channels: [{ name: "who" }, { name: "out" }] },
     nodes: [{ id: "n_g", type: "core.set", name: "greet", config: { values: { out: "Hi {{ state.who }}" } } }],
@@ -23,8 +25,9 @@ test("event map, dry run and delivery of a workspace event handler", async ({ pa
     "def greet(event, act):",
     `    act.start_workflow("${wfName}", input={"who": event.data["who"]})`, "",
   ].join("\n");
-  expect((await api.put(`/api/v1/projects/prj_default/files/events/e2e_${stamp}.py`, { data: { content: handler } })).ok()).toBeTruthy();
+  expect((await api.put(`/api/v1/projects/${project.id}/files/events/e2e_${stamp}.py`, { data: { content: handler } })).ok()).toBeTruthy();
 
+  await page.addInitScript((id) => localStorage.setItem("agentcanvas.project", id), project.id);
   await page.goto("/events");
   const map = page.getByTestId("event-map");
   await expect(map).toContainText(type);
