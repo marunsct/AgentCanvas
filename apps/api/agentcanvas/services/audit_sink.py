@@ -52,6 +52,7 @@ SECURITY_ACTIONS = frozenset({
     "rotate_callback_secret",  # the secret that signs a deployment's run callbacks
     "put_deployment_oauth",  # who may sign in to a deployment's endpoints and API, and with which issuer
     "update_share", "regenerate_share",  # public share links of deployments
+    "put_app",  # who in the organisation finds a deployment's app, and runs it (HELP-6)
     "create_trigger", "enable_trigger",  # webhooks and schedules: a way in that runs workflows without a person
     "put_secret", "delete_secret",  # project secrets
     "put_variable", "delete_variable",  # project variables: where an environment's runs send (DEV-2)

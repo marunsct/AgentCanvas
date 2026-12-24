@@ -44,6 +44,7 @@ ROUTINE = {
     "start_run", "cancel_run", "api_run_cancel", "continue_thread", "fork_thread", "delete_thread", "api_feedback",
     "api_upload",
     "share_feedback", "share_upload", "share_close_conversation", "a2a_endpoint", "mcp_endpoint", "api_ag_ui",
+    "app_run_stream", "app_resume", "app_upload",  # people running the apps shared with them (HELP-6)
     "send_event", "ask_about_runs",
     "delete_trigger", "listen_trigger", "chat", "chat_stream", "make_workflow",
     # evaluation: datasets, test cases, evaluators, experiments, annotation, red team

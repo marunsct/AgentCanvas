@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.db import rls
 from agentcanvas.db.models import (
     Deployment,
+    DeploymentApp,
     DeploymentKey,
     DeploymentRelease,
     DeploymentShare,
@@ -326,9 +327,9 @@ class DeploymentService:
         return new, value
 
     async def unpublish(self, dep_id: str) -> None:
-        """Like the keys, the share link and OAuth sign-in are turned off: sharing goes off and its link is dropped
-        (the next save makes a new one) and the visitors' conversations end, so publishing again does not bring back
-        an old link, its conversations or a sign-in nobody turned on again."""
+        """Like the keys, the share link, its app and OAuth sign-in are turned off: sharing goes off and its link is
+        dropped (the next save makes a new one) and the visitors' conversations end, so publishing again does not bring
+        back an old link, its conversations, an app or a sign-in nobody turned on again."""
         dep = await self.require(dep_id)
         dep.active = False
         dep.oauth = None  # nor does sign-in come back on its own
@@ -339,6 +340,8 @@ class DeploymentService:
             .values(enabled=False, token_hash=None, token_enc=None, legacy_token=None)
         )
         await self.s.execute(delete(ShareThread).where(ShareThread.deployment_id == dep_id))
+        # its app (HELP-6) leaves the gallery too: publishing again does not put it back before a builder does
+        await self.s.execute(update(DeploymentApp).where(DeploymentApp.deployment_id == dep_id).values(enabled=False))
         await outbound.emit_for_workflow(
             self.s, dep.workflow_id, "deployment.unpublished",
             {"deployment_id": dep.id, "version_id": dep.version_id, "environment": dep.environment},
