@@ -104,6 +104,10 @@ def translate(
             value = jsonable(data["ac_action"])
             yield {"type": "CUSTOM", "name": "ac.action", "canvas_node_id": value.get("canvas_node_id"),
                    "value": value}  # fmt: skip
+        elif isinstance(data, dict) and "ac_guard" in data:  # a safety check decided (AIQ-02): never the text
+            value = jsonable(data["ac_guard"])
+            yield {"type": "CUSTOM", "name": "ac.guard", "canvas_node_id": names.get(str(value.get("node", ""))),
+                   "value": value}  # fmt: skip
         elif isinstance(data, dict) and "ac_agent" in data:  # a wrapped or remote agent answered (S16)
             node = names.get(ns[0].split(":")[0]) if ns else names.get(str(data["ac_agent"].get("node", "")))
             yield {"type": "CUSTOM", "name": "ac.agent", "canvas_node_id": node, "value": jsonable(data["ac_agent"])}

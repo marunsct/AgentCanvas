@@ -1,0 +1,96 @@
+{
+  "type": "guard.external",
+  "kind": "runtime",
+  "label": "External safety check",
+  "category": "Safety",
+  "icon": "shield",
+  "color": "#DC2626",
+  "description": "Sends a data field to an outside checking service (Microsoft Presidio, Amazon Bedrock Guardrails, Azure AI Content Safety or your own) through one of your organisation's guard connections, and stops the run, flags it or hides what the service found. Lists what kinds it found, never the text.",
+  "outputs": [
+    {
+      "name": "next",
+      "type": "Flow",
+      "description": "Where to go after the check: connect the next step, or Finish."
+    }
+  ],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "input",
+      "connection"
+    ],
+    "properties": {
+      "input": {
+        "type": "string",
+        "title": "Text to check",
+        "format": "channel",
+        "default": "messages",
+        "description": "The data field to check. For the conversation (messages) the newest message is checked."
+      },
+      "connection": {
+        "type": "string",
+        "title": "Checking service",
+        "format": "guard_connection",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "One of your organisation's guard connections (Settings › Organisation › Safety). In an exported app: the environment variable AGENTCANVAS_GUARD_<NAME>."
+      },
+      "stage": {
+        "enum": [
+          "input",
+          "output"
+        ],
+        "title": "The text is",
+        "default": "input",
+        "description": "input = what a person or a tool sent in; output = what the AI wrote. Some services check the two differently (Amazon Bedrock, Azure Prompt Shields)."
+      },
+      "on_fail": {
+        "enum": [
+          "stop",
+          "flag",
+          "redact"
+        ],
+        "title": "When it fails",
+        "default": "stop",
+        "description": "stop = end the run with an error; flag = change nothing and save the verdict; redact = hide what the service found and carry on (a service that cannot hide text, such as Azure, stops the run)."
+      },
+      "fail_open": {
+        "type": "boolean",
+        "title": "Carry on if the service does not answer",
+        "default": false,
+        "description": "Off (safer): the run stops when the service cannot be reached or its answer cannot be read. On: the text goes on unchecked, and the report says why."
+      },
+      "flag_output": {
+        "type": "string",
+        "title": "Save yes/no in",
+        "format": "channel",
+        "description": "Optional: a true/false field that is true when the check fails. Branch on it with Choose a path, e.g. state.flagged == true."
+      },
+      "report_output": {
+        "type": "string",
+        "title": "Save the details in",
+        "format": "channel",
+        "description": "Optional: a field that receives what was found and why (never the text itself)."
+      },
+      "output": {
+        "type": "string",
+        "title": "Save the checked text in",
+        "format": "channel",
+        "description": "Optional: leave empty to hide what was found in place (the message itself, for messages)."
+      }
+    }
+  },
+  "read_fields": [
+    "input"
+  ],
+  "channel_fields": [
+    "input",
+    "output",
+    "flag_output",
+    "report_output"
+  ],
+  "side_effects": [
+    "pii_read"
+  ]
+}

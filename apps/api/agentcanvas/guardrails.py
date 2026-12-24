@@ -59,7 +59,14 @@ def stop_message(name: str, what: str, verdict: Verdict) -> str:
 
 
 # ------------------------------------------------------------------------------------------ personal data ----
-PII_TYPES = ("email", "phone", "credit_card", "iban", "ip_address", "us_ssn")
+PII_TYPES = ("email", "phone", "credit_card", "iban", "ip_address", "us_ssn")  # the default: what a block looked for
+# more kinds a block (or an organisation guard) may ask for: national ids with their check digits, and names, street
+# addresses, passports and dates of birth found by their shape or the words around them (no language model: a
+# name with no title or label is not found; the Presidio provider finds those)
+MORE_PII_TYPES = (
+    "uk_nino", "in_aadhaar", "ca_sin", "es_dni", "passport", "date_of_birth", "person_name", "street_address",
+)  # fmt: skip
+ALL_PII_TYPES = PII_TYPES + MORE_PII_TYPES
 PII_NAMES = {
     "email": "email address",
     "phone": "phone number",
@@ -67,6 +74,14 @@ PII_NAMES = {
     "iban": "bank account number (IBAN)",
     "ip_address": "IP address",
     "us_ssn": "US social security number",
+    "uk_nino": "UK National Insurance number",
+    "in_aadhaar": "Aadhaar number",
+    "ca_sin": "Canadian social insurance number",
+    "es_dni": "Spanish DNI or NIE",
+    "passport": "passport number",
+    "date_of_birth": "date of birth",
+    "person_name": "person's name",
+    "street_address": "street address",
 }
 
 _EMAIL = re.compile(
@@ -83,6 +98,55 @@ _PHONE = re.compile(
     r"(?<![\w+])(?<!\d[ .-])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?|\d{2,4}[ .-])\d{3,4}[ .-]?\d{3,4}"
     r"(?![ .-]?\d)(?!\w)|(?<![\w+])\+\d{8,14}(?!\w)"
 )
+
+_NINO = re.compile(
+    r"(?<![A-Za-z0-9])(?!BG|GB|KN|NK|NT|TN|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\d{2} ?\d{2} ?\d{2} ?[A-D](?![A-Za-z0-9])"
+)
+_AADHAAR = re.compile(r"(?<![\d-])[2-9]\d{3}([ -]?)\d{4}\1\d{4}(?![\d-])")
+_SIN = re.compile(r"(?<![\d-])[0-79]\d{2}([ -]?)\d{3}\1\d{3}(?![\d-])")
+_DNI = re.compile(r"(?<![A-Za-z0-9])(?:\d{8}|[XYZ]\d{7})-?[A-Z](?![A-Za-z0-9])")
+_DNI_LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
+_PASSPORT = re.compile(
+    r"\bpassport(?:\s+(?:no\.?|number|num\.?|#))?\s*[:#]?\s*(?P<v>[A-Z0-9]{6,9})(?![A-Za-z0-9])", re.I
+)
+_DATE = r"(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Z][a-z]{2,8}\.?\s+\d{4}|[A-Z][a-z]{2,8}\.?\s+\d{1,2},?\s+\d{4})"
+_DOB = re.compile(r"\b(?:date of birth|birth ?date|d\.?o\.?b\.?|born(?: on)?)\s*[:\-]?\s*(?P<v>" + _DATE + r")", re.I)
+_NAME_WORD = r"[A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)?"
+_TITLED = re.compile(
+    r"\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Sir|Dame|Madam|Herr|Frau|Mme|Mlle|Sr|Sra)\.?\s+(?P<v>"
+    + _NAME_WORD + r"(?:\s+" + _NAME_WORD + r"){0,2})"
+)
+_LABELLED_NAME = re.compile(
+    r"(?:\b(?:my name is|name\s*:|full name\s*:|customer\s*:|patient\s*:|signed\s*,?|regards,|sincerely,)\s*)"
+    r"(?P<v>" + _NAME_WORD + r"(?:\s+" + _NAME_WORD + r"){1,2})",
+    re.I,
+)
+_STREET = re.compile(
+    r"\b\d{1,5}[A-Za-z]?,?\s+(?:[A-Z][A-Za-z'.-]+\s+){1,4}(?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Dr|"
+    r"Boulevard|Blvd|Way|Court|Ct|Place|Pl|Square|Sq|Terrace|Close|Crescent|Parkway|Pkwy|Highway|Hwy|Row|Mews|"
+    r"Gardens|Grove|Hill)\b\.?"
+    r"|(?<![A-Za-z0-9])(?:GIR ?0AA|[A-PR-UWYZ][A-HK-Y]?\d[A-Z\d]? ?\d[ABD-HJLNP-UW-Z]{2})(?![A-Za-z0-9])"
+)
+
+
+def _verhoeff(digits: str) -> bool:
+    d = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
+         [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8], [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+         [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3], [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
+         [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]]  # fmt: skip
+    p = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
+         [8, 9, 1, 6, 0, 4, 3, 5, 2, 7], [9, 4, 5, 3, 1, 2, 6, 8, 7, 0], [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
+         [2, 7, 9, 3, 8, 0, 6, 4, 1, 5], [7, 0, 4, 6, 9, 1, 3, 2, 5, 8]]  # fmt: skip
+    c = 0
+    for i, ch in enumerate(reversed(digits)):
+        c = d[c][p[i % 8][int(ch)]]
+    return c == 0
+
+
+def _dni_ok(value: str) -> bool:
+    s = value.replace("-", "").upper()
+    body = s[:-1].replace("X", "0").replace("Y", "1").replace("Z", "2")
+    return body.isdigit() and _DNI_LETTERS[int(body) % 23] == s[-1]
 
 
 def _luhn(digits: str) -> bool:
@@ -135,6 +199,28 @@ def _candidates(kind: str, text: str) -> Iterable[tuple[int, int]]:
         for m in _PHONE.finditer(text):
             if 7 <= len(re.sub(r"\D", "", m.group())) <= 15:
                 yield m.span()
+    elif kind == "uk_nino":
+        yield from (m.span() for m in _NINO.finditer(text))
+    elif kind == "in_aadhaar":
+        yield from (m.span() for m in _AADHAAR.finditer(text) if _verhoeff(re.sub(r"\D", "", m.group())))
+    elif kind == "ca_sin":
+        yield from (m.span() for m in _SIN.finditer(text) if _luhn(re.sub(r"\D", "", m.group())))
+    elif kind == "es_dni":
+        yield from (m.span() for m in _DNI.finditer(text) if _dni_ok(m.group()))
+    elif kind == "passport":
+        yield from (m.span("v") for m in _PASSPORT.finditer(text) if any(c.isdigit() for c in m.group("v")))
+    elif kind == "date_of_birth":
+        yield from (m.span("v") for m in _DOB.finditer(text))
+    elif kind == "person_name":
+        yield from (m.span("v") for m in _TITLED.finditer(text))
+        yield from (m.span("v") for m in _LABELLED_NAME.finditer(text) if _capitalised(m.group("v")))
+    elif kind == "street_address":
+        yield from (m.span() for m in _STREET.finditer(text))
+
+
+def _capitalised(value: str) -> bool:
+    """A name found after a label ("my name is ...") is capitalised as written, whatever the label's case."""
+    return all(w[:1].isupper() for w in value.split())
 
 
 @dataclass
@@ -145,7 +231,10 @@ class PiiMatch:
 
 
 # checked in this order; a later type never claims text an earlier one found (a card number is not a phone)
-_ORDER = ("email", "iban", "credit_card", "us_ssn", "ip_address", "phone")
+_ORDER = (
+    "email", "iban", "credit_card", "us_ssn", "uk_nino", "in_aadhaar", "ca_sin", "es_dni", "passport",
+    "date_of_birth", "street_address", "person_name", "ip_address", "phone",
+)  # fmt: skip
 
 
 async def find_pii(

@@ -68,10 +68,18 @@
             "credit_card",
             "iban",
             "ip_address",
-            "us_ssn"
+            "us_ssn",
+            "uk_nino",
+            "in_aadhaar",
+            "ca_sin",
+            "es_dni",
+            "passport",
+            "date_of_birth",
+            "person_name",
+            "street_address"
           ]
         },
-        "description": "email, phone, credit_card (checked with the Luhn test), iban, ip_address, us_ssn."
+        "description": "email, phone, credit_card (checked with the Luhn test), iban, ip_address, us_ssn; also, when ticked: uk_nino, in_aadhaar, ca_sin, es_dni (national ids, with their check digits), passport and date_of_birth (after words such as “passport no.” or “born on”), person_name (after a title such as Mrs or words such as “my name is”) and street_address (a numbered street, or a UK postcode). For names without a title, use the External safety check with Presidio."
       },
       "custom_patterns": {
         "type": "array",

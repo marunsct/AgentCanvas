@@ -2172,9 +2172,29 @@ def guard_text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def emit_guard(value: dict[str, Any]) -> None:
+    """Note a safety decision in the run's events (`ac.guard`: which check, what it decided, what kinds it found;
+    never the text), for the guard counts and the Safety page."""
+    try:
+        get_stream_writer()({"ac_guard": value})
+    except Exception:  # noqa: BLE001 - outside a graph run there is no stream to note it in
+        pass
+
+
 def _guard_outputs(
-    verdict: guard.Verdict, *, name: str, what: str, on_fail: str, flag_output: str | None, report_output: str | None
+    verdict: guard.Verdict,
+    *,
+    name: str,
+    what: str,
+    on_fail: str,
+    flag_output: str | None,
+    report_output: str | None,
+    provider: str = "",
 ) -> dict[str, Any]:
+    outcome = "pass" if not verdict.flagged else {"stop": "blocked", "redact": "redacted"}.get(on_fail, "flagged")
+    categories = verdict.details.get("flagged_categories") or sorted(verdict.details.get("found") or {})
+    emit_guard({"source": "block", "node": name, "provider": provider or what, "outcome": outcome,
+                "categories": list(getattr(verdict, "categories", None) or categories)})  # fmt: skip
     if verdict.flagged and on_fail == "stop":
         raise guard.GuardrailError(guard.stop_message(name, what, verdict))
     out: dict[str, Any] = {}
@@ -2234,6 +2254,7 @@ def pii_guard_node(
             verdict,
             name=name,
             what="personal data",
+            provider="pii",
             on_fail=on_fail,
             flag_output=flag_output,
             report_output=report_output,
@@ -2273,6 +2294,7 @@ def injection_guard_node(
             verdict,
             name=name,
             what="possible prompt injection",
+            provider="injection",
             on_fail=on_fail,
             flag_output=flag_output,
             report_output=report_output,
@@ -2312,6 +2334,7 @@ def moderation_guard_node(
             verdict,
             name=name,
             what="harmful content",
+            provider="moderation",
             on_fail=on_fail,
             flag_output=flag_output,
             report_output=report_output,
@@ -2353,12 +2376,81 @@ def schema_guard_node(
             verdict,
             name=name,
             what="output format",
+            provider="schema",
             on_fail=on_fail,
             flag_output=flag_output,
             report_output=report_output,
         )
         if output and not errors:
             out[output] = data
+        return out
+
+    return run
+
+
+def external_guard_node(
+    *,
+    name: str,
+    input: str,
+    connection: str,
+    stage: str = "input",
+    on_fail: str = "stop",
+    fail_open: bool = False,
+    output: str | None = None,
+    flag_output: str | None = None,
+    report_output: str | None = None,
+    resources: Any = None,
+) -> Callable:
+    """Check a field with an outside service (`guards/`: Presidio, Amazon Bedrock Guardrails, Azure AI Content
+    Safety or a webhook), through the guard connection `connection`: the server's (Settings > Organisation >
+    Safety), or in an exported app `AGENTCANVAS_GUARD_<NAME>`. `on_fail`: stop the run, flag it, or redact (hide
+    what the service found, in place or into `output`; a service that cannot hide text stops the run). A service
+    that cannot answer stops the run unless `fail_open`."""
+    from agentcanvas import guards
+
+    async def find() -> guards.GuardConnection | None:
+        gateway = getattr(resources, "guards", None)
+        if gateway is not None and hasattr(gateway, "connection"):
+            return await gateway.connection(connection)
+        return guards.connection_from_env(connection)
+
+    async def run(state: Any) -> dict:
+        value = state.get(input)
+        message = _last_turn(value) if _is_messages(value) else None
+        text = guard_text(value)
+        conn = await find()
+        gateway = getattr(resources, "guards", None)
+        public_only = bool(getattr(gateway, "public_only", False) or getattr(resources, "public_only", False))
+        transport = getattr(gateway, "transport", None) or getattr(resources, "http_transport", None)
+        try:
+            if conn is None:
+                raise guards.GuardUnavailable(f"there is no guard connection '{connection}'")
+            made: Any = guards.provider(conn.provider, None, conn, public_only=public_only, transport=transport)
+        except guards.GuardUnavailable as exc:
+            made = exc
+        action = {"stop": "block", "redact": "redact"}.get(on_fail, "flag")
+        timeout = float((conn.config if conn else {}).get("timeout_s") or guards.DEFAULT_TIMEOUT_S)
+        d = await guards.decide(made, text, stage, action=action, fail_open=fail_open, timeout_s=timeout)
+        emit_guard({"source": "block", "node": name, "provider": conn.provider if conn else "external",
+                    "outcome": d.outcome, "categories": d.categories, "latency_ms": d.latency_ms})  # fmt: skip
+        report = d.verdict.report() if d.verdict else {"flagged": False, "reasons": d.reasons, "error": d.error}
+        if d.blocked:
+            why = "; ".join(d.reasons) or "the check failed"
+            raise guard.GuardrailError(f"Safety check '{name}' stopped the run: {why}")
+        out: dict[str, Any] = {}
+        if flag_output:
+            out[flag_output] = bool(d.verdict and d.verdict.flagged)
+        if report_output:
+            out[report_output] = report
+        if d.outcome == "redacted":
+            if output and output != input:
+                out[output] = d.text
+            elif message is not None:
+                out[input] = [message.model_copy(update={"content": d.text})]  # same id: add_messages replaces it
+            else:
+                out[input] = d.text
+        elif output and output != input:
+            out[output] = text
         return out
 
     return run
