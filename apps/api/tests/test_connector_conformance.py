@@ -18,6 +18,10 @@ from agentcanvas.connectors.manifest import Manifest, builtin
 
 FIXTURES = Path(__file__).parent / "connectors"
 IDS = sorted(builtin())
+# OAuth providers with no scopes: what a connection reaches is what the person picks when they connect
+NO_SCOPES = {"notion": "Notion grants the pages each person shares at sign-in, and has no scopes"}
+# a read whose filters go in a POST body: HubSpot's and Notion's searches, a Notion database query, Google's free/busy
+READ_POSTS = ("/search", "/query", "/freeBusy")
 
 
 def fixture(cid: str) -> dict:
@@ -65,13 +69,13 @@ def test_the_manifest_is_what_a_reviewer_expects(cid):
         declared = set(a.input_schema.get("properties", {}))
         used = {u for s in _strings(a.request.model_dump()) for u in re.findall(r"args\.([A-Za-z0-9_]+)", s)}
         assert used <= declared, f"{cid}.{a.name} uses undeclared arguments {used - declared}"
-        if m.auth.type == "oauth2" and a.name != m.test:
+        if m.auth.type == "oauth2" and a.name != m.test and cid not in NO_SCOPES:
             assert a.scopes, f"{cid}.{a.name} names no OAuth scope"
     for a in m.actions:
         if a.effect == "write":
             assert a.request.method != "GET", f"{cid}.{a.name} writes with GET"
         else:  # a search that takes its filters in a POST body (HubSpot's) is still a read
-            search = a.request.method == "POST" and (a.request.path or a.request.url or "").endswith("/search")
+            search = a.request.method == "POST" and (a.request.path or a.request.url or "").endswith(READ_POSTS)
             reads = a.request.method == "GET" or a.request.graphql is not None or search
             assert reads, f"{cid}.{a.name} reads with a write"
     assert m.action(m.test).effect == "read"
