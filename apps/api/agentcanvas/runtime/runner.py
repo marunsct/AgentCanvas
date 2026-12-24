@@ -125,6 +125,8 @@ class RunHandle:
     start_notes: list[dict[str, Any]] = field(default_factory=list)  # the start checks' events (`ac.policy`)
     guards: Any = None  # the organisation guards that apply to the run (services/org_guards.py `RunGuards`), or None
     models: ModelOverlay | None = None  # the organisation's model registry its calls are priced with (AIQ-06a)
+    # model -> [calls, timed calls, their milliseconds]: what services/model_stats.py counts (AIQ-06b)
+    model_calls: dict[str, list[int]] = field(default_factory=dict)
     workflow: Any = None  # the workflow as the run executes it (its public streams ask runtime/streaming.py about it)
     fresh: bool = False  # it started a new conversation (created its thread)
     project_id: str | None = None
@@ -1642,6 +1644,7 @@ class Runner:
                         cost_usd=h.usage["cost_usd"],
                         cache_hits=h.usage["cache_hits"],
                         fallbacks=h.usage["fallbacks"],
+                        models=sorted(h.model_calls)[:50] or None,
                         recording=_recording(h, status),
                         events=compact([*h.events, *h.held], h.event_times, time.time_ns()),
                         handover=h.drained,
@@ -1750,6 +1753,13 @@ class Runner:
             h.usage["fallbacks"] += 1
         has_tokens = v["input_tokens"] or v["output_tokens"]
         v["cost_usd"] = usage_price(v.get("model"), v, h.models) if has_tokens else 0.0
+        if has_tokens and isinstance(model := v.get("model"), str) and model:  # a call the model answered
+            counted = h.model_calls.setdefault(model, [0, 0, 0])
+            counted[0] += 1
+            took = v.get("latency_ms")
+            if isinstance(took, int) and not isinstance(took, bool) and 0 <= took < 86_400_000:
+                counted[1] += 1
+                counted[2] += took
         h.usage["input_tokens"] += v["input_tokens"]
         h.usage["output_tokens"] += v["output_tokens"]
         if v["cost_usd"] is None:

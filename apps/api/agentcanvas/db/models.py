@@ -829,6 +829,9 @@ class Run(Base):
     labels: Mapped[dict[str, Any] | None] = mapped_column(Json)
     # the runner's origin: "user", "test" (experiments, test cases, Copilot test runs), … NULL before it was kept
     origin: Mapped[str | None] = mapped_column(Text)
+    # the models that answered it ("provider:model", sorted), so its scores can be counted for them (AIQ-06b,
+    # services/model_stats.py); NULL before it was kept, or when no model answered
+    models: Mapped[list[Any] | None] = mapped_column(Json)
     started_at: Mapped[datetime] = _now()
     ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
@@ -908,6 +911,21 @@ class ModelSpend(Base):
     tokens_in: Mapped[int] = mapped_column(BigInteger, server_default=text("0"), default=0)
     tokens_out: Mapped[int] = mapped_column(BigInteger, server_default=text("0"), default=0)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), server_default=text("0"), default=Decimal(0))
+
+
+class ModelStat(Base):
+    """How an organisation's model calls went, per UTC day and model (AIQ-06b, services/model_stats.py): how many
+    calls runs made and how long they took. Routing by speed reads it ("fastest"); quality comes from run scores.
+    Shadow runs of a rollout are not counted. Rows older than `model_stats.KEEP_DAYS` are deleted."""
+
+    __tablename__ = "model_stat"
+    org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    model: Mapped[str] = mapped_column(Text, primary_key=True)  # provider:model
+    calls: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    # of those, the calls whose duration is known (LangGraph runs measure it), and their durations together
+    timed: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    latency_ms: Mapped[int] = mapped_column(BigInteger, server_default=text("0"), default=0)
 
 
 class RunDigest(Base):

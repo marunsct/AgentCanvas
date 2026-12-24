@@ -326,7 +326,8 @@ GATEWAY_KEYS = (
     "fallbacks",
     "cache_ttl",
     "cheapest_of",
-)  # model block settings of the gateway (S26, G-8), not the client's
+    "route_by",
+)  # model block settings of the gateway (S26, G-8, AIQ-06b), not the client's
 BACKUP_KEYS = ("temperature", "max_tokens", "timeout")  # settings a block's backup models share with it
 
 # Model providers (the `provider:` prefix of a model id). Kept in step with registry/providers.json (tested).

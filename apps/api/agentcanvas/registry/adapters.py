@@ -166,7 +166,8 @@ def model_gaps(wf: Any, framework: str | None, label: str) -> list[tuple[Any, st
             out.append((r, f"its backup models ({', '.join(backups)}) are not tried; when its model fails, the step "
                            "fails."))  # fmt: skip
         if candidates := [str(m) for m in c.get("cheapest_of") or [] if m]:
-            out.append((r, f"it does not pick the cheapest of {', '.join(candidates)}; it always uses "
+            how = {"fastest": "fastest", "best_quality": "best rated"}.get(str(c.get("route_by")), "cheapest")
+            out.append((r, f"it does not pick the {how} of {', '.join(candidates)}; it always uses "
                            f"{c.get('model')}."))  # fmt: skip
         if c.get("cache_ttl"):
             out.append((r, f"its answer cache ({c['cache_ttl']} s) is not exported; every request reaches the model."))
