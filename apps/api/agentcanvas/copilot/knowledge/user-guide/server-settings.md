@@ -68,6 +68,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_MCP_REGISTRY_URL` | `"https://registry.modelcontextprotocol.io"` | the public MCP registry builders browse for remote app connectors (Palette > Browse registry), or a private copy of it with the same API; empty switches the browser off. The server fetches it, never the browser |
 | `AGENTCANVAS_MCP_REGISTRY` | `"open"` | who may use the registry browser: open = every remote server it lists (each says whether the organisation's approved connectors allow it), approved = only those the approved connectors allow, off = nobody. An organisation may narrow it for itself, never widen it |
 | `AGENTCANVAS_WORKSPACES_DIR` | `"./workspaces"` | one git repository per project |
+| `AGENTCANVAS_WORKSPACE_STORAGE` | `"volume"` | where workspaces live between servers (agentcanvas/workspace/remote.py): volume = the folder above, which every replica must share (a ReadWriteMany volume, as before); object = every change is also kept as a git bundle in the blob store (AGENTCANVAS_BLOB_STORE fs or s3) and each server's own folder is only a copy, brought up to date before it is read, so no shared volume is needed |
 | `AGENTCANVAS_SCRIPT_EXECUTION` | `"inprocess"` | how workspace code runs: in the API process (dev), a child process, a Docker container or a LangSmith Sandbox (credentials from LANGSMITH_API_KEY) |
 | `AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS` | `False` | staging and prod refuse to run workspace code as the API's own user (inprocess, subprocess) unless this says so: for a server only trusted people edit |
 | `AGENTCANVAS_SANDBOX_URL` |  | "remote": the sandbox service (`agentcanvas.sandbox.service`), e.g. http://sandbox:8090 |
@@ -162,6 +163,11 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_BLOB_S3_ACCESS_KEY_ID` |  | s3: an access key; unset = AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or a web identity (AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE, as EKS sets them for a service account) |
 | `AGENTCANVAS_BLOB_S3_SECRET_ACCESS_KEY` |  | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_BLOB_S3_VIRTUAL_HOSTED` | `False` | s3: address the bucket as <bucket>.<endpoint host> instead of <endpoint>/<bucket> (AWS buckets with dots in their names need path style; MinIO and Ceph usually want path style too) |
+| `AGENTCANVAS_BACKUP_TARGET` | `"fs"` | where python -m agentcanvas.ops.backup puts backups and python -m agentcanvas.ops.restore reads them (docs/user-guide/disaster-recovery.md): fs = files in AGENTCANVAS_BACKUP_DIR (a volume of its own), s3 = a bucket reached with the AGENTCANVAS_BLOB_S3_* address and credentials: AGENTCANVAS_BACKUP_S3_BUCKET ("" = the blob store's bucket) under AGENTCANVAS_BACKUP_S3_PREFIX. A bucket of its own, replicated to another region, is safer |
+| `AGENTCANVAS_BACKUP_DIR` | `"./backups"` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_BACKUP_S3_BUCKET` | `""` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_BACKUP_S3_PREFIX` | `"backups"` | As the row above (one comment in settings.py covers these). |
+| `AGENTCANVAS_BACKUP_KEEP` | `7` | the newest backups kept; older ones are deleted after each backup |
 | `AGENTCANVAS_DRAIN_GRACE_S` | `20.0` | safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs to continue |
 | `AGENTCANVAS_HANDOVER_INTERVAL_S` | `10.0` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_ORPHAN_AFTER_S` | `60.0` | a running run whose instance has not refreshed it for this long lost its instance and is handed over |
