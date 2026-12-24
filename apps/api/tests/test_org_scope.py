@@ -192,6 +192,14 @@ CHILD_PARAMS = {
     "checkpoint_id": "a checkpoint read from {thread_id}'s own saved state",
     "member_id": "a project member looked up within {project_id} (E-10)",
     "role_key": "a custom role looked up within the caller's organisation (SEC-4)",
+    "hold_id": "run_hold.release compares the hold's organisation with the caller's (SEC-10)",
+    "hook_id": "org_webhooks._hook compares the webhook's organisation with the caller's (DEV-4)",
+    "delivery_id": "a delivery looked up within {hook_id}, which is checked first (DEV-4)",
+    "connector_id": "a gallery manifest, or the OrgConnector row keyed by the caller's organisation (COMP-1)",
+    "action": "an action name of {connector_id}'s manifest, not a stored object (COMP-1)",
+    "conn_id": "an action connection looked up within {project_id} (HELP-1a)",
+    "table_id": "a project table looked up within {project_id} (HELP-1b)",
+    "row_id": "a table row looked up within {table_id} (HELP-1b)",
 }
 
 
