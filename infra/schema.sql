@@ -1850,6 +1850,40 @@ CREATE TABLE public.project_variable (
 ALTER TABLE ONLY public.project_variable FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: prompt; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.prompt (
+    id character varying NOT NULL,
+    project_id character varying NOT NULL,
+    name text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    labels jsonb DEFAULT '{}'::jsonb NOT NULL,
+    latest integer DEFAULT 0 NOT NULL,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.prompt FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: prompt_version; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.prompt_version (
+    id character varying NOT NULL,
+    prompt_id character varying NOT NULL,
+    number integer NOT NULL,
+    text text NOT NULL,
+    message text DEFAULT ''::text NOT NULL,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.prompt_version FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: rate_window; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3303,6 +3337,34 @@ ALTER TABLE ONLY public.project
 
 ALTER TABLE ONLY public.project_variable
     ADD CONSTRAINT project_variable_pkey PRIMARY KEY (id);
+
+--
+-- Name: prompt prompt_name; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.prompt
+    ADD CONSTRAINT prompt_name UNIQUE (project_id, name);
+
+--
+-- Name: prompt prompt_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.prompt
+    ADD CONSTRAINT prompt_pkey PRIMARY KEY (id);
+
+--
+-- Name: prompt_version prompt_version_number; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.prompt_version
+    ADD CONSTRAINT prompt_version_number UNIQUE (prompt_id, number);
+
+--
+-- Name: prompt_version prompt_version_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.prompt_version
+    ADD CONSTRAINT prompt_version_pkey PRIMARY KEY (id);
 
 --
 -- Name: rate_window rate_window_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5365,6 +5427,34 @@ ALTER TABLE ONLY public.project_variable
     ADD CONSTRAINT project_variable_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
+-- Name: prompt prompt_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.prompt
+    ADD CONSTRAINT prompt_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: prompt prompt_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.prompt
+    ADD CONSTRAINT prompt_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
+
+--
+-- Name: prompt_version prompt_version_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.prompt_version
+    ADD CONSTRAINT prompt_version_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: prompt_version prompt_version_prompt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.prompt_version
+    ADD CONSTRAINT prompt_version_prompt_id_fkey FOREIGN KEY (prompt_id) REFERENCES public.prompt(id) ON DELETE CASCADE;
+
+--
 -- Name: red_team_schedule red_team_schedule_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5755,7 +5845,6 @@ ALTER TABLE public.a2a_reply ENABLE ROW LEVEL SECURITY;
 CREATE POLICY agentcanvas_tenant ON public.a2a_reply USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.thread p
   WHERE ((p.id)::text = (a2a_reply.thread_id)::text)))));
-
 --
 -- Name: ai_incident agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
@@ -6263,6 +6352,22 @@ CREATE POLICY agentcanvas_tenant ON public.project_member USING (((current_setti
 CREATE POLICY agentcanvas_tenant ON public.project_variable USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
    FROM public.project p
   WHERE ((p.id)::text = (project_variable.project_id)::text)))));
+
+--
+-- Name: prompt agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.prompt USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.project p
+  WHERE ((p.id)::text = (prompt.project_id)::text)))));
+
+--
+-- Name: prompt_version agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.prompt_version USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.prompt p
+  WHERE ((p.id)::text = (prompt_version.prompt_id)::text)))));
 
 --
 -- Name: red_team_schedule agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
@@ -6887,6 +6992,18 @@ ALTER TABLE public.project_member ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.project_variable ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: prompt; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.prompt ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: prompt_version; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.prompt_version ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: red_team_schedule; Type: ROW SECURITY; Schema: public; Owner: -
