@@ -2,11 +2,15 @@
 
 * W130 warning — a step that acts sends what an AI step wrote, and the flow can get from that AI step to it without
   passing an "Ask for approval" (or "Ask a person") step: AI-written text would leave the organisation unchecked.
+  An Add row step that keeps its row in a table of this project is left out: nothing leaves the project.
 * E130 error — an HTTP request step whose address's host is a template and that lists no allowed domains: nothing
   says where it may send.
 * W131 warning — an HTTP request step that signs in with a connection over plain http (the key travels unencrypted).
-* E131 error — a step names a connection the project does not have, or one of a kind it cannot use (checked by the
-  server with the project's connections: `connection_problems`).
+* E131 error — a step names a connection of a kind it cannot use, or, when publishing, one the project does not have
+  (checked by the server with the project's connections: `connection_problems`).
+* W132 warning — while editing, a step names a connection the project does not have yet: test runs preview the step
+  (they say the connection is missing), a real run would fail, and publishing is refused (E131) until it is added.
+  A template that posts to Slack names its connection this way, so it opens with no error and runs in a test.
 * E132 error — an Add row step names neither a table nor a connection, or both.
 """
 
@@ -14,6 +18,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterator
+from typing import Any
 
 from agentcanvas.adapters.langchain.actions import is_action, url_host
 from agentcanvas.ir.models import Workflow
@@ -44,6 +49,13 @@ def _ai_writers(ctx: ValidationContext) -> dict[str, set[str]]:
     return out
 
 
+def _stays_here(n: Any) -> bool:
+    """An Add row step that writes to a table of this project: what it writes stays in the project."""
+    return n.type == "action.add_row" and bool(str(n.config.get("table") or "").strip()) and not n.config.get(
+        "connection"
+    )
+
+
 def _reaches_ungated(ctx: ValidationContext, start: str, target: str) -> bool:
     """Whether the flow can go from `start` to `target` without passing an approval or question step."""
     gates = {n.id for n in ctx.wf.nodes if n.type in GATES and not n.disabled}
@@ -62,7 +74,7 @@ def _reaches_ungated(ctx: ValidationContext, start: str, target: str) -> bool:
 
 @rule
 def ai_content_needs_approval(ctx: ValidationContext) -> Iterator[Diagnostic]:
-    actions = [n for n in ctx.wf.nodes if is_action(n.type) and not n.disabled]
+    actions = [n for n in ctx.wf.nodes if is_action(n.type) and not n.disabled and not _stays_here(n)]
     if not actions:
         return
     writers = _ai_writers(ctx)
@@ -126,9 +138,10 @@ def add_row_destination(ctx: ValidationContext) -> Iterator[Diagnostic]:
         )
 
 
-def connection_problems(wf: Workflow, known: dict[str, str]) -> list[Diagnostic]:
-    """E131 for each step that names a connection the project lacks (`known`: name -> kind), or one of the wrong
-    kind. Subgraphs' steps are checked too."""
+def connection_problems(wf: Workflow, known: dict[str, str], *, publishing: bool = False) -> list[Diagnostic]:
+    """E131 for each step that names a connection of the wrong kind (`known`: name -> kind), or, when `publishing`,
+    one the project lacks; W132 for one it lacks while editing (test runs preview it). Subgraphs' steps are checked
+    too."""
     out: list[Diagnostic] = []
 
     def visit(w: Workflow) -> None:
@@ -142,7 +155,7 @@ def connection_problems(wf: Workflow, known: dict[str, str]) -> list[Diagnostic]
             if not isinstance(name, str) or not name.strip() or n.disabled:
                 continue
             kinds = CONNECTION_KINDS.get(n.type)
-            if name not in known:
+            if name not in known and publishing:
                 out.append(
                     error(
                         "E131",
@@ -150,6 +163,18 @@ def connection_problems(wf: Workflow, known: dict[str, str]) -> list[Diagnostic]
                         node_id=n.id,
                         path="config.connection",
                         hint="add it under Settings > Connections, or pick another one",
+                    )
+                )
+            elif name not in known:
+                out.append(
+                    warning(
+                        "W132",
+                        f"'{n.name}' needs a connection named '{name}', which this project does not have yet: "
+                        "test runs only preview it, a real run would fail",
+                        node_id=n.id,
+                        path="config.connection",
+                        hint="add it under Settings > Connections with that name (publishing needs it), or pick "
+                        "another one",
                     )
                 )
             elif kinds and known[name] not in kinds:

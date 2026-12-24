@@ -327,6 +327,23 @@ def test_sending_ai_written_text_without_an_approval_is_warned_about():
     assert not [d for d in validate(plain) if d.code == "W130"]  # a fixed text, not AI's
 
 
+def test_a_row_kept_in_a_project_table_is_not_warned_about_but_one_sent_to_a_webhook_is():
+    """HELP-9: a template that files what an AI sorted into a Tables table opens without a warning: the row never
+    leaves the project. The same row sent to a webhook leaves it, so it needs an approval like any send."""
+
+    def row(**where: str) -> dict:
+        return {"id": "n_row", "type": "action.add_row", "name": "file_it",
+                "config": {"values": {"reply": "{{ state.reply }}"}, "output": "response", **where}}  # fmt: skip
+
+    def w130(step: dict) -> list:
+        wf = _wf(AI, step, edges=[("START", "n_ai"), ("n_ai", "n_row"), ("n_row", "END")], resources=MODEL,
+                 wiring=[("r_m", "n_ai", "model")])  # fmt: skip
+        return [d for d in validate(wf) if d.code == "W130"]
+
+    assert not w130(row(table="Replies"))
+    assert w130(row(connection="Zapier"))
+
+
 def test_a_templated_host_needs_allowed_domains():
     step = http_step(url="https://{{ state.who }}.example.com/x")
     found = validate(_wf(step, edges=[("START", "n_http"), ("n_http", "END")]))
@@ -335,16 +352,27 @@ def test_a_templated_host_needs_allowed_domains():
     assert not [d for d in validate(_wf(step, edges=[("START", "n_http"), ("n_http", "END")])) if d.code == "E130"]
 
 
-async def test_an_unknown_connection_is_an_error_in_the_editor(app, api_client):
+async def test_an_unknown_connection_is_a_warning_in_the_editor_and_an_error_when_publishing(app, api_client):
+    """HELP-9: a template names the connection it needs; it opens with a warning (test runs preview the step), and
+    publishing refuses it until the connection exists. A connection of the wrong kind is always an error."""
+    from agentcanvas.services.workflows import WorkflowService
+
+    def found(diags: Any, code: str) -> list[dict]:
+        return [d for d in (diags.get("diagnostics", diags) if isinstance(diags, dict) else diags) if d["code"] == code]
+
     wf = await make(api_client, linear(DRAFT, email_step(connection="Nope"), channels=CHANNELS))
     diags = (await api_client.post(f"/v1/workflows/{wf}/validate")).json()
-    found = [d for d in (diags.get("diagnostics", diags) if isinstance(diags, dict) else diags) if d["code"] == "E131"]
-    assert found and "no connection named 'Nope'" in found[0]["message"]
+    assert not found(diags, "E131")
+    assert found(diags, "W132") and "named 'Nope'" in found(diags, "W132")[0]["message"]
+    ir = Workflow.model_validate((await api_client.get(f"/v1/workflows/{wf}")).json()["ir"])
+    async with app.state.db.sessionmaker() as s:
+        publishing = await WorkflowService(s, app.state.settings)._validate(ir, "prj_default", environment="prod")
+    assert [d for d in publishing if d.code == "E131" and "no connection named 'Nope'" in d.message]
     await _connection(api_client, name="Nope", kind="http_auth", config={"hosts": ["api.example.com"]},
                       secret={"token": "t"})  # fmt: skip
     diags = (await api_client.post(f"/v1/workflows/{wf}/validate")).json()
-    found = [d for d in (diags.get("diagnostics", diags) if isinstance(diags, dict) else diags) if d["code"] == "E131"]
-    assert found and "is a http_auth connection" in found[0]["message"]
+    assert found(diags, "E131") and "is a http_auth connection" in found(diags, "E131")[0]["message"]
+    assert not found(diags, "W132")
 
 
 # ------------------------------------------------------------------------------------------- exported apps ----
