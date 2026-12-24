@@ -40,6 +40,7 @@ const RECIPE = {
     { id: "source", kind: "choice", label: d("Where"), help: d("Help"), options: [{ value: "a", label: d("Here"), help: d("Help") }] },
     { id: "box", kind: "connection", label: d("Which"), connection_kinds: KINDS },
     { id: "kb", kind: "knowledge_base", label: d("Docs"), required: false },
+    { id: "table", kind: "table", label: d("Table"), required: false },
     { id: "who", kind: "emails", label: d("Who"), required: false },
     { id: "at", kind: "time", label: d("When"), default: "08:30" },
     { id: "text", kind: "text", long: true, label: d("Text"), required: false },
@@ -79,6 +80,7 @@ describe("a business user's screens in the pseudo-locale", () => {
     answers.set(`${P}/action-connections`, [{ id: "c1", name: d("Mail"), kind: "imap", kind_label: "Mailbox", status: "failed" }]);
     const form = show(wizards, "/wizards/k");
     await screen.findByTestId("no-knowledge");
+    await screen.findByTestId("no-tables");
     expect(leftovers(form.container, EXAMPLES)).toEqual([]);
   });
 

@@ -2,6 +2,8 @@
  * 5-field expression, a sentence that says what an expression means, and the next times it runs in a time zone (a
  * preview while one is written; the API's `next_runs` is the word on a saved trigger). Reads expressions as the
  * server does (services/triggers.py `Cron`). */
+import { msg, t } from "../i18n";
+import { formatLocale } from "../i18n/format";
 
 export type Every = "minutes" | "hourly" | "daily" | "weekdays" | "weekly" | "custom";
 
@@ -14,7 +16,10 @@ export interface CronSpec {
 }
 
 export const MINUTE_STEPS = [1, 2, 5, 10, 15, 30];
-export const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** The days of the week, Sunday first (message keys). */
+export const DAYS = [
+  msg("cron.day.0"), msg("cron.day.1"), msg("cron.day.2"), msg("cron.day.3"), msg("cron.day.4"), msg("cron.day.5"), msg("cron.day.6"),
+];
 const MACROS: Record<string, string> = {
   "@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *", "@weekly": "0 0 * * 0",
   "@daily": "0 0 * * *", "@midnight": "0 0 * * *", "@hourly": "0 * * * *",
@@ -68,12 +73,12 @@ export function describeCron(expr: string): string {
   const s = fromCron(expr);
   const at = s.time;
   switch (s.every) {
-    case "minutes": return s.n === 1 ? "Every minute" : `Every ${s.n} minutes`;
-    case "hourly": return s.minute === 0 ? "Every hour, on the hour" : `Every hour at ${pad(s.minute)} minutes past`;
-    case "daily": return `Every day at ${at}`;
-    case "weekdays": return `Every weekday (Monday to Friday) at ${at}`;
-    case "weekly": return `Every ${DAYS[s.day]} at ${at}`;
-    default: return MACROS[expr.trim().toLowerCase()] ? `Custom schedule (${expr.trim()})` : "Custom schedule";
+    case "minutes": return t("cron.minutes", { n: s.n });
+    case "hourly": return s.minute === 0 ? t("cron.hourly") : t("cron.hourlyAt", { minute: pad(s.minute) });
+    case "daily": return t("cron.daily", { time: at });
+    case "weekdays": return t("cron.weekdays", { time: at });
+    case "weekly": return t("cron.weekly", { day: t(DAYS[s.day]), time: at });
+    default: return MACROS[expr.trim().toLowerCase()] ? t("cron.customNamed", { schedule: expr.trim() }) : t("cron.custom");
   }
 }
 
@@ -90,9 +95,9 @@ interface Fields { sets: Set<number>[]; domAny: boolean; dowAny: boolean }
 /** The fields of `expr`, or why it is not a schedule. */
 export function parseCron(expr: string): Fields | string {
   const e = expr.trim().startsWith("@") ? MACROS[expr.trim().toLowerCase()] : expr.trim();
-  if (!e) return "use one of @hourly, @daily, @weekly, @monthly, @yearly or 5 fields";
+  if (!e) return t("cron.wrong.empty");
   const parts = e.split(/\s+/);
-  if (parts.length !== 5) return "a schedule has 5 fields: minute hour day-of-month month day-of-week";
+  if (parts.length !== 5) return t("cron.wrong.fields");
   const sets: Set<number>[] = [];
   for (let i = 0; i < 5; i++) {
     const [lo, hi] = RANGES[i];
@@ -105,7 +110,7 @@ export function parseCron(expr: string): Fields | string {
       if (rng === "*") [a, b] = [lo, hi];
       else if (rng.includes("-")) [a, b] = rng.split("-", 2).map(num) as [number, number];
       else { a = num(rng); b = stepS === undefined ? a : hi; }
-      if (!Number.isInteger(step) || step < 1 || !(lo <= a && a <= b && b <= hi)) return `'${part}' is not a valid value (${lo}-${hi})`;
+      if (!Number.isInteger(step) || step < 1 || !(lo <= a && a <= b && b <= hi)) return t("cron.wrong.value", { value: part, lo, hi });
       for (let x = a; x <= b; x += step) set.add(i === 4 ? x % 7 : x);
     }
     sets.push(set);
@@ -158,12 +163,12 @@ export function nextRuns(expr: string, tz: string, from: Date, n = 3): Date[] {
 }
 
 /** A run time as people read it in the schedule's time zone, e.g. "Mon 28 Dec, 09:00". */
-export function formatRun(t: Date | string, tz: string): string {
+export function formatRun(when: Date | string, tz: string): string {
   try {
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(formatLocale(), {
       timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    }).format(new Date(t));
+    }).format(new Date(when));
   } catch {
-    return new Date(t).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    return new Date(when).toISOString().slice(0, 16).replace("T", " ") + " UTC";
   }
 }

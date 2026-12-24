@@ -20,11 +20,6 @@ import { ScheduleTimes, ScheduleTrigger } from "./ScheduleTrigger";
 import { CreatedWebhook, NewWebhook, WebhookRow } from "./WebhookTrigger";
 
 type Kind = "webhook" | "cron" | "email" | "form" | "app";
-const NAMES: Record<string, string> = { cron: "schedule", webhook: "webhook", email: "e-mail", form: "form", app: "app event" };
-const GONE: Record<string, string> = {
-  webhook: "Calls to its address", cron: "Its schedule", email: "E-mail that arrives", form: "Its page (the link)",
-  app: "New items in the app",
-};
 
 /** The app's and its event's own names, for a webhook that stands for an app trigger. */
 function namesOf(t: TriggerOut, apps: ConnectorSummary[] | undefined): { app?: string; event?: string } {
@@ -83,25 +78,27 @@ export function TriggersSection({ wfId }: { wfId: string }) {
   const toggle = (t: TriggerOut) => act(() => apiFetch(`/triggers/${t.id}`, { method: "PATCH", json: { enabled: !t.enabled } }));
   const remove = async (t: TriggerOut) => {
     if (!await confirmDialog({
-      title: `Delete this ${NAMES[t.kind] ?? t.kind} trigger?`, body: `${GONE[t.kind] ?? "It"} will no longer start runs.`,
-      confirm: "Delete", danger: true,
+      title: tr("triggers.deleteTitle", { kind: t.kind }), body: tr("triggers.deleteBody", { kind: t.kind }),
+      confirm: tr("triggers.delete"), danger: true,
     })) return;
     return act(() => apiFetch(`/triggers/${t.id}`, { method: "DELETE" }));
   };
   return (
-    <section aria-label="triggers">
-      <h4>Triggers <small className="muted">{published ? `run ${published.environment} v${published.semver}` : "run the draft"}</small></h4>
+    <section aria-label={tr("triggers.label")}>
+      <h4>{tr("triggers.title")} <small className="muted">{published
+        ? tr("triggers.runPublished", { environment: published.environment, version: published.semver }) : tr("triggers.runDraft")}</small></h4>
       {!published && (
         <p className="small warn-text" data-testid="trigger-draft-note">
           ⚠ {rule.data?.needs_environment
             ? tr("triggers.needsEnvironment", { why: rule.data.why ?? "" })
-            : "Nothing is published: a trigger made now runs the draft, so every edit changes what it runs. Publish first to pin a version."}
+            : tr("triggers.nothingPublished")}
         </p>
       )}
       {active.length > 1 && (
         <label className="row gap small">
           {tr("triggers.runs")}
           <select value={published?.environment} data-testid="trigger-environment" onChange={(e) => setPicked(e.target.value)}>
+            {/* i18n-ignore: an environment and its version */}
             {active.map((d) => <option key={d.id} value={d.environment}>{d.environment} v{d.semver}</option>)}
           </select>
         </label>
@@ -113,22 +110,22 @@ export function TriggersSection({ wfId }: { wfId: string }) {
       <NewAppTrigger onCreate={(config, kind) => create(kind ?? "app", config)} wf={editing} />
       {error && <p className="error-text small" role="alert">{error}</p>}
       {created && created.kind === "form" && created.form_url && (
-        <div className="key-box small" data-testid="form-created">Form made: share this link — <code>{location.origin}{created.form_url}</code></div>
+        <div className="key-box small" data-testid="form-created">{rich("triggers.formMade", { link: <code>{location.origin}{created.form_url}</code> })}</div>
       )}
       {created && created.kind !== "form" && (created.secret || created.secret_url || created.kind === "webhook") && <CreatedWebhook t={created} />}
       <ul className="version-list">
         {(triggers.data ?? []).map((t) => (
           <li key={t.id} data-testid={`trigger-${t.kind}`}>
             <div className="row gap">
-              <b>{NAMES[t.kind] ?? t.kind}</b> {t.kind === "cron"
+              <b>{tr("triggers.kind", { kind: t.kind })}</b> {t.kind === "cron"
                 ? <><span className="small">{describeCron(String(t.config.schedule))}</span>{" "}
                   <code>{String(t.config.schedule)}</code> <span className="small muted">{String(t.config.timezone ?? "UTC")}</span></>
-                : t.kind === "email" ? <span className="small muted">{SOURCES[String(t.config.source) as Source] ?? ""}</span>
+                : t.kind === "email" ? <span className="small muted">{tr(SOURCES[String(t.config.source) as Source] ?? "")}</span>
                 : t.kind === "webhook" && t.url && <code className="small">{t.url}</code>}
-              {!t.enabled && <span className="badge warn">off</span>}
+              {!t.enabled && <span className="badge warn">{tr("triggers.off")}</span>}
               <span className="spacer" />
-              <button type="button" className="small" onClick={() => void toggle(t)}>{t.enabled ? "Disable" : "Enable"}</button>
-              <button type="button" className="link small" aria-label={`delete trigger ${t.id}`} onClick={() => void remove(t)}>✕</button>
+              <button type="button" className="small" onClick={() => void toggle(t)}>{t.enabled ? tr("triggers.disable") : tr("triggers.enable")}</button>
+              <button type="button" className="link small" aria-label={tr("triggers.deleteLabel", { id: t.id })} onClick={() => void remove(t)}>✕</button>
             </div>
             {t.kind === "cron" && <ScheduleTimes t={t} />}
             {t.kind === "webhook" && <InstantMark trigger={t} {...namesOf(t, apps.data?.connectors)} />}
@@ -142,17 +139,18 @@ export function TriggersSection({ wfId }: { wfId: string }) {
             {(t.warnings ?? []).map((w) => <p key={w} className="small warn-text" role="note">⚠ {w}</p>)}
             {t.kind === "cron" && t.last_error && (
               <p className="small error-text" role="status">
-                ⚠ {(t.failures ?? 1) > 1 ? `The last ${t.failures} scheduled runs` : "The last scheduled run"} could not start: {t.last_error}
+                {tr("triggers.notStarted", { n: Math.max(1, t.failures ?? 1), why: t.last_error })}
               </p>
             )}
             {t.kind === "app" && t.last_error && (
               <p className={`small ${(t.failures ?? 0) > 0 ? "error-text" : "muted"}`} role="status">
-                {!t.enabled && t.last_error.startsWith("switched off") ? "⚠ This trigger was " : (t.failures ?? 0) > 0 ? "⚠ The app could not be read or a run could not start: " : "Last item not run: "}{t.last_error}
+                {!t.enabled && t.last_error.startsWith("switched off") ? tr("triggers.appOff", { why: t.last_error.replace(/^switched off:?\s*/, "") })
+                  : (t.failures ?? 0) > 0 ? tr("triggers.appFailed", { why: t.last_error }) : tr("triggers.appSkipped", { why: t.last_error })}
               </p>
             )}
             {t.kind === "email" && t.last_error && (
               <p className={`small ${(t.failures ?? 0) > 0 ? "error-text" : "muted"}`} role="status">
-                {(t.failures ?? 0) > 0 ? "⚠ The mailbox could not be read: " : "Last e-mail not run: "}{t.last_error}
+                {(t.failures ?? 0) > 0 ? tr("triggers.mailFailed", { why: t.last_error }) : tr("triggers.mailSkipped", { why: t.last_error })}
               </p>
             )}
             <TriggerNotify wfId={wfId} trigger={t} />
@@ -172,7 +170,7 @@ function DraftBound({ trigger, rule, served, onBind }: {
   const stopped = rule?.draft_triggers === "never";
   return (
     <div className="small warn-text" data-testid="trigger-on-draft">
-      ⚠ Runs the unpublished draft: every edit changes what it runs.
+      {t("triggers.onDraft")}
       {stopped ? ` ${t("triggers.draftStopped")}` : rule?.needs_environment && ` ${t("triggers.draftPastRules", { why: rule.why ?? "" })}`}
       {served.length > 0
         ? served.map((e) => (

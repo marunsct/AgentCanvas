@@ -5,6 +5,7 @@
  * schedule, its time zone and its input can all be read. */
 import { useMemo, useState } from "react";
 import type { TriggerOut } from "../api/generated";
+import { t, useT } from "../i18n";
 import type { WF } from "../ir/model";
 import { InputModeToggle, useInputForm } from "../run/InputForm";
 import { toast } from "../ui/dialog";
@@ -18,13 +19,14 @@ export function zoneProblem(zone: string): string | null {
     new Intl.DateTimeFormat("en", { timeZone: z });
     return null;
   } catch {
-    return `“${z}” is not a time zone: type a name such as Europe/Berlin, America/New_York or UTC`;
+    return t("schedule.badZone", { zone: z });
   }
 }
 
 export function ScheduleTrigger({ onCreate, wf }: {
   onCreate: (config: Record<string, unknown>) => Promise<boolean | void>; wf?: WF | null;
 }) {
+  const t = useT();
   const [schedule, setSchedule] = useState("0 9 * * 1-5");
   const [timezone, setTimezone] = useState(localZone);
   const [custom, setCustom] = useState(false); // "Custom (cron)" picked: the builder stays out of the way
@@ -33,77 +35,78 @@ export function ScheduleTrigger({ onCreate, wf }: {
   const spec = fromCron(schedule);
   const every: Every = custom ? "custom" : spec.every;
   const pick = (next: Partial<typeof spec>) => setSchedule(toCron({ ...spec, ...next }));
-  const problem = useMemo(() => { const p = parseCron(schedule); return typeof p === "string" ? p : null; }, [schedule]);
+  const parsed = parseCron(schedule);
+  const problem = typeof parsed === "string" ? parsed : null;
   const badZone = zoneProblem(timezone);
   const zone = badZone ? "UTC" : timezone.trim() || "UTC";
   const upcoming = useMemo(() => (problem ? [] : nextRuns(schedule, zone, new Date())), [schedule, zone, problem]);
   const form = useScheduleInput(wf ?? null, json, input, setInput);
-  const blocker = problem ? `Not a schedule yet: ${problem}` : badZone ?? form.problem;
+  const blocker = problem ? t("schedule.problem", { why: problem }) : badZone ?? form.problem;
   const create = async () => {
     if (blocker || form.input === null) return;
     const made = await onCreate({ schedule, timezone: timezone.trim() || "UTC", input: form.input });
-    if (made !== false) toast(`Schedule added: ${describeCron(schedule)}, ${timezone.trim() || "UTC"} time`);
+    if (made !== false) toast(t("schedule.added", { schedule: describeCron(schedule), zone: timezone.trim() || "UTC" }));
   };
   return (
       <fieldset className="cron-builder">
-        <legend className="small">Schedule</legend>
+        <legend className="small">{t("schedule.title")}</legend>
         <div className="row gap wrap">
-          <select aria-label="how often" value={every} onChange={(e) => {
+          <select aria-label={t("schedule.howOften")} value={every} onChange={(e) => {
             const next = e.target.value as Every;
             setCustom(next === "custom");
             if (next !== "custom") pick({ every: next });
           }}>
-            <option value="minutes">Every few minutes</option>
-            <option value="hourly">Every hour</option>
-            <option value="daily">Every day</option>
-            <option value="weekdays">Every weekday</option>
-            <option value="weekly">Every week</option>
-            <option value="custom">Custom (cron)</option>
+            <option value="minutes">{t("schedule.every.minutes")}</option>
+            <option value="hourly">{t("schedule.every.hourly")}</option>
+            <option value="daily">{t("schedule.every.daily")}</option>
+            <option value="weekdays">{t("schedule.every.weekdays")}</option>
+            <option value="weekly">{t("schedule.every.weekly")}</option>
+            <option value="custom">{t("schedule.every.custom")}</option>
           </select>
           {every === "minutes" && (
-            <select aria-label="every how many minutes" value={spec.n} onChange={(e) => pick({ n: Number(e.target.value) })}>
-              {MINUTE_STEPS.map((n) => <option key={n} value={n}>{n === 1 ? "every minute" : `every ${n} minutes`}</option>)}
+            <select aria-label={t("schedule.minutesLabel")} value={spec.n} onChange={(e) => pick({ n: Number(e.target.value) })}>
+              {MINUTE_STEPS.map((n) => <option key={n} value={n}>{t("schedule.minutes", { n })}</option>)}
             </select>
           )}
           {every === "hourly" && (
-            <label className="small row gap">at minute
-              <input type="number" min={0} max={59} value={spec.minute} aria-label="at minute" style={{ width: "5em" }}
+            <label className="small row gap">{t("schedule.atMinute")}
+              <input type="number" min={0} max={59} value={spec.minute} aria-label={t("schedule.atMinute")} style={{ width: "5em" }}
                 onChange={(e) => pick({ minute: Math.min(59, Math.max(0, Number(e.target.value) || 0)) })} />
             </label>
           )}
           {every === "weekly" && (
-            <select aria-label="day of the week" value={spec.day} onChange={(e) => pick({ day: Number(e.target.value) })}>
-              {DAYS.map((d, i) => <option key={d} value={i}>on {d}</option>)}
+            <select aria-label={t("schedule.dayLabel")} value={spec.day} onChange={(e) => pick({ day: Number(e.target.value) })}>
+              {DAYS.map((d, i) => <option key={d} value={i}>{t("schedule.onDay", { day: t(d) })}</option>)}
             </select>
           )}
           {(every === "daily" || every === "weekdays" || every === "weekly") && (
-            <label className="small row gap">at
-              <input type="time" value={spec.time} aria-label="at time" required onChange={(e) => e.target.value && pick({ time: e.target.value })} />
+            <label className="small row gap">{t("schedule.at")}
+              <input type="time" value={spec.time} aria-label={t("schedule.atTime")} required onChange={(e) => e.target.value && pick({ time: e.target.value })} />
             </label>
           )}
-          <input className="mono" value={schedule} onChange={(e) => setSchedule(e.target.value)} aria-label="cron schedule" size={14}
-            title="Minute hour day-of-month month weekday (MON-FRI, JAN…), or @hourly, @daily, @weekly, @monthly" />
+          <input className="mono" value={schedule} onChange={(e) => setSchedule(e.target.value)} aria-label={t("schedule.cron")} size={14}
+            title={t("schedule.cronHint")} />
           {/* the schedule is read in this zone, daylight saving included: 0 9 * * * is 09:00 there all year */}
-          <input className="mono" value={timezone} onChange={(e) => setTimezone(e.target.value)} aria-label="cron time zone"
-            list="cron-time-zones" title="IANA time zone the schedule runs in, e.g. Europe/Berlin or UTC" size={16}
+          <input className="mono" value={timezone} onChange={(e) => setTimezone(e.target.value)} aria-label={t("schedule.zone")}
+            list="cron-time-zones" title={t("schedule.zoneHint")} size={16}
             aria-invalid={Boolean(badZone) || undefined} />
           <datalist id="cron-time-zones">{zones().map((z) => <option key={z} value={z} />)}</datalist>
         </div>
         <p className="small muted" data-testid="cron-preview" aria-live="polite">
-          {problem ? `Not a schedule yet: ${problem}.` : badZone ? `${badZone}.` : <>
-            {describeCron(schedule)}, {zone} time.
-            {upcoming.length > 0 && <> Next: {upcoming.map((d) => formatRun(d, zone)).join(" · ")}.</>}
+          {problem ? `${t("schedule.problem", { why: problem })}.` : badZone ? `${badZone}.` : <>
+            {t("schedule.means", { schedule: describeCron(schedule), zone })}
+            {upcoming.length > 0 && <> {t("schedule.next", { times: upcoming.map((d) => formatRun(d, zone)).join(" · ") })}</>}
           </>}
         </p>
         <div className="schedule-input">
           <div className="row gap">
-            <span className="small">Input for each scheduled run</span>
-            {wf && <InputModeToggle json={json} onChange={setJson} label="schedule input as" />}
+            <span className="small">{t("schedule.input")}</span>
+            {wf && <InputModeToggle json={json} onChange={setJson} label={t("schedule.inputAs")} />}
           </div>
           {form.view}
         </div>
         <button type="button" className="small" onClick={() => void create()} disabled={Boolean(blocker)}
-          title={blocker ?? undefined} data-testid="add-schedule">+ Schedule</button>
+          title={blocker ?? undefined} data-testid="add-schedule">{t("schedule.add")}</button>
         {blocker && !problem && !badZone && <p className="error-text small" role="alert">{blocker}</p>}
       </fieldset>
   );
@@ -112,20 +115,23 @@ export function ScheduleTrigger({ onCreate, wf }: {
 /** The scheduled runs' input: the workflow's input form (or its JSON) when the workflow is open in the editor, else
  * the input as JSON. */
 function useScheduleInput(wf: WF | null, json: boolean, text: string, setText: (t: string) => void) {
-  const form = useInputForm(wf ?? NO_WF, { json, id: "schedule", label: "cron input", empty: <p className="muted small">This workflow takes no input.</p> });
+  const t = useT();
+  const form = useInputForm(wf ?? NO_WF, {
+    json, id: "schedule", label: t("schedule.inputLabel"), empty: <p className="muted small">{t("input.none")}</p>,
+  });
   if (wf) return form;
   let input: Record<string, unknown> | null = null;
   let problem: string | null = null;
   try {
     const v: unknown = JSON.parse(text || "{}");
-    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("it must be an object, {…}");
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(t("schedule.mustBeObject", { example: "{…}" }));
     input = v as Record<string, unknown>;
   } catch (e) {
-    problem = `The input is not JSON: ${(e as Error).message}`;
+    problem = t("input.notJson", { why: (e as Error).message });
   }
   const view = (
-    <label className="small">As JSON
-      <input className="mono" value={text} onChange={(e) => setText(e.target.value)} aria-label="cron input" />
+    <label className="small">{t("schedule.asJson")}
+      <input className="mono" value={text} onChange={(e) => setText(e.target.value)} aria-label={t("schedule.inputLabel")} />
     </label>
   );
   return { input, problem, view };
@@ -134,16 +140,19 @@ function useScheduleInput(wf: WF | null, json: boolean, text: string, setText: (
 const NO_WF: WF = { id: "", name: "", nodes: [], edges: [], resources: [], state: { channels: [] } } as unknown as WF;
 
 /** When a schedule runs next (off: when it would), and when it last ran and how that went. */
-export function ScheduleTimes({ t }: { t: TriggerOut }) {
-  const tz = String(t.config.timezone ?? "UTC");
-  const next = t.next_runs ?? [];
-  const tone = t.last_run_status === "success" ? "ok" : t.last_run_status === "error" ? "err" : "";
+export function ScheduleTimes({ t: trigger }: { t: TriggerOut }) {
+  const t = useT();
+  const tz = String(trigger.config.timezone ?? "UTC");
+  const next = trigger.next_runs ?? [];
+  const status = trigger.last_run_status;
+  const tone = status === "success" ? "ok" : status === "error" ? "err" : "";
+  const times = next.map((d) => formatRun(d, tz)).join(" · ");
   return (
     <p className="small muted" data-testid="trigger-times">
-      {next.length > 0 && <>{t.enabled ? "Next" : "Off; would run"}: {next.map((d) => formatRun(d, tz)).join(" · ")}. </>}
-      {t.last_fired
-        ? <>Last ran {formatRun(t.last_fired, tz)}{t.last_run_status && <> · <span className={`badge ${tone}`}>{t.last_run_status}</span></>}</>
-        : "Has not run yet."}
+      {next.length > 0 && <>{trigger.enabled ? t("schedule.next", { times }) : t("schedule.wouldRun", { times })} </>}
+      {trigger.last_fired
+        ? <>{t("schedule.lastRan", { when: formatRun(trigger.last_fired, tz) })}{status && <> · <span className={`badge ${tone}`}>{t("schedule.status", { status })}</span></>}</>
+        : t("schedule.notRun")}
     </p>
   );
 }
