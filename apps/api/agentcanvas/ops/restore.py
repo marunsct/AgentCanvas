@@ -203,12 +203,13 @@ async def restore_workspaces(settings: Settings, db: Any, manifest: Manifest, ar
 
 
 def _replace_folder(archive_file: Path, root: Path) -> None:
-    """The folder's contents become the archive's (unpacked beside it first, so a bad archive changes nothing)."""
+    """The folder's contents become the archive's (unpacked first, so a bad archive changes nothing). Unpacked inside
+    the folder: it is a volume, and in the Helm Job nothing beside it can be written."""
     root.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".restore-", dir=root.parent))
+    staging = Path(tempfile.mkdtemp(prefix=".restore-", dir=root))
     try:
         archive.extract_folder(archive_file, staging)
-        for child in list(root.iterdir()):
+        for child in [c for c in root.iterdir() if c != staging and c.name != "lost+found"]:
             shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
         for child in staging.iterdir():
             shutil.move(str(child), root / child.name)

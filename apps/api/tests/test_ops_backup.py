@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -358,6 +359,28 @@ def test_a_workspaces_archive_cannot_write_outside_the_folder(tmp_path):
     assert not (tmp_path / "escape.txt").exists()
     archive.extract_folder(made("/abs/evil"), tmp_path / "root")  # an absolute name lands inside, made relative
     assert (tmp_path / "root" / "abs" / "evil").is_file() and not Path("/abs/evil").exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write anywhere")
+def test_the_workspaces_come_back_where_only_their_volume_can_be_written(tmp_path):
+    """The Helm Job's root file system is read-only: unpacking beside the volume failed, with the database already
+    restored. A disk's own lost+found, which only root may read, is neither backed up nor touched."""
+    root = tmp_path / "data" / "workspaces"
+    (root / "prj_a").mkdir(parents=True)
+    (root / "prj_a" / "kept.py").write_text("A = 1")
+    (root / "lost+found").mkdir(mode=0)
+    file = tmp_path / "ws.tar.gz"
+    assert archive.tar_folder(root, file) == 1
+    (root / "prj_a" / "kept.py").write_text("A = 2")
+    (root / "prj_b").mkdir()
+    (root / ".restore-cut-off").mkdir()
+    root.parent.chmod(0o500)
+    try:
+        restore._replace_folder(file, root)
+    finally:
+        root.parent.chmod(0o700)
+    assert (root / "prj_a" / "kept.py").read_text() == "A = 1"
+    assert sorted(p.name for p in root.iterdir()) == ["lost+found", "prj_a"]
 
 
 def test_the_manifest_reads_one_made_by_backup_sh():
