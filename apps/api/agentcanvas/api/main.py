@@ -438,6 +438,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.events = EventService(db, runner, app.state.projects)
             runner.after_hooks.append(app.state.events.on_run_finished)
             runner.start_hooks.append(observability.run_started)
+            runner.first_event_hooks.append(observability.first_event)
             runner.admission.left_hooks.append(observability.queue_left)
             observability.RUNS_QUEUED.set_function(runner.admission.waiting)
             observability.OLDEST_RUN.set_function(runner.oldest_run_s)

@@ -78,9 +78,12 @@ observability:
     scrapeTimeout: 10s
     labels: {}
   # the alerts of infra/observability/alerts.yaml as a PrometheusRule (the operator's CRDs again); each links to its
-  # runbook in docs/user-guide/operations.md
+  # runbook in docs/user-guide/operations.md. With `slo` (on by default), a second one, <release>-slo, holds the
+  # service level objectives of infra/observability/slo-rules.yaml: recording rules and burn-rate alerts
+  # (docs/user-guide/slo.md)
   prometheusRule:
     enabled: false
+    slo: true
     labels: {}
   # OpenTelemetry traces: the OTLP/HTTP endpoint of your collector, e.g. http://otel-collector.monitoring:4318
   otlpEndpoint: ""

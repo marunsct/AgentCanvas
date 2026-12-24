@@ -71,6 +71,14 @@ RUN_QUEUE_WAIT = Histogram(
     "How long a run waited in the run queue before it took its slot",
     buckets=(0.5, 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600),
 )
+# the "time to first event" SLO (docs/user-guide/slo.md, infra/observability/slo-rules.yaml): from the run's slot
+# to its workflow's first event, so what the platform adds before a step begins (the run queue has its own SLO);
+# 2.5 s is a bucket edge the SLO counts against
+RUN_FIRST_EVENT = Histogram(
+    "agentcanvas_run_first_event_seconds",
+    "How long a run took from its slot in the run queue to its workflow's first event",
+    buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60),
+)
 RUN_QUEUE_TIMEOUTS = Counter(
     "agentcanvas_run_queue_timeouts_total", "Runs that gave up waiting for a slot (AGENTCANVAS_MAX_QUEUE_WAIT_S)"
 )
@@ -168,6 +176,11 @@ def queue_left(waited_s: float, outcome: str) -> None:
         RUN_QUEUE_WAIT.observe(waited_s)
     elif outcome == "gave_up":
         RUN_QUEUE_TIMEOUTS.inc()
+
+
+def first_event(_h: RunHandle, seconds: float) -> None:
+    """Runner hook: a run's workflow sent its first event `seconds` after the run took its slot."""
+    RUN_FIRST_EVENT.observe(seconds)
 
 
 async def run_finished(h: RunHandle, status: str, _error: str | None, _interrupts: list[dict[str, Any]]) -> None:
