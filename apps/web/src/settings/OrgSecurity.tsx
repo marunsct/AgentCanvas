@@ -1,8 +1,8 @@
 /** Settings › Organisation › Security (E-8): the networks the organisation's requests may come from, and whether its
  * members must sign in with multi-factor authentication. The list covers every credential acting in the organisation
  * (sign-ins, API tokens, deployment keys, share links, SCIM); the server refuses a list that leaves out the admin
- * saving it, and requiring MFA from an admin whose own sign-in is not; and whether projects are private (E-10). Admins
- * change them. */
+ * saving it, and requiring MFA from an admin whose own sign-in is not; whether projects are private (E-10); and the
+ * organisation's encryption key (SEC-7a, `OrgEncryptionKey`). Admins change them. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
@@ -10,6 +10,7 @@ import type { OrgSettingsOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
 import { toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
+import { OrgEncryptionKey } from "./OrgEncryptionKey";
 
 /** The lines of the text box as list entries: trimmed, blank lines dropped. */
 export function networkLines(text: string): string[] {
@@ -85,6 +86,7 @@ export function OrgSecurity() {
         ? <button type="button" className="primary" disabled={save.isPending} onClick={() => save.mutate()}>Save</button>
         : <p className="muted small">Only an admin can change the organisation's security settings.</p>}
       {save.error && <p className="error-text small" role="alert">Could not save: {(save.error as Error).message}</p>}
+      <OrgEncryptionKey />
     </section>
   );
 }
