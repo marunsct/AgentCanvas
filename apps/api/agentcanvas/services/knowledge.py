@@ -47,7 +47,7 @@ from agentcanvas.db.repositories import ScopeRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.security.addresses import is_public
+from agentcanvas.security.addresses import answering, is_public
 from agentcanvas.services import knowledge_acl, knowledge_rerank, ocr, offboarding
 from agentcanvas.services.knowledge_rerank import Complete, RerankSpec
 
@@ -278,7 +278,7 @@ async def public_address(host: str, port: int) -> str:
     for a in addresses:
         if not is_public(a):  # NAT64 and other IPv6 forms of a private IPv4 address too (RT-15)
             raise InvalidInput(f"'{host}' resolves to a private or internal address; only public pages can be added")
-    return addresses[0]
+    return await answering(addresses, port)
 
 
 async def _get(url: str, transport: Any = None) -> tuple[str, str, str | None, bytes]:

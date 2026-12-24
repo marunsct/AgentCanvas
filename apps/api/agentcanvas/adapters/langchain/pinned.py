@@ -5,9 +5,10 @@ host, http://host.docker.internal:2001, keeps working; 169.254.169.254 hands out
 Checking a host name and then letting the client resolve it again leaves a gap: a DNS server can answer a public
 address to the check and the cloud metadata address (or the cluster's) to the connection ("DNS rebinding"). The
 network backend here resolves the name itself, refuses it if any answer is not a global address, and connects to the
-address it checked. TLS still verifies the certificate against the name. It plugs into httpx (model clients) and
-httpx2 (the MCP client) through their connection pools' `network_backend`, and into requests (the OpenTelemetry trace
-exporter) through urllib3's connection class. Every connection is checked, a redirect's included.
+addresses it checked, one after the other until one answers (a name's IPv6 address may not be reachable from here).
+TLS still verifies the certificate against the name. It plugs into httpx (model clients) and httpx2 (the MCP client)
+through their connection pools' `network_backend`, and into requests (the OpenTelemetry trace exporter) through
+urllib3's connection class. Every connection is checked, a redirect's included.
 
 The hosted edition's clients ignore proxy variables (the proxy would be the address connected to). The others keep
 the operator's proxies: the proxy's own address is what is checked, and the proxy decides where it connects.
@@ -18,9 +19,10 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+import time
 from typing import Any
 
-from agentcanvas.security.addresses import is_metadata, is_public
+from agentcanvas.security.addresses import TRY_S, in_turn, is_metadata, is_public
 
 
 class RefusedAddress(OSError):
@@ -35,9 +37,9 @@ def _literal(host: str) -> list[str] | None:
         return None
 
 
-async def public_address(host: str, port: int, private: bool = False) -> str:
-    """The address to connect to for `host`: every answer checked, the first used. `private`: private addresses
-    are allowed too, link-local and metadata ones never."""
+async def public_addresses(host: str, port: int, private: bool = False) -> list[str]:
+    """The addresses to connect to for `host`, in the order to try them: every answer checked. `private`: private
+    addresses are allowed too, link-local and metadata ones never."""
     answers = _literal(host)
     if answers is None:
         infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -45,15 +47,15 @@ async def public_address(host: str, port: int, private: bool = False) -> str:
     return _checked(host, answers, private)
 
 
-def public_address_sync(host: str, port: int, private: bool = False) -> str:
-    """`public_address` for blocking clients (requests, in a worker thread)."""
+def public_addresses_sync(host: str, port: int, private: bool = False) -> list[str]:
+    """`public_addresses` for blocking clients (requests, in a worker thread)."""
     answers = _literal(host)
     if answers is None:
         answers = [str(info[4][0]) for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
     return _checked(host, answers, private)
 
 
-def _checked(host: str, answers: list[str], private: bool = False) -> str:
+def _checked(host: str, answers: list[str], private: bool = False) -> list[str]:
     for a in answers:
         if private and is_metadata(a):  # the address is not repeated: the caller learns no more than the refusal
             raise RefusedAddress(f"'{host}' is a link-local or cloud metadata address; refused")
@@ -61,7 +63,13 @@ def _checked(host: str, answers: list[str], private: bool = False) -> str:
             raise RefusedAddress(f"'{host}' resolves to a private or internal address ({a}); refused")
     if not answers:
         raise RefusedAddress(f"'{host}' does not resolve")
-    return answers[0]
+    return in_turn(answers)
+
+
+def _share(started: float, timeout: float | None, last: bool) -> float | None:
+    """How long one try may take: a short while when another address is left, else what remains of `timeout`."""
+    left = None if timeout is None else max(timeout - (time.monotonic() - started), 0.1)
+    return left if last else min(TRY_S, left if left is not None else TRY_S)
 
 
 def _backend(core: Any, private: bool = False) -> Any:
@@ -74,9 +82,20 @@ def _backend(core: Any, private: bool = False) -> Any:
             self, host: str, port: int, timeout: float | None = None, local_address: str | None = None,
             socket_options: Any = None,
         ) -> Any:  # fmt: skip
-            ip = await public_address(host, port, private)
-            return await self.inner.connect_tcp(ip, port, timeout=timeout, local_address=local_address,
-                                                socket_options=socket_options)  # fmt: skip
+            ips = await public_addresses(host, port, private)
+            started = time.monotonic()
+            for ip in ips[:-1]:
+                try:
+                    return await self.inner.connect_tcp(
+                        ip, port, timeout=_share(started, timeout, False), local_address=local_address,
+                        socket_options=socket_options,
+                    )  # fmt: skip
+                except (core.ConnectError, core.ConnectTimeout, OSError):
+                    continue  # not reachable from here: the name's next address
+            return await self.inner.connect_tcp(
+                ips[-1], port, timeout=_share(started, timeout, True), local_address=local_address,
+                socket_options=socket_options,
+            )  # fmt: skip
 
         async def connect_unix_socket(self, path: str, timeout: float | None = None, socket_options: Any = None) -> Any:
             raise RefusedAddress("unix sockets are not reachable from here")
@@ -184,19 +203,27 @@ def public_requests_session(private: bool = False) -> Any:
     from requests.adapters import HTTPAdapter
     from urllib3.connection import HTTPConnection, HTTPSConnection
     from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
-    from urllib3.exceptions import NewConnectionError
+    from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
     def pinned(conn: Any, connect: Any) -> Any:
         name = conn._dns_host
         try:
-            ip = public_address_sync(name, conn.port, private)
+            ips = public_addresses_sync(name, conn.port, private)
         except OSError as exc:
             raise NewConnectionError(conn, str(exc)) from exc
-        conn._dns_host = ip  # only for opening the socket: the request and TLS are made with the name
+        timeout = conn.timeout
+        started = time.monotonic()
         try:
-            return connect()
+            for n, ip in enumerate(ips, 1):
+                conn._dns_host = ip  # only for opening the socket: the request and TLS are made with the name
+                conn.timeout = _share(started, timeout, n == len(ips)) if isinstance(timeout, int | float) else timeout
+                try:
+                    return connect()
+                except (NewConnectionError, ConnectTimeoutError):
+                    if n == len(ips):
+                        raise
         finally:
-            conn._dns_host = name
+            conn._dns_host, conn.timeout = name, timeout
 
     class PinnedHTTP(HTTPConnection):
         def _new_conn(self) -> Any:

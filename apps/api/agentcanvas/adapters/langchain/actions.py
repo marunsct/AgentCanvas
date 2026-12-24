@@ -943,10 +943,10 @@ async def smtp_address(host: str, port: int, *, trusted: bool, public_only: bool
     link-local or cloud metadata one, and in the hosted edition only a public one."""
     if trusted:
         return host
-    from agentcanvas.adapters.langchain.nodes import ToolException, _reachable_address
+    from agentcanvas.adapters.langchain.nodes import ToolException, _connect_address
 
     try:
-        return await _reachable_address(host, port, private_ok=not public_only)
+        return await _connect_address(host, port, private_ok=not public_only)
     except ToolException as exc:
         raise ActionError(str(exc), sent=False) from None
 

@@ -262,9 +262,9 @@ async def test_a2a_connects_to_the_address_it_checked(monkeypatch):
 
     async def public(host, port):
         assert (host, port) == ("agents.example.com", 443)
-        return "93.184.216.34"
+        return ["93.184.216.34"]
 
-    monkeypatch.setattr(nodes, "_public_address", public)
+    monkeypatch.setattr(nodes, "_public_addresses", public)
     t = await interop._pinned("https://agents.example.com/a2a?x=1", {"Authorization": "k"}, private_ok=False)
     assert t.url == "https://93.184.216.34:443/a2a?x=1"  # a second DNS answer cannot redirect the request
     assert t.headers == {"Authorization": "k", "Host": "agents.example.com"}

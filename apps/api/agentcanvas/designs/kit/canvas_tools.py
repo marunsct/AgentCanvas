@@ -104,8 +104,9 @@ def _refusal(address: str, allow_private: bool) -> str | None:
 
 
 async def _address(host: str, port: int, allow_private: bool) -> str:
-    """The address to connect to: `host` resolved once, every answer checked, the first one used. The request then
-    goes to that address, so a second lookup cannot answer another one (DNS rebinding)."""
+    """The address to connect to: `host` resolved once, every answer checked, the first one used (of a name
+    with IPv6 and IPv4 addresses the first that answers). The request then goes to that address, so a second lookup
+    cannot answer another one (DNS rebinding)."""
     import socket
 
     infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -115,6 +116,14 @@ async def _address(host: str, port: int, allow_private: bool) -> str:
     for a in answers:
         if why := _refusal(a, allow_private):
             raise PermissionError(f"'{host}' is {why}")
+    first = {":" in a: a for a in reversed(answers)}  # the first of each family
+    for a in sorted(first.values(), key=answers.index) if len(first) > 1 else ():
+        try:
+            _, writer = await asyncio.wait_for(asyncio.open_connection(a, port), 2)
+        except OSError:  # this family is not reachable from here
+            continue
+        writer.close()
+        return a
     return answers[0]
 
 

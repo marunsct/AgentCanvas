@@ -909,7 +909,7 @@ class Resources:
                     if not local and MCP_CLIENT_FACTORY is None:  # tests set one
                         parts = urlsplit(config["url"])  # never the cloud metadata address; hosted: public ones only
                         port = parts.port or (443 if parts.scheme == "https" else 80)
-                        await _reachable_address(parts.hostname or "", port, private_ok=not self.public_only)
+                        await _reachable_addresses(parts.hostname or "", port, private_ok=not self.public_only)
                 tools = await mcp_tools(target)
             wanted = config.get("tool_filter") or []
             tools = [t for t in tools if not wanted or t.name in wanted]
@@ -1295,31 +1295,38 @@ async def _resolve(host: str, port: int) -> list[str]:
     return [str(info[4][0]) for info in infos]
 
 
-async def _public_address(host: str, port: int) -> str:
-    """One address `host` resolves to, refusing hosts that resolve to a private, loopback, link-local (cloud
-    metadata, 169.254.169.254), reserved or multicast address (S7). The caller connects to this very address, so
-    a second DNS answer cannot point the request elsewhere (rebinding)."""
+async def _public_addresses(host: str, port: int) -> list[str]:
+    """The addresses `host` resolves to, refusing hosts that resolve to a private, loopback, link-local (cloud
+    metadata, 169.254.169.254), reserved or multicast address (S7)."""
     from agentcanvas.security.addresses import is_public
 
     addresses = await _resolve(host, port)
     for a in addresses:
         if not is_public(a):  # NAT64 and other IPv6 forms of a private IPv4 address too (RT-15)
             raise ToolException(f"'{host}' resolves to a private or internal address ({a}); refused")
-    return addresses[0]
+    return addresses
 
 
-async def _reachable_address(host: str, port: int, private_ok: bool) -> str:
-    """`_public_address`, or with `private_ok` (a step that may reach the company's network) any address but a
+async def _reachable_addresses(host: str, port: int, private_ok: bool) -> list[str]:
+    """`_public_addresses`, or with `private_ok` (a step that may reach the company's network) any address but a
     link-local or cloud metadata one: from the server that one hands out the node's cloud credentials."""
     if not private_ok:
-        return await _public_address(host, port)
+        return await _public_addresses(host, port)
     from agentcanvas.security.addresses import is_metadata
 
     addresses = await _resolve(host, port)
     for a in addresses:
         if is_metadata(a):
             raise ToolException(f"'{host}' resolves to a link-local or cloud metadata address ({a}); refused")
-    return addresses[0]
+    return addresses
+
+
+async def _connect_address(host: str, port: int, private_ok: bool) -> str:
+    """The address to connect to: one of `_reachable_addresses` that answers. The caller connects to this very
+    address, so a second DNS answer cannot point the request elsewhere (rebinding)."""
+    from agentcanvas.security.addresses import answering
+
+    return await answering(await _reachable_addresses(host, port, private_ok), port)
 
 
 @dataclass
@@ -1364,7 +1371,7 @@ async def http_request(
     extensions: dict[str, Any] = {}
     if transport is None:  # tests inject a transport
         port = parts.port or (443 if parts.scheme == "https" else 80)
-        ip = await _reachable_address(parts.hostname, port, private_ok)
+        ip = await _connect_address(parts.hostname, port, private_ok)
         headers.setdefault("Host", parts.netloc.rsplit("@", 1)[-1])
         extensions["sni_hostname"] = parts.hostname  # TLS still checks the certificate of the name
         url = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()

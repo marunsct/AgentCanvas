@@ -304,7 +304,7 @@ async def test_connection(conn: Connection, *, public_only: bool, transport: Any
         await acts.test_smtp({**conn.config, **conn.secret}, public_only=public_only)
         return
     if conn.kind == "http_auth":
-        from agentcanvas.adapters.langchain.nodes import ToolException, _reachable_address, http_request
+        from agentcanvas.adapters.langchain.nodes import ToolException, _reachable_addresses, http_request
 
         hosts = [str(h) for h in conn.config.get("hosts") or []]
         try:
@@ -323,7 +323,7 @@ async def test_connection(conn: Connection, *, public_only: bool, transport: Any
                     raise ActionError(f"the test address answered HTTP {answer.status_code}")
             elif transport is None:
                 for h in hosts:
-                    await _reachable_address(h, 443, private_ok=not public_only)
+                    await _reachable_addresses(h, 443, private_ok=not public_only)
         except ToolException as exc:
             raise ActionError(str(exc)) from None
         except ActionError:
@@ -370,7 +370,7 @@ async def _test_webhook(conn: Connection, *, public_only: bool, transport: Any) 
     incoming webhook is sent an empty message, which Slack refuses without posting when the address is right."""
     from urllib.parse import urlsplit
 
-    from agentcanvas.adapters.langchain.nodes import ToolException, _reachable_address, http_request
+    from agentcanvas.adapters.langchain.nodes import ToolException, _reachable_addresses, http_request
 
     url = str(conn.secret.get("url") or "")
     host = urlsplit(url).hostname or ""
@@ -388,7 +388,7 @@ async def _test_webhook(conn: Connection, *, public_only: bool, transport: Any) 
                 return
             raise ActionError(f"Slack answered HTTP {answer.status_code}: {text[:100]}")
         if transport is None:
-            await _reachable_address(host, urlsplit(url).port or 443, private_ok=private_ok)
+            await _reachable_addresses(host, urlsplit(url).port or 443, private_ok=private_ok)
     except ToolException as exc:
         raise ActionError(str(exc)) from None
     except ActionError:

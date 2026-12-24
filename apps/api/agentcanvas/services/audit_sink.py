@@ -379,9 +379,10 @@ def syslog_address(address: str) -> tuple[str, str, int]:
 
 async def _open(host: str, port: int, context: ssl.SSLContext | None, server_hostname: str | None) -> tuple[Any, Any]:
     """A connection to the address `host` resolves to, checked first (never a link-local or metadata one)."""
-    from agentcanvas.adapters.langchain.pinned import public_address
+    from agentcanvas.adapters.langchain.pinned import public_addresses
+    from agentcanvas.security.addresses import answering
 
-    ip = await public_address(host, port, private=True)
+    ip = await answering(await public_addresses(host, port, private=True), port)
     return await asyncio.open_connection(ip, port, ssl=context, server_hostname=server_hostname)
 
 
