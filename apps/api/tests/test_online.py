@@ -372,3 +372,86 @@ async def test_backfill_scores_past_runs_once(app, api_client):
     unmatched = await api_client.patch(f"/v1/online-evaluators/{oev['id']}", json={"filter": {"status": ["error"]}})
     assert unmatched.status_code == 200
     assert (await api_client.post(url, json={})).json()["unmatched"] == 2
+
+
+async def _past_run(app, api_client, dep: str, key: str, who: str, ago: timedelta) -> str:
+    """A run nothing scored when it ran, finished `ago`."""
+    from sqlalchemy import update
+
+    from agentcanvas.db.models import Run
+
+    run = await _run(api_client, dep, key, who)
+    then = datetime.now(UTC) - ago
+    async with app.state.db.sessionmaker() as s:
+        await s.execute(update(Run).where(Run.id == run["run_id"]).values(started_at=then, ended_at=then))
+        await s.commit()
+    return run["run_id"]
+
+
+async def test_a_backfill_neither_opens_nor_resolves_an_alert(app, api_client):
+    """N5: last week's runs, scored now, landed in the current window: a good week resolved an open alert, a bad one
+    opened one."""
+    wf, dep, key, ev = await deployed(api_client)
+    good = [await _past_run(app, api_client, dep, key, who, timedelta(days=3)) for who in ("A", "B", "C", "D")]
+    await set_greeting(api_client, wf, "Hey")
+    assert (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).status_code == 200
+    body = {"evaluator_id": ev["id"], "alert_below": 0.5, "min_samples": 2}
+    oev = (await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json=body)).json()
+    for who in ("Cy", "Di"):
+        await call(app, api_client, dep, key, who)
+    assert len((await api_client.get(f"/v1/workflows/{wf}/alerts")).json()) == 1
+    url = f"/v1/deployments/{dep}/scores/backfill"
+    assert (await api_client.post(url, json={"days": 7})).json()["queued"] == len(good)
+    await app.state.online.work()
+    await app.state.online.report()  # looks at every open alert again
+    assert len((await api_client.get(f"/v1/workflows/{wf}/alerts")).json()) == 1  # 4 of 6 pass, but not this hour
+
+    # and the other way round: a healthy hour, then a bad week scored now
+    await api_client.delete(f"/v1/online-evaluators/{oev['id']}")
+    for who in ("Ed", "Fi", "Gu"):
+        await _past_run(app, api_client, dep, key, who, timedelta(days=2))
+    await set_greeting(api_client, wf, "Hello")
+    assert (await api_client.post(f"/v1/workflows/{wf}/publish", json={})).status_code == 200
+    async with app.state.db.sessionmaker() as s:
+        from sqlalchemy import delete
+
+        from agentcanvas.db.models import RunScore
+
+        await s.execute(delete(RunScore))
+        await s.commit()
+    await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json={**body, "min_samples": 1})
+    await api_client.post(url, json={"days": 7})
+    await app.state.online.work()
+    await call(app, api_client, dep, key, "Ha")  # a live score: the rules are checked
+    assert (await api_client.get(f"/v1/workflows/{wf}/alerts")).json() == []
+
+
+async def test_a_late_score_counts_when_its_run_finished(app, api_client):
+    """N5: the judges were behind: a run of two hours ago scored now is not one of this hour, and the Production tab
+    shows it at its own time."""
+    from sqlalchemy import select, update
+
+    from agentcanvas.db.models import OnlineEvaluator, Run, RunScore
+
+    wf, dep, key, ev = await deployed(api_client)
+    body = {"evaluator_id": ev["id"], "alert_below": 0.5, "min_samples": 1}
+    await api_client.post(f"/v1/deployments/{dep}/online-evaluators", json=body)
+    await set_greeting(api_client, wf, "Hey")
+    await api_client.post(f"/v1/workflows/{wf}/publish", json={})
+    run = await _run(api_client, dep, key, "Ada")
+    then = datetime.now(UTC) - timedelta(hours=2)
+    async with app.state.db.sessionmaker() as s:
+        await s.execute(update(Run).where(Run.id == run["run_id"]).values(started_at=then, ended_at=then))
+        await s.commit()
+    await app.state.online.work()
+    [scored] = await _scores(app, dep)
+    assert abs(scored.run_at - then) < timedelta(seconds=2) and not scored.backfilled
+    assert (await api_client.get(f"/v1/workflows/{wf}/alerts")).json() == []
+    hours = (await api_client.get(f"/v1/deployments/{dep}/scores", params={"bucket": "hour"})).json()
+    assert [datetime.fromisoformat(b["start"]).hour for b in hours] == [then.hour]
+    async with app.state.db.sessionmaker() as s:  # a score from before the run's time was kept counts as it did
+        await s.execute(update(RunScore).values(run_at=None))
+        online = await s.scalar(select(OnlineEvaluator).where(OnlineEvaluator.deployment_id == dep))
+        await app.state.online.check_drift(s, online, "greets", wf)
+        await s.commit()
+    assert len((await api_client.get(f"/v1/workflows/{wf}/alerts")).json()) == 1

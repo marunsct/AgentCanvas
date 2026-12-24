@@ -16,8 +16,10 @@ that fails is tried `MAX_ATTEMPTS` times. At most `MAX_PENDING` jobs wait, all s
 unscored, counted in `agentcanvas_online_scoring_dropped_total`. `agentcanvas_online_scoring_backlog` and
 `agentcanvas_online_scoring_oldest_seconds` say how far behind the workers are. `backfill` queues past runs.
 
-**Drift.** After each score the evaluator's rules are checked: the mean over the last `window_minutes` below
-`alert_below`, or more than `alert_drop` below the trailing 7-day mean (before the window). A broken rule opens an
+**Drift.** After each score the evaluator's rules are checked: the mean over the runs that finished in the last
+`window_minutes` below `alert_below`, or more than `alert_drop` below the trailing 7-day mean (before the window). A run
+counts at the time it finished, however late its score came, and a backfill's scores do not count: scoring last week's
+runs now says nothing about this hour (N5). A broken rule opens an
 alert (once; it stays open while the rule holds) and resolves it when the rule holds no longer. Open alerts are
 shown in the app and exported as `agentcanvas_eval_alert_open`: every instance refreshes that gauge from the
 database once a minute, so all pods agree and Prometheus can alert on it (`infra/observability/alerts.yaml`). An
@@ -137,6 +139,7 @@ class Finished:
     fresh: bool  # started with its own input (not a resume or a hand-over)
     labels: dict[str, str]
     obs: Observation
+    ended_at: datetime | None = None
 
 
 def judge_cost(usage: dict[str, dict[str, int]]) -> tuple[int, float]:
@@ -507,7 +510,7 @@ class OnlineScorer:
             run = await s.scalar(select(Run).options(undefer(Run.output)).where(Run.id == job.run_id))
             if run is None:
                 return Outcome(error="the run was deleted", final=True)
-            shadow = run.origin == "shadow"
+            shadow, backfilled = run.origin == "shadow", job.source == "backfill"
             prepared = await self._prepare(s, job, run)
         if prepared is None:
             return Outcome()  # nothing scores it any more (its evaluators were removed, its version deleted)
@@ -516,6 +519,8 @@ class OnlineScorer:
         if shadow:  # a rollout's shadow run (AIQ-03): its scores compare the candidate, never the deployment's own
             for r in out:
                 r.deployment_id = None
+        for r in out:
+            r.backfilled = backfilled
         async with self.db.sessionmaker() as s:
             t = OnlineJob
             done = await s.execute(
@@ -529,7 +534,7 @@ class OnlineScorer:
                 return Outcome()
             s.add_all(out)
             await s.commit()
-            if not shadow:
+            if not shadow and not backfilled:
                 await self._drift(s, chosen, finished.workflow_id)
         if out and not shadow:
             async with self.db.sessionmaker() as s:
@@ -555,6 +560,7 @@ class OnlineScorer:
         finished = Finished(
             run_id=run.id, thread_id=run.thread_id, workflow_id=workflow_id, deployment_id=job.deployment_id,
             version_id=run.workflow_version_id, fresh=job.fresh, labels=labels, obs=observation_of(run, input),
+            ended_at=run.ended_at,
         )  # fmt: skip
         ids = [i for i in job.online_ids or [] if isinstance(i, str)]
         q = (
@@ -606,6 +612,7 @@ class OnlineScorer:
                     judge_tokens=tokens,
                     judge_cost_usd=cost,
                     created_at=datetime.now(UTC),
+                    run_at=run.ended_at,
                 )
             )
         return out
@@ -627,11 +634,12 @@ class OnlineScorer:
             RunScore.deployment_id == online.deployment_id,
             RunScore.evaluator == evaluator,
             RunScore.source == "online",
+            RunScore.backfilled.is_(False),
         )
         total, n, mean = (
             await s.execute(
                 select(func.count(), func.count(RunScore.score), func.avg(RunScore.score)).where(
-                    *base, RunScore.created_at >= window_start
+                    *base, *_since(window_start)
                 )
             )
         ).one()
@@ -648,8 +656,8 @@ class OnlineScorer:
                 select(func.count(), func.avg(RunScore.score)).where(
                     *base,
                     RunScore.score.is_not(None),
-                    RunScore.created_at >= now - timedelta(days=BASELINE_DAYS),
-                    RunScore.created_at < window_start,
+                    *_since(now - timedelta(days=BASELINE_DAYS)),
+                    RUN_AT < window_start,
                 )
             )
         ).one()
@@ -706,13 +714,22 @@ class OnlineScorer:
                 log.info("online.alert_resolved", deployment_id=online.deployment_id, evaluator=evaluator, kind=kind)
 
 
+RUN_AT = func.coalesce(RunScore.run_at, RunScore.created_at)  # when the scored run finished
+
+
+def _since(when: datetime) -> tuple[Any, Any]:
+    """Scores of runs that finished since `when`. A score is never older than its run, so `created_at` narrows the rows
+    first: that is what the index has."""
+    return (RunScore.created_at >= when, RUN_AT >= when)
+
+
 async def buckets(s: Any, deployment_id: str, since: datetime, hours: int) -> list[dict[str, Any]]:
-    """Online scores of a deployment grouped by evaluator and time bucket (an hour or a UTC day: `hours` 1 or 24),
-    counted by the database rather than read row by row."""
+    """Online scores of a deployment grouped by evaluator and the time its runs finished (an hour or a UTC day: `hours`
+    1 or 24), counted by the database rather than read row by row."""
     if s.bind.dialect.name == "postgresql":
-        start: Any = func.date_trunc("hour" if hours == 1 else "day", func.timezone("UTC", RunScore.created_at))
+        start: Any = func.date_trunc("hour" if hours == 1 else "day", func.timezone("UTC", RUN_AT))
     else:  # SQLite keeps UTC text
-        start = func.strftime("%Y-%m-%d %H:00:00" if hours == 1 else "%Y-%m-%d 00:00:00", RunScore.created_at)
+        start = func.strftime("%Y-%m-%d %H:00:00" if hours == 1 else "%Y-%m-%d 00:00:00", RUN_AT)
     start = start.label("start")
     q = (
         select(
@@ -724,7 +741,7 @@ async def buckets(s: Any, deployment_id: str, since: datetime, hours: int) -> li
             func.sum(case((RunScore.passed, 1), else_=0)),
             func.coalesce(func.sum(RunScore.judge_cost_usd), 0.0),
         )
-        .where(RunScore.deployment_id == deployment_id, RunScore.source == "online", RunScore.created_at >= since)
+        .where(RunScore.deployment_id == deployment_id, RunScore.source == "online", *_since(since))
         .group_by(start, RunScore.evaluator)
         .order_by(start, RunScore.evaluator)
     )

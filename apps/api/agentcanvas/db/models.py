@@ -1661,6 +1661,10 @@ class RunScore(Base):
     judge_cost_usd: Mapped[float] = mapped_column(Float, server_default=text("0"), default=0.0)
     created_by: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
+    # N5: when the run finished, which drift goes by (null: scored before this was kept, `created_at` stands in), and
+    # whether a backfill scored it: past runs neither open nor resolve a drift alert
+    run_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    backfilled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
 
 
 class EvalAlert(Base):
