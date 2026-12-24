@@ -375,7 +375,7 @@ class TriggerSampleOut(BaseModel):
 
 
 @router.get("/connectors/{connector_id}/triggers/{trigger_name}/sample", response_model=TriggerSampleOut)
-async def trigger_sample(
+async def connector_trigger_sample(
     connector_id: str,
     trigger_name: str,
     request: Request,
