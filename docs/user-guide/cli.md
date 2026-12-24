@@ -22,6 +22,7 @@ The command line needs the server's address and a token.
 | A token: a personal API token (`act_…`) or a service account's (`acs_…`) | none (never on the command line) | `AGENTCANVAS_TOKEN` | yes |
 | The project, by id or name | `--project`, `-p` | `AGENTCANVAS_PROJECT` | yes |
 | The organisation, by id (when you belong to several) | `--org` | `AGENTCANVAS_ORG` | yes |
+| How long to wait for each answer, in seconds (default: 30, and as long as the server may take where it runs tests or a workflow first, up to 30 minutes) | `--timeout` | `AGENTCANVAS_TIMEOUT` | no |
 
 An option comes first, then the environment, then what `login` saved. Without a project, the command line uses your
 only project, or asks which.
@@ -61,7 +62,7 @@ A token the server does not trust ends the command with exit code 3.
 | `agentcanvas push [DIR] --apply` | Plans, then applies exactly that plan. `--prune` also deletes what the files leave out (never secrets). `--plan-hash HASH` applies only if the plan is still the one you reviewed. | the server refuses the plan or a change |
 | `agentcanvas validate [-w WORKFLOW]…` | Validates the workflows' drafts on the server (every workflow by default). | a workflow has an error |
 | `agentcanvas test [-w WORKFLOW]… [--version V]` | Runs the saved test cases, against the draft or a version. | a test case fails |
-| `agentcanvas eval -w WORKFLOW --dataset NAME [--min-score [EVALUATOR=]SCORE]…` | Runs an experiment on a dataset with the workflow's evaluators, waits for it (`--timeout`, default 30 minutes) and checks the mean scores. `--min-score 0.8` applies to every evaluator, `--min-score exact=0.9` to one. | the experiment does not finish, or a score is below its minimum or missing |
+| `agentcanvas eval -w WORKFLOW --dataset NAME [--min-score [EVALUATOR=]SCORE]…` | Runs an experiment on a dataset with the workflow's evaluators, waits for it (`--timeout`, here for the whole experiment: default 30 minutes) and checks the mean scores. `--min-score 0.8` applies to every evaluator, `--min-score exact=0.9` to one. | the experiment does not finish, or a score is below its minimum or missing |
 | `agentcanvas publish -w WORKFLOW [-e ENVIRONMENT]` | Publishes the draft (to `prod` by default) after the release checklist. `-m` sets the message; admins may give `--override-reason`. | the checklist or the release gate fails |
 | `agentcanvas promote -w WORKFLOW --from ENV --to ENV` | Releases what one environment serves, unchanged, to another (or `--version V` instead of `--from`). | the target's checks fail |
 | `agentcanvas rollback -w WORKFLOW -e ENVIRONMENT [--version V]` | Points the environment back at the version it served before (or the one named). | the server refuses |
@@ -84,7 +85,7 @@ again with the same key (for example the CI run's id) is done once and gets the 
 
 ## Output and exit codes
 
-Each command writes text, or with `--output json` (or `AGENTCANVAS_OUTPUT=json`) one JSON document on one line:
+Each command writes text, or with `--json` (the same as `--output json`, or `AGENTCANVAS_OUTPUT=json`) one JSON document on one line:
 `{"command": "test", "ok": true, "exit_code": 0, ...}`. An error is
 `{"ok": false, "error": {"status": 422, "code": "invalid", "title": "...", "detail": "...", "errors": [...]}}`, with the
 release checklist when a release was refused. `runs tail --output json` writes one line per event
@@ -96,7 +97,7 @@ release checklist when a release was refused. `runs tail --output json` writes o
 | 1 | a check failed, or the server refused the request |
 | 2 | asked wrongly, or something the command needs is missing (an unknown workflow, no address) |
 | 3 | not signed in, or not allowed (401, 403) |
-| 4 | the server could not be reached, or failed (after the client's retries) |
+| 4 | the server could not be reached, did not answer in time, or failed (after the client's retries) |
 
 ## In a pipeline
 

@@ -44,6 +44,17 @@ class Result:
     lines: list[str] = field(default_factory=lambda: [])
 
 
+class _Api(Client):
+    """The client, with `--timeout` for every call that has none of its own."""
+
+    call_timeout: float | None = None
+
+    def _prepare(self, method: str, template: str, **kw: Any) -> tuple[dict[str, Any], bool]:
+        if kw.get("timeout") is None:
+            kw["timeout"] = self.call_timeout
+        return super()._prepare(method, template, **kw)
+
+
 class Ctx:
     """One invocation: its options, environment, output, and (made when first needed) the API client."""
 
@@ -82,7 +93,22 @@ class Ctx:
     def client(self, token: str | None) -> Client:
         org = self.setting("org", "AGENTCANVAS_ORG", "org")
         headers = {"User-Agent": f"agentcanvas-cli/{__version__}"}
-        return Client(self.url(), token=token or "", org_id=org, transport=self.transport, headers=headers)
+        api = _Api(self.url(), token=token or "", org_id=org, transport=self.transport, headers=headers)
+        api.call_timeout = self.timeout()
+        return api
+
+    def timeout(self) -> float | None:
+        """`--timeout` or AGENTCANVAS_TIMEOUT, in seconds; None: the client's own for each call."""
+        given = getattr(self.args, "call_timeout", None) or self.env.get("AGENTCANVAS_TIMEOUT")
+        if given is None or given == "":
+            return None
+        try:
+            seconds = float(given)
+        except ValueError:
+            seconds = 0
+        if not 0 < seconds < float("inf"):
+            raise Usage(f"--timeout {given!r}: a number of seconds above 0")
+        return seconds
 
     def token(self) -> str | None:
         """The credential: AGENTCANVAS_TOKEN, a service account's token traded for the job's identity token, or the
@@ -590,12 +616,18 @@ class Parser(argparse.ArgumentParser):
     err: TextIO | None = None  # where usage goes (main's stderr)
 
 
-def _common(p: argparse.ArgumentParser, top: bool) -> None:
+def _common(p: argparse.ArgumentParser, top: bool, timeout: bool = True) -> None:
     d: Any = None if top else argparse.SUPPRESS  # given before or after the command
     p.add_argument("--url", default=d, help="the server's API address (AGENTCANVAS_URL), e.g. https://host/api")
     p.add_argument("--project", "-p", default=d, help="the project, by id or name (AGENTCANVAS_PROJECT)")
     p.add_argument("--org", default=d, help="the organisation to act in, by id (AGENTCANVAS_ORG)")
     p.add_argument("--output", choices=("text", "json"), default=d, help="text (default) or one JSON document")
+    p.add_argument("--json", dest="output", action="store_const", const="json", default=argparse.SUPPRESS,
+                   help="the same as --output json")  # fmt: skip
+    if timeout:  # (`eval` has a --timeout of its own: how long to wait for the experiment)
+        p.add_argument("--timeout", dest="call_timeout", metavar="SECONDS", default=d,
+                       help="how long to wait for each answer (AGENTCANVAS_TIMEOUT; default: 30, and up to 30 minutes "
+                       "where the server runs tests or a workflow before it answers)")  # fmt: skip
 
 
 def parser() -> Parser:
@@ -610,7 +642,7 @@ def parser() -> Parser:
 
     def command(name: str, fn: Callable[[Ctx], Result], help: str, into: Any = sub) -> Parser:
         p = cast(Parser, into.add_parser(name, help=help, description=help))
-        _common(p, False)
+        _common(p, False, timeout=name != "eval")
         p.set_defaults(fn=fn)
         return p
 
@@ -790,6 +822,9 @@ def main(
         result = Result(AUTH, {"error": {"code": "not-signed-in", "detail": str(e)}}, [f"agentcanvas {command}: {e}"])
     except ApiError as e:
         result = Result(_code_of(e), {"error": _problem(e)}, list(_error_lines(e)))
+    except httpx.ReadTimeout:
+        detail = "the server did not answer in time: it may still be working (--timeout waits longer)"
+        result = Result(UNAVAILABLE, {"error": {"code": "timeout", "detail": detail}}, [f"error: {detail}"])
     except httpx.TransportError as e:
         detail = f"could not reach the server: {type(e).__name__}: {e}"
         result = Result(UNAVAILABLE, {"error": {"code": "unreachable", "detail": detail}}, [f"error: {detail}"])

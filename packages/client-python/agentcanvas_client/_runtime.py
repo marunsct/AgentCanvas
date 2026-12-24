@@ -43,6 +43,7 @@ IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
 SAFE_TO_REPEAT = frozenset({502, 503, 504})
 KEY_IN_USE = "idempotency-key-in-use"
 IN_USE_WAIT = 660.0  # a request lost with its server frees its key after 10 minutes: a retry then does it
+STREAM_QUIET = 30.0  # a stream says something at least every 15 seconds: never cut before this much silence
 IN_USE_POLL = 5.0  # between looks at whether the first request is done
 
 
@@ -352,6 +353,7 @@ class _Core:
         idempotency_key: str | None = None,
         hold: float | None = None,
         timeout: float | None = None,
+        stream: bool = False,
     ) -> tuple[dict[str, Any], bool]:
         url = template
         for name, value in (path or {}).items():
@@ -373,6 +375,8 @@ class _Core:
             request["files"] = files
         if data is not None:
             request["data"] = {k: v for k, v in data.items() if v is not None}
+        if timeout is not None and stream:
+            timeout = max(timeout, STREAM_QUIET)
         if hold is not None or timeout is not None:
             request["timeout"] = _timeout(self._timeouts(), hold, timeout)
         return request, method in IDEMPOTENT or keyed
@@ -445,7 +449,7 @@ class SyncBase(_Core):
         time.sleep(seconds)
 
     def _send(self, method: str, template: str, *, stream: bool = False, **kw: Any) -> httpx.Response:
-        request, repeatable = self._prepare(method, template, **kw)
+        request, repeatable = self._prepare(method, template, stream=stream, **kw)
         attempt, polls, in_use = 0, 0, 0.0
         while True:
             try:
@@ -539,7 +543,7 @@ class AsyncBase(_Core):
         await asyncio.sleep(seconds)
 
     async def _send(self, method: str, template: str, *, stream: bool = False, **kw: Any) -> httpx.Response:
-        request, repeatable = self._prepare(method, template, **kw)
+        request, repeatable = self._prepare(method, template, stream=stream, **kw)
         attempt, polls, in_use = 0, 0, 0.0
         while True:
             try:

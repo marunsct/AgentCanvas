@@ -161,6 +161,11 @@ def test_an_operation_the_server_holds_is_waited_for_and_a_call_can_say_how_long
     api.get_workflow("wf")
     assert [timeouts(r) for r in seen] == [(600, 600), (600, 600)], "a longer timeout of the client is kept"
 
+    seen.clear()
+    api = scripted([httpx.Response(200, headers={"content-type": "text/event-stream"})], seen)
+    api.run_events("run_1", timeout=5)
+    assert timeouts(seen[0])[1] == 30, "a stream is not cut between its keep-alives"
+
 
 def test_a_retry_waits_for_the_first_request_still_being_done():
     """The first try's answer was lost (a read timeout): the retry finds its key in use for longer than there are

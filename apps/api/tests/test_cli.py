@@ -295,6 +295,28 @@ def test_exit_codes_say_what_went_wrong(monkeypatch):
     assert answer(200).run("--version")[0] == 0
 
 
+def test_the_timeout_is_the_commands_or_the_calls_own():
+    seen: list[float] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"]["read"])
+        if request.url.path.endswith("/test-cases/run"):
+            return httpx.Response(200, json={"passed": 1, "failed": 0, "results": []})
+        raise httpx.ReadTimeout("slow", request=request)
+
+    cli = scripted(answer)
+    assert cli.run("test", "-w", "wf_1")[0] == 0
+    assert cli.run("--timeout", "7", "test", "-w", "wf_1")[0] == 0
+    assert cli.run("test", "-w", "wf_1", "--timeout", "8")[0] == 0
+    assert cli.run("test", "-w", "wf_1", AGENTCANVAS_TIMEOUT="9")[0] == 0
+    assert seen == [1800, 7, 8, 9]
+    code, late = cli.json("validate", "-w", "wf_1")
+    assert code == 4 and late["error"]["code"] == "timeout" and "--timeout" in late["error"]["detail"]
+    assert cli.run("test", "-w", "wf_1", "--timeout", "soon")[0] == 2
+    code, out, _ = cli.run("--json", "test", "-w", "wf_1")
+    assert code == 0 and json.loads(out)["ok"] is True
+
+
 def test_login_keeps_the_token_for_its_owner_only_and_never_prints_it(tmp_path):
     seen: list[httpx.Request] = []
 
