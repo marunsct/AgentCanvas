@@ -23,7 +23,7 @@
         "title": "Send from",
         "format": "action_connection",
         "maxLength": 100,
-        "description": "An e-mail connection (Settings › Connections). Leave empty to send through the server's own mail server."
+        "description": "An e-mail connection (Settings › Mailboxes and webhooks). Leave empty to send through the server's own mail server."
       },
       "to": {
         "type": "string",

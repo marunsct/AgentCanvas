@@ -147,6 +147,11 @@ async def test_token_gives_organisation_and_role_and_data_stays_in_its_organisat
     assert me["memberships"] == {ACME: "builder", GLOBEX: "viewer"}
 
 
+async def test_a_new_organisations_approvers_are_told_by_email_from_the_start(client):
+    notices = await client.get("/v1/org/notifications", headers=as_user(ANA, ACME, "admin"))
+    assert notices.status_code == 200 and notices.json()["email"]["enabled"] is True  # N5
+
+
 async def test_personal_tokens_work_in_matura_mode_within_the_token_organisation(client):
     """G-13: a token made by a Matura user acts in the organisation it was made in, with the role mirrored there."""
     ana = as_user(ANA, ACME, "builder")

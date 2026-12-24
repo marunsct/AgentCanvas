@@ -575,6 +575,7 @@ class BatchItem(Base):
             "status IN ('queued','starting','started','not_started','cancelled')", name="batch_item_status"
         ),
         Index("batch_item_status_idx", "batch_id", "status"),
+        Index("batch_item_thread_idx", "thread_id"),  # the Inbox: which bulk run a waiting row belongs to
     )
     batch_id: Mapped[str] = mapped_column(ForeignKey("batch_run.id", ondelete="CASCADE"), primary_key=True)
     position: Mapped[int] = mapped_column(Integer, primary_key=True)  # 1 = the file's first row after the header
@@ -1077,7 +1078,8 @@ class ApprovalNotice(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"))
     interrupt_id: Mapped[str] = mapped_column(ForeignKey("interrupt_task.id", ondelete="CASCADE"))
     event: Mapped[str] = mapped_column(Text)  # waiting | escalated | reminder
-    channel: Mapped[str] = mapped_column(Text)  # email | slack | webhook
+    # email | slack | teams | webhook, or personal: the approvers who asked to be told (`preferences.approval_email`)
+    channel: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"), default="pending")
     attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
     next_at: Mapped[datetime] = _now()  # due from then; a claim moves it on by a lease
@@ -1110,8 +1112,10 @@ class DigestNotice(Base):
 
 
 class OrgNotifier(Base):
-    """Where an organisation's approval notifications go (Settings > Organisation > Notifications). The Slack address
-    and the webhook's signing secret are encrypted with the organisation's data key, like project secrets."""
+    """Where an organisation's approval notifications go (Settings > Organisation > Notifications). The Slack and
+    Teams addresses and the webhook's signing secret are encrypted with the organisation's data key, like project
+    secrets. A new organisation starts with `email` on (`new_org_notifier`); one from before that has no row, or its
+    own choice, and keeps it."""
 
     __tablename__ = "org_notifier"
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
@@ -1119,6 +1123,7 @@ class OrgNotifier(Base):
     email_to: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)
     webhook_url: Mapped[str | None] = mapped_column(Text)
     slack_url: Mapped[bytes | None] = mapped_column(LargeBinary)  # encrypted: the address holds Slack's token
+    teams_url: Mapped[bytes | None] = mapped_column(LargeBinary)  # encrypted: a Teams workflow webhook, likewise
     webhook_secret: Mapped[bytes | None] = mapped_column(LargeBinary)  # encrypted: signs what the webhook gets
     # each project's weekly run digest goes to the same channels too (an organisation's opt-in)
     digest: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
@@ -1128,6 +1133,12 @@ class OrgNotifier(Base):
     updated_at: Mapped[datetime] = mapped_column(
         UtcDateTime(), server_default=text("CURRENT_TIMESTAMP"), onupdate=func.now(), nullable=False
     )
+
+
+def new_org_notifier(org_id: str) -> OrgNotifier:
+    """What a new organisation starts with (FIX-11): the people who may decide are told by e-mail, as soon as the
+    server has a mail server. Everything else (Slack, Teams, a webhook, links that decide, digests) is a choice."""
+    return OrgNotifier(org_id=org_id, email=True, email_to=[], digest=False, actions=False)
 
 
 class A2AReply(Base):

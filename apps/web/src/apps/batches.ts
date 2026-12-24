@@ -1,4 +1,4 @@
-/** Bulk runs of an app (HELP-7): a CSV file, one run a row, and links to one run's summary page. Everything here is
+/** Bulk runs of an app (HELP-7): a CSV file or an Excel sheet, one run a row, and links to one run's summary page. Everything here is
  * under `/apps/{id}`, so the run-only `user` role may use it; each person sees only their own bulk runs. */
 import { t } from "../i18n";
 import { API_BASE, apiDownload, apiFetch, authFetch, failed } from "../api/client";
@@ -19,22 +19,28 @@ async function post<T>(url: string, body: FormData, headers: HeadersInit = {}): 
   return (await res.json()) as T;
 }
 
-/** What a file would run: its columns, rows and which column fills which field. Starts nothing. */
-export function previewBatch(id: string, file: File): Promise<BatchPreview> {
-  return post(`${path(id)}/batches/preview`, form(file));
+/** What a file would run: its columns, rows and which column fills which field. Starts nothing. `sheet`: which of an
+ * Excel workbook's (else its first). */
+export function previewBatch(id: string, file: File, sheet?: string): Promise<BatchPreview> {
+  return post(`${path(id)}/batches/preview`, form(file, sheet ? { sheet } : {}));
 }
 
 /** Start the bulk run. A retry of the same click (a dropped connection) starts it once: the key goes with it. */
-export function startBatch(id: string, file: File, mapping: Record<string, string>, key: string): Promise<BatchOut> {
-  return post(`${path(id)}/batches`, form(file, { mapping: JSON.stringify(mapping) }), { "Idempotency-Key": key });
+export function startBatch(id: string, file: File, mapping: Record<string, string>, key: string, sheet?: string | null): Promise<BatchOut> {
+  return post(`${path(id)}/batches`, form(file, { mapping: JSON.stringify(mapping), ...(sheet ? { sheet } : {}) }), { "Idempotency-Key": key });
 }
 
 export function cancelBatch(id: string, batchId: string): Promise<BatchOut> {
   return apiFetch<BatchOut>(`${path(id)}/batches/${encodeURIComponent(batchId)}/cancel`, { method: "POST" });
 }
 
-export function downloadResults(id: string, b: BatchOut): Promise<void> {
-  return apiDownload(`${path(id)}/batches/${encodeURIComponent(b.id)}/results`, resultsName(b.name));
+export type FileKind = "csv" | "xlsx";
+
+/** The kind of file someone who uploaded `name` most likely wants back. */
+export const kindOf = (name: string): FileKind => (/\.xls[xm]$/i.test(name) ? "xlsx" : "csv");
+
+export function downloadResults(id: string, b: BatchOut, kind: FileKind): Promise<void> {
+  return apiDownload(`${path(id)}/batches/${encodeURIComponent(b.id)}/results?format=${kind}`, resultsName(b.name, kind));
 }
 
 /** A link to one of the person's runs' summary page, for their organisation. */
@@ -42,8 +48,8 @@ export function shareRun(id: string, runId: string): Promise<SummaryLinkMade> {
   return apiFetch<SummaryLinkMade>(`${path(id)}/runs/${encodeURIComponent(runId)}/summary-links`, { method: "POST", json: {} });
 }
 
-export function resultsName(name: string): string {
-  return `${(name.replace(/\.[^.]*$/, "") || "rows").slice(0, 100)} results.csv`;
+export function resultsName(name: string, kind: FileKind = "csv"): string {
+  return `${(name.replace(/\.[^.]*$/, "") || "rows").slice(0, 100)} results.${kind}`;
 }
 
 /** How far a bulk run is, in words and as a share of its rows (rows that ended, failed or wait count as done). */

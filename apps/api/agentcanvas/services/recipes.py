@@ -24,12 +24,13 @@ from __future__ import annotations
 import copy
 import json
 import re
-from functools import cache
+from functools import cache, reduce
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from agentcanvas import i18n
 from agentcanvas.errors import InvalidInput
 
 RECIPES = Path(__file__).parents[1] / "registry" / "recipes"
@@ -174,44 +175,65 @@ def recipe(key: str) -> Recipe:
     return found
 
 
-TRIGGER_WORDS = {
-    "email": "an e-mail trigger",
-    "form": "a form page",
-    "cron": "a schedule",
-    "webhook": "a webhook address",
-}
-SHARE_WORDS = {
-    "website": "a chat page for your website",
-    "slack": "a Slack bot",
-    "teams": "a Microsoft Teams bot",
-    "app": "an app for colleagues",
-}
+SHARES = ("website", "slack", "teams", "app")  # recipe.share.* in the message catalogue
 
 
-def makes(r: Recipe) -> list[str]:
+def trigger_words(kind: str, locale: str = "en") -> str:
+    return i18n.t(f"recipe.trigger.{kind}", locale)
+
+
+def makes(r: Recipe, locale: str = "en") -> list[str]:
     """What applying the recipe makes, in the wizard's words."""
-    out = [f"the workflow “{r.name}”"]
-    kinds = list(dict.fromkeys(TRIGGER_WORDS[t.kind] for t in r.triggers))
+    out = [i18n.t("recipe.makes.workflow", locale, name=r.name)]
+    kinds = list(dict.fromkeys(trigger_words(t.kind, locale) for t in r.triggers))
     if kinds:
-        out.append(f"{' or '.join(kinds)} (switched off until you go live)")
+        what = reduce(lambda a, b: i18n.t("recipe.makes.or", locale, a=a, b=b), kinds)
+        out.append(i18n.t("recipe.makes.offUntilLive", locale, what=what))
     if r.alerts:
-        out.append("an e-mail when it stops working")
+        out.append(i18n.t("recipe.makes.alerts", locale))
     if r.results:
-        out.append("an e-mail with each result")
+        out.append(i18n.t("recipe.makes.results", locale))
     if r.tests:
-        out.append("a saved test with a sample")
-    if r.share:
-        out.append(
-            f"the way to {SHARE_WORDS[r.share]}" if r.share in SHARE_WORDS else "the way to share it where people ask"
-        )
+        out.append(i18n.t("recipe.makes.test", locale))
+    if r.share in SHARES:
+        out.append(i18n.t("recipe.makes.share", locale, what=i18n.t(f"recipe.share.{r.share}", locale)))
+    elif r.share:
+        out.append(i18n.t("recipe.makes.shareAny", locale))
     return out
 
 
-def out(r: Recipe) -> RecipeOut:
+def texts(r: Recipe) -> list[str]:
+    """Every text of the recipe a person reads (not the answers it starts with: those go into the workflow)."""
+    out = [r.title, r.outcome, *r.notes]
+    for q in r.questions:
+        out += [q.label, q.help, q.placeholder, *(s for o in q.options for s in (o.label, o.help))]
+    return [s for s in out if s]
+
+
+def localized(r: Recipe, locale: str) -> Recipe:
+    """The recipe with its texts in `locale` (i18n/recipes/), for showing it and for what is said of an answer."""
+
+    def tr(text: str) -> str:
+        return i18n.recipe_text(text, locale)
+
+    def question(q: RecipeQuestion) -> RecipeQuestion:
+        options = [o.model_copy(update={"label": tr(o.label), "help": tr(o.help)}) for o in q.options]
+        return q.model_copy(update={
+            "label": tr(q.label), "help": tr(q.help), "placeholder": tr(q.placeholder), "options": options,
+        })  # fmt: skip
+
+    return r.model_copy(update={
+        "title": tr(r.title), "outcome": tr(r.outcome), "notes": [tr(n) for n in r.notes],
+        "questions": [question(q) for q in r.questions],
+    })  # fmt: skip
+
+
+def out(r: Recipe, locale: str = "en") -> RecipeOut:
+    r = localized(r, locale)
     return RecipeOut(
         key=r.key, title=r.title, outcome=r.outcome, icon=r.icon,
-        questions=list(r.questions), makes=makes(r), notes=r.notes,
-        share=r.share if r.share in SHARE_WORDS else None,
+        questions=list(r.questions), makes=makes(r, locale), notes=r.notes,
+        share=r.share if r.share in SHARES else None,
     )  # fmt: skip
 
 
@@ -232,29 +254,37 @@ def _asked(q_when: dict[str, str | list[str]], answers: dict[str, Any]) -> bool:
     return True
 
 
+class _Wrong(Exception):
+    """An answer that cannot be taken: a `recipe.wrong.*` message and its values."""
+
+    def __init__(self, key: str, **values: Any) -> None:
+        super().__init__(key)
+        self.key, self.values = key, values
+
+
 def _text(q: RecipeQuestion, v: Any) -> str:
     if not isinstance(v, str):
-        raise InvalidInput(f"{q.label}: type some text")
+        raise _Wrong("text")
     v = v.strip()
     if len(v) > q.max_length:
-        raise InvalidInput(f"{q.label}: at most {q.max_length} characters")
+        raise _Wrong("long", n=q.max_length)
     if any(m in v for m in MARKERS):
-        raise InvalidInput(f"{q.label}: leave out curly-brace markers such as {{{{ or {{%")
+        raise _Wrong("markers", a="{{", b="{%")
     if not q.long and "\n" in v:
-        raise InvalidInput(f"{q.label}: one line")
+        raise _Wrong("oneLine")
     return v
 
 
 def _emails(q: RecipeQuestion, v: Any) -> list[str]:
     items = v if isinstance(v, list) else re.split(r"[\s,;]+", v) if isinstance(v, str) else None
     if items is None:
-        raise InvalidInput(f"{q.label}: give e-mail addresses")
+        raise _Wrong("emails")
     found = list(dict.fromkeys(str(x).strip().lower() for x in items if str(x).strip()))
     bad = [x for x in found if not EMAIL.match(x) or len(x) > 320]
     if bad:
-        raise InvalidInput(f"{q.label}: '{bad[0][:80]}' is not an e-mail address")
+        raise _Wrong("email", given=bad[0][:80])
     if len(found) > MAX_EMAILS:
-        raise InvalidInput(f"{q.label}: at most {MAX_EMAILS} addresses")
+        raise _Wrong("manyEmails", n=MAX_EMAILS)
     return found
 
 
@@ -264,7 +294,7 @@ def _one(q: RecipeQuestion, v: Any, project: Project) -> Any:
         return None
     if q.kind == "choice":
         if v not in {o.value for o in q.options}:
-            raise InvalidInput(f"{q.label}: choose one of {', '.join(o.label for o in q.options)}")
+            raise _Wrong("choice", options=", ".join(o.label for o in q.options))
         return v
     if q.kind == "text":
         return _text(q, v) or None
@@ -273,18 +303,18 @@ def _one(q: RecipeQuestion, v: Any, project: Project) -> Any:
     if q.kind == "connection":
         conn = next((c for c in project.connections if c["id"] == v), None)
         if conn is None:
-            raise InvalidInput(f"{q.label}: choose one of the project's connections (Settings > Connections)")
+            raise _Wrong("connection")
         if conn["kind"] not in q.connection_kinds:
-            raise InvalidInput(f"{q.label}: the connection '{conn['name']}' is not the right kind")
+            raise _Wrong("connectionKind", name=conn["name"])
         return dict(conn)
     if q.kind == "knowledge_base":
         if v not in project.knowledge_bases:
-            raise InvalidInput(f"{q.label}: choose one of the project's knowledge bases (Knowledge page)")
+            raise _Wrong("knowledge")
         return v
     if q.kind == "time":
         m = TIME.match(str(v).strip())
         if not m:
-            raise InvalidInput(f"{q.label}: a time such as 08:30")
+            raise _Wrong("time")
         return {"hour": int(m.group(1)), "minute": int(m.group(2)), "text": f"{int(m.group(1)):02d}:{m.group(2)}"}
     if q.kind == "timezone":
         from agentcanvas.services.triggers import zone
@@ -292,12 +322,12 @@ def _one(q: RecipeQuestion, v: Any, project: Project) -> Any:
         try:
             zone(str(v))
         except ValueError as exc:
-            raise InvalidInput(f"{q.label}: {exc}") from None
+            raise _Wrong("zone", why=str(exc)) from None
         return str(v)
-    raise InvalidInput(f"{q.label}: unknown question kind")  # pragma: no cover - the model allows no other
+    raise _Wrong("kind")  # pragma: no cover - the model allows no other
 
 
-def check_answers(r: Recipe, given: dict[str, Any], project: Project) -> dict[str, Any]:
+def check_answers(r: Recipe, given: dict[str, Any], project: Project, locale: str = "en") -> dict[str, Any]:
     """The answers, checked and resolved, in the questions' order; a question not asked (its `when`) is left out.
     A question left empty takes its default; a required one still empty is refused."""
     unknown = set(given) - {q.id for q in r.questions}
@@ -311,9 +341,12 @@ def check_answers(r: Recipe, given: dict[str, Any], project: Project) -> dict[st
         raw = given.get(q.id)
         if raw is None or raw == "" or raw == []:
             raw = q.default
-        value = _one(q, raw, project)
+        try:
+            value = _one(q, raw, project)
+        except _Wrong as exc:
+            raise InvalidInput(f"{q.label}: {i18n.t(f'recipe.wrong.{exc.key}', locale, **exc.values)}") from None
         if value is None and q.required:
-            raise InvalidInput(f"answer “{q.label}”")
+            raise InvalidInput(i18n.t("recipe.wrong.missing", locale, question=q.label))
         answers[q.id] = value
         plain[q.id] = raw
     return answers

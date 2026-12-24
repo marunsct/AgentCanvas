@@ -29,6 +29,12 @@ export async function answerDialog(page: import("@playwright/test").Page, text?:
   await expect(dialog).toHaveCount(0);
 }
 
+/** Go to a page through the top bar's More menu (app/AppShell.tsx). */
+export async function openMore(page: import("@playwright/test").Page, testId: string): Promise<void> {
+  await page.getByTestId("nav-more").click();
+  await page.getByTestId(testId).click();
+}
+
 /** Open the editor's Publish drawer (release/PublishDrawer.tsx) on one of its tabs. */
 export async function openPublish(
   page: import("@playwright/test").Page, tab: "Publish & API" | "Share & embed" | "Triggers & schedules" | "Export" = "Publish & API",
@@ -40,6 +46,11 @@ export async function openPublish(
 
 /** Every section of the Settings page (settings/SettingsPage.tsx), for sweeps that visit every page. */
 export const SETTINGS = ["general", "models", "copilot", "secrets", "sandbox", "observability", "organisation", "members", "policies", "audit", "server", "appearance", "shortcuts"].map((s) => `/settings/${s}`);
+
+/** The pages a business user works in, for the accessibility scans: the wizards, apps, what is live, and the settings
+ * that connect to something or say who is told. */
+export const BUSINESS = ["/wizards", "/wizards/approve_requests", "/wizards/support_inbox", "/apps", "/live",
+  ...["action-connections", "connectors", "connections", "notifications", "your-notices"].map((s) => `/settings/${s}`)];
 
 /** The Run tab's input as JSON (the "run input" box): the tab shows a form by default, JSON one click away. */
 export async function runInput(page: import("@playwright/test").Page): Promise<import("@playwright/test").Locator> {

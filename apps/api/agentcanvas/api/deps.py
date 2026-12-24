@@ -540,6 +540,7 @@ ROLE_EXCEPTIONS = {
     ("POST", "/workflows/{wf_id}/validate"): "viewer",  # read-only checks
     ("POST", "/expressions/check"): "viewer",
     ("POST", "/inbox/{interrupt_id}/decision"): "reviewer",
+    ("POST", "/workflows/{wf_id}/inbox/decisions"): "reviewer",
     ("POST", "/threads/{thread_id}/resume"): "reviewer",
     ("POST", "/annotation-queues/{aq_id}/items"): "reviewer",  # reviewers add runs by hand and review them (S13)
     ("POST", "/annotation-items/{item_id}/annotations"): "reviewer",

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const builder = vi.hoisted(() => ({ is: true }));
@@ -19,9 +20,9 @@ const { ActionConnections, toBody, EMPTY, kindDefaults } = await import("./Actio
 
 afterEach(() => { cleanup(); apiFetch.mockClear(); builder.is = true; });
 
-const renderIt = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ActionConnections /></QueryClientProvider>);
+const renderIt = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><ActionConnections /></MemoryRouter></QueryClientProvider>);
 
-describe("Settings › Connections", () => {
+describe("Settings › Mailboxes and webhooks", () => {
   it("adds a mail server with its password, sent once and never shown", async () => {
     renderIt();
     await screen.findByText("Tickets");

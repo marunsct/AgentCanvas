@@ -52,23 +52,30 @@ page, where its source shows as *app*).
 
 ## Run an app for many rows
 
-A form app's page has **Run for many rows**: upload a CSV file (save the spreadsheet as CSV; UTF-8 or Windows
-encoding, separated by commas, semicolons or tabs). Its first row names the columns and every row after it is one
+A form app's page has **Run for many rows**: upload an Excel file (`.xlsx`) or a CSV file (UTF-8 or
+Windows encoding, separated by commas, semicolons or tabs). Its first row names the columns and every row after it is one
 run. A column named like one of the form's fields fills it; choose a column for any other field, or
 leave it empty. Every row is checked before any starts: a missing required value or a number that is not one names
 the row, and nothing runs until the file is right. At most 1000 rows a file (`batch_max_rows`), and at most five
 bulk runs of yours running at once.
 
+From an Excel file the first sheet that is not hidden is read; when there are more, choose another under **Sheet**.
+Dates become `2026-03-31`, a date with a time `2026-03-31T09:30:00`, and numbers `1234.5`, however the cells are
+formatted. A formula counts as its result. A cell that holds an error (`#DIV/0!`), or a formula whose result the file
+does not hold, is named and nothing runs: open the file in Excel, correct it and save. Macros and links to other
+workbooks are ignored. Old `.xls` files and files with a password are refused: save them as `.xlsx`, without one.
+
 The rows run a few at a time (`batch_concurrency`, 4 by default), each exactly as if you had filled in the form
 yourself: everything under [What applies to app runs](#what-applies-to-app-runs) holds for every row. When a row
 reaches a limit (your runs per day, the deployment's rate limit) or a run hold, the bulk run waits and says why, and
 goes on by itself; a row a policy refuses is marked *not started* and the others go on. A row that needs an approval
-waits in the approvers' Inbox while the others carry on.
+waits in the approvers' Inbox while the others carry on; if you may decide too, the bulk run links to its waiting
+rows there, where [several can be approved at once](run-and-debug.md#several-at-once).
 
 The bulk run shows how many rows are done, running, waiting or failed, and each row's result (open one to see it in
-full). **Download results** gives a CSV file with a row for each row of yours: its status, the result's fields and
-the error of a row that failed (a value starting with `=`, `+`, `-` or `@` is written as text, so a spreadsheet does
-not run it). Rows decided later show their result in a later download. **Stop** starts no more rows and stops the
+full). **Download results** gives a file of the kind you uploaded (or **as Excel**, **as CSV**) with a row for each
+row of yours: its status, the result's fields and the error of a row that failed (a value starting with `=`, `+`, `-`
+or `@` is written as text, so a spreadsheet does not run it). Rows decided later show their result in a later download. **Stop** starts no more rows and stops the
 ones running; a row waiting for an approval stays in the Inbox. Builders see every bulk run of the project's apps on
 the **Live** page, where they can stop one or download its results too. Ended bulk runs are deleted with the
 organisation's conversation retention.
@@ -120,10 +127,10 @@ The API for apps is under `/v1/apps` (it needs only the *Use apps* permission, w
 `…/files/{file_id}` for a file its result shows). Builders set an app with `GET`/`PUT /v1/deployments/{dep_id}/app`.
 An app's id is its deployment's id.
 
-Bulk runs: `POST /v1/apps/{app_id}/batches/preview` (multipart `file`) shows the columns and the suggested mapping;
-`POST /v1/apps/{app_id}/batches` (multipart `file`, `mapping` as JSON `{"field": "column"}`, optional `concurrency`;
+Bulk runs: `POST /v1/apps/{app_id}/batches/preview` (multipart `file`, and `sheet` for an Excel file) shows the columns and the suggested mapping;
+`POST /v1/apps/{app_id}/batches` (multipart `file`, `mapping` as JSON `{"field": "column"}`, optional `concurrency` and `sheet`;
 send `Idempotency-Key` to retry safely) starts one; `GET /v1/apps/{app_id}/batches`, `…/batches/{batch_id}`,
-`…/batches/{batch_id}/rows`, `…/batches/{batch_id}/results` (CSV) and `POST …/batches/{batch_id}/cancel` follow and
+`…/batches/{batch_id}/rows`, `…/batches/{batch_id}/results` (CSV, or Excel with `?format=xlsx`) and `POST …/batches/{batch_id}/cancel` follow and
 stop it. Builders: `GET /v1/projects/{project_id}/batches`, `GET /v1/batches/{batch_id}`,
 `POST /v1/batches/{batch_id}/cancel` and `GET /v1/batches/{batch_id}/results`. Lists are read with `limit` and
 `cursor`. Summary links: `POST`/`GET /v1/apps/{app_id}/runs/{run_id}/summary-links` and

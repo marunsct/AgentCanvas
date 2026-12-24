@@ -14,6 +14,7 @@ let releases: Record<string, unknown>[] = [];
 vi.mock("../api/client", () => ({
   ApiError: class extends Error {},
   apiFetch: vi.fn(async (path: string) => {
+    if (path === "/inbox/notices") return { mail: true, organisation: ["email"], mine: false, address: "a@example.com", may_set_organisation: false };
     if (path === "/inbox") return listed ?? [item("a"), item("b")];
     if (path.startsWith("/inbox?status=withdrawn")) return withdrawn;
     if (path.startsWith("/release-requests")) return releases;

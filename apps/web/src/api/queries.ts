@@ -229,8 +229,12 @@ export function useWorkflows() {
  * (E-6). */
 export type InboxItem = InterruptOut;
 
-export function useInbox() {
-  return useQuery({ queryKey: ["inbox"], queryFn: () => apiFetch<InboxItem[]>("/inbox"), refetchInterval: 5000 });
+/** What waits for a person; `batch`: only the rows of that bulk run. */
+export function useInbox(batch: string | null = null) {
+  return useQuery({
+    queryKey: batch ? ["inbox", "batch", batch] : ["inbox"], refetchInterval: 5000,
+    queryFn: () => apiFetch<InboxItem[]>(batch ? `/inbox?batch_id=${encodeURIComponent(batch)}&limit=500` : "/inbox"),
+  });
 }
 
 /** Inbox items withdrawn because their conversation moved on past the question (its state was edited, it went back

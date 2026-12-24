@@ -1,4 +1,4 @@
-import { answerDialog, expect, runnableWorkflow, test } from "./fixtures";
+import { answerDialog, expect, openMore, runnableWorkflow, test } from "./fixtures";
 
 // The app shell and Settings: make a project from the top bar's project menu, rename it in Settings › General,
 // then delete it (typing its name) and land in another project. Uses a project of its own.
@@ -28,7 +28,14 @@ test("create, rename and delete a project from the shell and Settings", async ({
 test("the top bar reaches every page, and the old addresses lead into Settings", async ({ page }) => {
   await page.goto("/");
   for (const [link, url] of [["knowledge-link", /\/knowledge$/], ["memory-link", /\/memory$/], ["events-link", /\/events$/],
-    ["inbox-link", /\/inbox$/], ["workspace-link", /\/workspace$/], ["workflows-link", /\/$/]] as const) {
+    ["workspace-link", /\/workspace$/]] as const) {
+    await openMore(page, link);
+    await expect(page).toHaveURL(url);
+    await expect(page.getByTestId("nav-more")).toContainText("More: "); // the bar still says where you are
+  }
+  await page.setViewportSize({ width: 1400, height: 800 }); // room for all the links people use daily
+  for (const [link, url] of [["inbox-link", /\/inbox$/], ["wizards-link", /\/wizards$/], ["apps-link", /\/apps$/], ["runs-link", /\/runs$/],
+    ["live-link", /\/live$/], ["workflows-link", /\/$/]] as const) {
     await page.getByTestId(link).click();
     await expect(page).toHaveURL(url);
     await expect(page.getByTestId(link)).toHaveClass(/active/);
@@ -143,14 +150,22 @@ test("the editor's History tab lists this workflow's runs and opens one in the T
   expect(thread).toMatch(/^th_/);
 });
 
-test("on a 1024-px laptop the top bar keeps Settings and the person menu in sight; page names stay readable", async ({ page }) => {
+test("on a 1024-px laptop the top bar keeps Settings and the person menu in sight, and every link its name", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
   await page.goto("/runs");
-  for (const id of ["settings-link", "me", "events-link"]) {
+  for (const id of ["settings-link", "me", "nav-more", "inbox-link"]) {
     const box = await page.getByTestId(id).boundingBox();
     expect(box && box.x + box.width, id).toBeLessThanOrEqual(1024);
   }
-  await expect(page.getByRole("link", { name: "Events" })).toHaveAttribute("title", "Events"); // shown on hover
+  await expect(page.getByTestId("inbox-link").getByText("Inbox", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("runs-link")).toBeHidden(); // no room for it: it is under More
+  await page.getByTestId("nav-more").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("more-wizards-link")).toBeFocused(); // by keyboard, it opens on its first item
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("more-runs-link")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("nav-more")).toBeFocused();
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings/);
 });

@@ -1,7 +1,7 @@
 /** The frame around every page except the editor (which has its own bar and borrows `PersonMenu`): one top bar with
  * the project, the product's pages, Settings and the person's menu, so moving between pages never goes through Home. */
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, AppWindow, BookOpen, Brain, Building2, ChevronDown, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, Plus, Radio, Settings, Sparkles, Table2, User } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Activity, AppWindow, BookOpen, Brain, Building2, ChevronDown, Ellipsis, FlaskConical, FolderCode, Globe, Inbox, LayoutGrid, LifeBuoy, LogOut, type LucideIcon, Plus, Radio, Settings, Sparkles, Table2, User, Wand2 } from "lucide-react";
 import { Suspense } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { maturaMode, signInEnabled, signOut, switchOrganisation } from "../api/auth";
@@ -9,7 +9,8 @@ import { apiFetch } from "../api/client";
 import { savePreference } from "../api/preferences";
 import { PROJECT_ID, PROJECT_NAME, switchProject, useInbox, WORKSPACE_ID, WORKSPACES, chooseWorkspace } from "../api/queries";
 import { useCan, useCanOrg, useMe, useRunOnly } from "../api/session";
-import { type Locale, LOCALES, setLocale, useI18n, useT } from "../i18n";
+import { useNewItems } from "../inbox/useNewItems";
+import { type Locale, LOCALES, msg, setLocale, useI18n, useT } from "../i18n";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { promptDialog } from "../ui/dialog";
 import { Menu } from "../ui/Menu";
@@ -36,11 +37,58 @@ export function RouteBoundary({ label, children }: { label: string; children: Re
   return <ErrorBoundary resetKey={pathname} label={label}>{children}</ErrorBoundary>;
 }
 
-const navLink = (to: string, label: string, icon: React.ReactNode, testId?: string, end = false) => (
-  <NavLink to={to} end={end} data-testid={testId} title={label} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
-    {icon}<span className="nav-label">{label}</span>
-  </NavLink>
-);
+interface Page {
+  to: string; label: string; icon: LucideIcon; testId: string; end?: boolean;
+  build?: true; // builders only
+  /** where the page is in the bar: `always`; `mid` and `wide`: in the bar when there is room, else under More (a phone
+   * keeps the Inbox, a laptop window what people open daily); `more`: always under More */
+  place: "always" | "mid" | "wide" | "more";
+}
+// labels are message keys. First what people use to get their work done, then (More) what it is built and checked with
+const PAGES: Page[] = [
+  { to: "/", label: msg("nav.workflows"), icon: LayoutGrid, testId: "workflows-link", end: true, place: "mid" },
+  { to: "/wizards", label: msg("nav.wizards"), icon: Wand2, testId: "wizards-link", build: true, place: "wide" },
+  { to: "/apps", label: msg("nav.apps"), icon: AppWindow, testId: "apps-link", place: "mid" },
+  { to: "/inbox", label: msg("nav.inbox"), icon: Inbox, testId: "inbox-link", place: "always" },
+  { to: "/runs", label: msg("nav.runs"), icon: Activity, testId: "runs-link", place: "wide" },
+  { to: "/live", label: msg("nav.live"), icon: Globe, testId: "live-link", place: "wide" },
+  { to: "/playground", label: msg("nav.playground"), icon: Sparkles, testId: "playground-link", build: true, place: "more" },
+  { to: "/evaluation", label: msg("nav.evaluation"), icon: FlaskConical, testId: "evaluation-nav-link", place: "more" },
+  { to: "/knowledge", label: msg("nav.knowledge"), icon: BookOpen, testId: "knowledge-link", place: "more" },
+  { to: "/tables", label: msg("nav.tables"), icon: Table2, testId: "tables-link", place: "more" },
+  { to: "/memory", label: msg("nav.memory"), icon: Brain, testId: "memory-link", place: "more" },
+  { to: "/workspace", label: msg("nav.workspace"), icon: FolderCode, testId: "workspace-link", place: "more" },
+  { to: "/events", label: msg("nav.events"), icon: Radio, testId: "events-link", place: "more" },
+];
+const SETTINGS: Page = { to: "/settings", label: msg("nav.settings"), icon: Settings, testId: "settings-link", place: "mid" };
+
+function BarLink({ page, waiting = 0 }: { page: Page; waiting?: number }) {
+  const t = useT();
+  return (
+    <NavLink to={page.to} end={page.end} data-testid={page.testId}
+      className={({ isActive }) => `nav-link nav-${page.place}${isActive ? " active" : ""}`}>
+      <page.icon {...ICON} /><span>{t(page.label)}</span>
+      {waiting > 0 && <span className="badge warn" aria-label={t("nav.inboxWaiting", { n: waiting })}>{waiting}</span>}
+    </NavLink>
+  );
+}
+
+/** The pages not in the bar. One that is in the bar when there is room is in the list too, shown only when it is not
+ * (styles.css), under a test id of its own. */
+function MorePages({ pages }: { pages: Page[] }) {
+  const t = useT();
+  const { pathname } = useLocation();
+  const here = pages.find((p) => p.place === "more" && pathname.startsWith(p.to));
+  return (
+    <Menu align="left" className={here ? "nav-more active" : "nav-more"} testId="nav-more" title={t("nav.moreTitle")}
+      label={<><Ellipsis {...ICON} /><span>{here ? t("nav.moreHere", { page: t(here.label) }) : t("nav.more")}</span><ChevronDown {...ICON} size={13} /></>}>
+      {(close) => pages.map((p) => (
+        <NavLink key={p.to} to={p.to} end={p.end} role="menuitem" onClick={close} className={`in-more-${p.place}`}
+          data-testid={p.place === "more" ? p.testId : `more-${p.testId}`}><p.icon {...ICON} /> {t(p.label)}</NavLink>
+      ))}
+    </Menu>
+  );
+}
 
 function TopBar() {
   return useRunOnly() ? <AppsBar /> : <FullBar />;
@@ -54,7 +102,7 @@ function AppsBar() {
     <header className="topbar app-bar">
       <NavLink to="/apps" className="brand" aria-label={t("shell.brandApps")}>{t("shell.brand")}</NavLink>
       <nav className="nav-links" aria-label={t("shell.pages")}>
-        {navLink("/apps", t("nav.apps"), <AppWindow {...ICON} />, "apps-link")}
+        <BarLink page={{ ...PAGES.find((p) => p.to === "/apps")!, place: "always" }} />
       </nav>
       <span className="spacer" />
       <PersonMenu />
@@ -65,30 +113,20 @@ function AppsBar() {
 function FullBar() {
   const t = useT();
   const canBuild = useCan("builder");
-  const pending = useInbox().data?.length ?? 0;
-  const link = navLink;
+  const inbox = useInbox().data;
+  const pending = inbox?.length ?? 0;
+  useNewItems(inbox);
+  const pages = PAGES.filter((p) => canBuild || !p.build);
   return (
     <header className="topbar app-bar">
       <NavLink to="/" className="brand" aria-label={t("shell.brandHome")}>{t("shell.brand")}</NavLink>
       <ProjectSwitcher />
       <nav className="nav-links" aria-label={t("shell.pages")}>
-        {link("/", t("nav.workflows"), <LayoutGrid {...ICON} />, "workflows-link", true)}
-        {link("/apps", t("nav.apps"), <AppWindow {...ICON} />, "apps-link")}
-        {canBuild && link("/playground", t("nav.playground"), <Sparkles {...ICON} />, "playground-link")}
-        {link("/live", t("nav.live"), <Globe {...ICON} />, "live-link")}
-        {link("/runs", t("nav.runs"), <Activity {...ICON} />, "runs-link")}
-        {link("/evaluation", t("nav.evaluation"), <FlaskConical {...ICON} />, "evaluation-nav-link")}
-        <NavLink to="/inbox" data-testid="inbox-link" title={t("nav.inbox")} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
-          <Inbox {...ICON} /><span className="nav-label">{t("nav.inbox")}</span>{pending > 0 && <span className="badge warn" aria-label={t("nav.inboxWaiting", { n: pending })}>{pending}</span>}
-        </NavLink>
-        {link("/knowledge", t("nav.knowledge"), <BookOpen {...ICON} />, "knowledge-link")}
-        {link("/tables", t("nav.tables"), <Table2 {...ICON} />, "tables-link")}
-        {link("/memory", t("nav.memory"), <Brain {...ICON} />, "memory-link")}
-        {link("/workspace", t("nav.workspace"), <FolderCode {...ICON} />, "workspace-link")}
-        {link("/events", t("nav.events"), <Radio {...ICON} />, "events-link")}
+        {pages.filter((p) => p.place !== "more").map((p) => <BarLink key={p.to} page={p} waiting={p.to === "/inbox" ? pending : 0} />)}
+        <MorePages pages={[...pages.filter((p) => p.place !== "always"), SETTINGS]} />
       </nav>
       <span className="spacer" />
-      {link("/settings", t("nav.settings"), <Settings {...ICON} />, "settings-link")}
+      <BarLink page={SETTINGS} />
       <PersonMenu />
     </header>
   );
@@ -149,6 +187,7 @@ function ProjectSwitcher() {
 /** Who is signed in: their role, the organisation (and switching it in Matura mode), the theme, signing out. */
 export function PersonMenu() {
   const t = useT();
+  const qc = useQueryClient();
   const locale = useI18n((s) => s.locale);
   const me = useMe((s) => s.me);
   const orgs = Object.keys(me.memberships);
@@ -178,7 +217,11 @@ export function PersonMenu() {
           <ThemeSwitcher />
           <p className="menu-heading">{t("shell.language")}</p>
           <select aria-label={t("shell.languageLabel")} data-testid="language-switcher" value={locale === "pseudo" ? "en" : locale}
-            onChange={(e) => { void setLocale(e.target.value); savePreference({ locale: e.target.value as Locale }); }}>
+            onChange={(e) => {
+              void setLocale(e.target.value);
+              // then what the server wrote for the person (a wizard's questions, who decides an item) comes again, in it
+              void savePreference({ locale: e.target.value as Locale }).then(() => qc.invalidateQueries());
+            }}>
             {LOCALES.map((l) => <option key={l.id} value={l.id} lang={l.id}>{l.label}</option>)}
           </select>
           <hr />

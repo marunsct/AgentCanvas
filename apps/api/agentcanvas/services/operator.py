@@ -42,6 +42,7 @@ from agentcanvas.db.models import (
     StoredFile,
     Thread,
     WorkflowRow,
+    new_org_notifier,
 )
 from agentcanvas.db.repositories import DEV_USER, AuditRepo, MemberRepo
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound
@@ -154,6 +155,7 @@ async def create_org(session: AsyncSession, name: str, admin_email: str | None) 
     session.add(org)
     await session.flush()
     session.add(Project(id=new_id("prj"), org_id=org.id, name="Default project"))
+    session.add(new_org_notifier(org.id))
     if admin_email:
         await MemberRepo(session).set_role(org.id, admin_email, "admin")
     await session.commit()

@@ -4,6 +4,7 @@
  * Run tab is there when you schedule it or save it as a test, and survives switching panels. */
 import { useMemo, useState } from "react";
 import { create } from "zustand";
+import { msg, useT } from "../i18n";
 import type { WF } from "../ir/model";
 import { buildInput, type Draft, draftsFrom, type FieldKind, initialDrafts, type InputField, inputFields } from "./inputForm";
 
@@ -57,6 +58,7 @@ export function useInputForm(wf: WF, { json, id = "run", label = "run input", em
   const initial = useMemo(() => initialDrafts(wf, fields), [wf, fields]);
   const edited = useInputDrafts((s) => s.byWf[wf.id] ?? NO_DRAFTS);
   const built = buildInput(fields, initial, edited);
+  const t = useT();
   const [text, setText] = useState<string | null>(null); // null: the form's input, until the JSON is edited
   const [unread, setUnread] = useState<string | null>(null); // JSON that could not become the form's values
   const [wasJson, setWasJson] = useState(json);
@@ -70,7 +72,7 @@ export function useInputForm(wf: WF, { json, id = "run", label = "run input", em
         setText(null);
         setUnread(null);
       } catch {
-        setUnread("The JSON could not be read, so the form kept its values; switch back to JSON to fix it.");
+        setUnread(t("input.unread"));
       }
     }
   }
@@ -79,14 +81,14 @@ export function useInputForm(wf: WF, { json, id = "run", label = "run input", em
   if (json) {
     try {
       const parsed: unknown = JSON.parse(text ?? JSON.stringify(built.input));
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("it must be an object, {…}");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("input.notObject", { shape: "{…}" }));
       input = parsed as Record<string, unknown>;
     } catch (e) {
       input = null;
-      problem = `The input is not JSON: ${(e as Error).message}`;
+      problem = t("input.notJson", { why: (e as Error).message });
     }
   } else if (Object.keys(built.errors).length > 0) {
-    problem = "Fix the fields marked in red first";
+    problem = t("form.fixFields");
   }
   const edit = (name: string, d: Draft) => useInputDrafts.getState().edit(wf.id, name, d);
   const main = fields.filter((f) => f.primary);
@@ -97,7 +99,7 @@ export function useInputForm(wf: WF, { json, id = "run", label = "run input", em
   );
   const view = json ? (
     <label>
-      Input (JSON)
+      {t("input.asJson")}
       <textarea className="mono" rows={5} value={text ?? JSON.stringify(built.input, null, 2)} onChange={(e) => setText(e.target.value)} aria-label={label} />
     </label>
   ) : (
@@ -106,21 +108,22 @@ export function useInputForm(wf: WF, { json, id = "run", label = "run input", em
       {main.map(field)}
       {more.length > 0 && (
         <details className="run-form-more">
-          <summary className="small">More fields ({more.length}) — sent only when filled in</summary>
+          <summary className="small">{t("input.more", { n: more.length })}</summary>
           {more.map(field)}
         </details>
       )}
-      {fields.length === 0 && (empty ?? <p className="muted small">This workflow takes no input.</p>)}
+      {fields.length === 0 && (empty ?? <p className="muted small">{t("input.none")}</p>)}
     </div>
   );
   return { input, problem, view };
 }
 
 /** A Form / JSON switch for an input form. */
-export function InputModeToggle({ json, onChange, label = "input as" }: { json: boolean; onChange: (json: boolean) => void; label?: string }) {
+export function InputModeToggle({ json, onChange, label }: { json: boolean; onChange: (json: boolean) => void; label?: string }) {
+  const t = useT();
   return (
-    <div className="row gap mode-toggle small" role="radiogroup" aria-label={label}>
-      {([[false, "Form"], [true, "JSON"]] as const).map(([j, text]) => (
+    <div className="row gap mode-toggle small" role="radiogroup" aria-label={label ?? t("input.mode")}>
+      {([[false, t("input.form")], [true, "JSON"]] as const).map(([j, text]) => (
         <button key={text} type="button" role="radio" aria-checked={json === j} className={json === j ? "active" : ""}
           onClick={() => onChange(j)}>{text}</button>
       ))}
@@ -129,16 +132,18 @@ export function InputModeToggle({ json, onChange, label = "input as" }: { json: 
 }
 
 const HINT: Partial<Record<FieldKind, string>> = {
-  number: "number", integer: "whole number", lines: "one per line", list: "JSON list", object: "JSON object", message: "message",
+  number: msg("input.hint.number"), integer: msg("input.hint.integer"), lines: msg("input.hint.lines"),
+  list: msg("input.hint.list"), object: msg("input.hint.object"), message: msg("input.hint.message"),
 };
 
 /** One input field of the form: its name, what it takes, its description (the data field's) and what is wrong with it. */
 function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: InputField; draft: Draft; error?: string; onChange: (d: Draft) => void }) {
+  const t = useT();
   const help = [f.description && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
   const notes = (
     <>
       {f.description && <small id={`${id}-help`} className="muted field-help">{f.description}</small>}
-      {error && <small id={`${id}-error`} className="error-text field-help" role="alert">Must be {error}.</small>}
+      {error && <small id={`${id}-error`} className="error-text field-help" role="alert">{t("input.mustBe", { what: error })}</small>}
     </>
   );
   if (f.kind === "boolean") {
@@ -150,12 +155,13 @@ function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: Inpu
     );
   }
   const value = String(draft);
+  const hint = HINT[f.kind];
   const lines = value.split("\n").length;
   const json = f.kind === "list" || f.kind === "object";
   const placeholder = f.kind === "object" && f.properties?.length ? `{ ${f.properties.map((p) => `"${p}": …`).join(", ")} }` : undefined;
   return (
     <div className="run-field">
-      <label htmlFor={id}>{f.label ?? f.name}{HINT[f.kind] && <span className="muted"> · {HINT[f.kind]}</span>}</label>
+      <label htmlFor={id}>{f.label ?? f.name}{hint && <span className="muted"> · {t(hint)}</span>}</label>
       {f.kind === "number" || f.kind === "integer" ? (
         <input id={id} type="number" step={f.kind === "integer" ? 1 : "any"} value={value} aria-invalid={Boolean(error) || undefined}
           aria-describedby={help} onChange={(e) => onChange(e.target.value)} />

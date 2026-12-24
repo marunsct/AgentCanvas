@@ -112,7 +112,7 @@ class Probe(BaseModel):
     client: Literal["automatic", "admin"] | None = Field(
         default=None,
         description="oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client "
-        "id and secret in Settings > Connections first",
+        "id and secret in Settings > My app sign-ins first",
     )
     note: str = ""
 
@@ -347,6 +347,6 @@ async def probe(url: str, *, public_only: bool) -> Probe:
         return Probe(
             auth="oauth", issuer=found.issuer, client="automatic" if automatic else "admin",
             note="each person signs in with Connect" if automatic else
-            "an admin enters this app's OAuth client in Settings > Connections before anyone can connect",
+            "an admin enters this app's OAuth client in Settings > My app sign-ins before anyone can connect",
         )  # fmt: skip
     return Probe(auth="header", headers=["Authorization"], note="it wants a key")

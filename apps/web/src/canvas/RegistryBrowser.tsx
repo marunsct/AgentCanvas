@@ -45,7 +45,7 @@ export function presetFor(s: RegistryServer, probe: ProbeOut | null): { preset: 
 export function nextStep(probe: ProbeOut | null, secrets: string[]): string {
   if (probe?.auth === "oauth") {
     return probe.ready === false
-      ? "Added. An admin enters this app's OAuth client in Settings › Connections, then select the block and click Connect."
+      ? "Added. An admin enters this app's OAuth client in Settings › My app sign-ins, then select the block and click Connect."
       : "Added. Select the block and click Connect to sign in with your own account.";
   }
   if (secrets.length) return `Added. Store ${secrets.join(" and ")} in Settings › Secrets (a key is often "Bearer <token>").`;

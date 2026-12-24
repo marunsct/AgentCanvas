@@ -5,7 +5,8 @@ Each check is `ok`, `todo` (in the way of going live), `warn` (worth a look) or 
 of three kinds:
 
 - `action`: the server does it in one click (`POST /v1/workflows/{id}/go-live/{check}/fix`): turn on the triggers
-  (pointed at the published version), send failure alerts to me, save the last good run as a test;
+  (pointed at the published version), send failure alerts to me, save the last good run as a test, tell the people who
+  approve (services/approver_notices.py);
 - `edit`: a change of the workflow the editor makes as an ordinary edit (undo works), e.g. a daily spending limit;
 - `open`: where to do it: an app page (`/settings/models`), a tab of the Publish drawer (`publish:<tab>`), the Run tab
   (`run`), the saved tests (`tests`) or a step (`node:<id>`).
@@ -44,7 +45,7 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import notifier, org_settings, spend_caps
+from agentcanvas.services import approver_notices, notifier, org_settings, spend_caps
 from agentcanvas.services.org_models import usd_budget
 from agentcanvas.services.workflows import PROJECT_MODEL, model_blocks
 from agentcanvas.settings import Settings
@@ -52,7 +53,7 @@ from agentcanvas.validation import Diagnostic
 
 Status = Literal["ok", "todo", "warn", "skip"]
 DAILY_LIMIT_USD = 10.0  # the one-click spending limit
-ACTIONS = ("trigger", "alerts", "tests")  # the checks whose fix the server does
+ACTIONS = ("trigger", "alerts", "tests", approver_notices.CHECK)  # the checks whose fix the server does
 GOOD_RUN = ("success", "interrupted")  # a run that paused for a person worked too
 ACTING = ("action.email", "action.message", "action.http", "action.add_row", "connector.action")
 
@@ -168,7 +169,7 @@ async def _connections(
             id="connections",
             title=title,
             status="todo",
-            why=f"Not in Settings > Connections: {', '.join(missing)}.",
+            why=f"Not in Settings > Mailboxes and webhooks: {', '.join(missing)}.",
             fix=open_,
         )
     if mails and not notifier.smtp_ready(settings):
@@ -294,6 +295,18 @@ def _approvals(doc: dict[str, Any], diagnostics: list[Diagnostic]) -> GoLiveChec
         why=f"{_plural(len(acting), 'step')} that act{'s' if len(acting) == 1 else ''}: each comes after an "
         "approval, or sends text no AI wrote.",
     )
+
+
+async def _approvers_told(
+    s: AsyncSession, project: Project | None, doc: dict[str, Any], settings: Settings,
+    caller: approver_notices.Caller | None,
+) -> GoLiveCheck:  # fmt: skip
+    assert project is not None
+    found = await approver_notices.check(
+        s, notifier.smtp_ready(settings), project.org_id, project.id, _walk(doc.get("nodes")), caller
+    )
+    fix = GoLiveFix(kind=found.fix[0], label=found.fix[1], to=found.fix[2]) if found.fix else None
+    return GoLiveCheck(id=approver_notices.CHECK, title=found.title, status=found.status, why=found.why, fix=fix)
 
 
 async def _spending(s: AsyncSession, wf: Workflow, row: WorkflowRow, settings: Settings) -> GoLiveCheck:
@@ -505,6 +518,7 @@ async def checklist(
     health: Health,
     email: str | None,
     trigger_warnings: Callable[[Trigger], Awaitable[list[str]]],
+    caller: approver_notices.Caller | None = None,
 ) -> GoLiveOut:
     """The checklist of the workflow's draft `wf` (its row `row`, validated: `diagnostics`)."""
     doc = wf.model_dump(mode="json")
@@ -523,6 +537,7 @@ async def checklist(
         _sample(runs),
         await _tests(s, row.id),
         _approvals(doc, diagnostics),
+        await _approvers_told(s, project, doc, settings, caller),
         _ai_notice(doc, diagnostics, reach, where),
         await _spending(s, wf, row, settings),
         await _alerts(s, row.id, settings, email),

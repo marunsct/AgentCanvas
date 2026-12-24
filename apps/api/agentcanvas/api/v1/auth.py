@@ -67,6 +67,11 @@ class Preferences(BaseModel):
     locale: Literal["en", "de"] | None = Field(
         default=None, description="the web app's language; none: the organisation's default"
     )
+    approval_email: bool | None = Field(
+        default=None,
+        description="e-mail me when something waits for my decision in the Inbox, whatever the organisation's own "
+        "notifications say; none: only what the organisation sends",
+    )
 
 
 class MeOut(BaseModel):

@@ -9,21 +9,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppCard, AppInfo, AppRunOut, RunSummaryOut } from "../api/generated";
 import { setLocale } from "./index";
-
-const ATTRS = ["title", "aria-label", "placeholder", "alt"];
-
-/** Words outside any message, once `data` (the fixture's own text) is taken out. */
-function leftovers(root: HTMLElement, data: string[]): string[] {
-  const texts = [root.textContent ?? "", ...[...root.querySelectorAll("*")].flatMap((el) =>
-    ATTRS.map((a) => el.getAttribute(a)).filter((v): v is string => Boolean(v)))];
-  return texts.flatMap((raw) => {
-    let s = raw;
-    for (const d of [...data].sort((a, b) => b.length - a.length)) s = s.split(d).join(" ");
-    for (let prev = ""; prev !== s;) { prev = s; s = s.replace(/⟦[^⟦⟧]*⟧/g, " "); }
-    // dates and times follow the browser in the pseudo-locale (as in English): their AM/PM is not a message
-    return (s.match(/[A-Za-z]{2,}/g) ?? []).filter((w) => w !== "AM" && w !== "PM");
-  });
-}
+import { leftovers } from "./leftovers";
 
 const apps: AppCard[] = [
   { id: "dep_1", title: "Greeter", description: "Says hello.", icon: "sparkles", category: "Team", mode: "form", environment: "prod" },
@@ -98,7 +84,6 @@ describe("the migrated pages in the pseudo-locale", () => {
     cleanup();
     const app = render(withQuery(<Routes><Route path="/apps/:id" element={<AppPage />} /></Routes>, "/apps/dep_1"));
     await screen.findByTestId("app-form");
-    // the input form itself (run/InputForm.tsx) is not migrated yet: its field shows the field's name
     expect(leftovers(app.container, ["Greeter", "Says hello.", "who", "Who"])).toEqual([]);
     cleanup();
     const result = render(<ResultView items={[{ field: "t", label: "Rows", kind: "table", value: Array.from({ length: 201 }, (_, i) => ({ n: i })) } as never]} />);

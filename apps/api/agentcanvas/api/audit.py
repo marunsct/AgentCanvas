@@ -28,7 +28,7 @@ from agentcanvas.observability import route_label
 from agentcanvas.services import org_settings, read_audit
 from agentcanvas.services.audit_sink import AUDITED_READS
 
-__all__ = ["AUDITED_READS", "note", "note_read", "record", "record_read"]
+__all__ = ["AUDITED_READS", "note", "note_read", "record", "record_one", "record_read"]
 
 log = get_logger(__name__)
 READS = {"GET", "HEAD", "OPTIONS"}
@@ -37,6 +37,7 @@ SKIPPED = {
     "api_run_wait", "api_run_stream", "api_run_start", "webhook", "webhook_token", "submit_form", "check_expression",
     "validate_workflow", "inspect_mcp", "dry_run", "set_layout", "share_run_stream", "inspect_approval_link",
     "slack_events",
+    "decide_together",  # each item it decided has its own `decide` entry (`record_one`)
 }  # fmt: skip
 # public run calls that are recorded only when they carry a decision (an AG-UI resume): the route notes it
 NOTED_ONLY = {"api_ag_ui", "teams_messages"}  # Teams: only a card's Approve or Deny (HELP-5b)
@@ -198,6 +199,22 @@ def note_read(request: Request, response: Response, name: str) -> None:
     row = AuditLog(org_id=user.org_id, actor_id=actor, action=name, target=target, detail=detail,
                    ip=request.client.host if request.client else None)  # fmt: skip
     noted.note(("read", user.org_id, actor, getattr(user, "token_id", None), name, target), row)
+
+
+async def record_one(request: Request, action: str, target: str, **detail: Any) -> None:
+    """Record one of the several changes a request made as an entry of its own (an approval decided with others). The
+    change is already committed, so a failure to record it is logged, as in `record`."""
+    user = request.state.user
+    row = AuditLog(
+        org_id=user.org_id, actor_id=user.id, action=action, target=target,
+        detail={"method": request.method, "path": request.url.path, "status": 200, **caller_of(user), **detail},
+        ip=request.client.host if request.client else None,
+    )  # fmt: skip
+    try:
+        async with request.app.state.db.sessionmaker() as s:
+            await AuditRepo(s).add(row)
+    except Exception:
+        log.exception("audit.write_failed", action=action, target=target)
 
 
 async def record_read(request: Request, action: str, target: str, **detail: Any) -> None:

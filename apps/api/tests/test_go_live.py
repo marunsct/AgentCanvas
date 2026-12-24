@@ -6,13 +6,16 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import select
+from test_approvers import _member
 from test_publish import make_greeter
 from test_recipes import smtp_server  # noqa: F401 - fixture: a server with a mail server
-from test_roles import as_role  # noqa: F401 - fixture: act with another role
+from test_roles import act_as, as_role  # noqa: F401 - fixture: act with another role
 from test_templates import demo_resources
+from test_versions import edit_node
 
+from agentcanvas.api.deps import current_user
 from agentcanvas.api.v1 import model_choices
-from agentcanvas.db.models import RunNotifyRule, Trigger
+from agentcanvas.db.models import AppUser, OrgNotifier, RunNotifyRule, Trigger
 
 P = "/v1/projects/prj_default"
 
@@ -51,8 +54,8 @@ async def test_a_new_wizard_workflow_says_what_is_left_and_how(app, api_client, 
     wf = await _wizard(api_client, alert_to="ops@example.com")
     out = await _go_live(api_client, wf)
     checks = _by_id(out)
-    assert list(checks) == ["model", "connections", "sample_run", "tests", "approvals", "ai_notice", "spend_cap",
-                            "alerts", "published", "trigger"]  # fmt: skip
+    assert list(checks) == ["model", "connections", "sample_run", "tests", "approvals", "approver_notices",
+                            "ai_notice", "spend_cap", "alerts", "published", "trigger"]  # fmt: skip
     assert checks["model"]["status"] == "ok" and health[1] == ["anthropic:claude-haiku-5-5"]
     assert checks["approvals"]["status"] == "ok" and checks["ai_notice"]["status"] == "ok"
     assert checks["alerts"]["status"] == "ok" and "ops@example.com" in checks["alerts"]["why"]
@@ -66,7 +69,7 @@ async def test_a_new_wizard_workflow_says_what_is_left_and_how(app, api_client, 
     spend = checks["spend_cap"]
     assert spend["status"] == "todo" and spend["fix"]["kind"] == "edit"
     assert spend["fix"]["edit"] == {"op": "UpdateSettings", "patch": {"budget": {"daily_max_cost_usd": 10.0}}}
-    assert not out["ready"] and out["total"] == 10 and out["done"] == 6
+    assert not out["ready"] and out["total"] == 11 and out["done"] == 7
 
     # the spending fix is an ordinary edit, which the editor applies
     cur = (await api_client.get(f"/v1/workflows/{wf}")).json()
@@ -218,3 +221,85 @@ async def test_the_copilot_reads_the_checklist(app, api_client, health):
     assert read["checks"] == (await _go_live(api_client, wf))["checks"]
     ctx = ToolContext(None, None, {}, None)  # type: ignore[arg-type] - no project here (the eval harness)
     assert not (await run_tool(ctx, "go_live_check", {}, ["go_live_check"]))["ok"]
+
+
+# ------------------------------------------------------------------------ the people who approve are told (N5) ---
+NOTICES = "approver_notices"
+
+
+async def _silent(app) -> None:
+    """An organisation from before notifications started on: no channel."""
+    async with app.state.db.sessionmaker() as s:
+        await s.delete(await s.get(OrgNotifier, "org_default"))
+        await s.commit()
+
+
+async def _own_email(app, user_id: str) -> bool:
+    async with app.state.db.sessionmaker() as s:
+        return bool(((await s.get(AppUser, user_id)).preferences or {}).get("approval_email"))
+
+
+async def test_a_new_organisation_tells_its_approvers(api_client, health, smtp_server):  # noqa: F811
+    check = _by_id(await _go_live(api_client, await _wizard(api_client)))[NOTICES]
+    assert check["status"] == "ok" and check["fix"] is None and "e-mail" in check["why"]
+
+
+async def test_an_admin_tells_everyone_who_approves_in_one_click(app, api_client, health, smtp_server):  # noqa: F811
+    await _silent(app)
+    await _member(app, "usr_lee", "lee@example.com", "reviewer")
+    wf = await _wizard(api_client)
+    check = _by_id(await _go_live(api_client, wf))[NOTICES]
+    assert check["status"] == "todo" and "nobody is told: 2 people may decide it" in check["why"]
+    assert check["fix"]["kind"] == "action" and check["fix"]["label"] == "E-mail everyone who may decide"
+    async with app.state.db.sessionmaker() as s:
+        assert await s.get(OrgNotifier, "org_default") is None  # looking changes nothing
+    r = await api_client.post(f"/v1/workflows/{wf}/go-live/{NOTICES}/fix")
+    assert r.status_code == 200 and _by_id(r.json())[NOTICES]["status"] == "ok", r.text
+    async with app.state.db.sessionmaker() as s:
+        row = await s.get(OrgNotifier, "org_default")
+        assert row.email and not row.actions and not row.digest and row.updated_by == "usr_dev"
+    assert not await _own_email(app, "usr_dev")
+
+
+async def test_someone_who_is_no_admin_tells_only_themselves(app, api_client, health, smtp_server):  # noqa: F811
+    await _silent(app)
+    await _member(app, "usr_bo", "bo@example.com", "builder")
+    wf = await _wizard(api_client)
+    act_as(app, "builder", "usr_bo")
+    try:
+        check = _by_id(await _go_live(api_client, wf))[NOTICES]
+        assert check["fix"] == {"kind": "action", "label": "E-mail me when something waits", "to": None, "edit": None}
+        r = await api_client.post(f"/v1/workflows/{wf}/go-live/{NOTICES}/fix")
+        assert r.status_code == 200, r.text
+        done = _by_id(r.json())[NOTICES]
+        assert done["status"] == "ok" and "1 person" in done["why"]
+    finally:
+        app.dependency_overrides.pop(current_user, None)
+    assert await _own_email(app, "usr_bo") and not await _own_email(app, "usr_dev")
+    async with app.state.db.sessionmaker() as s:
+        assert await s.get(OrgNotifier, "org_default") is None  # the organisation's own choice is an admin's
+
+
+async def test_a_step_only_an_absent_person_may_decide_leads_to_the_step(api_client, health, smtp_server):  # noqa: F811
+    wf = await _wizard(api_client)
+    doc = (await api_client.get(f"/v1/workflows/{wf}")).json()["ir"]
+    step = next(n for n in doc["nodes"] if n["type"] == "core.approval")
+    await edit_node(api_client, wf, step["id"], approvers={"people": ["gone@example.com"]})
+    check = _by_id(await _go_live(api_client, wf))[NOTICES]
+    assert check["status"] == "todo" and "gone@example.com" in check["why"]
+    assert check["fix"]["kind"] == "open" and check["fix"]["to"] == f"node:{step['id']}"
+
+
+async def test_without_a_mail_server_the_fix_opens_the_notification_settings(app, api_client, health):
+    await _member(app, "usr_lee", "lee@example.com", "reviewer")
+    wf = await _wizard(api_client)
+    check = _by_id(await _go_live(api_client, wf))[NOTICES]
+    assert check["fix"]["to"] == "/settings/notifications" and "no mail server" in check["why"]
+    assert (await api_client.post(f"/v1/workflows/{wf}/go-live/{NOTICES}/fix")).status_code == 409
+    await api_client.put("/v1/me/preferences", json={"locale": "de"})
+    german = await _go_live(api_client, wf)
+    assert _by_id(german)[NOTICES]["title"] == "Wer genehmigt, wird benachrichtigt"
+
+
+async def test_a_workflow_that_asks_nobody_skips_the_check(api_client, health):
+    assert _by_id(await _go_live(api_client, await make_greeter(api_client)))[NOTICES]["status"] == "skip"

@@ -284,6 +284,7 @@ Save the signed-in person's preferences (merged: a field left out keeps its valu
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `approval_email` | boolean or null |  | e-mail me when something waits for my decision in the Inbox, whatever the organisation's own notifications say; none: only what the organisation sends |
 | `locale` | one of `"en"`, `"de"` or null |  | the web app's language; none: the organisation's default |
 | `simple_mode` | boolean or null |  | the editor opens in Simple mode |
 | `theme` | one of `"system"`, `"light"`, `"medium"`, `"dark"` or null |  |  |

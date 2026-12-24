@@ -1,6 +1,9 @@
 /** The Wait block (`core.wait`) in the Inspector: which settings its way of waiting uses, and what a duration or a
  * time typed in means. The parsing mirrors the API's `agentcanvas/waits.py`; the server checks again (E097). */
 
+import { t } from "../i18n";
+import { formatDateTime } from "../i18n/format";
+
 type Schema = Record<string, unknown>;
 
 export const MODES = { for: "For a while", until: "Until a time", event: "Until an event arrives" } as const;
@@ -104,10 +107,11 @@ export function describeTime(value: unknown, timezone?: string): { text: string;
 /** What a paused Wait step waits for, from its interrupt payload: "until …" or "for the event …". */
 export function waitingFor(payload: Record<string, unknown>): string {
   const due = typeof payload.due_at === "string" ? new Date(payload.due_at) : null;
-  const when = due && !Number.isNaN(due.getTime()) ? due.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "its time";
+  const when = due && !Number.isNaN(due.getTime()) ? formatDateTime(due, { dateStyle: "medium", timeStyle: "short" }) : t("inbox.wait.itsTime");
   if (typeof payload.event === "string") {
-    const key = payload.key ? ` with key ${String(payload.key)}` : "";
-    return `for the event ${payload.event}${key}, until ${when} at most`;
+    return payload.key
+      ? t("inbox.wait.eventKey", { event: payload.event, key: String(payload.key), when })
+      : t("inbox.wait.event", { event: payload.event, when });
   }
-  return `until ${when}`;
+  return t("inbox.wait.until", { when });
 }

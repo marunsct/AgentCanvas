@@ -568,6 +568,10 @@ class BatchPreview(TypedDict):
     rows: int
     #: its first rows, as read
     sample: list[dict[str, str]]
+    #: the sheet these rows are from (its first, or the one named)
+    sheet: NotRequired[str | None]
+    #: an Excel workbook's sheets, by name
+    sheets: NotRequired[list[str]]
 
 
 class BatchRowOut(TypedDict):
@@ -614,8 +618,10 @@ class BodyAppUploadV1AppsAppIdFilesPost(TypedDict):
 
 
 class BodyPreviewBatchV1AppsAppIdBatchesPreviewPost(TypedDict):
-    #: a CSV file: its first row names the columns, each next row is a run
+    #: a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run
     file: str
+    #: which sheet of an Excel workbook (default: its first not hidden)
+    sheet: NotRequired[str | None]
 
 
 class BodyShareUploadV1ShareTokenFilesPost(TypedDict):
@@ -627,10 +633,12 @@ class BodyShareUploadV1ShareTokenFilesPost(TypedDict):
 class BodyStartBatchV1AppsAppIdBatchesPost(TypedDict):
     #: rows at once (at most the server's)
     concurrency: NotRequired[int | None]
-    #: a CSV file: its first row names the columns, each next row is a run
+    #: a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run
     file: str
     #: JSON: field -> column, e.g. {"email": "E-mail address"}
     mapping: NotRequired[str | None]
+    #: which sheet of an Excel workbook (default: its first not hidden)
+    sheet: NotRequired[str | None]
 
 
 class BodyUploadDocumentsV1KnowledgeKbIdDocumentsPost(TypedDict):
@@ -786,6 +794,8 @@ class CaseResult(TypedDict):
     failures: NotRequired[list[str]]
     id: str
     name: str
+    #: what it would really do, when asked for (`outcome`)
+    outcome: NotRequired['Outcome | None']
     passed: bool
     route: NotRequired[list[str]]
     run_id: NotRequired[str | None]
@@ -1361,6 +1371,31 @@ class DebugOptions(TypedDict):
     dry_run: NotRequired[bool]
     mocks: NotRequired[dict[str, list[Any]] | None]
     pins: NotRequired[dict[str, dict[str, Any]] | None]
+
+
+class DecideTogether(TypedDict):
+    #: approve each as asked, without edits, or reject each
+    decision: Literal["approve", "reject"]
+    #: the waiting items: all of one approval step
+    interrupt_ids: list[str]
+    #: why they are rejected, told to the agent (tool calls only)
+    message: NotRequired[str]
+
+
+class DecidedItem(TypedDict):
+    #: why this one was not decided; it still waits unless it says otherwise
+    error: NotRequired[str | None]
+    id: str
+    ok: bool
+    #: the run that goes on
+    run_id: NotRequired[str | None]
+
+
+class DecidedTogether(TypedDict):
+    decided: int
+    failed: int
+    #: one for each item asked, in the order asked
+    results: 'list[DecidedItem]'
 
 
 class Decision(TypedDict):
@@ -2742,6 +2777,19 @@ class Imported(TypedDict):
     version: int
 
 
+class InboxNotices(TypedDict):
+    #: where your own e-mail goes; none: your account has no address
+    address: str | None
+    #: the server can send e-mail
+    mail: bool
+    #: you may change where the organisation sends it
+    may_set_organisation: bool
+    #: you asked for an e-mail yourself
+    mine: bool
+    #: where the organisation sends what waits: email, slack, teams, webhook
+    organisation: list[str]
+
+
 class IncidentBrief(TypedDict):
     id: str
     occurred_at: str
@@ -2828,6 +2876,12 @@ class InputShape(TypedDict):
 
 
 class InterruptOut(TypedDict):
+    #: the bulk run it belongs to, when it is a row of one
+    batch_id: NotRequired[str | None]
+    #: the bulk run's file
+    batch_name: NotRequired[str | None]
+    #: its row in the file (1 is the first after the header)
+    batch_row: NotRequired[int | None]
     canvas_node_id: str
     created_at: str
     decided_at: str | None
@@ -3649,13 +3703,14 @@ class NotOfferedOut(TypedDict):
 
 
 class NotificationsIn(TypedDict):
-    r"""Only what is sent changes; `null` removes the Slack address or the webhook."""
+    r"""Only what is sent changes; `null` removes the Slack address, the Teams address or the webhook."""
 
     actions: NotRequired[bool | None]
     digest: NotRequired[bool | None]
     email: NotRequired[bool | None]
     email_to: NotRequired[list[str] | None]
     slack_url: NotRequired[str | None]
+    teams_url: NotRequired[str | None]
     webhook_secret: NotRequired[str | None]
     webhook_url: NotRequired[str | None]
 
@@ -3668,6 +3723,8 @@ class NotificationsOut(TypedDict):
     email: 'EmailOut'
     #: a Slack incoming webhook is set (its address is never shown)
     slack: bool
+    #: a Teams workflow webhook is set (its address is never shown)
+    teams: NotRequired[bool]
     updated_at: NotRequired[str | None]
     webhook_secret_set: bool
     webhook_url: str | None
@@ -3681,6 +3738,8 @@ class NotificationsSaved(TypedDict):
     email: 'EmailOut'
     #: a Slack incoming webhook is set (its address is never shown)
     slack: bool
+    #: a Teams workflow webhook is set (its address is never shown)
+    teams: NotRequired[bool]
     updated_at: NotRequired[str | None]
     #: the webhook's signing secret, shown this once when the server made it
     webhook_secret: NotRequired[str | None]
@@ -4225,6 +4284,18 @@ class OrgSummary(TypedDict):
     status: Literal["active", "suspended", "deleting", "deleted", "closed_in_matura"]
 
 
+class Outcome(TypedDict):
+    #: what the run answered, when it sends nothing
+    answer: NotRequired[str]
+    result: NotRequired['list[ResultItem]']
+    #: what it would send or save; nothing was
+    sends: NotRequired['list[WouldSend]']
+    #: why the sample could not be followed to its end
+    stopped: NotRequired[str | None]
+    #: what a person would be asked, in order
+    waits_for: NotRequired['list[WaitsFor]']
+
+
 class OwnValues(TypedDict):
     r"""What the organisation's entry itself says (null: the catalogue's value applies), for editing it."""
 
@@ -4448,6 +4519,8 @@ class PortabilityOut(TypedDict):
 class Preferences(TypedDict):
     r"""What follows a person from browser to browser. Fields left out of a PUT keep their value."""
 
+    #: e-mail me when something waits for my decision in the Inbox, whatever the organisation's own notifications say; none: only what the organisation sends
+    approval_email: NotRequired[bool | None]
     #: the web app's language; none: the organisation's default
     locale: NotRequired[Literal["en", "de"] | None]
     #: the editor opens in Simple mode
@@ -4475,7 +4548,7 @@ class ProbeIn(TypedDict):
 class ProbeOut(TypedDict):
     #: none: it answers without credentials; oauth: each person signs in (Connect); header: it wants a key in a header
     auth: Literal["none", "oauth", "header"]
-    #: oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings > Connections first
+    #: oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings > My app sign-ins first
     client: NotRequired[Literal["automatic", "admin"] | None]
     #: the headers to fill when auth is header
     headers: NotRequired[list[str]]
@@ -6897,7 +6970,7 @@ class TemplateNeeds(TypedDict):
     approvals: NotRequired[int]
     #: business apps to switch on and connect (Settings > Connectors)
     apps: NotRequired[list[str]]
-    #: connections to add in Settings > Connections first, e.g. "'Team channel': a Slack, Teams or webhook connection"
+    #: connections to add in Settings > Mailboxes and webhooks first, e.g. "'Team channel': a Slack, Teams or webhook connection"
     connections: NotRequired[list[str]]
     #: app connectors (MCP servers) it connects to
     connectors: NotRequired[list[str]]
@@ -6955,6 +7028,8 @@ class TestResult(TypedDict):
 class TestRunIn(TypedDict):
     #: run only these cases (default: all)
     ids: NotRequired[list[str] | None]
+    #: also go on past each approval, as if it was approved, and say what the case would send (`outcome` of its result). Nothing is sent, and pass or fail stays what the case expects
+    outcome: NotRequired[bool]
     #: run against a version instead of the draft
     version: NotRequired[str | None]
 
@@ -7486,6 +7561,15 @@ class VideoPart(TypedDict):
     type: NotRequired[Literal["video"]]
 
 
+class WaitsFor(TypedDict):
+    #: approval, tool_approval or input
+    kind: str
+    #: the step's label
+    step: str
+    #: what the person would see: the text, fields or tool calls
+    value: NotRequired[Any]
+
+
 class WebhookDeliveryOut(TypedDict):
     attempts: int
     created_at: str
@@ -7628,6 +7712,15 @@ class WorkspaceOut(TypedDict):
     name: str
 
 
+class WouldSend(TypedDict):
+    #: what it would send, by field
+    fields: NotRequired[dict[str, Any]]
+    #: email, message, row, http, connector, or tool for an agent's own tool
+    kind: str
+    step: str
+    summary: str
+
+
 __all__ = [
     "AbortIn",
     "AcceptIn",
@@ -7768,6 +7861,9 @@ __all__ = [
     "DatasetVersionOut",
     "DatasetsPushIn",
     "DebugOptions",
+    "DecideTogether",
+    "DecidedItem",
+    "DecidedTogether",
     "Decision",
     "DecisionIn",
     "DefaultModel",
@@ -7900,6 +7996,7 @@ __all__ = [
     "ImportFile",
     "ImportIn",
     "Imported",
+    "InboxNotices",
     "IncidentBrief",
     "IncidentIn",
     "IncidentOut",
@@ -8015,6 +8112,7 @@ __all__ = [
     "OrgSettings",
     "OrgSettingsOut",
     "OrgSummary",
+    "Outcome",
     "OwnValues",
     "PackFileOut",
     "PackImportIn",
@@ -8302,6 +8400,7 @@ __all__ = [
     "VersionOut",
     "VersionRef",
     "VideoPart",
+    "WaitsFor",
     "WebhookDeliveryOut",
     "WebhookEventTypeOut",
     "WebhookIn",
@@ -8317,4 +8416,5 @@ __all__ = [
     "WorkflowSummary",
     "WorkspaceFileOut",
     "WorkspaceOut",
+    "WouldSend",
 ]

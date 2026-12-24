@@ -23,7 +23,7 @@
         "title": "Post to",
         "format": "action_connection",
         "maxLength": 100,
-        "description": "A Slack, Teams or webhook connection (Settings › Connections)."
+        "description": "A Slack, Teams or webhook connection (Settings › Mailboxes and webhooks)."
       },
       "channel": {
         "type": "string",

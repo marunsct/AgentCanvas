@@ -1,5 +1,5 @@
 /** Settings of the steps that act (HELP-1a), for people who do not write JSON or templates: the connection a step sends
- * from, picked from the project's (Settings › Connections), and fields to send as rows of a name and a value, where a
+ * from, picked from the project's (Settings › Mailboxes and webhooks), and fields to send as rows of a name and a value, where a
  * value is text or a data field of the flow. */
 import type { FieldProps, WidgetProps } from "@rjsf/utils";
 import { useQuery } from "@tanstack/react-query";
@@ -50,7 +50,7 @@ export function ActionConnectionWidget(props: WidgetProps) {
       </select>
       {chosen?.needs && <p className="small error-text">{chosen.needs}</p>}
       {list.data && usable.length === 0 && (
-        <p className="small muted">No connections yet: add one in <Link to="/settings/action-connections">Settings › Connections</Link>.</p>
+        <p className="small muted">No connections yet: add one in <Link to="/settings/action-connections">Settings › Mailboxes and webhooks</Link>.</p>
       )}
     </>
   );

@@ -567,6 +567,10 @@ export interface BatchPreview {
   rows: number;
   /** its first rows, as read */
   sample: { [key: string]: string }[];
+  /** the sheet these rows are from (its first, or the one named) */
+  sheet?: string | null;
+  /** an Excel workbook's sheets, by name */
+  sheets?: string[];
 }
 
 export interface BatchRowOut {
@@ -613,8 +617,10 @@ export interface BodyAppUploadV1AppsAppIdFilesPost {
 }
 
 export interface BodyPreviewBatchV1AppsAppIdBatchesPreviewPost {
-  /** a CSV file: its first row names the columns, each next row is a run */
+  /** a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run */
   file: string;
+  /** which sheet of an Excel workbook (default: its first not hidden) */
+  sheet?: string | null;
 }
 
 export interface BodyShareUploadV1ShareTokenFilesPost {
@@ -626,10 +632,12 @@ export interface BodyShareUploadV1ShareTokenFilesPost {
 export interface BodyStartBatchV1AppsAppIdBatchesPost {
   /** rows at once (at most the server's) */
   concurrency?: number | null;
-  /** a CSV file: its first row names the columns, each next row is a run */
+  /** a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run */
   file: string;
   /** JSON: field -> column, e.g. {"email": "E-mail address"} */
   mapping?: string | null;
+  /** which sheet of an Excel workbook (default: its first not hidden) */
+  sheet?: string | null;
 }
 
 export interface BodyUploadDocumentsV1KnowledgeKbIdDocumentsPost {
@@ -784,6 +792,8 @@ export interface CaseResult {
   failures?: string[];
   id: string;
   name: string;
+  /** what it would really do, when asked for (`outcome`) */
+  outcome?: Outcome | null;
   passed: boolean;
   route?: string[];
   run_id?: string | null;
@@ -1358,6 +1368,31 @@ export interface DebugOptions {
   dry_run?: boolean;
   mocks?: { [key: string]: unknown[] } | null;
   pins?: { [key: string]: { [key: string]: unknown } } | null;
+}
+
+export interface DecideTogether {
+  /** approve each as asked, without edits, or reject each */
+  decision: "approve" | "reject";
+  /** the waiting items: all of one approval step */
+  interrupt_ids: string[];
+  /** why they are rejected, told to the agent (tool calls only) */
+  message?: string;
+}
+
+export interface DecidedItem {
+  /** why this one was not decided; it still waits unless it says otherwise */
+  error?: string | null;
+  id: string;
+  ok: boolean;
+  /** the run that goes on */
+  run_id?: string | null;
+}
+
+export interface DecidedTogether {
+  decided: number;
+  failed: number;
+  /** one for each item asked, in the order asked */
+  results: DecidedItem[];
 }
 
 export interface Decision {
@@ -2730,6 +2765,19 @@ export interface Imported {
   version: number;
 }
 
+export interface InboxNotices {
+  /** where your own e-mail goes; none: your account has no address */
+  address: string | null;
+  /** the server can send e-mail */
+  mail: boolean;
+  /** you may change where the organisation sends it */
+  may_set_organisation: boolean;
+  /** you asked for an e-mail yourself */
+  mine: boolean;
+  /** where the organisation sends what waits: email, slack, teams, webhook */
+  organisation: string[];
+}
+
 export interface IncidentBrief {
   id: string;
   occurred_at: string;
@@ -2815,6 +2863,12 @@ export interface InputShape {
 }
 
 export interface InterruptOut {
+  /** the bulk run it belongs to, when it is a row of one */
+  batch_id?: string | null;
+  /** the bulk run's file */
+  batch_name?: string | null;
+  /** its row in the file (1 is the first after the header) */
+  batch_row?: number | null;
   canvas_node_id: string;
   created_at: string;
   decided_at: string | null;
@@ -3631,13 +3685,14 @@ export interface NotOfferedOut {
   why: string;
 }
 
-/** Only what is sent changes; `null` removes the Slack address or the webhook. */
+/** Only what is sent changes; `null` removes the Slack address, the Teams address or the webhook. */
 export interface NotificationsIn {
   actions?: boolean | null;
   digest?: boolean | null;
   email?: boolean | null;
   email_to?: string[] | null;
   slack_url?: string | null;
+  teams_url?: string | null;
   webhook_secret?: string | null;
   webhook_url?: string | null;
 }
@@ -3650,6 +3705,8 @@ export interface NotificationsOut {
   email: EmailOut;
   /** a Slack incoming webhook is set (its address is never shown) */
   slack: boolean;
+  /** a Teams workflow webhook is set (its address is never shown) */
+  teams?: boolean;
   updated_at?: string | null;
   webhook_secret_set: boolean;
   webhook_url: string | null;
@@ -3663,6 +3720,8 @@ export interface NotificationsSaved {
   email: EmailOut;
   /** a Slack incoming webhook is set (its address is never shown) */
   slack: boolean;
+  /** a Teams workflow webhook is set (its address is never shown) */
+  teams?: boolean;
   updated_at?: string | null;
   /** the webhook's signing secret, shown this once when the server made it */
   webhook_secret?: string | null;
@@ -4203,6 +4262,18 @@ export interface OrgSummary {
   status: "active" | "suspended" | "deleting" | "deleted" | "closed_in_matura";
 }
 
+export interface Outcome {
+  /** what the run answered, when it sends nothing */
+  answer?: string;
+  result?: ResultItem[];
+  /** what it would send or save; nothing was */
+  sends?: WouldSend[];
+  /** why the sample could not be followed to its end */
+  stopped?: string | null;
+  /** what a person would be asked, in order */
+  waits_for?: WaitsFor[];
+}
+
 /** What the organisation's entry itself says (null: the catalogue's value applies), for editing it. */
 export interface OwnValues {
   context_window?: number | null;
@@ -4423,6 +4494,8 @@ export interface PortabilityOut {
 
 /** What follows a person from browser to browser. Fields left out of a PUT keep their value. */
 export interface Preferences {
+  /** e-mail me when something waits for my decision in the Inbox, whatever the organisation's own notifications say; none: only what the organisation sends */
+  approval_email?: boolean | null;
   /** the web app's language; none: the organisation's default */
   locale?: "en" | "de" | null;
   /** the editor opens in Simple mode */
@@ -4450,7 +4523,7 @@ export interface ProbeIn {
 export interface ProbeOut {
   /** none: it answers without credentials; oauth: each person signs in (Connect); header: it wants a key in a header */
   auth: "none" | "oauth" | "header";
-  /** oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings > Connections first */
+  /** oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings > My app sign-ins first */
   client?: "automatic" | "admin" | null;
   /** the headers to fill when auth is header */
   headers?: string[];
@@ -6864,7 +6937,7 @@ export interface TemplateNeeds {
   approvals?: number;
   /** business apps to switch on and connect (Settings > Connectors) */
   apps?: string[];
-  /** connections to add in Settings > Connections first, e.g. "'Team channel': a Slack, Teams or webhook connection" */
+  /** connections to add in Settings > Mailboxes and webhooks first, e.g. "'Team channel': a Slack, Teams or webhook connection" */
   connections?: string[];
   /** app connectors (MCP servers) it connects to */
   connectors?: string[];
@@ -6922,6 +6995,8 @@ export interface TestResult {
 export interface TestRunIn {
   /** run only these cases (default: all) */
   ids?: string[] | null;
+  /** also go on past each approval, as if it was approved, and say what the case would send (`outcome` of its result). Nothing is sent, and pass or fail stays what the case expects */
+  outcome?: boolean;
   /** run against a version instead of the draft */
   version?: string | null;
 }
@@ -7450,6 +7525,15 @@ export interface VideoPart {
   [key: string]: unknown;
 }
 
+export interface WaitsFor {
+  /** approval, tool_approval or input */
+  kind: string;
+  /** the step's label */
+  step: string;
+  /** what the person would see: the text, fields or tool calls */
+  value?: unknown;
+}
+
 export interface WebhookDeliveryOut {
   attempts: number;
   created_at: string;
@@ -7589,4 +7673,13 @@ export interface WorkspaceOut {
   id: string;
   is_default: boolean;
   name: string;
+}
+
+export interface WouldSend {
+  /** what it would send, by field */
+  fields?: { [key: string]: unknown };
+  /** email, message, row, http, connector, or tool for an agent's own tool */
+  kind: string;
+  step: string;
+  summary: string;
 }

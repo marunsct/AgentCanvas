@@ -44,6 +44,7 @@ from agentcanvas.db.models import (
     Thread,
     Trigger,
     WorkflowRow,
+    new_org_notifier,
 )
 from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ids import new_id
@@ -61,6 +62,7 @@ async def seed_dev(session: AsyncSession) -> None:
         await session.flush()
         session.add(Membership(org_id=DEV_ORG, user_id=DEV_USER, role="admin"))
         session.add(Project(id=DEV_PROJECT, org_id=DEV_ORG, name="Default project"))
+        session.add(new_org_notifier(DEV_ORG))
         await session.commit()
 
 
@@ -189,6 +191,7 @@ class UserRepo:
             if await self.s.get(Organization, org_id) is None:
                 self.s.add(Organization(id=org_id, name="Default organisation"))
                 await self.s.flush()
+                self.s.add(new_org_notifier(org_id))
             self.s.add(Membership(org_id=org_id, user_id=user_id, role="admin"))
             await self.s.commit()
         except IntegrityError:

@@ -484,7 +484,7 @@ class DigestJob:
     ) -> None:
         job = self.notifier
         assert job is not None
-        if channels is None or channel not in channels.enabled(notifier.smtp_ready(job.settings)):
+        if channels is None or channel not in channels.enabled(notifier.smtp_ready(job.settings), teams=True):
             raise notifier.DeliveryError(f"the organisation no longer sends {channel} notifications")
         if channel == "email":
             if not to:
@@ -494,6 +494,10 @@ class DigestJob:
             assert channels.slack_url
             body = json.dumps(m.slack()).encode()
             await notifier.post(channels.slack_url, body, {"Content-Type": "application/json"}, False, job.transport)
+        elif channel == "teams":
+            assert channels.teams_url
+            body = json.dumps(notifier.teams_card(m.subject, m.lines(), [("Open the Runs page", m.link)])).encode()
+            await notifier.post(channels.teams_url, body, {"Content-Type": "application/json"}, False, job.transport)
         else:
             assert channels.webhook_url and channels.webhook_secret
             body = json.dumps(m.payload(notice_id)).encode()

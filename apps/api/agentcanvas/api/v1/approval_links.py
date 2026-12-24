@@ -195,7 +195,7 @@ async def decide_by_link(
          payload_sha256=payload_hash(value))  # fmt: skip
     wf, target_kw = await _thread_target(session, settings, t)
     h = await r.start(
-        wf, thread_id=t.id, resume=ResumeSpec(value, task.id), user_id=uid, decided_by=uid, **target_kw
+        wf, thread_id=t.id, resume=ResumeSpec(value, task.id), user_id=uid, decided_by=uid, **target_kw,
     )  # fmt: skip
     return Response(
         json.dumps({"run_id": h.run_id, "thread_id": h.thread_id, "action": found.link.action}),

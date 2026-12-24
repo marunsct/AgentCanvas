@@ -26,14 +26,22 @@ const APPLIED = {
   workflow_id: "wf_new", name: "Answer a support inbox", made: ["the workflow", "the sample test"], skipped: [],
   test_id: "tc_1", notes: [], trigger: { id: "tr_1", kind: "form", enabled: false, form_url: "/f/frm_abc" },
 };
+const OUTCOME = {
+  waits_for: [{ step: "Manager approval", kind: "approval", value: "**Who:** Jane\nCharged twice" }],
+  sends: [
+    { step: "Send the reply", kind: "email", summary: "send an e-mail", fields: { to: ["jane@example.com"], subject: "Re: Charged twice", body: "Hello Jane,\n\nsorry.", in_reply_to: "<c4f1@mail>" } },
+    { step: "Add to the log", kind: "row", summary: "add a row", fields: { table: "Support log", row: { category: "billing" } } },
+  ],
+  answer: "", result: [], stopped: null,
+};
 apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
   if (path === "/recipes") return [SUPPORT, FORM];
   if (path.endsWith("/action-connections") && !init?.method) {
-    return [{ id: "acn_imap", name: "Support mailbox", kind: "imap", kind_label: "Mailbox (IMAP)", status: "ok" },
+    return [{ id: "acn_imap", name: "Support mailbox", kind: "imap", kind_label: "Mailbox (IMAP, for e-mail triggers)", status: "ok" },
             { id: "acn_smtp", name: "Outgoing", kind: "smtp", kind_label: "Mail server", status: "ok" }];
   }
   if (path.endsWith("/apply")) return APPLIED;
-  if (path.endsWith("/test-cases/run")) return { passed: 1, failed: 0, results: [{ id: "tc_1", name: "s", passed: true, status: "interrupted" }] };
+  if (path.endsWith("/test-cases/run")) return { passed: 1, failed: 0, results: [{ id: "tc_1", name: "s", passed: true, status: "interrupted", outcome: OUTCOME }] };
   return [];
 });
 
@@ -69,7 +77,7 @@ describe("outcome wizards (HELP-8)", () => {
     expect((screen.getByRole("button", { name: "Set it up" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("wizard-missing").textContent).toContain("Which mailbox?");
     const picker = await screen.findByLabelText("Which mailbox?");
-    expect([...(picker as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["Choose one…", "Support mailbox (Mailbox (IMAP))"]); // only mailboxes
+    expect([...(picker as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["Choose one…", "Support mailbox (Mailbox (IMAP, for e-mail triggers))"]); // only mailboxes
     fireEvent.change(picker, { target: { value: "acn_imap" } });
     fireEvent.click(screen.getByLabelText("Mailgun"));
     expect(screen.queryByLabelText("Which mailbox?")).toBeNull(); // Mailgun posts the mail: no mailbox to read
@@ -85,7 +93,14 @@ describe("outcome wizards (HELP-8)", () => {
     await act(async () => { fireEvent.click(screen.getByTestId("wizard-sample")); });
     expect((await screen.findByTestId("wizard-sample-ok")).textContent).toContain("waits for a person");
     const run = apiFetch.mock.calls.find(([p]) => String(p).endsWith("/test-cases/run"))!;
-    expect(run[1].json).toEqual({ ids: ["tc_1"] });
+    expect(run[1].json).toEqual({ ids: ["tc_1"], outcome: true });
+    // N6: what it would really do, to be read as it would arrive
+    const outcome = screen.getByTestId("wizard-outcome");
+    expect(outcome.textContent).toContain("“Manager approval” asks a person and shows them:Who: Jane");
+    expect(screen.getByTestId("would-send-email").textContent).toBe(
+      "It would send this e-mail (step “Send the reply”)Tojane@example.comSubjectRe: Charged twiceTextHello Jane,sorry.");
+    expect(screen.getByTestId("would-send-row").textContent).toContain("TableSupport logRowCategorybilling");
+    expect(screen.getByTestId("wizard-nothing-sent").textContent).toContain("Nothing was sent or saved");
     fireEvent.click(screen.getByTestId("wizard-go-live"));
     expect(await screen.findByTestId("editor")).toBeTruthy(); // the workflow, with the Go-live checklist open
   });

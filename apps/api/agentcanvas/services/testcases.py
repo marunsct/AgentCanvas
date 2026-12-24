@@ -24,6 +24,7 @@ from agentcanvas.errors import NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.admission import Priority
+from agentcanvas.services.sample_outcome import Outcome, follow
 
 CASE_TIMEOUT_S = 120.0
 CONCURRENCY = 4
@@ -45,6 +46,7 @@ class CaseResult(BaseModel):
     duration_ms: int = 0
     status: str | None = None  # actual final status
     route: list[str] = Field(default_factory=list)  # actual steps, in order
+    outcome: Outcome | None = Field(default=None, description="what it would really do, when asked for (`outcome`)")
 
 
 def check(expect: Expect, status: str, error: str | None, output: dict[str, Any], route: list[str]) -> list[str]:
@@ -126,12 +128,15 @@ class TestCaseService:
         record: bool = True,
         priority: Priority | None = None,
         unattended: bool = False,
+        outcome: bool = False,
     ) -> list[CaseResult]:
         """Run the cases against `wf` (the draft or a version); stores each result on its case when `record`.
 
         `context_for(case.context)` builds the run context (identity fields come from the caller, not the case).
         `priority`: in the run queue (default low: test runs wait behind people's). `unattended`: a check started them
-        (a publish), so nobody answers the ones that stopped at a person's step: their questions leave the Inbox."""
+        (a publish), so nobody answers the ones that stopped at a person's step: their questions leave the Inbox.
+        `outcome`: also follow each case past its approvals and say what it would send (services/sample_outcome.py);
+        never stored on the case."""
         gate = asyncio.Semaphore(CONCURRENCY)
 
         async def one(case: TestCase) -> CaseResult:
@@ -140,7 +145,7 @@ class TestCaseService:
             except Exception as exc:  # noqa: BLE001 - e.g. a required context field the case lacks
                 return CaseResult(id=case.id, name=case.name, passed=False, failures=[f"context: {exc}"])
             async with gate:
-                return await run_case(runner, wf, case, context, user_id, priority)
+                return await run_case(runner, wf, case, context, user_id, priority, outcome)
 
         await self.s.commit()  # a case can run for minutes: hold no connection meanwhile (the next query reopens one)
         results = list(await asyncio.gather(*(one(c) for c in cases)))
@@ -149,7 +154,7 @@ class TestCaseService:
             await self.s.commit()
         if record:
             for case, res in zip(cases, results, strict=True):
-                case.last_result = res.model_dump(mode="json")
+                case.last_result = res.model_dump(mode="json", exclude={"outcome"})
             await self.s.commit()
         return results
 
@@ -170,6 +175,7 @@ async def run_case(
     context: dict[str, Any],
     user_id: str | None,
     priority: Priority | None = None,
+    outcome: bool = False,
 ) -> CaseResult:
     res = CaseResult(id=case.id, name=case.name, passed=False)
     started = time.perf_counter()
@@ -207,4 +213,6 @@ async def run_case(
     res.status = status
     res.failures = check(Expect.model_validate(case.expect), status, error, output, res.route)
     res.passed = not res.failures
+    if outcome and status != "error":
+        res.outcome = await follow(runner, wf, case, handle.events, handle.thread_id, user_id, CASE_TIMEOUT_S)
     return res

@@ -109,6 +109,20 @@ test("Home and the Settings pages fit a phone, wide tables scrolling inside thei
   }
 });
 
+test("the wizards, apps and who is told fit a phone, and every page is reached from its bar", async ({ page }) => {
+  for (const [path, what] of [["/wizards", "the wizards"], ["/wizards/support_inbox", "a wizard"], ["/apps", "Apps"], ["/live", "Live"],
+    ["/settings/notifications", "Notifications"], ["/settings/action-connections", "Mailboxes and webhooks"]]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 }).or(page.getByRole("heading", { level: 2 })).first()).toBeVisible();
+    await fitsTheScreen(page, what);
+  }
+  await page.goto("/");
+  await page.getByTestId("nav-more").click();
+  await expect(page.getByRole("menuitem", { name: "Apps" })).toBeInViewport();
+  await page.getByRole("menuitem", { name: "Set up a job" }).click();
+  await expect(page).toHaveURL(/\/wizards$/);
+});
+
 test.describe("on a laptop", () => {
   test.use({ viewport: { width: 1300, height: 800 } });
   test("the Playground does not make the page scroll sideways", async ({ page }) => {

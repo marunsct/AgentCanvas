@@ -87,6 +87,7 @@ where it is done.
 | A sample run worked | a recent run, or a test case, ended well | open the Run tab |
 | It has a saved test | at least one test case is saved | **Save the last good run as a test** |
 | A person approves what the AI writes before it goes out | every step that sends AI-written text out has an approval before it | open the step |
+| The people who approve are told | when a step waits for a person, those who may decide hear of it by e-mail, Slack, Teams or a webhook ([Approval notifications](settings.md#approval-notifications)) | **E-mail everyone who may decide** (an admin), or **E-mail me when something waits** |
 | People know an AI is involved | its chat page, app or bot says so, or a person approves what goes out | add an approval, or say in the message that an AI wrote it |
 | Spending has a limit | the workflow has a daily cost limit | **Limit it to 10 USD a day** (an editor change) |
 | Someone hears when it fails | a failure alert is set | **Send failures to** your address (needs a mail server), or open Results & alerts |

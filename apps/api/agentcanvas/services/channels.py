@@ -372,11 +372,50 @@ def _notice(text: str) -> dict[str, Any]:
     return {"type": "context", "elements": [{"type": "mrkdwn", "text": escape(text)}]}
 
 
-def _detail(value: Any) -> str:
+def detail(value: Any, depth: int = 0) -> str:
+    """What an approval shows, to be read by a person: text as it is, an object as `**Label:** value` lines, a list
+    as `- item` lines; what is nested deeper than that as JSON on its line."""
     if value is None or value == "":
         return ""
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1, default=str)
-    return cut(text, MAX_DETAIL)
+    if isinstance(value, str):
+        return cut(value, MAX_DETAIL)
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, int | float):
+        return str(value)
+    if depth > 1 or not isinstance(value, dict | list):
+        return cut(json.dumps(value, ensure_ascii=False, default=str), MAX_DETAIL)
+    lines = []
+    for name, v in value.items() if isinstance(value, dict) else [(None, v) for v in value]:
+        text = detail(v, depth + 1) or "-"
+        if "\n" in text:
+            text = "\n" + "\n".join(f"  {line}" for line in text.splitlines())
+        lines.append(f"- {text.strip()}" if name is None else f"**{_label(str(name))}:** {text}")
+    return cut("\n".join(lines), MAX_DETAIL)
+
+
+def _label(name: str) -> str:
+    words = name.replace("_", " ").strip()
+    return words[:1].upper() + words[1:] or name
+
+
+def asked(payload: dict[str, Any]) -> str:
+    """`detail` of an approval's value, or of the tool calls it asks for."""
+    calls = payload.get("action_requests")
+    if "value" in payload or not isinstance(calls, list):
+        return detail(payload.get("value"))
+    shown = [f"**{c.get('name')}**\n{detail(c.get('args') or {})}".strip() for c in calls if isinstance(c, dict)]
+    return cut("\n\n".join(shown), MAX_DETAIL)
+
+
+def mrkdwn(text: str) -> str:
+    """Markdown as Slack writes it: escaped first, so nothing in it can mention people or hide an address; bold in
+    Slack's way, and a link as its words and its address."""
+    out = _MD_LINK.sub(lambda m: f"{m[1]} ({m[2]})" if m[1] != m[2] else m[2], escape(text))
+    return re.sub(r"\*\*(?=\S)([^*\n]+?)\*\*", r"*\1*", out)
+
+
+_MD_LINK = re.compile(r"!?\[([^\[\]]*)\]\(\s*([^()\s]*)\s*\)")
 
 
 def render(
@@ -397,8 +436,8 @@ def render(
         text = "This needs an approval before it goes on."
         for i in approvals[:5]:
             payload: dict[str, Any] = i["payload"] if isinstance(i.get("payload"), dict) else {}
-            shown = _detail(payload.get("value", payload.get("action_requests")))
-            body = f"*{escape(question_of(i))}*" + (f"\n```{escape(shown)}```" if shown else "")
+            shown = asked(payload)
+            body = f"*{escape(question_of(i))}*" + (f"\n{mrkdwn(shown)}" if shown else "")
             blocks.append(_section(body))
             blocks.append({
                 "type": "actions", "block_id": f"decide:{i.get('id')}",

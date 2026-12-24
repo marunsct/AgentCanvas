@@ -2647,6 +2647,26 @@
             },
             "title": "Sample",
             "type": "array"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the sheet these rows are from (its first, or the one named)",
+            "title": "Sheet"
+          },
+          "sheets": {
+            "description": "an Excel workbook's sheets, by name",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sheets",
+            "type": "array"
           }
         },
         "required": [
@@ -2861,9 +2881,22 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "a CSV file: its first row names the columns, each next row is a run",
+            "description": "a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run",
             "title": "File",
             "type": "string"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which sheet of an Excel workbook (default: its first not hidden)",
+            "title": "Sheet"
           }
         },
         "required": [
@@ -2981,7 +3014,7 @@
           },
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "a CSV file: its first row names the columns, each next row is a run",
+            "description": "a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run",
             "title": "File",
             "type": "string"
           },
@@ -2997,6 +3030,19 @@
             ],
             "description": "JSON: field -> column, e.g. {\"email\": \"E-mail address\"}",
             "title": "Mapping"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "which sheet of an Excel workbook (default: its first not hidden)",
+            "title": "Sheet"
           }
         },
         "required": [
@@ -3620,6 +3666,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what it would really do, when asked for (`outcome`)"
           },
           "passed": {
             "title": "Passed",
@@ -6397,6 +6454,111 @@
           }
         },
         "title": "DebugOptions",
+        "type": "object"
+      },
+      "DecideTogether": {
+        "properties": {
+          "decision": {
+            "description": "approve each as asked, without edits, or reject each",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "interrupt_ids": {
+            "description": "the waiting items: all of one approval step",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Interrupt Ids",
+            "type": "array"
+          },
+          "message": {
+            "default": "",
+            "description": "why they are rejected, told to the agent (tool calls only)",
+            "maxLength": 2000,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interrupt_ids",
+          "decision"
+        ],
+        "title": "DecideTogether",
+        "type": "object"
+      },
+      "DecidedItem": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why this one was not decided; it still waits unless it says otherwise",
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the run that goes on",
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "id",
+          "ok"
+        ],
+        "title": "DecidedItem",
+        "type": "object"
+      },
+      "DecidedTogether": {
+        "properties": {
+          "decided": {
+            "title": "Decided",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "results": {
+            "description": "one for each item asked, in the order asked",
+            "items": {
+              "$ref": "#/components/schemas/DecidedItem"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decided",
+          "failed",
+          "results"
+        ],
+        "title": "DecidedTogether",
         "type": "object"
       },
       "Decision": {
@@ -13083,6 +13245,54 @@
         "title": "Imported",
         "type": "object"
       },
+      "InboxNotices": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where your own e-mail goes; none: your account has no address",
+            "title": "Address"
+          },
+          "mail": {
+            "description": "the server can send e-mail",
+            "title": "Mail",
+            "type": "boolean"
+          },
+          "may_set_organisation": {
+            "description": "you may change where the organisation sends it",
+            "title": "May Set Organisation",
+            "type": "boolean"
+          },
+          "mine": {
+            "description": "you asked for an e-mail yourself",
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "organisation": {
+            "description": "where the organisation sends what waits: email, slack, teams, webhook",
+            "items": {
+              "type": "string"
+            },
+            "title": "Organisation",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mail",
+          "organisation",
+          "mine",
+          "address",
+          "may_set_organisation"
+        ],
+        "title": "InboxNotices",
+        "type": "object"
+      },
       "IncidentBrief": {
         "properties": {
           "id": {
@@ -13636,6 +13846,42 @@
       },
       "InterruptOut": {
         "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the bulk run it belongs to, when it is a row of one",
+            "title": "Batch Id"
+          },
+          "batch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the bulk run's file",
+            "title": "Batch Name"
+          },
+          "batch_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its row in the file (1 is the first after the header)",
+            "title": "Batch Row"
+          },
           "canvas_node_id": {
             "title": "Canvas Node Id",
             "type": "string"
@@ -17671,7 +17917,7 @@
         "type": "object"
       },
       "NotificationsIn": {
-        "description": "Only what is sent changes; `null` removes the Slack address or the webhook.",
+        "description": "Only what is sent changes; `null` removes the Slack address, the Teams address or the webhook.",
         "properties": {
           "actions": {
             "anyOf": [
@@ -17735,6 +17981,18 @@
             ],
             "title": "Slack Url"
           },
+          "teams_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teams Url"
+          },
           "webhook_secret": {
             "anyOf": [
               {
@@ -17784,6 +18042,12 @@
           "slack": {
             "description": "a Slack incoming webhook is set (its address is never shown)",
             "title": "Slack",
+            "type": "boolean"
+          },
+          "teams": {
+            "default": false,
+            "description": "a Teams workflow webhook is set (its address is never shown)",
+            "title": "Teams",
             "type": "boolean"
           },
           "updated_at": {
@@ -17843,6 +18107,12 @@
           "slack": {
             "description": "a Slack incoming webhook is set (its address is never shown)",
             "title": "Slack",
+            "type": "boolean"
+          },
+          "teams": {
+            "default": false,
+            "description": "a Teams workflow webhook is set (its address is never shown)",
+            "title": "Teams",
             "type": "boolean"
           },
           "updated_at": {
@@ -20788,6 +21058,53 @@
         "title": "OrgSummary",
         "type": "object"
       },
+      "Outcome": {
+        "properties": {
+          "answer": {
+            "default": "",
+            "description": "what the run answered, when it sends nothing",
+            "title": "Answer",
+            "type": "string"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/ResultItem"
+            },
+            "title": "Result",
+            "type": "array"
+          },
+          "sends": {
+            "description": "what it would send or save; nothing was",
+            "items": {
+              "$ref": "#/components/schemas/WouldSend"
+            },
+            "title": "Sends",
+            "type": "array"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the sample could not be followed to its end",
+            "title": "Stopped"
+          },
+          "waits_for": {
+            "description": "what a person would be asked, in order",
+            "items": {
+              "$ref": "#/components/schemas/WaitsFor"
+            },
+            "title": "Waits For",
+            "type": "array"
+          }
+        },
+        "title": "Outcome",
+        "type": "object"
+      },
       "OwnValues": {
         "description": "What the organisation's entry itself says (null: the catalogue's value applies), for editing it.",
         "properties": {
@@ -21861,6 +22178,18 @@
       "Preferences": {
         "description": "What follows a person from browser to browser. Fields left out of a PUT keep their value.",
         "properties": {
+          "approval_email": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "e-mail me when something waits for my decision in the Inbox, whatever the organisation's own notifications say; none: only what the organisation sends",
+            "title": "Approval Email"
+          },
           "locale": {
             "anyOf": [
               {
@@ -21999,7 +22328,7 @@
                 "type": "null"
               }
             ],
-            "description": "oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings > Connections first",
+            "description": "oauth: automatic = AgentCanvas registers itself; admin = an admin enters an OAuth app's client id and secret in Settings > My app sign-ins first",
             "title": "Client"
           },
           "headers": {
@@ -33987,7 +34316,7 @@
             "type": "array"
           },
           "connections": {
-            "description": "connections to add in Settings > Connections first, e.g. \"'Team channel': a Slack, Teams or webhook connection\"",
+            "description": "connections to add in Settings > Mailboxes and webhooks first, e.g. \"'Team channel': a Slack, Teams or webhook connection\"",
             "items": {
               "type": "string"
             },
@@ -34244,6 +34573,12 @@
             ],
             "description": "run only these cases (default: all)",
             "title": "Ids"
+          },
+          "outcome": {
+            "default": false,
+            "description": "also go on past each approval, as if it was approved, and say what the case would send (`outcome` of its result). Nothing is sent, and pass or fail stays what the case expects",
+            "title": "Outcome",
+            "type": "boolean"
           },
           "version": {
             "anyOf": [
@@ -37150,6 +37485,30 @@
         "title": "VideoPart",
         "type": "object"
       },
+      "WaitsFor": {
+        "properties": {
+          "kind": {
+            "description": "approval, tool_approval or input",
+            "title": "Kind",
+            "type": "string"
+          },
+          "step": {
+            "description": "the step's label",
+            "title": "Step",
+            "type": "string"
+          },
+          "value": {
+            "description": "what the person would see: the text, fields or tool calls",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "step",
+          "kind"
+        ],
+        "title": "WaitsFor",
+        "type": "object"
+      },
       "WebhookDeliveryOut": {
         "properties": {
           "attempts": {
@@ -37838,6 +38197,36 @@
           "is_default"
         ],
         "title": "WorkspaceOut",
+        "type": "object"
+      },
+      "WouldSend": {
+        "properties": {
+          "fields": {
+            "additionalProperties": true,
+            "description": "what it would send, by field",
+            "title": "Fields",
+            "type": "object"
+          },
+          "kind": {
+            "description": "email, message, row, http, connector, or tool for an agent's own tool",
+            "title": "Kind",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "kind",
+          "summary"
+        ],
+        "title": "WouldSend",
         "type": "object"
       },
       "ag_ui___generated__models__ToolCall": {
@@ -40211,7 +40600,7 @@
         ]
       },
       "post": {
-        "description": "Run the app once for every row of a CSV file, a few rows at a time. Each row's run is yours as the app's\nend user: the organisation's policies and holds, the app's limits and your own limits hold for each. Every row\nis checked before any starts (422 lists the first problems).",
+        "description": "Run the app once for every row of a CSV file or of an Excel workbook's sheet, a few rows at a time. Each row's\nrun is yours as the app's end user: the organisation's policies and holds, the app's limits and your own\nlimits hold for each. Every row is checked before any starts (422 lists the first problems).",
         "operationId": "start_batch_v1_apps__app_id__batches_post",
         "parameters": [
           {
@@ -40329,7 +40718,7 @@
     },
     "/v1/apps/{app_id}/batches/preview": {
       "post": {
-        "description": "What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of\nthe app's fields (columns named like a field). Starts nothing.",
+        "description": "What a CSV file or an Excel workbook's sheet would run: its columns, how many rows, its first rows and which\ncolumn would fill which of the app's fields (columns named like a field). Starts nothing.",
         "operationId": "preview_batch_v1_apps__app_id__batches_preview_post",
         "parameters": [
           {
@@ -40585,7 +40974,7 @@
     },
     "/v1/apps/{app_id}/batches/{app_batch_id}/results": {
       "get": {
-        "description": "The results of one of your bulk runs as a CSV file: a line a row, with its state, its input and its result\n(as it is now: rows decided later show their result once they have one).",
+        "description": "The results of one of your bulk runs as a CSV file or an Excel workbook: a line a row, with its state, its\ninput and its result (as it is now: rows decided later show their result once they have one).",
         "operationId": "get_batch_results_v1_apps__app_id__batches__app_batch_id__results_get",
         "parameters": [
           {
@@ -40603,6 +40992,22 @@
             "required": true,
             "schema": {
               "title": "App Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "a CSV file or an Excel workbook",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "csv",
+              "description": "a CSV file or an Excel workbook",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "title": "Format",
               "type": "string"
             }
           },
@@ -40628,6 +41033,7 @@
         "responses": {
           "200": {
             "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {},
               "text/csv": {}
             },
             "description": "Successful Response"
@@ -42376,7 +42782,7 @@
     },
     "/v1/batches/{batch_id}/results": {
       "get": {
-        "description": "A bulk run's results as a CSV file, as its starter downloads them.",
+        "description": "A bulk run's results as a CSV file or an Excel workbook, as its starter downloads them.",
         "operationId": "get_project_batch_results_v1_batches__batch_id__results_get",
         "parameters": [
           {
@@ -42385,6 +42791,22 @@
             "required": true,
             "schema": {
               "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "a CSV file or an Excel workbook",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "csv",
+              "description": "a CSV file or an Excel workbook",
+              "enum": [
+                "csv",
+                "xlsx"
+              ],
+              "title": "Format",
               "type": "string"
             }
           },
@@ -42410,6 +42832,7 @@
         "responses": {
           "200": {
             "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {},
               "text/csv": {}
             },
             "description": "Successful Response"
@@ -52686,6 +53109,24 @@
             }
           },
           {
+            "description": "only the rows of this bulk run",
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "only the rows of this bulk run",
+              "title": "Batch Id"
+            }
+          },
+          {
             "description": "at most this many",
             "in": "query",
             "name": "limit",
@@ -52795,6 +53236,73 @@
         "summary": "Inbox",
         "tags": [
           "runs",
+          "inbox"
+        ]
+      }
+    },
+    "/v1/inbox/notices": {
+      "get": {
+        "description": "Whether anybody is told when something waits for you: by the organisation, or because you asked.",
+        "operationId": "inbox_notices_v1_inbox_notices_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxNotices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Inbox Notices",
+        "tags": [
           "inbox"
         ]
       }
@@ -85343,7 +85851,7 @@
     },
     "/v1/workflows/{wf_id}/go-live/{check_id}/fix": {
       "post": {
-        "description": "Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),\n`alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list.",
+        "description": "Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),\n`alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test, `approver_notices`\ne-mails the people who may decide (an admin of the organisation: everyone, for every workflow; anyone else:\nthemselves). Answers the new list.",
         "operationId": "fix_go_live_v1_workflows__wf_id__go_live__check_id__fix_post",
         "parameters": [
           {
@@ -85423,6 +85931,93 @@
         "summary": "Fix Go Live",
         "tags": [
           "wizards"
+        ]
+      }
+    },
+    "/v1/workflows/{wf_id}/inbox/decisions": {
+      "post": {
+        "description": "Approve or reject several waiting items of one approval step. Each is checked and decided on its own, exactly\nas `POST /inbox/{id}/decision` does (who the step names, four eyes, whether it still waits), and has its own\n`decide` entry in the audit log: one that is refused is reported in its result and holds back none of the others.",
+        "operationId": "decide_together_v1_workflows__wf_id__inbox_decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wf_id",
+            "required": true,
+            "schema": {
+              "title": "Wf Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideTogether"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecidedTogether"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide Together",
+        "tags": [
+          "runs",
+          "inbox"
         ]
       }
     },

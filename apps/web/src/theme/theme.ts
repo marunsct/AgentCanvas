@@ -42,7 +42,7 @@ export const useTheme = create<ThemeState>((set) => ({
     try { localStorage.setItem(KEY, theme); } catch { /* not remembered, still applied */ }
     applyTheme(theme);
     set({ theme });
-    savePreference({ theme });
+    void savePreference({ theme });
   },
 }));
 

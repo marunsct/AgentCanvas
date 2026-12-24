@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BatchOut, BatchPreview } from "../api/generated";
-import { chosen, progress, resultsName } from "./batches";
+import { chosen, kindOf, progress, resultsName } from "./batches";
 
 const preview: BatchPreview = { columns: ["Name", "notes"], fields: ["who", "topic"], mapping: { who: "Name" }, rows: 3, sample: [] };
 const running: BatchOut = {
@@ -26,12 +27,13 @@ vi.mock("../api/client", () => ({
 }));
 
 const { BulkRuns } = await import("./BulkRuns");
+const { apiDownload } = await import("../api/client");
 
 afterEach(() => { cleanup(); posts.length = 0; batches = []; });
 
 function show() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}><BulkRuns appId="dep_1" onOpen={() => {}} /></QueryClientProvider>);
+  return render(<QueryClientProvider client={qc}><MemoryRouter><BulkRuns appId="dep_1" onOpen={() => {}} /></MemoryRouter></QueryClientProvider>);
 }
 
 describe("bulk runs", () => {
@@ -45,6 +47,7 @@ describe("bulk runs", () => {
   it("names the results after the file and drops fields left empty", () => {
     expect(resultsName("people.csv")).toBe("people results.csv");
     expect(resultsName(".csv")).toBe("rows results.csv");
+    expect(resultsName("people.xlsx", kindOf("people.xlsx"))).toBe("people results.xlsx");
     expect(chosen({ who: "Name", topic: "" })).toEqual({ who: "Name" });
   });
 
@@ -63,6 +66,52 @@ describe("bulk runs", () => {
     expect(JSON.parse(start.body.get("mapping") as string)).toEqual({ who: "Name", topic: "notes" });
     expect(start.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() => expect(screen.queryByTestId("bulk-mapping")).toBeNull());
+  });
+
+  it("reads another sheet of a workbook, and starts the one shown", async () => {
+    show();
+    Object.assign(preview, { sheets: ["People", "Leads"], sheet: "People" });
+    try {
+      const file = new File(["PK"], "people.xlsx");
+      fireEvent.change(screen.getByTestId("bulk-file"), { target: { files: [file] } });
+      const sheet = (await screen.findByLabelText("Sheet")) as HTMLSelectElement;
+      expect(sheet.value).toBe("People");
+      expect(posts[0].body.get("sheet")).toBeNull(); // its first, as the server says
+      Object.assign(preview, { sheet: "Leads" });
+      fireEvent.change(sheet, { target: { value: "Leads" } });
+      await waitFor(() => expect(posts).toHaveLength(2));
+      expect(posts[1].body.get("sheet")).toBe("Leads");
+      await waitFor(() => expect((screen.getByLabelText("Sheet") as HTMLSelectElement).value).toBe("Leads"));
+      fireEvent.click(screen.getByTestId("bulk-start"));
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2].body.get("sheet")).toBe("Leads");
+    } finally { Object.assign(preview, { sheets: undefined, sheet: undefined }); }
+  });
+
+  it("gives the results back as the file came, or as the other kind", async () => {
+    batches = [{ ...running, name: "people.xlsx" }];
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Download results" }));
+    fireEvent.click(screen.getByRole("button", { name: "as CSV" }));
+    await waitFor(() => expect(vi.mocked(apiDownload).mock.calls).toEqual([
+      ["/apps/dep_1/batches/bat_1/results?format=xlsx", "people results.xlsx"], ["/apps/dep_1/batches/bat_1/results?format=csv", "people results.csv"],
+    ]));
+  });
+
+  it("links the rows waiting for approval to the Inbox, for those who may open it", async () => {
+    batches = [{ ...running, counts: { success: 1, waiting: 2 } }];
+    show();
+    const link = await screen.findByRole("link", { name: "Decide the 2 waiting rows in the Inbox" });
+    expect(link.getAttribute("href")).toBe("/inbox?batch=bat_1");
+    cleanup();
+    const { useMe } = await import("../api/session");
+    const before = useMe.getState();
+    useMe.setState({ me: { ...before.me, role: "user", project_role: "user" } as typeof before.me });
+    try {
+      show();
+      expect((await screen.findByTestId("bulk-waiting")).textContent).toBe("2 rows wait for approval in the Inbox.");
+      expect(screen.queryByRole("link")).toBeNull();
+    } finally { useMe.setState(before); }
   });
 
   it("lists the person's bulk runs with their progress, why they wait and a way to stop them", async () => {

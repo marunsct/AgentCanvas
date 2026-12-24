@@ -31,7 +31,7 @@
         "title": "Or send the row to",
         "format": "action_connection",
         "maxLength": 100,
-        "description": "Instead of a table here: a webhook connection (Settings › Connections) that takes the row as JSON, e.g. a Zapier, Make or Power Automate address that adds it to Google Sheets, Excel or Airtable."
+        "description": "Instead of a table here: a webhook connection (Settings › Mailboxes and webhooks) that takes the row as JSON, e.g. a Zapier, Make or Power Automate address that adds it to Google Sheets, Excel or Airtable."
       },
       "values": {
         "type": "object",

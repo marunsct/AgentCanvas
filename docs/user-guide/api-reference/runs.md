@@ -2,7 +2,7 @@
 
 # API reference: runs
 
-The 31 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 32 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
@@ -36,6 +36,7 @@ The 31 endpoints of this area, as the server of this release describes them. Wha
 | [`GET /v1/threads/{thread_id}/runs`](#thread_runs) | `thread_runs` |
 | [`POST /v1/threads/{thread_id}/state`](#edit_state) | `edit_state` |
 | [`GET /v1/threads/{thread_id}/trajectory`](#thread_trajectory) | `thread_trajectory` |
+| [`POST /v1/workflows/{wf_id}/inbox/decisions`](#decide_together) | `decide_together` |
 | [`POST /v1/workflows/{wf_id}/runs/stream`](#start_run) | `start_run` |
 
 ## `GET /v1/apps/{app_id}/runs/{app_run_id}/summary-links` { #list_app_summary_links }
@@ -112,6 +113,7 @@ the projects the caller sees, with whether they may decide each: by their role i
 |---|---|---|---|---|
 | `status` | query | one of `"pending"`, `"decided"`, `"expired"`, `"withdrawn"` |  |  |
 | `workflow_id` | query | string or null |  |  |
+| `batch_id` | query | string or null |  | only the rows of this bulk run |
 | `limit` | query | integer |  | at most this many |
 | `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
@@ -632,6 +634,32 @@ parts, with times and tokens. A run still going on shows what it did so far.
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | [`ThreadTrajectory`](schemas.md#threadtrajectory) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `POST /v1/workflows/{wf_id}/inbox/decisions` { #decide_together }
+
+Approve or reject several waiting items of one approval step. Each is checked and decided on its own, exactly
+as `POST /inbox/{id}/decision` does (who the step names, four eyes, whether it still waits), and has its own
+`decide` entry in the audit log: one that is refused is reported in its result and holds back none of the others.
+
+- **Sign-in:** permission `inbox.decide` (built-in roles from reviewer up)
+- **Clients:** Python `decide_together`, TypeScript `decideTogether`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `wf_id` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`DecideTogether`](schemas.md#decidetogether)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `decision` | one of `"approve"`, `"reject"` | yes | approve each as asked, without edits, or reject each |
+| `interrupt_ids` | array of string | yes | the waiting items: all of one approval step |
+| `message` | string |  | why they are rejected, told to the agent (tool calls only) Default `""`. |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`DecidedTogether`](schemas.md#decidedtogether) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/workflows/{wf_id}/runs/stream` { #start_run }

@@ -534,6 +534,15 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .run-error.compact .error-text { margin: 0; }
 .interrupt-card { margin: 10px 0; padding: 12px; border-radius: var(--radius); background: var(--tint-warn); color: var(--text); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
 .json { background: var(--code-bg); color: var(--code-fg); padding: 10px 12px; border-radius: var(--radius-sm); overflow: auto; max-height: 260px; border: 1px solid var(--border); }
+.value-view { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--panel); border: 1px solid var(--border); overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; }
+.value-fields { margin: 0; display: grid; gap: 6px; }
+.value-fields > div { display: grid; grid-template-columns: minmax(90px, 26%) 1fr; gap: 4px 12px; }
+.value-fields dt, .value-fields > div > span:first-child { font-weight: 600; color: var(--text-2); }
+.value-fields dd { margin: 0; min-width: 0; }
+.value-list { margin: 0; padding-left: 20px; }
+.value-editor { margin: 8px 0; }
+.value-editor textarea, .value-editor input:not([type="checkbox"]) { width: 100%; }
+@media (max-width: 600px) { .value-fields > div { grid-template-columns: 1fr; } }
 .stream { margin: 4px 0; }
 .problems { padding: 6px 14px; }
 .problems-head { font-weight: 600; position: sticky; top: 0; background: var(--panel); padding: 6px 0; }
@@ -585,6 +594,12 @@ p a, small a, .small a, li > a:not([class]), td a:not([class]), td a[title] { te
 .inbox-list { display: flex; flex-direction: column; gap: 12px; }
 .inbox-item { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; background: var(--panel); box-shadow: var(--shadow-sm); }
 .inbox-item.linked { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-ring), var(--shadow-sm); }
+.inbox-together {
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px;
+  padding: 10px 16px; border: 1px solid var(--accent); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow-sm);
+}
+.inbox-together-list { max-height: 40vh; overflow: auto; margin: 6px 0; padding-left: 20px; overflow-wrap: anywhere; }
+.inbox-choose { width: 18px; height: 18px; margin: 0; flex: none; }
 .inbox-withdrawn { margin-top: 24px; }
 .inbox-item.withdrawn { background: transparent; box-shadow: none; }
 .palette-overlay {
@@ -1111,7 +1126,7 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .toast-item.info { box-shadow: var(--shadow-lg), inset 3px 0 0 var(--run); }
 
 /* ---------- the app shell (app/AppShell.tsx): one bar for every page but the editor ---------- */
-.app-bar { padding: 0 max(16px, calc(50vw - 590px + 16px)); gap: 4px; }
+.app-bar { padding: 0 max(16px, calc(50vw - 660px + 16px)); gap: 4px; }
 .nav-links { display: flex; align-items: center; gap: 2px; margin-left: 6px; }
 .nav-link {
   display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); padding: 6px 10px; border-radius: var(--radius-sm);
@@ -1135,6 +1150,9 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   display: flex; align-items: center; justify-content: flex-start; gap: 8px; text-align: left; padding: 7px 10px; border-radius: 6px; font-size: 13px;
   color: var(--text); background: transparent; border: 0; box-shadow: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.nav-more > button { padding: 6px 10px; gap: 6px; font-weight: 500; }
+.nav-more.active > button { color: var(--accent); background: var(--accent-soft); }
+.menu-list > a.active { color: var(--accent); font-weight: 600; }
 .menu-list > a:hover, .menu-list > button:hover { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
 .menu-list > button.active { color: var(--accent); font-weight: 600; }
 .menu-list > button.active::after { content: "✓"; margin-left: auto; }
@@ -1182,16 +1200,20 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
   .settings-layout { grid-template-columns: 1fr; }
   .settings-rail { position: static; flex-direction: row; flex-wrap: wrap; }
 }
-/* a laptop window: the page links become icons (the open page keeps its name), so Settings and the person menu fit;
- * the names stay for screen readers and show on hover */
+/* every link in the bar keeps its name; as the window gets narrower, links move into More instead (AppShell.tsx) */
+.app-bar .project-switcher { flex: 0 1 auto; min-width: 64px; }
+.app-bar .project-switcher > button { max-width: 100%; }
+.app-bar .project-switcher .crumb { flex: 0 1 auto; min-width: 0; }
+.menu-list > .in-more-mid, .menu-list > .in-more-wide { display: none; }
 @media (max-width: 1320px) {
-  .nav-link:not(.active) > .nav-label {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-  }
+  .app-bar .nav-link.nav-wide { display: none; }
+  .menu-list > .in-more-wide { display: flex; }
 }
-@media (max-width: 760px) {
-  .nav-link.active > .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 1000px) {
+  .app-bar .nav-link.nav-mid { display: none; }
+  .menu-list > .in-more-mid { display: flex; }
 }
+@media (max-width: 480px) { .app-bar .brand { display: none; } } /* More has the first page */
 .settings-card form.row { flex-wrap: wrap; }
 .settings-card form.row > input, .settings-card form.row > select { flex: 1 1 200px; width: auto; margin: 0; }
 /* a wide table (limits, the audit log) scrolls inside its card on a phone instead of widening the page */

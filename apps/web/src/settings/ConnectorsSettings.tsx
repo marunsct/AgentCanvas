@@ -4,6 +4,8 @@
  * reconnecting; an admin also connects the organisation's service account, which schedules and webhooks use. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useT } from "../i18n";
+import { WhichPage } from "./WhichPage";
 import { apiFetch } from "../api/client";
 import type { ConnectorConnectionState, ConnectorSummary, ConnectorTestOut, FromOpenAPIOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
@@ -14,18 +16,20 @@ import {
 } from "./businessConnectors";
 
 export function ConnectorsSettings() {
+  const t = useT();
   const list = useBusinessConnectors();
   const admin = useCanOrg("admin");
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <section className="settings-card" aria-label="Connectors">
-      <h2>Connectors</h2>
+    <section className="settings-card" aria-label={t("settings.nav.connectors")}>
+      <h2>{t("settings.nav.connectors")}</h2>
       <p className="muted small">
         Business apps that workflows can read from and act in, with the <b>Business app</b> block (an agent's tools) and the
         <b> Do something in an app</b> step. {admin
           ? "Switch an app on for the organisation and give what it needs; then each person connects their own account."
           : "An admin switches an app on; then you connect your own account here."}
       </p>
+      <WhichPage here="connectors" />
       <QueryStatus q={list} what="the connectors" />
       {list.data && !list.data.enabled && (
         <p className="empty-state">Business connectors are switched off on this server (<code>AGENTCANVAS_CONNECTORS_ENABLED</code>).</p>

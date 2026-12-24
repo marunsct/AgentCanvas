@@ -54,8 +54,8 @@ class TemplateNeeds(BaseModel):
     )
     connections: list[str] = Field(
         default_factory=list,
-        description="connections to add in Settings > Connections first, e.g. \"'Team channel': a Slack, Teams or "
-        'webhook connection"',
+        description="connections to add in Settings > Mailboxes and webhooks first, e.g. "
+        "\"'Team channel': a Slack, Teams or webhook connection\"",
     )
     apps: list[str] = Field(
         default_factory=list, description="business apps to switch on and connect (Settings > Connectors)"

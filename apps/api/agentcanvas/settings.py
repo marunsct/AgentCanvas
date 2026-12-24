@@ -511,8 +511,8 @@ class Settings(BaseSettings):
     # how often a worker looks for runs to take when no notice reached it (Postgres LISTEN/NOTIFY wakes it at once;
     # a connection pooler in transaction mode drops those notices), in seconds
     dispatch_poll_s: float = Field(default=2.0, gt=0)
-    # the most rows one bulk run of an app may have (a CSV uploaded on the app's page, HELP-7); a longer file is
-    # refused, so split it
+    # the most rows one bulk run of an app may have (a CSV file or Excel sheet uploaded on the app's page,
+    # HELP-7); a longer file is refused, so split it
     batch_max_rows: int = Field(default=1000, ge=1, le=100_000)
     # the most rows of one bulk run that run at once; a person may choose fewer. The organisation's limit on runs at
     # once still holds for all of them together

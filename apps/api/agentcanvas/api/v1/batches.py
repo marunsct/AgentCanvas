@@ -1,4 +1,4 @@
-"""Bulk runs (HELP-7): a CSV file run through an app, one run a row (see `services/batch_runs.py`).
+"""Bulk runs (HELP-7): a CSV file or Excel sheet run through an app, one run a row (see `services/batch_runs.py`).
 
 The people who use an app upload the file, follow its progress, download its results and stop it under
 `/v1/apps/{app_id}/batches` (only `apps.use`, like the rest of `/apps`: the run-only `user` role may), and see only
@@ -8,10 +8,12 @@ their own. The project's builders see every bulk run of the project's apps on th
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
@@ -28,12 +30,13 @@ from agentcanvas.api.v1.runs import stop_run
 from agentcanvas.db.models import BatchRun, Deployment, DeploymentApp, WorkflowRow
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import batch_runs, enduser_limits
+from agentcanvas.services import batch_runs, enduser_limits, workbooks
 from agentcanvas.services.apps import Found, ResultItem, form_shape, pinned, result_of
 from agentcanvas.services.batch_runs import BatchPreview, BatchService
 
 router = APIRouter(tags=["apps"])
 MAX_ROWS_PAGE = 100
+RESULTS: dict[int | str, dict[str, Any]] = {200: {"content": {"text/csv": {}, workbooks.MEDIA_TYPE: {}}}}
 
 
 async def admit_row(state: Any, session: AsyncSession, dep: Deployment, wf: Workflow, who: str) -> None:
@@ -104,19 +107,29 @@ def _mapping(raw: str | None, wf: Workflow, sheet: batch_runs.Sheet) -> dict[str
     return {k: v for k, v in given.items() if v}
 
 
-async def _sheet(request: Request, session: AsyncSession, file: UploadFile) -> batch_runs.Sheet:
-    data = await read_upload(file, file_service(request, session))
-    return batch_runs.read_csv(data, request.app.state.settings.batch_max_rows)
+async def _table(request: Request, data: bytes, sheet: str | None) -> batch_runs.Sheet:
+    # off the event loop: a large workbook takes seconds to unpack and read
+    return await asyncio.to_thread(
+        batch_runs.read_table, data, request.app.state.settings.batch_max_rows, sheet or None
+    )
 
 
 def _bulk_form(f: Found) -> None:
     if f.app.mode != "form":
         raise InvalidInput("a chat app runs one message at a time: bulk runs are for form apps")
     if form_shape(f.wf).attachments is not None and not form_shape(f.wf).fields:
-        raise InvalidInput("this app takes only files: a CSV file cannot fill it")
+        raise InvalidInput("this app takes only files: a spreadsheet cannot fill it")
 
 
-CsvFile = Annotated[UploadFile, File(description="a CSV file: its first row names the columns, each next row is a run")]
+TableFile = Annotated[
+    UploadFile,
+    File(description="a CSV file or an Excel workbook (.xlsx): its first row names the columns, each next is a run"),
+]
+SheetName = Annotated[
+    str | None,
+    Form(max_length=100, description="which sheet of an Excel workbook (default: its first not hidden)"),
+]
+ResultsFormat = Annotated[Literal["csv", "xlsx"], Query(alias="format", description="a CSV file or an Excel workbook")]
 
 
 # ------------------------------------------------------------------------------------- people ----
@@ -124,15 +137,17 @@ CsvFile = Annotated[UploadFile, File(description="a CSV file: its first row name
 async def preview_batch(
     app_id: str,
     request: Request,
-    file: CsvFile,
+    file: TableFile,
+    sheet: SheetName = None,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> BatchPreview:
-    """What a CSV file would run: its columns, how many rows, its first rows and which column would fill which of
-    the app's fields (columns named like a field). Starts nothing."""
+    """What a CSV file or an Excel workbook's sheet would run: its columns, how many rows, its first rows and which
+    column would fill which of the app's fields (columns named like a field). Starts nothing."""
     f = await _open(request, session, user, app_id)
     _bulk_form(f)
-    return batch_runs.preview(f.wf, await _sheet(request, session, file))
+    data = await read_upload(file, file_service(request, session))
+    return batch_runs.preview(f.wf, await _table(request, data, sheet))
 
 
 @router.post(
@@ -141,27 +156,29 @@ async def preview_batch(
 async def start_batch(
     app_id: str,
     request: Request,
-    file: CsvFile,
+    file: TableFile,
     mapping: Annotated[
         str | None, Form(max_length=20_000, description='JSON: field -> column, e.g. {"email": "E-mail address"}')
     ] = None,
     concurrency: Annotated[int | None, Form(ge=1, le=50, description="rows at once (at most the server's)")] = None,
+    sheet: SheetName = None,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> BatchOut:
-    """Run the app once for every row of a CSV file, a few rows at a time. Each row's run is yours as the app's
-    end user: the organisation's policies and holds, the app's limits and your own limits hold for each. Every row
-    is checked before any starts (422 lists the first problems)."""
+    """Run the app once for every row of a CSV file or of an Excel workbook's sheet, a few rows at a time. Each row's
+    run is yours as the app's end user: the organisation's policies and holds, the app's limits and your own
+    limits hold for each. Every row is checked before any starts (422 lists the first problems)."""
     f = await _open(request, session, user, app_id)
     _bulk_form(f)
     data = await read_upload(file, file_service(request, session))
     # a retry with the same key and the same file, mapping and concurrency gets the first answer (DEV-3); the form
     # was read already, so these tell the request apart instead of its body
     parts = [data, (file.filename or "").encode(), (mapping or "").encode(), str(concurrency).encode()]
+    parts += [sheet.encode()] if sheet else []
     await idempotency.begin(request, user.org_id, f"user:{user.id}", parts)
-    sheet = batch_runs.read_csv(data, request.app.state.settings.batch_max_rows)
-    chosen = _mapping(mapping, f.wf, sheet)
-    values = batch_runs.inputs(f.wf, sheet, chosen)
+    table = await _table(request, data, sheet)
+    chosen = _mapping(mapping, f.wf, table)
+    values = batch_runs.inputs(f.wf, table, chosen)
     cap = request.app.state.settings.batch_concurrency
     batch = await BatchService(session).create(
         f.dep, user.org_id, user.id, file.filename or "rows.csv", values, chosen, min(concurrency or cap, cap)
@@ -253,41 +270,44 @@ async def _stop(request: Request, session: AsyncSession, b: BatchRun) -> None:
     note(request, batch=b.id, stopped=len(stopped))
 
 
-def _csv(name: str, text: str) -> Response:
-    from urllib.parse import quote
-
+def _download(name: str, data: bytes | str, ext: str, media_type: str) -> Response:
     stem = (name.rsplit(".", 1)[0] or "rows")[:100]
-    disposition = f"attachment; filename*=UTF-8''{quote(stem + ' results.csv', safe='')}"
+    disposition = f"attachment; filename*=UTF-8''{quote(f'{stem} results.{ext}', safe='')}"
     return Response(
-        content="\ufeff" + text,  # Excel reads the byte-order mark as UTF-8
-        media_type="text/csv; charset=utf-8",
+        content=data,
+        media_type=media_type,
         headers={"Content-Disposition": disposition, "Cache-Control": "private, no-store",
                  "X-Content-Type-Options": "nosniff"},
     )  # fmt: skip
 
 
-async def _results(session: AsyncSession, b: BatchRun, app: DeploymentApp | None, wf: Workflow) -> Response:
+async def _results(session: AsyncSession, b: BatchRun, app: DeploymentApp | None, wf: Workflow, fmt: str) -> Response:
     found = await batch_runs.rows(session, b.id, with_output=True)
     fields = [f.name for f in form_shape(wf).fields if f.name in (b.mapping or {})]
-    return _csv(b.name, batch_runs.results_csv(wf, app.output_layout if app else None, found, fields))
+    lines = batch_runs.results_table(wf, app.output_layout if app else None, found, fields)
+    if fmt == "xlsx":
+        return _download(b.name, await asyncio.to_thread(batch_runs.results_xlsx, lines), "xlsx", workbooks.MEDIA_TYPE)
+    # Excel reads the byte-order mark as UTF-8
+    return _download(b.name, "\ufeff" + batch_runs.results_csv(lines), "csv", "text/csv; charset=utf-8")
 
 
 @router.get(
     "/apps/{app_id}/batches/{app_batch_id}/results",
     response_class=Response,
-    responses={200: {"content": {"text/csv": {}}}},
+    responses=RESULTS,
 )
 async def get_batch_results(
     app_id: str,
     app_batch_id: str,
     request: Request,
+    fmt: ResultsFormat = "csv",
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> Response:
-    """The results of one of your bulk runs as a CSV file: a line a row, with its state, its input and its result
-    (as it is now: rows decided later show their result once they have one)."""
+    """The results of one of your bulk runs as a CSV file or an Excel workbook: a line a row, with its state, its
+    input and its result (as it is now: rows decided later show their result once they have one)."""
     f, b = await _own(request, session, user, app_id, app_batch_id)
-    return await _results(session, b, f.app, f.wf)
+    return await _results(session, b, f.app, f.wf, fmt)
 
 
 # ----------------------------------------------------------------------------------- builders ----
@@ -337,11 +357,14 @@ async def cancel_project_batch(
     return await _titled(session, b)
 
 
-@router.get("/batches/{batch_id}/results", response_class=Response, responses={200: {"content": {"text/csv": {}}}})
-async def get_project_batch_results(batch_id: str, session: AsyncSession = Depends(get_session)) -> Response:
-    """A bulk run's results as a CSV file, as its starter downloads them."""
+@router.get("/batches/{batch_id}/results", response_class=Response, responses=RESULTS)
+async def get_project_batch_results(
+    batch_id: str, fmt: ResultsFormat = "csv", session: AsyncSession = Depends(get_session)
+) -> Response:
+    """A bulk run's results as a CSV file or an Excel workbook, as its starter downloads them."""
     b = await _batch(session, batch_id)
     dep = await session.get(Deployment, b.deployment_id)
     if dep is None:
         raise NotFound(f"bulk run '{batch_id}' not found")
-    return await _results(session, b, await session.get(DeploymentApp, b.deployment_id), await pinned(session, dep))
+    app = await session.get(DeploymentApp, b.deployment_id)
+    return await _results(session, b, app, await pinned(session, dep), fmt)

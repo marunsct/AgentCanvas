@@ -32,6 +32,18 @@ def catalogue(locale: str) -> dict[str, str]:
     return json.loads(path.read_text(encoding="utf-8")) if locale in SUPPORTED and path.exists() else {}
 
 
+@cache
+def _recipe_texts(locale: str) -> dict[str, str]:
+    path = Path(__file__).parent / "recipes" / f"{locale}.json"
+    return json.loads(path.read_text(encoding="utf-8")) if locale in SUPPORTED and path.exists() else {}
+
+
+def recipe_text(text: str, locale: str | None) -> str:
+    """A wizard's own text (registry/recipes/*.json, written in English) in `locale`: `recipes/<locale>.json` maps the
+    English text to its translation, so a text that changed shows in English until it is translated again."""
+    return _recipe_texts(supported(locale) or DEFAULT).get(text, text)
+
+
 def supported(tag: str | None) -> str | None:
     """A language this server writes, from a tag ("de-CH" -> "de"); None when it has none."""
     if not tag:

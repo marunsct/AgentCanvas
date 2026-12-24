@@ -5,7 +5,8 @@ the answers describe, all of it or nothing: the workflow, its trigger (switched 
 its saved test. A retry with the same `Idempotency-Key` gets the first answer and makes nothing twice.
 
 `GET /v1/workflows/{id}/go-live` is the checklist; `POST /v1/workflows/{id}/go-live/{check}/fix` does a check's
-one-click fix (turn the triggers on, send failures to me, save the last good run as a test) and answers the new list.
+one-click fix (turn the triggers on, send failures to me, save the last good run as a test, tell the people who
+approve) and answers the new list.
 """
 
 from __future__ import annotations
@@ -17,15 +18,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas import i18n
 from agentcanvas.api import idempotency
 from agentcanvas.api.audit import note
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep
+from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, org_permissions
 from agentcanvas.api.v1.triggers import _shown
 from agentcanvas.api.v1.workflows import create_with_kit, undo_create
-from agentcanvas.db.models import AppUser, Connection, Project
-from agentcanvas.errors import Forbidden, InvalidInput, NotFound
-from agentcanvas.services import go_live, notifier, recipes
+from agentcanvas.db.models import AppUser, Connection, OrgNotifier, Project, new_org_notifier
+from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound
+from agentcanvas.services import approver_notices, go_live, notifier, recipes
 from agentcanvas.services import run_notify as rn
+from agentcanvas.services.approver_notices import Caller
 from agentcanvas.services.knowledge import KnowledgeService
 from agentcanvas.services.testcases import Expect, TestCaseService
 from agentcanvas.services.triggers import TriggerIn, TriggerService
@@ -41,9 +44,15 @@ def _workflows(request: Request, session: AsyncSession, settings: Settings) -> W
 
 # ------------------------------------------------------------------------------------------------ recipes ---
 @router.get("/recipes", response_model=list[recipes.RecipeOut])
-async def list_recipes() -> list[recipes.RecipeOut]:
+async def list_recipes(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+    user: CurrentUser = Depends(current_user),
+) -> list[recipes.RecipeOut]:
     """The outcome wizards: what each one does, its plain questions and what applying it makes."""
-    return [recipes.out(r) for r in recipes.all_recipes().values()]
+    locale = await _locale(request, session, settings, user)
+    return [recipes.out(r, locale) for r in recipes.all_recipes().values()]
 
 
 class ApplyIn(BaseModel):
@@ -105,7 +114,9 @@ async def apply_recipe(
     r = recipes.recipe(recipe_key)
     svc = _workflows(request, session, settings)
     project = await svc.projects.require(project_id)
-    answers = recipes.check_answers(r, body.answers, await _project_facts(session, project_id))
+    locale = await _locale(request, session, settings, user)
+    shown_as = recipes.localized(r, locale)  # what is said of an answer names its question as the person read it
+    answers = recipes.check_answers(shown_as, body.answers, await _project_facts(session, project_id), locale)
     template = list_templates(settings).get(r.template) if r.template else None
     try:
         doc = recipes.build(r, answers, template)
@@ -113,14 +124,14 @@ async def apply_recipe(
         raise InvalidInput(f"the wizard could not be applied: {exc}") from exc
     view, added = await create_with_kit(request, svc, project_id, body.name or r.name, None, user.id, doc=doc)
     wf_id = view.row.id
-    made = [f"the workflow “{view.row.name}”"]
+    made = [i18n.t("recipe.makes.workflow", locale, name=view.row.name)]
     skipped: list[str] = []
     rules = 0
     shown: AppliedTrigger | None = None
     test_id: str | None = None
     try:
         if added.tests:
-            made.append(f"{added.tests} saved test{'s' if added.tests != 1 else ''} from the template")
+            made.append(i18n.t("recipe.made.tests", locale, n=added.tests))
         if (t := recipes.trigger_of(r, answers)) is not None:
             triggers = TriggerService(session, request.app.state.keyring)
             trig, secret = await triggers.create(wf_id, TriggerIn(kind=t.kind, config=t.config), enabled=False)
@@ -131,21 +142,20 @@ async def apply_recipe(
             posted = trig.kind == "webhook" or (trig.kind == "email" and trig.config.get("auth"))
             url = f"/v1/hooks/{trig.id}" if posted and trig.config.get("auth") != "token" else None
             shown = AppliedTrigger(id=trig.id, kind=trig.kind, enabled=trig.enabled, url=url, **more)
-            made.append(f"{recipes.TRIGGER_WORDS[t.kind]}, switched off until you go live")
+            made.append(i18n.t("recipe.made.trigger", locale, what=recipes.trigger_words(t.kind, locale)))
         creator = user.id if await session.get(AppUser, user.id) else None
-        for rule, what in ((r.alerts, "failure alerts"), (r.results, "results")):
+        for rule, what in ((r.alerts, "alerts"), (r.results, "results")):
             to = recipes.recipients(rule, answers)
             if rule is None or not to:
                 continue
             if not notifier.smtp_ready(settings):
-                skipped.append(f"{what} by e-mail: this server has no mail server (set one up, then add it in "
-                               "Publish > Results & alerts)")  # fmt: skip
+                skipped.append(i18n.t(f"recipe.skipped.{what}", locale))
                 continue
             await rn.add_email_rule(
                 session, request.app.state.keyring, settings, project.org_id, wf_id, list(rule.events), to, creator,
                 fields=rule.fields, note=rule.note,
             )  # fmt: skip
-            made.append(f"{what} by e-mail to {', '.join(to)}")
+            made.append(i18n.t(f"recipe.made.{what}", locale, to=", ".join(to)))
             rules += 1
         tests = TestCaseService(session)
         for i, case in enumerate(recipes.tests_of(r, answers)):
@@ -155,7 +165,7 @@ async def apply_recipe(
             )  # fmt: skip
             test_id = test_id or row.id
             if i == 0:
-                made.append("a saved test with a sample")
+                made.append(i18n.t("recipe.makes.test", locale))
         await session.commit()
     except Exception:  # never half of it: the workflow goes, and what was made with it
         await undo_create(request, svc, project_id, wf_id, added.files_written)
@@ -164,13 +174,25 @@ async def apply_recipe(
     response.headers["Location"] = f"/v1/workflows/{wf_id}"
     return RecipeApplied(
         workflow_id=wf_id, name=view.row.name, made=made, skipped=skipped, trigger=shown, test_id=test_id,
-        notes=list(r.notes),
+        notes=list(shown_as.notes),
     )  # fmt: skip
 
 
 # ----------------------------------------------------------------------------------------------- go-live ---
+async def _locale(request: Request, session: AsyncSession, settings: Settings, user: CurrentUser) -> str:
+    return await i18n.for_person(session, settings, user.id, user.org_id, request.headers.get("accept-language"))
+
+
+async def _caller(request: Request, session: AsyncSession, settings: Settings, user: CurrentUser) -> Caller:
+    """Who reads the checklist: whether they may change the organisation's notifications, and their language."""
+    return Caller(
+        user_id=user.id, may_set_org="org.settings" in await org_permissions(request, session, user),
+        locale=await _locale(request, session, settings, user),
+    )  # fmt: skip
+
+
 async def _checklist(
-    request: Request, session: AsyncSession, settings: Settings, wf_id: str, email: str | None
+    request: Request, session: AsyncSession, settings: Settings, wf_id: str, user: CurrentUser
 ) -> go_live.GoLiveOut:
     from agentcanvas.api.v1.model_choices import model_health
 
@@ -182,8 +204,9 @@ async def _checklist(
 
     triggers = TriggerService(session, request.app.state.keyring)
     return await go_live.checklist(
-        session, settings, view.row, view.workflow, view.diagnostics, health, email, triggers.trigger_warnings
-    )
+        session, settings, view.row, view.workflow, view.diagnostics, health, await _email(session, user),
+        triggers.trigger_warnings, await _caller(request, session, settings, user),
+    )  # fmt: skip
 
 
 async def _email(session: AsyncSession, user: CurrentUser) -> str | None:
@@ -203,7 +226,7 @@ async def get_go_live(
     user: CurrentUser = Depends(current_user),
 ) -> go_live.GoLiveOut:
     """What is left before the workflow does its job on its own: each check with why and a fix."""
-    return await _checklist(request, session, settings, wf_id, await _email(session, user))
+    return await _checklist(request, session, settings, wf_id, user)
 
 
 @router.post("/workflows/{wf_id}/go-live/{check_id}/fix", response_model=go_live.GoLiveOut)
@@ -216,7 +239,9 @@ async def fix_go_live(
     user: CurrentUser = Depends(current_user),
 ) -> go_live.GoLiveOut:
     """Do a check's one-click fix: `trigger` turns the switched-off triggers on (running the published version),
-    `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test. Answers the new list."""
+    `alerts` sends failure alerts to you by e-mail, `tests` saves the last good run as a test, `approver_notices`
+    e-mails the people who may decide (an admin of the organisation: everyone, for every workflow; anyone else:
+    themselves). Answers the new list."""
     if check_id not in go_live.ACTIONS:
         raise NotFound(f"the check '{check_id}' has no one-click fix")
     view = await _workflows(request, session, settings).get(wf_id)
@@ -236,6 +261,8 @@ async def fix_go_live(
         )  # fmt: skip
         await session.commit()
         note(request, check=check_id, channel="email")
+    elif check_id == approver_notices.CHECK:
+        await _tell_approvers(request, session, settings, user)
     else:
         if "eval.manage" not in (user.permissions or frozenset()):
             raise Forbidden("saving a test needs the permission 'eval.manage'")
@@ -244,4 +271,26 @@ async def fix_go_live(
         run_id = await go_live.good_run(session, wf_id)
         await test_case_from_run(run_id, FromRunIn(name="The sample run"), session, user)
         note(request, check=check_id, run_id=run_id)
-    return await _checklist(request, session, settings, wf_id, await _email(session, user))
+    return await _checklist(request, session, settings, wf_id, user)
+
+
+async def _tell_approvers(request: Request, session: AsyncSession, settings: Settings, user: CurrentUser) -> None:
+    """Approval notices by e-mail: the organisation's for someone who may change its settings, else the caller's own.
+    Nobody else's choice changes, and the audit log says which it was."""
+    if not notifier.smtp_ready(settings):
+        raise Conflict("this server has no mail server: ask its operator to set AGENTCANVAS_SMTP_HOST and _FROM")
+    if (await _caller(request, session, settings, user)).may_set_org:
+        row = await session.get(OrgNotifier, user.org_id, with_for_update=True, populate_existing=True)
+        if row is None:
+            row = new_org_notifier(user.org_id)
+            session.add(row)
+        row.email = True
+        row.updated_by = user.id if await session.get(AppUser, user.id) else None
+        note(request, check=approver_notices.CHECK, organisation_email=True)
+    else:
+        me = await session.get(AppUser, user.id)
+        if me is None or not me.email:
+            raise InvalidInput("your account has no e-mail address: ask an admin to turn on approval notifications")
+        me.preferences = {**(me.preferences or {}), "approval_email": True}
+        note(request, check=approver_notices.CHECK, own_email=True)
+    await session.commit()
