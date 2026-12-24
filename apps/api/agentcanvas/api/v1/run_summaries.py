@@ -17,7 +17,7 @@ from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.apps import _own_result
 from agentcanvas.errors import Forbidden, NotFound, Unauthorized
 from agentcanvas.services import run_summaries
-from agentcanvas.services.run_summaries import SummaryLinkIn, SummaryLinkMade, SummaryLinkOut, RunSummaryOut
+from agentcanvas.services.run_summaries import RunSummaryOut, SummaryLinkIn, SummaryLinkMade, SummaryLinkOut
 
 router = APIRouter(tags=["runs"])
 public_router = APIRouter(tags=["runs"])  # the page itself: the token is the capability
