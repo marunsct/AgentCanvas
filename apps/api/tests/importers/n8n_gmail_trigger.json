@@ -1,0 +1,169 @@
+{
+ "name": "Answer support mail",
+ "nodes": [
+  {
+   "parameters": {
+    "pollTimes": {
+     "item": [
+      {
+       "mode": "everyMinute"
+      }
+     ]
+    },
+    "filters": {
+     "labelIds": [
+      "INBOX"
+     ],
+     "q": "subject:help"
+    }
+   },
+   "id": "new-mail",
+   "name": "New mail",
+   "type": "n8n-nodes-base.gmailTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "promptType": "define",
+    "text": "=Answer this e-mail from {{ $json.From }}.\nSubject: {{ $json.Subject }}\n\n{{ $json.snippet }}"
+   },
+   "id": "write-answer",
+   "name": "Write answer",
+   "type": "@n8n/n8n-nodes-langchain.chainLlm",
+   "typeVersion": 1.5,
+   "position": [
+    220,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "model": {
+     "__rl": true,
+     "value": "gpt-4.1-mini",
+     "mode": "list"
+    },
+    "options": {}
+   },
+   "id": "gpt",
+   "name": "GPT",
+   "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+   "typeVersion": 1.2,
+   "position": [
+    220,
+    200
+   ],
+   "credentials": {
+    "openAiApi": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "reply",
+    "messageId": "={{ $('New mail').item.json.id }}",
+    "emailType": "text",
+    "message": "={{ $json.text }}",
+    "options": {}
+   },
+   "id": "reply",
+   "name": "Reply",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    440,
+    0
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "addLabels",
+    "messageId": "={{ $('New mail').item.json.id }}",
+    "labelIds": [
+     "Label_12"
+    ]
+   },
+   "id": "mark-done",
+   "name": "Mark done",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    660,
+    0
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "id": "q8YtR2vKc1LwZx9P",
+     "name": "Production account"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "New mail": {
+   "main": [
+    [
+     {
+      "node": "Write answer",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write answer": {
+   "main": [
+    [
+     {
+      "node": "Reply",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Reply": {
+   "main": [
+    [
+     {
+      "node": "Mark done",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "GPT": {
+   "ai_languageModel": [
+    [
+     {
+      "node": "Write answer",
+      "type": "ai_languageModel",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ }
+}

@@ -4,8 +4,9 @@ source, as data (`registry/connectors/<id>.json`, checked against `registry/conn
 Templates are Jinja, rendered in the sandbox the rest of AgentCanvas uses (`expr.render_template`), with these names:
 `args` (an action's arguments), `params` (the organisation's settings for the connector, e.g. a subdomain), `cursor`
 (where a list or poll left off), `item` (a knowledge item being fetched) and `connection` (what a connector's
-`after_connect` hook kept, e.g. Salesforce's instance address), `found` (the answer to an action's `lookup`) and `now` (the time in UTC, ISO 8601 with `Z`). In a
-request's `path` or `url` every value is percent-encoded first, so an argument cannot step into another path or host.
+`after_connect` hook kept, e.g. Salesforce's instance address), `found` (the answer to an action's `lookup`) and
+`now` (the time in UTC, ISO 8601 with `Z`). In a request's `path` or `url` every value is percent-encoded first, so an
+argument cannot step into another path or host.
 """
 
 from __future__ import annotations
