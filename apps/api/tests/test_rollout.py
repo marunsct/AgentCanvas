@@ -267,3 +267,55 @@ def test_the_rules_compare_the_candidate_with_live():
     assert "online score" in (_breach(rules, arm(100, scored=50, mean=0.9), arm(20, scored=10, mean=0.7)) or "")
     off = RolloutRules(max_error_rate_increase=None, max_guard_block_rate_increase=None, max_score_drop=None)
     assert _breach(off, arm(100), arm(20, 20, 20, 20, 0.0)) is None
+
+
+def test_online_alert_rules_are_judged_on_the_candidates_own_scores():
+    """N6: an alert of the deployment mixes both versions, so one that live caused rolled the candidate back."""
+    from agentcanvas.db.models import OnlineEvaluator
+    from agentcanvas.services.rollout import _own_alert
+
+    def said(cand, live, **online) -> str:
+        return _own_alert(RolloutRules(), [("greets", OnlineEvaluator(**online))], live, cand) or ""
+
+    good, poor = {"greets": (30, 0.9)}, {"greets": (30, 0.4)}
+    assert "own mean 0.40 is below 0.7" in said(poor, good, alert_below=0.7)
+    assert said(good, poor, alert_below=0.7) == ""  # live is what is bad
+    assert said(poor, poor, alert_below=0.7) == ""  # and no worse than live is no reason to go back to live
+    assert "against live's 0.90" in said(poor, good, alert_drop=0.2)
+    assert said({"greets": (9, 0.0)}, good, alert_below=0.7, alert_drop=0.2) == ""  # too few of its own
+    assert said(poor, {"greets": (2, 0.9)}, alert_drop=0.2) == ""  # too few of live's to compare with
+    assert "below 0.7" in said(poor, {}, alert_below=0.7)  # a floor needs no comparison
+
+
+async def test_a_canary_ignores_an_alert_live_caused_and_says_what_it_waits_for(app, api_client):
+    from datetime import UTC, datetime, timedelta
+
+    from agentcanvas.db.models import EvalAlert
+
+    wf, dep, key, v2 = await _two_versions(api_client)
+    ev = await new(api_client, wf, "says", "regex", {**GREETS, "pattern": "Hey"})  # only the candidate passes
+    body = {"evaluator_id": ev["id"], "alert_below": 0.9, "min_samples": 2}
+    assert (await api_client.post(f"/v1/deployments/{dep['id']}/online-evaluators", json=body)).status_code == 201
+    rules = {"min_runs": 2, "min_scores": 2, "advance_after_minutes": 5}
+    ro = await _start(api_client, dep["id"], version=v2, steps=[50, 100], rules=rules)
+    url = f"/v1/deployments/{dep['id']}/rollout"
+    waits = (await api_client.get(url)).json()["comparison"]
+    assert waits["judged"] is False and waits["waiting_for"] == (
+        "0 of 2 finished runs of the candidate; 0 of 2 online scores of the candidate; "
+        "0 of 2 online scores of the live version")  # fmt: skip
+    counts, i = {"Hello": 0, "Hey": 0}, 0
+    while min(counts.values()) < 2:
+        counts[(await _ask(api_client, dep["id"], key, user_id=f"u{i}"))[0]] += 1
+        i += 1
+    later = datetime.now(UTC) + timedelta(minutes=6)
+    assert await app.state.rollouts.tick(later) == []  # enough runs, but nothing scored yet: it does not move on
+    waits = (await api_client.get(url)).json()["comparison"]
+    assert waits["judged"] and "online scores of the candidate" in waits["waiting_for"]
+    await app.state.online.work()
+    async with app.state.db.sessionmaker() as s:  # live's scores opened a drift alert, which used to roll it back
+        assert await s.scalar(select(EvalAlert.kind).where(EvalAlert.resolved_at.is_(None))) == "below"
+    assert await app.state.rollouts.tick(later) == [f"{ro['id']}:step 1"]
+    now = (await api_client.get(url)).json()["comparison"]
+    assert (now["breach"], now["waiting_for"]) == (None, None)
+    low, high = now["candidate"]["error_interval"]
+    assert low == 0.0 and high > 0.1  # no error in a few runs says little

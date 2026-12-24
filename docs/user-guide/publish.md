@@ -195,7 +195,13 @@ the online evaluators' mean score ([Production](evaluation.md#production-online-
 | `max_error_rate_increase`: its error rate is this much above live's | 0.05 (5 points) |
 | `max_guard_block_rate_increase`: guards stop this much more of its runs | 0.05 |
 | `max_score_drop`: its mean online score is this much lower, with `min_scores` (10) on each side | 0.1 |
-| `abort_on_eval_alert` (canary): an online evaluator's alert opens on the deployment | on |
+| `abort_on_eval_alert` (canary): the candidate's own scores break an online evaluator's alert rules: below its floor while live is not, or further below live than it allows | on |
+
+Only the candidate's own runs and scores count against it: a drift alert of the environment, which sees both versions
+together, does not roll it back. The comparison shows the 95% interval of each rate, and `waiting_for` says when there
+is too little data, for example *4 of 10 online scores of the candidate*. A canary does not move on by itself while it
+waits for something; you can still move it on. The rules compare the rates themselves, so ask for enough runs: no
+failure in 20 runs is still compatible with 1 in 6 failing.
 
 Set a rule to `null` to turn it off. A rollback by a rule is in the audit log (`rollout_rolled_back`), sends the
 `rollout.rolled_back` event, and for a high-risk system drafts an AI incident. With `advance_after_minutes`, a healthy
