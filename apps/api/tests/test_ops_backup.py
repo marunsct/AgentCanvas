@@ -107,6 +107,45 @@ async def test_the_oldest_backups_go_past_the_number_kept(settings, tmp_path):
     assert not [n for n in left if n.startswith(gone)]
 
 
+def _manifest(revision: str) -> str:
+    return archive.Manifest("x", "", "1", revision, "postgresql", "none").render()
+
+
+@pytest.mark.parametrize("where", ["folder", "bucket"])
+async def test_pre_upgrade_backups_never_push_out_nightly_ones_nor_the_one_before_the_migration(
+    settings, tmp_path, where
+):
+    """Every helm upgrade makes a pre-upgrade backup, one that only changes values too: seven in a day left no nightly
+    backup, and no backup from before the last migration."""
+    fake = FakeS3()
+    cfg = s3_settings(settings, fake) if where == "bucket" else settings
+    to = "s3" if where == "bucket" else f"fs:{tmp_path / 'backups'}"
+    target = archive.target_from(cfg, to, fake.transport())
+
+    async def made(name: str, revision: str = "new") -> None:
+        for suffix in (".dump", ".manifest.json"):
+            await target.store.put(f"agentcanvas-{name}{suffix}", _manifest(revision).encode())
+
+    nightly = [f"2026122{d}T031700Z" for d in range(1, 5)]
+    for n in nightly:
+        await made(n, "old")
+    await made("20261224T100000Z-pre-upgrade", "older")
+    await made("20261224T110000Z-pre-upgrade", "old")  # before the last migration
+    for minute in range(10, 17):  # values only
+        await made(f"20261224T12{minute}00Z-pre-upgrade")
+    assert await backup.prune(target, 2, "pre-upgrade", "new") == [
+        "agentcanvas-20261224T100000Z-pre-upgrade",
+        *[f"agentcanvas-20261224T12{m}00Z-pre-upgrade" for m in range(10, 15)],
+    ]
+    left = await target.names()
+    assert "agentcanvas-20261224T110000Z-pre-upgrade" in left
+    assert [n for n in left if not archive.label_of(n)] == [f"agentcanvas-{n}" for n in reversed(nightly)]
+    # and the nightly job counts only its own
+    assert await backup.prune(target, 3) == [f"agentcanvas-{nightly[0]}"]
+    assert sum(n.endswith("-pre-upgrade") for n in await target.names()) == 3
+    await target.aclose()
+
+
 async def test_a_restore_refuses_a_damaged_file_or_a_later_release_before_changing_anything(settings, tmp_path):
     fake = FakeS3()
     cfg = s3_settings(settings, fake)

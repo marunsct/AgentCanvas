@@ -51,7 +51,8 @@ Settings (also in [Server settings](server-settings.md)):
   bucket, under `AGENTCANVAS_BACKUP_S3_PREFIX`, default `backups`). A bucket of its own, in another account or region,
   survives more than one beside the data.
 - `AGENTCANVAS_BACKUP_KEEP` (7): the newest backups kept; older ones, and incomplete ones older than the newest kept,
-  are deleted after each backup.
+  are deleted after each backup. Each label is counted on its own (the nightly backups have none), so backups made
+  before upgrades never push out the nightly ones, in a folder or a bucket.
 
 Run it as the database's owner (`MIGRATE_DATABASE_URL` is used when set): it reads every organisation's rows. An
 owner that is no superuser (a managed Postgres's) also needs to be a member of the API's role, which makes some tables
@@ -66,10 +67,12 @@ volume of their own (`backup.persistence`; copy it off the cluster too, with a v
 sends them to `backup.s3.bucket` (default `blobStore.s3.bucket`) under `backup.s3.prefix`, reached with
 `blobStore.s3`'s address and the API's credentials (the Secret's `AGENTCANVAS_BLOB_S3_*` keys, or a role for
 `api.serviceAccount`). `migrations.preDump: true` also makes one labelled `pre-upgrade` before every upgrade's
-migrations; a failed one stops the upgrade before anything changed.
+migrations; a failed one stops the upgrade before anything changed. The newest `backup.keep` (7) nightly and
+`backup.keepPreUpgrade` (5) pre-upgrade backups are kept. Every `helm upgrade` makes a pre-upgrade one, those that only
+change values too, so the newest one from before the last migration is always kept as well.
 
 **Compose.** `infra/scripts/backup.sh` (in [Deploy and operate](deploy.md#backups)) makes the same files in a folder;
-either restore reads either's backups.
+either restore reads either's backups. It deletes none: remove old ones yourself (a cron job on the folder).
 
 ### When a backup fails
 

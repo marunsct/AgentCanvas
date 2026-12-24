@@ -383,6 +383,29 @@ esac
 """
 
 
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+def test_restarts_of_the_docker_app_keep_the_dump_from_before_the_last_migration(tmp_path):
+    """The Docker app dumps its database at every start: three restarts after an upgrade pushed out the one dump from
+    before it."""
+    service = compose("compose.local.yml")["services"]["predump"]
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    script = service["command"][0].replace("$$", "$").replace("/backups/", f"{folder}/")
+    for tool, body in (("psql", "echo new"), ("pg_dump", 'for f; do :; done; echo dump > "$f"')):
+        (tmp_path / tool).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / tool).chmod(0o755)
+    for i, name in enumerate(["01-older", "02-old", "03-new", "04-new", "05-new", "06-new"]):
+        f = folder / f"pre-migrate-202612{name}.dump"
+        f.write_text("x")
+        os.utime(f, (1000 + i, 1000 + i))
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "PREMIGRATE_DUMP": "true", "PREMIGRATE_KEEP": "3"}
+    done = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    left = sorted(f.name for f in folder.iterdir())
+    assert len(left) == 4 and "pre-migrate-20261202-old.dump" in left  # the newest three, and that one
+    assert "pre-migrate-20261206-new.dump" in left and "pre-migrate-20261205-new.dump" in left
+
+
 def _sh(script: Path, *args: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["sh", str(script), *map(str, args)], env=env, capture_output=True, text=True, check=False)
 

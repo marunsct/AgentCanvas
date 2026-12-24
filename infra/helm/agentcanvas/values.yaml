@@ -267,7 +267,10 @@ backup:
     bucket: ""                    # "" = blobStore.s3.bucket
     prefix: backups
   schedule: "17 3 * * *"          # daily at 03:17 (the cluster's time zone, usually UTC)
-  keep: 7                         # the newest backups kept; older ones are deleted
+  keep: 7                         # the newest nightly backups kept; older ones are deleted
+  # the newest pre-upgrade backups kept (migrations.preDump), counted apart from the nightly ones; the newest from
+  # before the last migration is always kept too
+  keepPreUpgrade: 5
   image: postgres:17-alpine       # pg_dump and pg_restore at least as new as the server
   activeDeadlineSeconds: 3600
   workSizeLimit: 20Gi             # the pod's scratch space: the dump and the workspaces archive on their way

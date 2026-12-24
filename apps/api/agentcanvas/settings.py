@@ -478,7 +478,8 @@ class Settings(BaseSettings):
     backup_dir: str = "./backups"
     backup_s3_bucket: str = ""
     backup_s3_prefix: str = "backups"
-    backup_keep: int = Field(default=7, ge=1)  # the newest backups kept; older ones are deleted after each backup
+    # the newest backups kept of each label (the nightly ones have none); older ones are deleted after each backup
+    backup_keep: int = Field(default=7, ge=1)
     # safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep
     # 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs
     # to continue

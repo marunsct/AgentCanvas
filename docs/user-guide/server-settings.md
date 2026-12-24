@@ -208,7 +208,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_BACKUP_DIR` | `"./backups"` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_BACKUP_S3_BUCKET` | `""` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_BACKUP_S3_PREFIX` | `"backups"` | As the row above (one comment in settings.py covers these). |
-| `AGENTCANVAS_BACKUP_KEEP` | `7` | the newest backups kept; older ones are deleted after each backup |
+| `AGENTCANVAS_BACKUP_KEEP` | `7` | the newest backups kept of each label (the nightly ones have none); older ones are deleted after each backup |
 | `AGENTCANVAS_DRAIN_GRACE_S` | `20.0` | safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs to continue |
 | `AGENTCANVAS_HANDOVER_INTERVAL_S` | `10.0` | As the row above (one comment in settings.py covers these). |
 | `AGENTCANVAS_ORPHAN_AFTER_S` | `60.0` | a running run whose instance has not refreshed it for this long lost its instance and is handed over |

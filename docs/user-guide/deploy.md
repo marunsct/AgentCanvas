@@ -699,7 +699,7 @@ and `COMPOSE` replaces the whole `docker compose ...` command for another stack.
 its own targets: `make backup` (into `backups/`; `BACKUP=backups/<name>.dump` to choose the name) and `make restore
 DUMP=backups/<name>.dump`, and `make docker-matura-backup` / `make docker-matura-restore DUMP=...` with Matura. The
 Docker app also takes a dump each time it starts on an existing database, before the API migrates it (the `predump`
-service; the newest three are kept in the `backups` volume, `PREMIGRATE_KEEP` changes that and
+service; the newest three, and the newest from before the last migration, are kept in the `backups` volume, `PREMIGRATE_KEEP` changes that and
 `PREMIGRATE_DUMP=false` in `infra/.env.local` turns it off): `make docker-dumps` copies them into `backups/`.
 
 **Keep the keys with the backup, stored apart from it.** A dump without them restores, but what they encrypted

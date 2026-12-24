@@ -363,7 +363,7 @@ def test_backups_go_to_a_bucket_and_one_is_made_before_each_upgrades_migrations(
     hook = before["metadata"]["annotations"]
     assert hook["helm.sh/hook"] == "pre-upgrade"
     assert int(hook["helm.sh/hook-weight"]) < int(migrate["metadata"]["annotations"]["helm.sh/hook-weight"])
-    for doc, label in ((nightly, []), (before, ["--label", "pre-upgrade"])):
+    for doc, label in ((nightly, []), (before, ["--label", "pre-upgrade", "--keep", "5"])):
         pod = _pod(doc)
         (container,) = pod["containers"]
         assert container["command"] == ["python", "-m", "agentcanvas.ops.backup", "--dump", "/work/db.dump", *label]

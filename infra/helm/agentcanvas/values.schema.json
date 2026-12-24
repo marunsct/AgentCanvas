@@ -953,6 +953,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "keepPreUpgrade": {
+          "type": "integer",
+          "minimum": 1
+        },
         "image": {
           "type": "string"
         },
