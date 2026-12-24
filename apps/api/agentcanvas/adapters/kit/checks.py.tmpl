@@ -76,6 +76,9 @@ def settings_checks(deploy: bool = True) -> list[Check]:
         if v["kind"] == "model_key" and demo():
             out.append(Check(v["name"], True, "not needed: DEMO_MODE answers with canned replies", warning=True))
             continue
+        if v["kind"] == "connection" and demo():
+            out.append(Check(v["name"], True, "not needed: DEMO_MODE only shows what would be sent", warning=True))
+            continue
         present = bool(os.environ.get(v["name"]))
         out.append(
             Check(v["name"], present or not v["required"], "set" if present else f"missing: {v['where']}",

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import licensing
-from agentcanvas.adapters import deploykit
+from agentcanvas.adapters import actionkit, deploykit
 from agentcanvas.adapters.langchain.packager import _exportable_cases, gaps_md, package_name
 from agentcanvas.adapters.mastra import codegen
 from agentcanvas.adapters.openai_agents.packager import model_specs
@@ -27,17 +27,17 @@ from agentcanvas.validation.analysis import refuse_plain_secrets
 from agentcanvas.workspace import bundle
 
 API_ROOT = Path(__file__).parents[2]  # the `agentcanvas` package directory
-PYTHON_TYPES = {"tool.python", "core.script", "knowledge.search"}
 
 HOST = """/**
  * Where the flow's steps get their models, tools, knowledge bases and code when it runs on its own.
  *
  * Each model block reaches its provider over the OpenAI chat-completions API. Workspace code (tools, code steps) and
- * knowledge-base search are Python: `python/sidecar.py` runs them, started with python3 (or $PYTHON) when the flow
- * first needs it.
+ * knowledge-base search are Python, and so are the steps that send something: `python/sidecar.py` runs them, started
+ * with python3 (or $PYTHON) when the flow first needs it.
  */
 
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -56,13 +56,16 @@ export class Host implements FlowHost {
   mocks: Record<string, any[]>;
   specs: Record<string, { name: string; description: string; parameters: Record<string, any> }[]> = {};
   python: Python | null = null;
+  preview: boolean; // a test or demo run (it was given mocks): a step that sends says what it would send
+  run = randomUUID(); // this start or continuation: the cap on actions counts what it sends
 
-  constructor(mocks: Record<string, any[]> = {}) {
-    this.mocks = mocks;
+  constructor(mocks?: Record<string, any[]>) {
+    this.mocks = mocks ?? {};
+    this.preview = mocks !== undefined;
   }
 
   /** A host whose tools are described (their names, descriptions and arguments come from the Python code). */
-  static async create(mocks: Record<string, any[]> = {}): Promise<Host> {
+  static async create(mocks?: Record<string, any[]>): Promise<Host> {
     const host = new Host(mocks);
     if (Object.keys(TOOLS).length) host.specs = await host.sidecar().call({ op: "describe", tools: TOOLS });
     return host;
@@ -102,6 +105,13 @@ export class Host implements FlowHost {
 
   search(knowledgeBase: string, query: string, opts: { mode: string; top_k: number; min_score: number }) {
     return this.sidecar().call({ op: "search", knowledge_base: knowledgeBase, query, ...opts });
+  }
+
+  /** A step that acts (e-mail, web request, message, row) runs in the Python helper: the code AgentCanvas runs. */
+  action(nodeId: string, name: string, type: string, config: Record<string, any>, state: Record<string, any>,
+    task: string) {
+    return this.sidecar().call({ op: "action", node: nodeId, name, type, config, state, task,
+      preview: this.preview, run: this.run });
   }
 
   async script(importPath: string, state: Record<string, any>, language: string = "python") {
@@ -218,7 +228,7 @@ export async function runOnce(input: Record<string, any> | null, opts: { threadI
     if (!existsSync(saved(threadId))) throw new Error(`nothing to continue on thread '${threadId}'`);
     resume = [JSON.parse(readFileSync(saved(threadId), "utf8")), opts.resume];
   }
-  const host = await Host.create(opts.mocks ?? {});
+  const host = await Host.create(opts.mocks);
   let last: rt.Event = {};
   try {
     for await (const ev of rt.run(FLOW, host, { input, resume, runId: threadId })) {
@@ -265,7 +275,7 @@ test("the flow loads", () => {
 for (const c of CASES) {
   test(`saved case: ${c.name}`, async () => {
     process.env.RUNS_DIR = mkdtempSync(join(tmpdir(), "runs-"));
-    const last = await runOnce(c.input, { mocks: c.mocks, quiet: true, threadId: "case" });
+    const last = await runOnce(c.input, { mocks: c.mocks ?? {}, quiet: true, threadId: "case" });
     const status = ({ success: "success", interrupt: "interrupted" } as Record<string, string>)[last.outcome]
       ?? "error";
     const expect = c.expect ?? {};
@@ -278,8 +288,8 @@ for (const c of CASES) {
 """
 
 SIDECAR = '''"""The Python helper of an exported Mastra flow: runs workspace tools and code steps, describes the
-tools, and searches knowledge bases. One JSON request per line on stdin, one `{"value": ...}` or `{"error": ...}`
-per line on stdout."""
+tools, searches knowledge bases, and runs the steps that act. One JSON request per line on stdin, one
+`{"value": ...}` or `{"error": ...}` per line on stdout."""
 
 from __future__ import annotations
 
@@ -359,6 +369,16 @@ def search(req: dict[str, Any]) -> list[dict[str, Any]]:
                      query_vector=vector)
 
 
+def act(req: dict[str, Any]) -> dict[str, Any]:
+    """A step that acts: a preview, or sent once (see agentcanvas/adapters/localactions.py)."""
+    from agentcanvas.adapters.localactions import LocalHost
+
+    host = LocalHost()
+    host.preview, host._run = req["preview"], req["run"]
+    return asyncio.run(host.action(req["node"], req["name"], req["type"], req["config"], req["state"],
+                                   task=req["task"]))
+
+
 def answer(req: dict[str, Any]) -> Any:
     if req["op"] == "describe":
         return {block: describe(load(path)) for block, path in req["tools"].items()}
@@ -369,6 +389,8 @@ def answer(req: dict[str, Any]) -> Any:
         return dict((asyncio.run(out) if inspect.isawaitable(out) else out) or {})
     if req["op"] == "search":
         return search(req)
+    if req["op"] == "action":
+        return act(req)
     raise ValueError(f"unknown request '{req['op']}'")
 
 
@@ -407,9 +429,10 @@ def _readme(wf: Workflow, pkg: str, models: dict[str, dict[str, Any]], python: b
         """
 ## Workspace code
 
-The workflow's tools, code steps and knowledge bases are Python, as on the canvas: `python/sidecar.py` runs them
-with `python3` (or `$PYTHON`) next to the flow. The knowledge bases it searches are in `src/knowledge/`
-(`$AGENTCANVAS_KNOWLEDGE_DIR` points elsewhere). Install what the code needs first:
+The workflow's tools, code steps, knowledge bases and steps that send something (e-mail, web request, message, row)
+are Python, as on the canvas: `python/sidecar.py` runs them with `python3` (3.12 or later, or
+`$PYTHON`) next to the flow. The knowledge bases it searches are in `src/knowledge/` (`$AGENTCANVAS_KNOWLEDGE_DIR`
+points elsewhere). Install what the code needs first:
 
 ```bash
 python3 -m pip install -r python/requirements.txt
@@ -479,10 +502,7 @@ def package(
     for m in models.values():
         m.pop("fallbacks", None)  # not exported for these flows (see the README)
     tools = {r.name: r.config["import_path"] for r in wf.resources if r.type == "tool.python"}
-    python = any(
-        el.type in PYTHON_TYPES and not (el.type == "core.script" and el.config.get("language") == "javascript")
-        for el in [*wf.nodes, *wf.resources]
-    )
+    python = deploykit.needs_python(wf)
     found = bundle.collect(workspace, wf.id, wf.model_dump_json(), source) if workspace is not None else None
     if found is not None and found.missing:
         raise InvalidInput(
@@ -530,7 +550,13 @@ def package(
         files["python/sidecar.py"] = SIDECAR
         files["python/agentcanvas/__init__.py"] = '"""The parts of AgentCanvas the flow\'s Python helper uses."""\n'
         files["python/agentcanvas/knowledge_search.py"] = (API_ROOT / "knowledge_search.py").read_bytes()
-        files["python/requirements.txt"] = "".join(f"{r}\n" for r in (found.requirements if found else []))
+        files["python/requirements.txt"] = "".join(
+            f"{r}\n" for r in [*(found.requirements if found else []), *actionkit.helper_requirements(wf)]
+        )
+    if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
+        files.update(actionkit.files("python/agentcanvas"))
+        files["python/agentcanvas/adapters/__init__.py"] = ""
+        files["python/agentcanvas/expr.py"] = (API_ROOT / "expr.py").read_bytes()
     for rel in found.files if found else []:  # JavaScript code steps' files run in Node.js itself, from js/
         folder = "js" if rel.endswith(".mjs") else "python"
         files[f"{folder}/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]

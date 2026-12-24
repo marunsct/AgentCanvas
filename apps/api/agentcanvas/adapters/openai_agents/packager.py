@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import designs, licensing
-from agentcanvas.adapters import deploykit
+from agentcanvas.adapters import actionkit, deploykit
 from agentcanvas.adapters.langchain.packager import (
     _dist,
     _exportable_cases,
@@ -149,7 +149,7 @@ from typing import Any
 from agents import FunctionTool, OpenAIChatCompletionsModel, function_tool
 from openai import AsyncOpenAI
 
-from agentcanvas import knowledge_search as ks
+from agentcanvas import knowledge_search as ks{acting_import}
 from agentcanvas.adapters.openai_agents.runtime import FallbackModel
 
 MODELS: dict[str, dict[str, Any]] = {models}
@@ -157,11 +157,12 @@ TOOLS: dict[str, str] = {tools}
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[1] / "knowledge"
 
 
-class Host:
+class Host{acting}:
     """`mocks` (model block -> replies, as saved test cases have them) script the models instead of calling them."""
 
     def __init__(self, mocks: dict[str, list[Any]] | None = None):
         self.mocks = mocks or {{}}
+        self.preview = mocks is not None  # a test or demo run: a step that sends says what it would send
         self._scripted: dict[str, Any] = {{}}
         self._kbs: dict[str, ks.Index] = {{}}
 
@@ -358,7 +359,7 @@ def test_flow_loads():
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES] or None)
 async def test_saved_case(case, tmp_path, monkeypatch):
     monkeypatch.setenv("RUNS_DIR", str(tmp_path))
-    last = await run_once(case["input"], mocks=case["mocks"], quiet=True)
+    last = await run_once(case["input"], mocks=case["mocks"] or {{}}, quiet=True)
     status = {{"success": "success", "interrupt": "interrupted"}}.get(last.get("outcome"), "error")
     expect = case["expect"] or {{}}
     assert status == expect.get("status", "success"), last
@@ -392,13 +393,17 @@ def package(
     cases = _exportable_cases(wf, test_cases or [])
     kit, kit_readme = deploykit.flow_kit(wf, "openai_agents", pkg, version, cases, target)
     files: dict[str, str | bytes] = {
-        "pyproject.toml": _pyproject(wf, pkg, version, found.requirements if found else []),
+        "pyproject.toml": _pyproject(
+            wf, pkg, version, [*(found.requirements if found else []), *actionkit.requirements(wf)]
+        ),
         "README.md": _readme(wf, pkg, models) + kit_readme,
         ".gitignore": ".venv/\n__pycache__/\n.env\n.runs/\ndata/\n",
         f"src/{pkg}/__init__.py": json.dumps(f"{wf.name} (an OpenAI Agents SDK flow exported from AgentCanvas).")
         + "\n",
         f"src/{pkg}/flow.py": source,
-        f"src/{pkg}/host.py": HOST.format(models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4)),
+        f"src/{pkg}/host.py": HOST.format(
+            models=json.dumps(models, indent=4), tools=json.dumps(tools, indent=4), **actionkit.host_base(wf)
+        ),
         f"src/{pkg}/__main__.py": MAIN.format(pkg=pkg),
         "src/agentcanvas/__init__.py": '"""The parts of AgentCanvas this flow runs on (Apache-2.0), vendored."""\n',
         "src/agentcanvas/adapters/__init__.py": "",
@@ -407,10 +412,15 @@ def package(
         "tests/test_cases.json": json.dumps(cases, indent=2) + "\n",
     }
     files.update(kit)  # the service, its deploy files and guides (its .env.example says every setting)
-    if gap := budget_gap(wf, "an OpenAI Agents SDK flow"):  # the AgentCanvas runner enforces it; the flow does not
-        files["GAPS.md"] = f"# What runs differently in an OpenAI Agents SDK flow\n\n- {gap}\n"
+    budget = budget_gap(wf, "an OpenAI Agents SDK flow")  # the AgentCanvas runner enforces it; the flow does not
+    if gaps := [*([budget] if budget else []), *actionkit.gaps(wf)]:
+        files["GAPS.md"] = "# What runs differently in an OpenAI Agents SDK flow\n\n" + "".join(
+            f"- {g}\n" for g in gaps
+        )
     for rel in RUNTIME_FILES:
         files[f"src/agentcanvas/{rel}"] = (API_ROOT / rel).read_bytes()
+    if actionkit.acting(wf):  # steps that act: our code for them, with its address checks
+        files.update(actionkit.files())
     for rel in found.files if found else []:
         files[f"src/{rel}"] = (workspace / rel).read_bytes()  # pyright: ignore[reportOptionalOperand]
     files = licensing.with_license(files)  # it carries AgentCanvas code: the License goes with each copy

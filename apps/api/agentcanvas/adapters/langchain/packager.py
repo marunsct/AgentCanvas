@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from agentcanvas import designs, licensing
-from agentcanvas.adapters import deploykit
+from agentcanvas.adapters import actionkit, deploykit
 from agentcanvas.adapters.langchain.codegen import one_line
 from agentcanvas.adapters.langchain.interop import FRAMEWORKS
 from agentcanvas.connectors.lower import gaps as connector_gaps
@@ -599,6 +599,8 @@ def canvas_only(wf: Workflow, label: str, framework: str | None = None) -> list[
     if budget := budget_gap(wf, label):  # the AgentCanvas runner enforces it; this code has no runner
         out.append(budget)
     out += connector_gaps(wf)  # business app blocks, exported as web API tools
+    if framework is not None:  # a bridge ships no code of ours
+        out += actionkit.gaps(wf)
     if defaults := [what for attr, what in names if getattr(wf.settings.node_defaults, attr, None)]:
         out.append(f"The workflow's default {unused(defaults)}: steps run once, with no time limit, and an error ends "
                    "the run.")  # fmt: skip
@@ -674,6 +676,7 @@ def package(
     }
     gaps = [gap] if (gap := budget_gap(wf, "this project", langgraph=True)) else []  # the service: per-run limits
     gaps += connector_gaps(wf)  # business app blocks, exported as web API tools
+    gaps += actionkit.gaps(wf)
     if any(n.type == "core.script" and n.config.get("language") == "javascript" for n in wf.nodes):
         gaps.append(
             "JavaScript code steps run with Node.js 22 or later (NODE, else `node` on the PATH), one process per "

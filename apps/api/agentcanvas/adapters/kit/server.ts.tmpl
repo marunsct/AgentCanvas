@@ -60,7 +60,7 @@ export function startupProblems(): string[] {
   const out: string[] = [];
   if (!apiKeys().length) out.push("API_KEYS: missing: the key callers send (run `make setup`)");
   for (const v of KIT.env) {
-    if (v.kind === "deploy" || !v.required || (v.kind === "model_key" && demo())) continue;
+    if (v.kind === "deploy" || !v.required || (["model_key", "connection"].includes(v.kind) && demo())) continue;
     if (!process.env[v.name]) out.push(`${v.name}: missing: ${v.where}`);
   }
   return out;
@@ -89,7 +89,7 @@ async function* execute(threadId: string, input: Record<string, any> | null,
     const started = performance.now();
     let last: rt.Event | null = null;
     try {
-      host = await Host.create(demo() ? KIT.demo_mocks : {}); // DEMO_MODE: scripted replies, no keys
+      host = await Host.create(demo() ? KIT.demo_mocks : undefined); // DEMO_MODE: scripted replies, no keys
       const events = rt.run(FLOW, host, { input, resume, runId: threadId })[Symbol.asyncIterator]();
       const late = new Promise<"timeout">((done) => { timer = setTimeout(() => done("timeout"), timeoutMs()); });
       for (;;) {

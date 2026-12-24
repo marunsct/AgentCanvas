@@ -384,7 +384,8 @@ reducers). What is Mastra's own:
 AgentCanvas tested, then `node src/main.ts '{"input": {...}}'` runs it (a pause is
 saved in `.runs/` and continued with `{"thread_id": ..., "resume": ...}`) and `npm test` replays the saved test cases
 with a scripted model. Node.js runs the TypeScript as it is, with no build step. When the workflow has tools, Python
-steps or knowledge bases, a small Python helper in `python/` runs them with `python3`.
+steps, knowledge bases or steps that send something, a small Python helper in `python/` runs them with `python3` (3.12
+or later).
 
 `GET /v1/workflows/{id}/code?framework=mastra` previews the converted code.
 
@@ -395,6 +396,12 @@ from an earlier step, long-term memory, browsing an app connector's tools, and b
 framework cannot do one of them, AgentCanvas says so plainly instead of failing; switch the workflow to LangGraph
 to use it. The [Wait](widgets.md#wait) block is LangGraph only too: it needs checkpoints the server can wake days
 later, and the other frameworks keep a paused run as one piece of JSON with no due time (P001 on the block says so).
+
+**Steps that act** ([Send email, Post message, Add row and HTTP request](actions.md)) run on every framework above, on
+the server and in an export, with the same rules: tests preview and never send, a send happens once, a run has a cap,
+and internal addresses are refused. AgentCanvas runs them itself, with the same code each time, so the framework lists
+them as *emulated* (P002). **Business apps** (a connector's **Do something in an app** step, or its actions as an
+agent's tools) run on LangGraph only.
 
 Which frameworks a server offers is `AGENTCANVAS_ADAPTERS` (comma-separated, default
 `langchain,openai_agents,crewai,google_adk,pydantic_ai,agno,microsoft_agent_framework,strands,llamaindex,mastra`).
