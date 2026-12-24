@@ -1,0 +1,34 @@
+{
+  "key": "docs_answers",
+  "title": "Answer questions from our documents",
+  "outcome": "People ask a question on your website, in Slack or Teams, or in an app, and get an answer from your documents, with the sources it used.",
+  "icon": "book",
+  "order": 2,
+  "name": "Answers from our documents",
+  "template": "knowledge_qa",
+  "guard_first": "question",
+  "questions": [
+    {"id": "knowledge_base", "kind": "knowledge_base", "label": "Which documents should it answer from?",
+     "help": "A knowledge base of this project. Add documents on the Knowledge page first."},
+    {"id": "where", "kind": "choice", "label": "Where do people ask?", "default": "app",
+     "options": [
+       {"value": "website", "label": "On our website", "help": "A chat page and a widget for your site."},
+       {"value": "slack", "label": "In Slack"},
+       {"value": "teams", "label": "In Microsoft Teams"},
+       {"value": "app", "label": "In an app for colleagues", "help": "In the Apps gallery of this organisation."}
+     ]},
+    {"id": "sample_question", "kind": "text", "label": "A question people might ask", "default": "How many vacation days do I get?",
+     "help": "It is saved as a test, and the wizard tries it."},
+    {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false}
+  ],
+  "set": [
+    {"node": "n_search", "path": "config.knowledge_base", "value": "{{ answers.knowledge_base }}"},
+    {"node": "n_search", "path": "label", "value": "Search {{ answers.knowledge_base }}"}
+  ],
+  "share": "{{ answers.where }}",
+  "alerts": {"to": "alert_to", "events": ["failure"]},
+  "tests": [
+    {"name": "a sample question gets an answer", "input": {"question": "{{ answers.sample_question }}"}, "expect": {"status": "success"}}
+  ],
+  "notes": ["People can ask once it is published: the checklist leads you to the share link, Slack, Teams or the app."]
+}

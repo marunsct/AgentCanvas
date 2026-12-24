@@ -55,6 +55,7 @@ from agentcanvas.api.v1 import (
     presence,
     projects,
     protocols,
+    recipes,
     red_team,
     releases,
     roles,
@@ -136,6 +137,7 @@ signed_in.include_router(channels.router)  # a deployment's Slack app (HELP-5a)
 signed_in.include_router(system_record.router)
 signed_in.include_router(triggers.router)
 signed_in.include_router(run_notify.router)
+signed_in.include_router(recipes.router)  # outcome wizards and the Go-live checklist (HELP-8)
 signed_in.include_router(server.router)
 signed_in.include_router(guide.router)
 signed_in.include_router(operator.router)  # the service's operators only (OPS-7a)

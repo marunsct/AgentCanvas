@@ -466,7 +466,9 @@ class TriggerService:
             raise NotFound(f"workflow '{wf_id}' not found")
         return await self.keys.fernet(self.s, org_id)
 
-    async def create(self, wf_id: str, body: TriggerIn) -> tuple[Trigger, str | None]:
+    async def create(self, wf_id: str, body: TriggerIn, enabled: bool = True) -> tuple[Trigger, str | None]:
+        """A new trigger and what is shown of its secret once; `enabled` False: made switched off (an outcome
+        wizard's, until the Go-live checklist turns it on)."""
         row = await self.s.get(WorkflowRow, wf_id)
         if row is None:
             raise NotFound(f"workflow '{wf_id}' not found")
@@ -510,6 +512,7 @@ class TriggerService:
             kind=body.kind,
             config=config,
             token_hash=form_hash,
+            enabled=enabled,
         )
         self.s.add(trig)
         await self.s.commit()

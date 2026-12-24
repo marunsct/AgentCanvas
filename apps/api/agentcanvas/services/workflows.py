@@ -467,12 +467,20 @@ class WorkflowService:
         return WorkflowView(row, wf, await self._validate(wf, row.project_id))
 
     async def create(
-        self, project_id: str, name: str, template: str | None, created_by: str | None, wf_id: str | None = None
+        self,
+        project_id: str,
+        name: str,
+        template: str | None,
+        created_by: str | None,
+        wf_id: str | None = None,
+        doc: dict[str, Any] | None = None,
     ) -> WorkflowView:
+        """An empty workflow, or one from a template; `doc`: a template's document already changed (an outcome
+        wizard's, services/recipes.py), made like a template's."""
         project = await self.projects.require(project_id)
         wf_id = wf_id or new_id("wf")
-        if template:
-            doc = list_templates(self.settings).get(template)
+        if template or doc is not None:
+            doc = doc if doc is not None else list_templates(self.settings).get(str(template))
             if doc is None:
                 raise NotFound(f"template '{template}' not found")
             sample = template_gallery(doc).get(SAMPLE_INPUT)

@@ -84,6 +84,7 @@ SECURITY_ACTIONS = frozenset({
     "connect", "disconnect", "push", "push_to_github",  # workflow code sent to a git remote
     "set_gate", "delete_gate",  # release gates
     "apply_manifest", "import_project",  # projects as code: can change triggers, gates, variables and policies at once
+    "apply_recipe", "fix_go_live",  # outcome wizards, the Go-live checklist: make triggers and alerts, turn them on
     "promote", "rollback", "approve_release", "reject_release",  # what runs in an environment, and who approved it
     "set_rule", "delete_rule",  # who must approve a release to an environment
     "create_webhook", "update_webhook", "delete_webhook",  # where the organisation's events are sent

@@ -1,0 +1,34 @@
+{
+  "key": "morning_report",
+  "title": "Send a report every morning",
+  "outcome": "Every morning an AI writes a short report on yesterday's numbers. Once someone approves it, it is posted to your team's Slack, Teams or webhook.",
+  "icon": "clock",
+  "order": 3,
+  "name": "Morning report",
+  "template": "scheduled_metrics_report",
+  "questions": [
+    {"id": "time", "kind": "time", "label": "At what time?", "default": "08:00"},
+    {"id": "days", "kind": "choice", "label": "On which days?", "default": "1-5",
+     "options": [{"value": "1-5", "label": "Monday to Friday"}, {"value": "*", "label": "Every day"}]},
+    {"id": "timezone", "kind": "timezone", "label": "In which time zone?", "default": "UTC"},
+    {"id": "post_to", "kind": "connection", "label": "Post it to", "connection_kinds": ["slack_webhook", "slack_bot", "teams_webhook", "webhook"],
+     "help": "A Slack or Teams channel, or a webhook. Add one here if it is not in the list."},
+    {"id": "audience", "kind": "text", "label": "Who reads it?", "default": "the leadership team", "max_length": 100},
+    {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false}
+  ],
+  "set": [
+    {"node": "n_post", "path": "config.connection", "value": "{{ answers.post_to }}"}
+  ],
+  "triggers": [
+    {"kind": "cron", "config": {
+      "schedule": "{{ answers.time.minute }} {{ answers.time.hour }} * * {{ answers.days }}",
+      "timezone": "{{ answers.timezone }}",
+      "input": {"audience": "{{ answers.audience }}"}
+    }}
+  ],
+  "alerts": {"to": "alert_to", "events": ["failure", "could_not_start"]},
+  "tests": [
+    {"name": "the report waits for approval", "input": {"audience": "{{ answers.audience }}"}, "expect": {"status": "interrupted"}}
+  ],
+  "notes": ["The numbers come from a sample script until someone points it at your data (scripts/metrics_report_collect.py): ask a builder."]
+}

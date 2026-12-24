@@ -117,28 +117,54 @@ async def create_workflow(
     """An empty workflow, or one from a template with what the template brings beside it (`kit`)."""
     doc = list_templates(svc.settings).get(body.template) if body.template else None
     kit = template_kit.kit_of(doc)
+    view, added = await create_with_kit(request, svc, project_id, body.name, body.template, user.id)
+    response.headers["Location"] = f"/v1/workflows/{view.row.id}"
+    out = _out(view, response)
+    return out.model_copy(update={"kit": added}) if kit != template_kit.Kit() else out
+
+
+async def create_with_kit(
+    request: Request,
+    svc: WorkflowService,
+    project_id: str,
+    name: str,
+    template: str | None,
+    user_id: str | None,
+    doc: dict[str, Any] | None = None,
+) -> tuple[WorkflowView, template_kit.KitOut]:
+    """A workflow from a template (or `doc`, a template's document already changed) and its kit: all of it or,
+    when any part fails, none of it."""
+    if doc is None and template:
+        doc = list_templates(svc.settings).get(template)
+    kit = template_kit.kit_of(doc)
     template_kit.check(kit)
     wf_id = new_id("wf")
     added = template_kit.KitOut()
     if kit.files:  # before the workflow, so its custom blocks are known when it is checked
         await svc.projects.require(project_id)
         ws = request.app.state.projects.workspace(project_id)
-        added = await _off_loop(ws, lambda: template_kit.write_files(ws, kit, wf_id, str(body.template)))
+        added = await _off_loop(ws, lambda: template_kit.write_files(ws, kit, wf_id, str(template or name)))
     try:
-        view = await svc.create(project_id, body.name, body.template, user.id, wf_id=wf_id)
+        view = await svc.create(project_id, name, template, user_id, wf_id=wf_id, doc=doc)
         if kit.dataset or kit.evaluators or kit.tests or kit.triggers:
-            added = await template_kit.add_records(svc.repo.s, kit, wf_id, user.id, added)
+            added = await template_kit.add_records(svc.repo.s, kit, wf_id, user_id, added)
     except Exception:  # the kit's services commit as they go: undo all of it, never a workflow with half a kit
-        await svc.repo.s.rollback()
-        if await svc.repo.s.get(WorkflowRow, wf_id) is not None:
-            await svc.delete(wf_id)  # its dataset, evaluators, tests and schedule go with it
-        if written := added.files_written:
-            here = request.app.state.projects.workspace(project_id)
-            await _off_loop(here, lambda: [here.delete(rel) for rel in written])
+        await undo_create(request, svc, project_id, wf_id, added.files_written)
         raise
-    response.headers["Location"] = f"/v1/workflows/{view.row.id}"
-    out = _out(view, response)
-    return out.model_copy(update={"kit": added}) if kit != template_kit.Kit() else out
+    return view, added
+
+
+async def undo_create(
+    request: Request, svc: WorkflowService, project_id: str, wf_id: str, files_written: list[str]
+) -> None:
+    """Take back a workflow made by `create_with_kit` and what came with it (its dataset, evaluators, tests,
+    triggers and alert rules go with the workflow; the files it wrote are deleted)."""
+    await svc.repo.s.rollback()
+    if await svc.repo.s.get(WorkflowRow, wf_id) is not None:
+        await svc.delete(wf_id)
+    if files_written:
+        here = request.app.state.projects.workspace(project_id)
+        await _off_loop(here, lambda: [here.delete(rel) for rel in files_written])
 
 
 @router.get("/projects/{project_id}/workflows", response_model=WorkflowPage)

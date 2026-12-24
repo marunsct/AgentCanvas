@@ -20,6 +20,7 @@ SHORT: dict[str, str] = {
     "/v1/frameworks": "the catalogue of export frameworks",
     "/v1/node-types": "the catalogue of node types",
     "/v1/models": "the model catalogue",
+    "/v1/recipes": "the outcome wizards shipped with the server (HELP-8)",
     "/v1/model-providers": "the catalogue of model providers",
     "/v1/mcp-connectors": "the catalogue of MCP connectors",
     "/v1/templates": "the template gallery",
