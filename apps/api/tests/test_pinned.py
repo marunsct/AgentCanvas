@@ -185,13 +185,32 @@ def test_the_server_wires_them_in_elsewhere_too():
 
 
 async def test_the_servers_outgoing_clients_refuse_the_metadata_address_elsewhere():
-    """M3: run callbacks, OAuth discovery, deployments' token issuers and trace export used a plain client."""
-    from agentcanvas.services import callbacks, deployment_oauth, oauth, trace_export
+    """M3: run callbacks, OAuth discovery, deployments' token issuers and trace export used a plain client. Run
+    callbacks, event webhooks and run messages now share the outbox's client; later services build their own."""
+    from agentcanvas.services import (
+        audit_sink,
+        callbacks,
+        deployment_oauth,
+        knowledge_rerank,
+        mcp_registry,
+        oauth,
+        outbox,
+        packs,
+        trace_export,
+        workload_identity,
+    )
 
-    for module in (callbacks, oauth, deployment_oauth):
-        client = module._default_client(False)
+    assert callbacks.client_factory is outbox.default_client
+    factories = {
+        "outbox": outbox.default_client, "oauth": oauth._default_client,
+        "deployment_oauth": deployment_oauth._default_client, "workload_identity": workload_identity._default_client,
+        "mcp_registry": mcp_registry._default_client, "packs": packs._default_client,
+        "knowledge_rerank": knowledge_rerank.client, "audit_sink": lambda _: audit_sink.http_client(),
+    }  # fmt: skip
+    for name, factory in factories.items():
+        client = factory(False)
         async with client:
-            assert client._transport._pool._network_backend.private, module.__name__
+            assert client._transport._pool._network_backend.private, name
             with pytest.raises(Exception, match="link-local or cloud metadata"):
                 await client.get("http://169.254.169.254/latest/meta-data/")
     import requests
