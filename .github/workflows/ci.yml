@@ -344,6 +344,15 @@ jobs:
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
       - run: scripts/ci-release.sh
 
+  terraform:
+    # OPS-11: the reference architectures' Terraform (infra/terraform): fmt, validate, tflint, and terraform test with
+    # every provider mocked. No cloud credentials: nothing is planned against or applied to a cloud.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: scripts/terraform-check.sh
+
   action:
     # DEV-7: the GitHub Action (.github/actions/agentcanvas) as a pipeline uses it, against the API with fake models
     # (agentcanvas.dev.fake_server): pull the project as files, find no drift, validate, test, publish to staging and
