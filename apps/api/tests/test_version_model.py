@@ -49,8 +49,12 @@ def asks(wf_id: str, model: str = "ollama:stale", follows: bool = True, grouped:
            "resources": [{"id": "r_m", "type": "model.chat", "name": "brain", "config": config}]}  # fmt: skip
     if not grouped:
         return doc
-    group = {"id": "n_group", "type": "core.subgraph", "name": "group", "config": {
-        "workflow": {**doc, "id": "wf_inner"}, "inputs": ["who"], "outputs": ["out"]}}
+    group = {
+        "id": "n_group",
+        "type": "core.subgraph",
+        "name": "group",
+        "config": {"workflow": {**doc, "id": "wf_inner"}, "inputs": ["who"], "outputs": ["out"]},
+    }
     outer = [{"id": f"o_{a}", "kind": "flow", "source": {"node": a}, "target": {"node": b}}
              for a, b in (("START", "n_group"), ("n_group", "END"))]  # fmt: skip
     return {"id": wf_id, "name": "Asks", "state": state, "nodes": [group], "edges": outer, "resources": []}

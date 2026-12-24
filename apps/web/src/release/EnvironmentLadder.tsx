@@ -10,6 +10,7 @@ import { useT } from "../i18n";
 import { confirmDialog, toast } from "../ui/dialog";
 import { ago, exact } from "../ui/time";
 import { codeSummary } from "./CodeChanges";
+import { unpinned } from "./unpinned";
 
 export function ruleText(rule: ReleaseRule | undefined): string[] {
   if (!rule) return [];
@@ -39,7 +40,7 @@ function History({ dep, onRollback }: { dep: DeploymentOut; onRollback: (version
           {r.approved_by_emails.length > 0 && <>, approved by {r.approved_by_emails.join(", ")}</>}
           {" "}· <span title={exact(r.created_at)}>{ago(r.created_at)}</span>
           {r.current && <span className="badge">live</span>}
-          {r.runs_live_code && <> <span className="badge" title={t("release.unpinned.text")}>{t("release.unpinned.badge")}</span></>}
+          {unpinned(r) && <> <span className="badge" title={t(unpinned(r)!.text)}>{t(unpinned(r)!.badge)}</span></>}
           {!r.current && r.version_id && r.version_id !== dep.version_id && dep.active && can("builder") && (
             <button type="button" className="link small" onClick={() => onRollback(r.version_id!)}>Roll back to this</button>
           )}
@@ -125,7 +126,7 @@ export function EnvironmentLadder({ wfId, environments, deployments }: {
                   <button type="button" className="link small" aria-expanded={open === env} onClick={() => setOpen(open === env ? null : env)}>History</button>
                 )}
               </div>
-              {live?.runs_live_code && <p className="warn-text small" data-testid={`unpinned-${env}`}>{t("release.unpinned.text")}</p>}
+              {live && unpinned(live) && <p className="warn-text small" data-testid={`unpinned-${env}`}>{t(unpinned(live)!.text)}</p>}
               {d && open === env && <History dep={d} onRollback={(v) => void rollback(d, v)} />}
             </li>
           );

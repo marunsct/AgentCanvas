@@ -51,15 +51,22 @@ changes the draft; what is live changes when you publish or promote. This holds 
 trigger, app, form, embed, batch, canary, shadow, experiment or test of a version) and in every framework and sandbox.
 A paused conversation goes on with the code it began with, also after a newer version went live.
 
+**So is the project's model.** A block that follows the project's model (**Settings › Models**) names, in a version,
+the model and address the project had when the version was saved. Its runs, tests, gate, experiments and exports all
+use that one. Changing the project's model changes drafts at their next run, and nothing that is published; publishing
+again takes the new model through the checks and approvals of the environment. A model your organisation withdraws is
+refused at the run whatever a version holds. An evaluation or red-team run counts for a release gate only when it ran
+with the model being released.
+
 What a version does not freeze: secrets, variables and connections (they are the environment's), the organisation's
 policies and approved packages, and event handlers, which belong to the project.
 
 - **Files a version can hold.** Everything the workspace's git history holds. A file that `.gitignore` names, a
   symbolic link and a nested repository are not part of a version. A pinned run cannot write into its workspace files.
-- **Versions saved before this existed are not pinned.** They keep running the workspace as it is now, as before.
-  **Live**, the environment's **History** and the [Go-live list](#the-go-live-checklist) say so when such a version
-  uses workspace code; publish the workflow again to pin it. Promoting or rolling back to such a version does not pin
-  it.
+- **Versions saved before this existed are not pinned.** They keep running the workspace, and following the project's
+  model, as they are now, as before. **Live**, the environment's **History** and the
+  [Go-live list](#the-go-live-checklist) say so when such a version uses workspace code or follows the project's
+  model; publish the workflow again to pin both. Promoting or rolling back to such a version does not pin it.
 - **When the files are gone.** If a version's commit is no longer in the workspace's history (it was rewritten, or the
   workspace was restored from an older backup than the database), its runs are refused with *Workspace code missing*
   (HTTP 409) and the audit log gets a `run_code_missing` entry; the live files are never used in its place. Publish the

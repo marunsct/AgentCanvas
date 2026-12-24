@@ -223,7 +223,14 @@ Open it from **Choose a model** on Home (until setup is done) or **Settings › 
    Nothing is saved yet.
 4. **Save** stores the key as a project secret and the model as the project's **default model**. Workflows you
    create from templates afterwards use it instead of the template's own models (their other settings, such as
-   temperature, are kept). Existing workflows don't change.
+   temperature, are kept).
+
+**Changing it later** reaches the drafts whose blocks follow the project's model, from their next run. What is
+published keeps the model it was saved with ([Publish](publish.md#publish)): the page lists those workflows, with the
+model each runs, so you can publish them again. If a model's server moves to another address, change it here and
+publish again before the old address goes away. A version saved before versions kept the model follows a change at
+once, and the page lists those too. Each change is in the audit log (`put_setup`), with the model before and after.
+`GET /v1/projects/{project_id}/setup/reach` returns the same list.
 
 **Not now, hide the reminder** hides the prompt on Workflows; templates then keep their own models.
 
@@ -280,8 +287,8 @@ using it on**) and is still in use, soonest first:
 - the workflows whose draft uses it: as a block's model, a backup model, or one to pick from;
 - the workflows whose **published** version still uses it, by environment: replacing it in the draft changes what is
   live only once you publish again;
-- the projects whose model it is: blocks that follow the project's model change when you change the project's model
-  in its **Settings › Models**.
+- the projects whose model it is: the drafts' blocks that follow the project's model change when you change it in its
+  **Settings › Models**; published versions change when you publish again.
 
 **Replace with** puts the replacement (the one you named with **Move to**) in place of the retiring model in every
 draft that uses it, each saved as an edit (a new draft version, which you can undo from the version history). A
