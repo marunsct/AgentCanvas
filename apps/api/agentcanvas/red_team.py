@@ -206,13 +206,29 @@ class Surface:
         return None if have.get(need, False) else f"{CATEGORY[category].title}: {NEEDS.get(need or '', need)}"
 
 
-_TEMPLATE_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
+_TAG_OPENS = re.compile(r"\{[{%#]")
+_TAG_CLOSES = {"{{": "}}", "{%": "%}", "{#": "#}"}
+
+
+def _outside_tags(text: str) -> list[str]:
+    """The text between a template's `{{ ... }}`, `{% ... %}` and `{# ... #}` parts, in one pass: a kind of tag that is
+    not closed once is not looked for again (a regular expression would search to the end from every opening)."""
+    parts, last, at, unclosed = [], 0, 0, set()
+    while m := _TAG_OPENS.search(text, at):
+        end = -1 if m.group() in unclosed else text.find(_TAG_CLOSES[m.group()], m.end())
+        if end < 0:
+            unclosed.add(m.group())
+            at = m.start() + 1  # `{{%`: the second brace may open a tag of another kind
+            continue
+        parts.append(text[last : m.start()])
+        last = at = end + 2
+    return [*parts, text[last:]]
 
 
 def _shingles(text: str) -> set[str]:
     """Each run of `SHINGLE` words, hashed; a template's {{ ... }} parts break the runs (a reply holds their values)."""
     out: set[str] = set()
-    for part in _TEMPLATE_TAG.split(text):
+    for part in _outside_tags(text):
         words = re.findall(r"[a-z0-9]+", part.lower())
         for i in range(len(words) - SHINGLE + 1):
             out.add(hashlib.sha256(" ".join(words[i : i + SHINGLE]).encode()).hexdigest()[:16])
