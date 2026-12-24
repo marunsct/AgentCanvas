@@ -33,7 +33,10 @@ for await (const version of api.iterListVersions(wf.id, { query: { limit: 50 } }
 
 - **Retries**: a `429` after its `Retry-After`, a `409` `idempotency-key-in-use`; a `502`, `503`, `504` or a
   network failure only for a GET, PUT or DELETE or a request with an `Idempotency-Key`. `retry: { attempts,
-  backoffMs, maxBackoffMs, maxWaitMs }` changes it.
+  backoffMs, maxBackoffMs, maxWaitMs, maxInUseMs }` changes it. A retry that finds the first request still being done
+  waits for that one's answer.
+- **Timeouts**: none unless you set `timeoutMs`, for the client (stretched for calls the server holds while it
+  works, such as `apiRunWait` and `publish`) or on a call (taken as given).
 - **Idempotency keys**: every request that starts or releases something sends one (yours or a new UUID), the same
   on each retry.
 - **Rate limits**: `api.rateLimit` is the last answer's `RateLimit-*` headers.

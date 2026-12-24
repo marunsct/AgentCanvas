@@ -7,8 +7,12 @@ The API's conventions (docs/user-guide/api.md), done here once for every operati
 - **Retries.** A request that was not done is sent again: a 429 (after `Retry-After`), a 409 `idempotency-key-in-use`,
   and a connection that never reached the server. A 502, 503 or 504, or a connection lost after sending, is sent again
   only when that is safe: a GET, PUT or DELETE, or a request with an `Idempotency-Key`.
+- **Timeouts.** An answer is waited for `timeout` seconds (the client's, 30 by default), longer for an operation the
+  server holds while it works (a run waited for, test cases, a publish: the generator's HOLDS), and exactly as long
+  as the call's own `timeout=` when it has one.
 - **Idempotency keys.** Every request that starts or releases something (a run, a publish, a promotion…) carries an
-  `Idempotency-Key`: the caller's, or a new UUID. Its retries carry the same key, so the server does it once.
+  `Idempotency-Key`: the caller's, or a new UUID. Its retries carry the same key, so the server does it once; a retry
+  that finds the first request still being done waits for that one's answer.
 - **Rate limits.** `client.rate_limit` is the last answer's `RateLimit-Limit`, `-Remaining` and `-Reset`.
 - **Errors.** An error answer is an RFC 9457 problem document; it is raised as `ApiError`.
 - **Pages.** `iter_…` methods read a list a page at a time, by `X-Next-Cursor` or `next_cursor`.
@@ -38,6 +42,8 @@ DEFAULT_TIMEOUT = 30.0
 IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
 SAFE_TO_REPEAT = frozenset({502, 503, 504})
 KEY_IN_USE = "idempotency-key-in-use"
+IN_USE_WAIT = 660.0  # a request lost with its server frees its key after 10 minutes: a retry then does it
+IN_USE_POLL = 5.0  # between looks at whether the first request is done
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,9 @@ class Retry:
     backoff: float = 0.5  # the first wait without a Retry-After, in seconds; doubled each time, with jitter
     max_backoff: float = 8.0
     max_wait: float = 60.0  # the longest Retry-After waited for; a longer one raises the error instead
+    # how long a retry waits for the first request with its Idempotency-Key, in seconds (None: as long as the operation
+    # may take, at least 11 minutes); the 409 is raised after that
+    max_in_use: float | None = None
 
 
 class ApiError(Exception):
@@ -285,6 +294,21 @@ class AsyncEventStream:
         await self.aclose()
 
 
+def _in_use(error: ApiError) -> bool:
+    return error.status == 409 and error.code == KEY_IN_USE
+
+
+def _timeout(base: httpx.Timeout, hold: float | None, timeout: float | None) -> httpx.Timeout:
+    """A call's own timeouts: `timeout` as given, else the connection's own with an answer waited for as long as the
+    server may hold it. Reaching the server is never waited for longer than the connection's own timeout."""
+    read = timeout
+    if read is None:
+        read = None if base.read is None or hold is None else max(base.read, hold)
+    connect = base.connect if timeout is None or base.connect is None else min(base.connect, timeout)
+    write = base.write if timeout is None or base.write is None else max(base.write, timeout)
+    return httpx.Timeout(connect=connect, read=read, write=write, pool=base.pool)
+
+
 class _Core:
     """What the sync and async clients share: the address, the credential, the requests' headers, retry waits."""
 
@@ -326,6 +350,8 @@ class _Core:
         data: Mapping[str, Any] | None = None,
         keyed: bool = False,
         idempotency_key: str | None = None,
+        hold: float | None = None,
+        timeout: float | None = None,
     ) -> tuple[dict[str, Any], bool]:
         url = template
         for name, value in (path or {}).items():
@@ -347,7 +373,22 @@ class _Core:
             request["files"] = files
         if data is not None:
             request["data"] = {k: v for k, v in data.items() if v is not None}
+        if hold is not None or timeout is not None:
+            request["timeout"] = _timeout(self._timeouts(), hold, timeout)
         return request, method in IDEMPOTENT or keyed
+
+    def _timeouts(self) -> httpx.Timeout:
+        raise NotImplementedError
+
+    def _in_use_wait(self, waited: float, polls: int, error: ApiError, hold: float | None) -> float | None:
+        """Seconds until the next look at whether the first request with this key is done; None to give up."""
+        if self.retry.attempts <= 0:
+            return None
+        longest = self.retry.max_in_use
+        if longest is None:
+            longest = max(IN_USE_WAIT, hold or 0)
+        wait = max(error.retry_after or 0, min(IN_USE_POLL, self.retry.backoff * 2 ** min(polls, 10)))
+        return wait if waited + wait <= longest else None
 
     def _note(self, response: httpx.Response) -> None:
         self.rate_limit = RateLimit.from_headers(response.headers) or self.rate_limit
@@ -357,11 +398,7 @@ class _Core:
         if attempt >= self.retry.attempts:
             return None
         if isinstance(error, ApiError):
-            again = (
-                error.status == 429
-                or (error.status == 409 and error.code == KEY_IN_USE)
-                or (error.status in SAFE_TO_REPEAT and repeatable)
-            )
+            again = error.status == 429 or (error.status in SAFE_TO_REPEAT and repeatable)
             if not again:
                 return None
             if error.retry_after is not None:
@@ -401,12 +438,15 @@ class SyncBase(_Core):
     def __exit__(self, *exc: object) -> None:
         self.close()
 
+    def _timeouts(self) -> httpx.Timeout:
+        return self.http.timeout
+
     def _sleep(self, seconds: float) -> None:
         time.sleep(seconds)
 
     def _send(self, method: str, template: str, *, stream: bool = False, **kw: Any) -> httpx.Response:
         request, repeatable = self._prepare(method, template, **kw)
-        attempt = 0
+        attempt, polls, in_use = 0, 0, 0.0
         while True:
             try:
                 response = self.http.send(self.http.build_request(**request), stream=stream)
@@ -421,6 +461,12 @@ class SyncBase(_Core):
                     response.read()
                     response.close()
                 error = ApiError.from_response(response)
+                if _in_use(error):  # the first request with this key still works: wait for its answer
+                    if (wait := self._in_use_wait(in_use, polls, error, kw.get("hold"))) is None:
+                        raise error
+                    in_use, polls = in_use + wait, polls + 1
+                    self._sleep(wait)
+                    continue
                 if (wait := self._wait(attempt, error, repeatable)) is None:
                     raise error
             self._sleep(wait)
@@ -486,12 +532,15 @@ class AsyncBase(_Core):
     async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
 
+    def _timeouts(self) -> httpx.Timeout:
+        return self.http.timeout
+
     async def _sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
 
     async def _send(self, method: str, template: str, *, stream: bool = False, **kw: Any) -> httpx.Response:
         request, repeatable = self._prepare(method, template, **kw)
-        attempt = 0
+        attempt, polls, in_use = 0, 0, 0.0
         while True:
             try:
                 response = await self.http.send(self.http.build_request(**request), stream=stream)
@@ -506,6 +555,12 @@ class AsyncBase(_Core):
                     await response.aread()
                     await response.aclose()
                 error = ApiError.from_response(response)
+                if _in_use(error):  # the first request with this key still works: wait for its answer
+                    if (wait := self._in_use_wait(in_use, polls, error, kw.get("hold"))) is None:
+                        raise error
+                    in_use, polls = in_use + wait, polls + 1
+                    await self._sleep(wait)
+                    continue
                 if (wait := self._wait(attempt, error, repeatable)) is None:
                     raise error
             await self._sleep(wait)

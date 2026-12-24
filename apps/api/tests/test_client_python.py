@@ -4,6 +4,7 @@ scripted answers (httpx.MockTransport). No network."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 from test_publish import greeter
+from test_sandbox_mcp import serving
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages" / "client-python"))
 from agentcanvas_client import ApiError, AsyncClient, Client, Retry
@@ -132,6 +134,75 @@ def test_a_rate_limited_run_is_sent_again_after_retry_after_with_the_same_key():
     assert api.rate_limit is not None and (api.rate_limit.limit, api.rate_limit.remaining) == (60, 59)
     assert seen[0].url == "https://ac.example/api/v1/deployments/dep_1/runs/wait"
     assert seen[0].headers["authorization"] == "Bearer act_secret" and json.loads(seen[0].content) == {"input": {}}
+
+
+def timeouts(request: httpx.Request) -> tuple[float, float]:
+    given = request.extensions["timeout"]
+    return given["connect"], given["read"]
+
+
+def test_an_operation_the_server_holds_is_waited_for_and_a_call_can_say_how_long():
+    seen: list[httpx.Request] = []
+    api = scripted([httpx.Response(200, json={}) for _ in range(8)], seen)
+    api.get_workflow("wf")
+    api.api_run_wait("dep", {"input": {}})
+    api.run_test_cases("wf", {})
+    api.publish("wf", {})
+    api.publish("wf", {}, timeout=5)
+    api.get_workflow("wf", timeout=90)
+    api.request("GET", "/v1/me", timeout=7)
+    assert [timeouts(r) for r in seen] == [
+        (30, 30), (30, 330), (30, 1800), (30, 1800), (5, 5), (30, 90), (7, 7),
+    ]  # fmt: skip
+
+    seen.clear()
+    api = scripted([httpx.Response(200, json={}) for _ in range(2)], seen, timeout=600)
+    api.api_run_wait("dep", {"input": {}})
+    api.get_workflow("wf")
+    assert [timeouts(r) for r in seen] == [(600, 600), (600, 600)], "a longer timeout of the client is kept"
+
+
+def test_a_retry_waits_for_the_first_request_still_being_done():
+    """The first try's answer was lost (a read timeout): the retry finds its key in use for longer than there are
+    retries, and answers the first request's result, never the 409."""
+    seen: list[httpx.Request] = []
+    busy = [problem(409, "idempotency-key-in-use", **{"retry-after": "1"}) for _ in range(8)]
+    api = scripted([httpx.ReadTimeout("slow"), *busy, httpx.Response(200, json={"status": "success"})], seen)
+    assert api.api_run_wait("dep_1", {"input": {}}) == {"status": "success"}
+    assert len(seen) == 10 and len({r.headers["idempotency-key"] for r in seen}) == 1
+    assert waits[1:] == [1.0, 1.0, 2.0, 4.0, 5.0, 5.0, 5.0, 5.0]
+
+    seen.clear()  # not for ever: as long as asked, or not at all
+    busy = [problem(409, "idempotency-key-in-use", **{"retry-after": "1"}) for _ in range(9)]
+    api = scripted(busy, seen, retry=Retry(max_in_use=3))
+    with pytest.raises(ApiError) as e:
+        api.publish("wf", {})
+    assert e.value.code == "idempotency-key-in-use" and len(seen) == 3
+    seen.clear()
+    api = scripted([problem(409, "idempotency-key-in-use")], seen, retry=Retry(attempts=0))
+    with pytest.raises(ApiError):
+        api.publish("wf", {})
+    assert len(seen) == 1
+
+
+async def test_a_slow_run_over_a_real_connection_answers_its_result(app, api, monkeypatch):
+    """On a socket: the client gives up on the first answer, the server goes on, and the retry gets that answer."""
+    from agentcanvas.api.v1 import deployments
+
+    pub = await api.publish(await _greeter(api), {})
+    real, started = deployments._result, []
+
+    async def slow(h):
+        started.append(h.run_id)
+        await asyncio.sleep(2.5)
+        return await real(h)
+
+    monkeypatch.setattr(deployments, "_result", slow)
+    kw = {"token": pub["api_key"], "retry": Retry(attempts=1)}  # one retry, and more looks than that
+    async with serving(app) as port, AsyncClient(f"http://127.0.0.1:{port}", **kw) as runner:
+        result = await runner.api_run_wait(pub["deployment"]["id"], {"input": {"who": "Ada"}}, timeout=0.5)
+    assert result["status"] == "success" and result["output"]["out"] == "Hello Ada"
+    assert started == [result["run_id"]], "one run, answered by the retry"
 
 
 def test_the_callers_own_key_is_sent():

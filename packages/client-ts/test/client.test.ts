@@ -86,6 +86,45 @@ describe("retries", () => {
     expect(client.rateLimit).toEqual({ limit: 60, remaining: 59, reset: 30 });
   });
 
+  test("a run whose connection is lost waits for the first request's answer", async () => {
+    const inUse = () => problem(409, "idempotency-key-in-use", { "retry-after": "1" });
+    const { client, seen, waits } = scripted([
+      new TypeError("fetch failed"), // Node.js gave up on an answer that had not started
+      ...Array.from({ length: 8 }, inUse), // more looks than there are retries
+      json(200, { status: "success" }),
+    ]);
+    expect(await client.apiRunWait("dep_1", { input: {} })).toEqual({ status: "success" });
+    expect(new Set(seen.map((r) => r.headers.get("idempotency-key"))).size).toBe(1);
+    expect(waits.slice(1)).toEqual([1000, 1000, 2000, 4000, 5000, 5000, 5000, 5000]);
+
+    const s = scripted(Array.from({ length: 9 }, inUse), { retry: { maxInUseMs: 3000 } });
+    await expect(s.client.publish("wf", {})).rejects.toMatchObject({ status: 409, code: "idempotency-key-in-use" });
+    expect(s.seen.length).toBe(3); // 1 s, 1 s, and 2 s more would be too long
+    const never = scripted([inUse()], { retry: { attempts: 0 } });
+    await expect(never.client.publish("wf", {})).rejects.toMatchObject({ status: 409 });
+  });
+
+  test("a timeout is the call's own, or the client's stretched for what the server holds", async () => {
+    const slow = (ms: number): typeof fetch => (_, init) =>
+      new Promise((resolve, reject) => {
+        if (init?.signal?.aborted) return reject(init.signal.reason);
+        const timer = setTimeout(() => resolve(json(200, { status: "success" })), ms);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(init.signal?.reason);
+        });
+      });
+    const { client } = scripted([], { fetch: slow(60), timeoutMs: 10, retry: { attempts: 0 } });
+    expect(await client.apiRunWait("dep_1", { input: {} })).toEqual({ status: "success" }); // held: waited for
+    await expect(client.getWorkflow("wf")).rejects.toMatchObject({ name: "TimeoutError" });
+    await expect(client.apiRunWait("dep_1", { input: {} }, { timeoutMs: 10 })).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(await client.getWorkflow("wf", { timeoutMs: 1000 })).toEqual({ status: "success" });
+    const stop = new AbortController();
+    const waiting = client.getWorkflow("wf", { timeoutMs: 1000, signal: stop.signal });
+    stop.abort();
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   test("the caller's own key is sent", async () => {
     const { client, seen } = scripted([json(200, {})]);
     await client.publish("wf", {}, { idempotencyKey: "mine" });

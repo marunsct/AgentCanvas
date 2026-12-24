@@ -109,12 +109,31 @@ In a browser, never put a deployment key or an API token in the page's code: cal
 | | Python | TypeScript |
 |---|---|---|
 | **Retries.** A `429` after its `Retry-After` and a `409` `idempotency-key-in-use`, always. A `502`, `503`, `504` or a lost connection only when a retry is safe: a GET, PUT or DELETE, or a request with an `Idempotency-Key` (Python also sends again any request whose connection never reached the server) | `retry=Retry(attempts=3, backoff=0.5, max_backoff=8, max_wait=60)`; `Retry(attempts=0)`: never | `retry: { attempts, backoffMs, maxBackoffMs, maxWaitMs }` |
+| **Timeouts.** An answer is waited for longer where the server works before it answers: a run waited for (`runs/wait`), test cases, a publish, a manifest applied ([below](#long-calls)) | 30 seconds otherwise: `Client(timeout=60)`; `timeout=` on any call | no limit unless you set one: `timeoutMs` for the client or on any call |
 | **Idempotency keys.** Every request that starts or releases something sends one, the same on each retry, so the server does it once ([Retries](api.md#retries)) | yours with `idempotency_key="…"`, or a new UUID | `idempotencyKey`, or a new UUID |
 | **Rate limits.** The last answer's `RateLimit-*` headers | `api.rate_limit` | `api.rateLimit` |
 | **Errors.** An error answer raises with its [problem document](api.md#errors) | `ApiError`: `status`, `code`, `title`, `detail`, `errors`, `retry_after`, `problem` | `ApiError`: `status`, `code`, `type`, `title`, `detail`, `errors`, `retryAfter`, `problem` |
 | **Pages.** Each list that pages has a method that reads every page ([Pages](api.md#pages)) | `iter_list_…` | `iterList…`, an async generator |
 | **Events.** Streaming endpoints answer an event stream; each event has `event`, `data`, `id` and `json()` | `with api.api_run_stream(…) as stream: for event in stream` | `for await (const event of await api.apiRunStream(…))` |
 | **Anything else.** Any route, with the same credentials, retries and errors | `api.request("GET", "/v1/…", query={…})`, `api.stream(…)` | `api.request("GET", "/v1/…", { query })`, `api.stream(…)` |
+
+### Long calls
+
+Some calls answer only once the work is done: `api_run_wait` within 5 minutes, `run_test_cases` and `publish` after
+every test case has run. The clients know which calls these are and wait as long as the server may take (each
+method's documentation says how long). `timeout=` (`timeoutMs` in TypeScript) on a call replaces that, for each try:
+
+```python
+result = api.api_run_wait("dep_…", {"input": {"question": "…"}}, timeout=60)
+```
+
+When the answer to a request with an `Idempotency-Key` is lost (the timeout passed, or the connection dropped), the
+client sends it again and waits for the first request's answer: the work is done once, and you get its result. It
+waits up to 11 minutes, or as long as the call may take; `Retry(max_in_use=…)` (`maxInUseMs`) changes that, and
+`Retry(attempts=0)` (`attempts: 0`) never sends anything again.
+
+Node.js closes a request whose answer has not started after 5 minutes. A publish still gives you its result, as
+above. For test cases that take longer, start an experiment instead, or pass a `fetch` with a longer limit.
 
 A stream also says which run it is: `stream.run_id` and `stream.thread_id` in Python, `stream.runId` and
 `stream.threadId` in TypeScript (from the `x-run-id` and `x-thread-id` headers).

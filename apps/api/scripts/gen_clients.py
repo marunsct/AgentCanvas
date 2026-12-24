@@ -63,6 +63,63 @@ STREAMS: frozenset[tuple[str, str]] = frozenset({
     ("post", "/v1/workflows/{wf_id}/copilot/messages"),
     ("get", "/v1/workflows/{wf_id}/presence/stream"),
 })  # fmt: skip
+# The operations the server may hold for longer than a client's ordinary timeout, and how long (seconds): the clients
+# wait at least that long for their answer. A route that waits for a run, a model, a build or many documents goes here;
+# one the document no longer has stops the generator.
+_RUN = 330  # it answers within 5 minutes (deployments.WAIT_TIMEOUT_S)
+_CHECKS = 1800  # test cases (2 minutes each, a few at a time), then the release gate's evaluation (10 minutes)
+_WORK = 900  # many model calls, documents or files in one request
+_MODEL = 330  # one model call (a local server's queue gets 5 minutes)
+HOLDS: dict[tuple[str, str], int] = {
+    ("post", "/v1/deployments/{dep_id}/runs/wait"): _RUN,
+    ("post", "/v1/deployments/{dep_id}/threads/{thread_id}/resume"): _RUN,
+    ("post", "/v1/deployments/{dep_id}/mcp"): _RUN,
+    ("post", "/v1/deployments/{dep_id}/a2a"): _RUN,
+    ("post", "/v1/workflows/{wf_id}/test-cases/run"): _CHECKS,
+    ("post", "/v1/workflows/{wf_id}/publish"): _CHECKS,
+    ("post", "/v1/workflows/{wf_id}/promote"): _CHECKS,
+    ("post", "/v1/deployments/{dep_id}/rollback"): _MODEL,  # the quick checks, and a wait for another release
+    ("post", "/v1/release-requests/{req_id}/approve"): _MODEL,
+    ("post", "/v1/projects/{project_id}/manifest/plan"): _MODEL,
+    ("post", "/v1/projects/{project_id}/manifest/apply"): _WORK,
+    ("post", "/v1/projects/import"): _WORK,
+    ("get", "/v1/projects/{project_id}/manifest"): _MODEL,
+    ("post", "/v1/projects/{project_id}/packs/import"): _WORK,
+    ("post", "/v1/projects/{project_id}/recipes/{recipe_key}/apply"): _MODEL,
+    ("post", "/v1/projects/{project_id}/library/versions"): _MODEL,
+    ("post", "/v1/projects/{project_id}/events"): _MODEL,  # each handler gets 30 seconds
+    ("post", "/v1/projects/{project_id}/events/dry-run"): _MODEL,
+    ("get", "/v1/workflows/{wf_id}/export.zip"): _MODEL,
+    ("post", "/v1/workflows/{wf_id}/git/pull"): _MODEL,
+    ("post", "/v1/workflows/{wf_id}/git/push"): _MODEL,
+    ("post", "/v1/workflows/{wf_id}/github"): _MODEL,
+    ("post", "/v1/evaluators/{evaluator_id}/calibrate"): _WORK,
+    ("post", "/v1/evaluators/{evaluator_id}/try"): _MODEL,
+    ("post", "/v1/datasets/{ds_id}/generate"): _WORK,
+    ("post", "/v1/datasets/{ds_id}/import"): _MODEL,
+    ("post", "/v1/datasets/{ds_id}/langsmith/pull"): _WORK,
+    ("post", "/v1/datasets/{ds_id}/langsmith/push"): _WORK,
+    ("post", "/v1/knowledge/{kb_id}/documents"): _WORK,
+    ("post", "/v1/knowledge/{kb_id}/documents/sitemap"): _WORK,
+    ("post", "/v1/knowledge/{kb_id}/documents/text"): _MODEL,
+    ("post", "/v1/knowledge/{kb_id}/documents/url"): _MODEL,
+    ("post", "/v1/knowledge/{kb_id}/recrawl"): _WORK,
+    ("post", "/v1/knowledge/{kb_id}/reindex"): _WORK,
+    ("post", "/v1/knowledge/{kb_id}/sources/{source_id}/sync"): _WORK,
+    ("patch", "/v1/knowledge/{kb_id}"): _WORK,  # new chunk settings may index it again
+    ("post", "/v1/projects/{project_id}/playground/chat"): _MODEL,
+    ("post", "/v1/projects/{project_id}/model-health/test"): _MODEL,
+    ("post", "/v1/projects/{project_id}/setup/test"): _MODEL,
+    ("post", "/v1/projects/{project_id}/runs/ask"): _WORK,
+    ("post", "/v1/projects/{project_id}/runs/search/index"): _WORK,
+    ("post", "/v1/workflows/{wf_id}/copilot/code"): _MODEL,
+    ("post", "/v1/org/guards/{guard_id}/try"): _MODEL,
+    ("post", "/v1/org/members/{user_id}/erase"): _WORK,
+    ("post", "/v1/org/end-users/erase"): _WORK,
+    ("post", "/v1/org/end-users/export"): _WORK,
+    ("post", "/v1/deployments/{dep_id}/end-users/erase"): _WORK,
+    ("post", "/v1/deployments/{dep_id}/end-users/export"): _WORK,
+}  # fmt: skip
 # headers the client sends itself: the credential, and the organisation it was made for
 CLIENT_HEADERS = {"authorization", "x-org-id"}
 # names the clients use for themselves; an operation with one of them stops the generator
@@ -289,6 +346,7 @@ class Operation:
     redirect: bool = False
     keyed: bool = False
     stream: bool = False
+    hold: int | None = None  # HOLDS: how long the server may take to answer, in seconds
     page: str | None = None  # "header" (a bare array, X-Next-Cursor) | "envelope" ({items, next_cursor})
     item_schema: dict[str, Any] = field(default_factory=dict)
 
@@ -306,6 +364,7 @@ def operations(doc: dict[str, Any]) -> list[Operation]:
     ops: list[Operation] = []
     found_streams: set[tuple[str, str]] = set()
     found_renames: set[tuple[str, str]] = set()
+    found_holds: set[tuple[str, str]] = set()
     schemas = doc["components"]["schemas"]
     for path, item in doc["paths"].items():
         for method, op in item.items():
@@ -340,6 +399,9 @@ def operations(doc: dict[str, Any]) -> list[Operation]:
                 o.result = sorted(
                     (ct, v.get("schema", {})) for ct, v in op["responses"][ok[0]].get("content", {}).items()
                 )
+            if key in HOLDS:
+                o.hold = HOLDS[key]
+                found_holds.add(key)
             if key in STREAMS:
                 o.stream = True
                 found_streams.add(key)
@@ -356,6 +418,8 @@ def operations(doc: dict[str, Any]) -> list[Operation]:
         raise GenerationError(f"STREAMS names routes the document does not have: {missing}")
     if missing := sorted(set(RENAMES) - found_renames):
         raise GenerationError(f"RENAMES names routes the document does not have: {missing}")
+    if missing := sorted(set(HOLDS) - found_holds):
+        raise GenerationError(f"HOLDS names routes the document does not have: {missing}")
     _check_names(ops)
     return sorted(ops, key=lambda o: o.name)
 
@@ -373,7 +437,7 @@ def _check_names(ops: list[Operation]) -> None:
         if not n.isidentifier() or keyword.iskeyword(n) or n in PY_RESERVED or camel(n) in TS_RESERVED:
             raise GenerationError(f"operation name {n!r} cannot be a client method: rename it in RENAMES")
     for o in ops:
-        seen = {"self", "body", "files", "data", "form", "idempotency_key"}
+        seen = {"self", "body", "files", "data", "form", "idempotency_key", "timeout"}
         for p in o.params:
             if p.wire == "Idempotency-Key":
                 continue
@@ -387,6 +451,8 @@ def _doc_lines(o: Operation) -> list[str]:
     lines = [f"{o.summary or o.name} (`{o.method.upper()} {o.path}`)."]
     if o.description:
         lines += ["", *o.description.splitlines()]
+    if o.hold:
+        lines += ["", f"The server may take up to {o.hold // 60} minutes to answer; the client waits as long."]
     if o.deprecated:
         lines += ["", "Deprecated: see the API's deprecation policy (docs/user-guide/api.md)."]
     return lines
@@ -485,8 +551,7 @@ def _py_signature(o: Operation, t: PyTypes, *, pager: bool = False) -> tuple[lis
         kw.append("data: Mapping[str, Any] | None = None")
     if o.keyed:
         kw.append("idempotency_key: str | None = None")
-    if kw:
-        args += ["*", *kw]
+    args += ["*", *kw, "timeout: float | None = None"]
     call: dict[str, str] = {}
     if o.where("path"):
         call["path"] = "{" + ", ".join(f'"{p.wire}": {p.py}' for p in o.where("path")) + "}"
@@ -504,6 +569,9 @@ def _py_signature(o: Operation, t: PyTypes, *, pager: bool = False) -> tuple[lis
         call["data"] = "form"
     if o.keyed:
         call["keyed"], call["idempotency_key"] = "True", "idempotency_key"
+    if o.hold:
+        call["hold"] = str(o.hold)
+    call["timeout"] = "timeout"
     return args, call
 
 
@@ -677,6 +745,8 @@ def _ts_signature(o: Operation, t: TsTypes, *, pager: bool = False) -> tuple[lis
         parts.append(f'body, bodyKind: "{o.body_kind}"')
     if o.keyed:
         parts.append("keyed: true")
+    if o.hold:
+        parts.append(f"holdMs: {o.hold * 1000}")
     spec.append("{ " + ", ".join(parts) + " }")
     return args, ", ".join(spec)
 

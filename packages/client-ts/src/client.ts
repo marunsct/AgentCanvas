@@ -33,9 +33,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The deployment as an A2A agent (JSON-RPC): A2A 1.0's methods (`SendMessage`, `GetTask`, …) and 0.3's
    * (`message/send`, `tasks/get`), told apart by name as the reference SDK does.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   a2aEndpoint(depId: string, options: CallOptions = {}): Promise<unknown> {
-    return this.request("POST", "/v1/deployments/{dep_id}/a2a", { ...options, path: { dep_id: depId } });
+    return this.request("POST", "/v1/deployments/{dep_id}/a2a", { ...options, path: { dep_id: depId }, holdMs: 330000 });
   }
 
   /**
@@ -124,9 +126,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Add every page of a sitemap (up to 500, on the sitemap's own host) and keep following it: a re-crawl adds
    * its new pages and removes the ones that left it. Private and internal addresses are refused.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   addSitemap(kbId: string, body: S.SitemapIn, options: CallOptions = {}): Promise<S.RecrawlResult> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/sitemap", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/sitemap", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -143,18 +147,24 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/datasets/{ds_id}/examples/from-test-cases", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
   }
 
-  /** Add Text (`POST /v1/knowledge/{kb_id}/documents/text`). */
+  /**
+   * Add Text (`POST /v1/knowledge/{kb_id}/documents/text`).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
+   */
   addText(kbId: string, body: S.TextIn, options: CallOptions = {}): Promise<S.DocumentOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/text", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/text", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
    * Add Url (`POST /v1/knowledge/{kb_id}/documents/url`).
    *
    * Add a public web page or document by its address (private and internal addresses are refused).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   addUrl(kbId: string, body: S.UrlIn, options: CallOptions = {}): Promise<S.DocumentOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents/url", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents/url", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -222,9 +232,11 @@ export class AgentCanvasClient extends BaseClient {
    * Erase one of your end users (GDPR Art. 17), by the `user_id` you sent with their runs: their conversations on
    * this deployment (with feedback), long-term memories and the files their runs used. Answers the counts; an
    * end user with nothing left answers zeros. A person signed in with OAuth erases their own.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   apiEraseEndUser(depId: string, body: S.ApiEndUserIn, options: CallOptions = {}): Promise<S.ErasedEndUserOut> {
-    return this.request("POST", "/v1/deployments/{dep_id}/end-users/erase", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/deployments/{dep_id}/end-users/erase", { ...options, path: { dep_id: depId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -233,9 +245,11 @@ export class AgentCanvasClient extends BaseClient {
    * One of your end users' data as JSON (GDPR Art. 15 and 20), by the `user_id` you sent with their runs: their
    * conversations on this deployment with each run's input, answer and steps, long-term memories and the files their
    * runs used (names and sizes). A person signed in with OAuth exports their own.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   apiExportEndUser(depId: string, body: S.ApiEndUserIn, options: CallOptions = {}): Promise<unknown> {
-    return this.request("POST", "/v1/deployments/{dep_id}/end-users/export", { ...options, path: { dep_id: depId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/deployments/{dep_id}/end-users/export", { ...options, path: { dep_id: depId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -253,9 +267,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Answer a pending interrupt (approval, input) of a conversation this deployment started (signed in: one of
    * your own).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   apiResume(depId: string, threadId: string, body: S.ApiResumeIn, options: KeyedOptions = {}): Promise<S.ApiResult> {
-    return this.request("POST", "/v1/deployments/{dep_id}/threads/{thread_id}/resume", { ...options, path: { dep_id: depId, thread_id: threadId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/deployments/{dep_id}/threads/{thread_id}/resume", { ...options, path: { dep_id: depId, thread_id: threadId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -306,9 +322,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Run the published version and return its final state (or its pending interrupts). After 5 minutes it answers
    * `status: running`; the result is then read with `GET .../runs/{run_id}`.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   apiRunWait(depId: string, body: S.ApiRunIn, options: KeyedOptions = {}): Promise<S.ApiResult> {
-    return this.request("POST", "/v1/deployments/{dep_id}/runs/wait", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/deployments/{dep_id}/runs/wait", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -368,9 +386,11 @@ export class AgentCanvasClient extends BaseClient {
    * Do what the plan with `plan_hash` said (409 when planning the same files now gives another plan: plan again
    * and review it). Each change needs its own permission (gates and policies an admin's, datasets and evaluators
    * evaluation's, …): 403 before anything changes. Stops at the first failure, saying what was already done.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   applyManifest(projectId: string, body: S.ManifestApplyIn, options: KeyedOptions = {}): Promise<S.ManifestApplyOut> {
-    return this.request("POST", "/v1/projects/{project_id}/manifest/apply", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/projects/{project_id}/manifest/apply", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true, holdMs: 900000 });
   }
 
   /**
@@ -378,9 +398,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Make what the wizard's answers describe: a workflow, its trigger (switched off: the Go-live checklist turns it
    * on), who hears when it fails, who gets its results, and a saved test with a sample. All of it or nothing.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   applyRecipe(projectId: string, recipeKey: string, body: S.ApplyIn, options: KeyedOptions = {}): Promise<S.RecipeApplied> {
-    return this.request("POST", "/v1/projects/{project_id}/recipes/{recipe_key}/apply", { ...options, path: { project_id: projectId, recipe_key: recipeKey }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/projects/{project_id}/recipes/{recipe_key}/apply", { ...options, path: { project_id: projectId, recipe_key: recipeKey }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -388,9 +410,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Approve a release (admins, or the roles the environment's rule names; not the requester unless the rule allows
    * it). The last approval needed releases the pinned version, after the quick checks run once more.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   approveRelease(reqId: string, body?: S.DecisionIn | null, options: CallOptions = {}): Promise<S.ApproveOut> {
-    return this.request("POST", "/v1/release-requests/{req_id}/approve", { ...options, path: { req_id: reqId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/release-requests/{req_id}/approve", { ...options, path: { req_id: reqId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -398,9 +422,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Ask the Copilot about the project's runs (the Runs page's Ask box): it searches them with `search_runs` only
    * and answers in a few sentences, with the runs it found. Nothing is kept. Counts against the spending caps.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   askAboutRuns(projectId: string, body: S.RunAskIn, options: CallOptions = {}): Promise<S.RunAskOut> {
-    return this.request("POST", "/v1/projects/{project_id}/runs/ask", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/runs/ask", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -540,9 +566,11 @@ export class AgentCanvasClient extends BaseClient {
    * or end users' thumbs) with the evaluator as it is saved, and compare the verdicts: agreement, Cohen's kappa, the
    * confusion counts and the runs they disagreed on most. The result is kept on the evaluator until its settings
    * change (then it is stale). Each run is one judge call, counted against the spending caps.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   calibrateEvaluator(evaluatorId: string, body: S.CalibrateIn, options: CallOptions = {}): Promise<S.EvaluatorOut> {
-    return this.request("POST", "/v1/evaluators/{evaluator_id}/calibrate", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/evaluators/{evaluator_id}/calibrate", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -604,9 +632,11 @@ export class AgentCanvasClient extends BaseClient {
    * Chat (`POST /v1/projects/{project_id}/playground/chat`).
    *
    * One answer from the model to the conversation so far (nothing is saved).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   chat(projectId: string, body: S.ChatIn, options: CallOptions = {}): Promise<S.ChatOut> {
-    return this.request("POST", "/v1/projects/{project_id}/playground/chat", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/playground/chat", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -680,9 +710,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Copilot help in the code editor: write code from a description, explain it, or fix it. The answer is a
    * proposal the editor shows as a diff; nothing is written to the workspace here.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   codeHelp(wfId: string, body: S.CodeHelpIn, options: CallOptions = {}): Promise<S.CodeHelpOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/copilot/code", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/copilot/code", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -1503,9 +1535,11 @@ export class AgentCanvasClient extends BaseClient {
    * Dry Run (`POST /v1/projects/{project_id}/events/dry-run`).
    *
    * Replay an event against the handlers and show what they *would* do — nothing is started or logged.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   dryRun(projectId: string, body: S.EventIn, options: CallOptions = {}): Promise<{ [key: string]: unknown }> {
-    return this.request("POST", "/v1/projects/{project_id}/events/dry-run", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/events/dry-run", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -1573,9 +1607,11 @@ export class AgentCanvasClient extends BaseClient {
    * sent: their conversations (with checkpoints, feedback and search index), long-term memories and the files their
    * runs used. Of one deployment, or of every one. Admins; a deployment's key can do the same for its own end users
    * (`POST /v1/deployments/{id}/end-users/erase`).
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   eraseEndUser(body: S.EndUserIn, options: CallOptions = {}): Promise<S.ErasedEndUserOut> {
-    return this.request("POST", "/v1/org/end-users/erase", { ...options, body, bodyKind: "json" });
+    return this.request("POST", "/v1/org/end-users/erase", { ...options, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -1585,9 +1621,11 @@ export class AgentCanvasClient extends BaseClient {
    * long-term memories, Copilot chats and bulk runs (with each row's input), and, when asked, the conversations they
    * started. Their account's email and name are removed when they belong to no other organisation; audit entries keep
    * their id. Also for someone already removed who belongs nowhere else. Admins, with a real sign-in.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   eraseMember(userId: string, body: S.EraseMemberIn, options: CallOptions = {}): Promise<S.ErasedMemberOut> {
-    return this.request("POST", "/v1/org/members/{user_id}/erase", { ...options, path: { user_id: userId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/org/members/{user_id}/erase", { ...options, path: { user_id: userId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -1662,9 +1700,11 @@ export class AgentCanvasClient extends BaseClient {
    * An end user's data as JSON (GDPR Art. 15 and 20), by the `user_id` the deployment API was sent: their
    * conversations with each run's input, answer and steps, long-term memories and the files their runs used (names
    * and sizes). Admins; audited (the log names them by a hash).
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   exportEndUser(body: S.EndUserIn, options: CallOptions = {}): Promise<unknown> {
-    return this.request("POST", "/v1/org/end-users/export", { ...options, body, bodyKind: "json" });
+    return this.request("POST", "/v1/org/end-users/export", { ...options, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -1727,9 +1767,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
    * deploy kit for `target`, for every framework but the Echo demo engine.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   exportZip(wfId: string, options: CallOptions & { query?: { version?: string | null; target?: "local" | "server" | "kubernetes" | "cloudrun" | "aws" | "azure"; framework?: string | null } } = {}): Promise<null> {
-    return this.request("GET", "/v1/workflows/{wf_id}/export.zip", { ...options, path: { wf_id: wfId } });
+    return this.request("GET", "/v1/workflows/{wf_id}/export.zip", { ...options, path: { wf_id: wfId }, holdMs: 330000 });
   }
 
   /**
@@ -1781,9 +1823,11 @@ export class AgentCanvasClient extends BaseClient {
    * runs (personal data redacted), checked like any other and saved as a new version, marked synthetic and pending
    * review: experiments and release gates leave them out until approved (`…/examples/review`). At most 50 a request;
    * the calls are refused at a spending cap and counted against the caps (`model_spend` kind "dataset").
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   generateExamples(dsId: string, body: S.GenerateIn, options: CallOptions = {}): Promise<S.GeneratedOut> {
-    return this.request("POST", "/v1/datasets/{ds_id}/generate", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/datasets/{ds_id}/generate", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -2025,11 +2069,13 @@ export class AgentCanvasClient extends BaseClient {
    * version it pins), and per workflow its
    * draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
    * for those who manage them. Never a secret's value, a trigger's secret, token or address.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   getManifest(projectId: string, options: CallOptions & { query?: { format?: "zip" | "json" } } = {}): Promise<{
       files: { [key: string]: string };
     } | Blob> {
-    return this.request("GET", "/v1/projects/{project_id}/manifest", { ...options, path: { project_id: projectId } });
+    return this.request("GET", "/v1/projects/{project_id}/manifest", { ...options, path: { project_id: projectId }, holdMs: 330000 });
   }
 
   /**
@@ -2338,9 +2384,13 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/projects/{project_id}/workflows/agent-spec", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
   }
 
-  /** Import Examples (`POST /v1/datasets/{ds_id}/import`). */
+  /**
+   * Import Examples (`POST /v1/datasets/{ds_id}/import`).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
+   */
   importExamples(dsId: string, body: S.ImportIn, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/datasets/{ds_id}/import", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/datasets/{ds_id}/import", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -2359,9 +2409,11 @@ export class AgentCanvasClient extends BaseClient {
    * A new workflow from a pack, with what it brings: its workspace files (a file the project has already is kept),
    * dataset, evaluators, saved tests and schedules (switched off). Nothing runs. A pack with code needs
    * `accept_code` (and the permission to change the project's code).
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   importPack(projectId: string, body: S.PackImportIn, options: CallOptions = {}): Promise<S.PackImported> {
-    return this.request("POST", "/v1/projects/{project_id}/packs/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/packs/import", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -2370,9 +2422,11 @@ export class AgentCanvasClient extends BaseClient {
    * A new project made from a manifest (409 when its name is taken). Everything apply would create is created;
    * what apply leaves (secrets' values, releases) is listed in `skipped`. When something fails, the new project is
    * deleted again and the error says what.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   importProject(body: S.ManifestImportIn, options: KeyedOptions = {}): Promise<S.ManifestImportOut> {
-    return this.request("POST", "/v1/projects/import", { ...options, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/projects/import", { ...options, body, bodyKind: "json", keyed: true, holdMs: 900000 });
   }
 
   /**
@@ -2390,9 +2444,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Index the project's runs that are not in the search index (from before it, or made with another embedding
    * model), newest first, at most 2000 a call.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   indexRuns(projectId: string, options: CallOptions = {}): Promise<{ [key: string]: number }> {
-    return this.request("POST", "/v1/projects/{project_id}/runs/search/index", { ...options, path: { project_id: projectId } });
+    return this.request("POST", "/v1/projects/{project_id}/runs/search/index", { ...options, path: { project_id: projectId }, holdMs: 900000 });
   }
 
   /**
@@ -3195,9 +3251,11 @@ export class AgentCanvasClient extends BaseClient {
    * Mcp Endpoint (`POST /v1/deployments/{dep_id}/mcp`).
    *
    * The deployment as a remote MCP server (Streamable HTTP; every response is a single JSON message).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   mcpEndpoint(depId: string, options: CallOptions = {}): Promise<unknown> {
-    return this.request("POST", "/v1/deployments/{dep_id}/mcp", { ...options, path: { dep_id: depId } });
+    return this.request("POST", "/v1/deployments/{dep_id}/mcp", { ...options, path: { dep_id: depId }, holdMs: 330000 });
   }
 
   /**
@@ -3534,9 +3592,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * What applying these files would change, item by item, with what apply would leave and why. Changes nothing:
    * anyone who may read the project may plan.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   planManifest(projectId: string, body: S.ManifestPlanIn, options: CallOptions = {}): Promise<S.ManifestPlanOut> {
-    return this.request("POST", "/v1/projects/{project_id}/manifest/plan", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/manifest/plan", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -3616,9 +3676,11 @@ export class AgentCanvasClient extends BaseClient {
    * Release a version another environment serves (or a version by id or semver) to `to_environment`, unchanged:
    * the same version id, checked against the target (its policies, secrets, tests, contract and release gate). When
    * the target's rule asks for approvals it waits for them (202).
+   *
+   * The server may take up to 30 minutes to answer; the client waits as long.
    */
   promote(wfId: string, body: S.PromoteIn, options: KeyedOptions = {}): Promise<S.PublishOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/promote", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/workflows/{wf_id}/promote", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true, holdMs: 1800000 });
   }
 
   /**
@@ -3635,9 +3697,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Pre-publish checklist (validation, policies, secrets, test cases), then pin the draft as a version behind a
    * key. When the environment's rule asks for approvals, the version is pinned and waits for them (202).
+   *
+   * The server may take up to 30 minutes to answer; the client waits as long.
    */
   publish(wfId: string, body: S.PublishIn, options: KeyedOptions = {}): Promise<S.PublishOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/publish", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/workflows/{wf_id}/publish", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", keyed: true, holdMs: 1800000 });
   }
 
   /**
@@ -3647,9 +3711,11 @@ export class AgentCanvasClient extends BaseClient {
    * the `files` given added or replaced and `remove` left out. Library code imports the library (`org.…`) or its
    * neighbours relatively, never a project's own code; a version is never changed after. Projects keep the version
    * they pin until someone pins this one there.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   publishLibraryVersion(projectId: string, body: S.LibraryPublishIn, options: CallOptions = {}): Promise<S.LibraryVersionOut> {
-    return this.request("POST", "/v1/projects/{project_id}/library/versions", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/library/versions", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -3657,18 +3723,22 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Import the workflow on the branch into the draft. Refused (409) when the draft and the branch both changed
    * since the last sync, unless `overwrite`; save a version first to keep the draft.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   pull(wfId: string, body: S.PullIn, options: CallOptions = {}): Promise<S.PullOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/git/pull", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/git/pull", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
    * Pull From Langsmith (`POST /v1/datasets/{ds_id}/langsmith/pull`).
    *
    * A new version holding the linked LangSmith dataset's current examples.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   pullFromLangsmith(dsId: string, options: CallOptions = {}): Promise<S.DatasetDetail> {
-    return this.request("POST", "/v1/datasets/{ds_id}/langsmith/pull", { ...options, path: { ds_id: dsId } });
+    return this.request("POST", "/v1/datasets/{ds_id}/langsmith/pull", { ...options, path: { ds_id: dsId }, holdMs: 900000 });
   }
 
   /**
@@ -3676,9 +3746,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Commit a version (or the draft) to the branch and open or update the pull request: its description is the
    * workflow's diff against the default branch, and a CI file runs the export's tests.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   push(wfId: string, body: S.GitsyncPushIn, options: CallOptions = {}): Promise<S.PushOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/git/push", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/git/push", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -3686,18 +3758,22 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Push the export (as `export.zip` would download it) to a Git repository as one commit: any Git host, GitHub
    * by default.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   pushToGithub(wfId: string, body: S.GitHubPushIn, options: CallOptions = {}): Promise<S.GitHubPushOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/github", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/github", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
    * Push To Langsmith (`POST /v1/datasets/{ds_id}/langsmith/push`).
    *
    * Make the linked LangSmith dataset (created on the first push) hold this version's examples.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   pushToLangsmith(dsId: string, body: S.DatasetsPushIn, options: CallOptions = {}): Promise<S.DatasetOut> {
-    return this.request("POST", "/v1/datasets/{ds_id}/langsmith/push", { ...options, path: { ds_id: dsId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/datasets/{ds_id}/langsmith/push", { ...options, path: { ds_id: dsId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -4019,9 +4095,11 @@ export class AgentCanvasClient extends BaseClient {
    * Recrawl Now (`POST /v1/knowledge/{kb_id}/recrawl`).
    *
    * Fetch the web pages and sitemaps now: changed pages are replaced, new sitemap pages added, gone ones removed.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   recrawlNow(kbId: string, options: CallOptions = {}): Promise<S.RecrawlResult> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/recrawl", { ...options, path: { kb_id: kbId } });
+    return this.request("POST", "/v1/knowledge/{kb_id}/recrawl", { ...options, path: { kb_id: kbId }, holdMs: 900000 });
   }
 
   /**
@@ -4066,9 +4144,11 @@ export class AgentCanvasClient extends BaseClient {
    * Reindex Knowledge Base (`POST /v1/knowledge/{kb_id}/reindex`).
    *
    * Chunk and embed every document again with the knowledge base's current settings.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   reindexKnowledgeBase(kbId: string, options: CallOptions = {}): Promise<S.KnowledgeBaseOut> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/reindex", { ...options, path: { kb_id: kbId } });
+    return this.request("POST", "/v1/knowledge/{kb_id}/reindex", { ...options, path: { kb_id: kbId }, holdMs: 900000 });
   }
 
   /**
@@ -4286,9 +4366,11 @@ export class AgentCanvasClient extends BaseClient {
    * Point the deployment back at a version it served before (by default the release before this one), in one
    * call: its keys, share link and endpoints stay. No new approval (the version was released here before); the quick
    * checks run (validation, policies, secrets).
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   rollback(depId: string, body?: S.RollbackIn | null, options: KeyedOptions = {}): Promise<S.RollbackOut> {
-    return this.request("POST", "/v1/deployments/{dep_id}/rollback", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/deployments/{dep_id}/rollback", { ...options, path: { dep_id: depId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -4343,9 +4425,11 @@ export class AgentCanvasClient extends BaseClient {
    * Run Test Cases (`POST /v1/workflows/{wf_id}/test-cases/run`).
    *
    * Run the saved cases against the draft (or a version) and report pass/fail per case.
+   *
+   * The server may take up to 30 minutes to answer; the client waits as long.
    */
   runTestCases(wfId: string, body: S.TestRunIn, options: CallOptions = {}): Promise<S.TestRunOut> {
-    return this.request("POST", "/v1/workflows/{wf_id}/test-cases/run", { ...options, path: { wf_id: wfId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/workflows/{wf_id}/test-cases/run", { ...options, path: { wf_id: wfId }, body, bodyKind: "json", holdMs: 1800000 });
   }
 
   /**
@@ -4468,9 +4552,11 @@ export class AgentCanvasClient extends BaseClient {
    * Send Event (`POST /v1/projects/{project_id}/events`).
    *
    * Deliver an event: matching handlers run and the actions they record are performed.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   sendEvent(projectId: string, body: S.EventIn, options: KeyedOptions = {}): Promise<{ [key: string]: unknown }> {
-    return this.request("POST", "/v1/projects/{project_id}/events", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true });
+    return this.request("POST", "/v1/projects/{project_id}/events", { ...options, path: { project_id: projectId }, body, bodyKind: "json", keyed: true, holdMs: 330000 });
   }
 
   /**
@@ -4826,9 +4912,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Sync now: new and changed files are fetched and indexed (up to 100 at a time), deleted ones removed. 409 while
    * another sync of the source runs.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   syncKnowledgeSource(kbId: string, sourceId: string, options: CallOptions = {}): Promise<S.SyncResult> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/sources/{source_id}/sync", { ...options, path: { kb_id: kbId, source_id: sourceId } });
+    return this.request("POST", "/v1/knowledge/{kb_id}/sources/{source_id}/sync", { ...options, path: { kb_id: kbId, source_id: sourceId }, holdMs: 900000 });
   }
 
   /**
@@ -4907,9 +4995,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Send one short message to the model with these settings (nothing is saved). Errors say the error's class,
    * the HTTP status and a hint, never the server's answer.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   testModel(projectId: string, body: S.SetupIn, options: CallOptions = {}): Promise<S.SetupTestOut> {
-    return this.request("POST", "/v1/projects/{project_id}/setup/test", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/setup/test", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -4918,9 +5008,11 @@ export class AgentCanvasClient extends BaseClient {
    * Test connection on a model block: one short message with the block's model, address and key (a project
    * secret it names), as a run would send it. Nothing is saved. A slow answer from a busy local server is reported
    * as such, not as a failure.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   testModelBlock(projectId: string, body: S.ModelTestIn, options: CallOptions = {}): Promise<S.SetupTestOut> {
-    return this.request("POST", "/v1/projects/{project_id}/model-health/test", { ...options, path: { project_id: projectId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/projects/{project_id}/model-health/test", { ...options, path: { project_id: projectId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
@@ -5031,18 +5123,22 @@ export class AgentCanvasClient extends BaseClient {
    * Try Evaluator (`POST /v1/evaluators/{evaluator_id}/try`).
    *
    * Score a hand-written observation (input, output, reference, trajectory) without running anything.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   tryEvaluator(evaluatorId: string, body: S.Observation, options: CallOptions = {}): Promise<S.Score> {
-    return this.request("POST", "/v1/evaluators/{evaluator_id}/try", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/evaluators/{evaluator_id}/try", { ...options, path: { evaluator_id: evaluatorId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /**
    * Try Org Guard (`POST /v1/org/guards/{guard_id}/try`).
    *
    * Check a sample text with a guard, as it would at its stage (admins): nothing is kept or counted.
+   *
+   * The server may take up to 5 minutes to answer; the client waits as long.
    */
   tryOrgGuard(guardId: string, body: S.GuardTryIn, options: CallOptions = {}): Promise<S.GuardTryOut> {
-    return this.request("POST", "/v1/org/guards/{guard_id}/try", { ...options, path: { guard_id: guardId }, body, bodyKind: "json" });
+    return this.request("POST", "/v1/org/guards/{guard_id}/try", { ...options, path: { guard_id: guardId }, body, bodyKind: "json", holdMs: 330000 });
   }
 
   /** Unpublish (`DELETE /v1/deployments/{dep_id}`). */
@@ -5098,9 +5194,11 @@ export class AgentCanvasClient extends BaseClient {
    * Update Knowledge Base (`PATCH /v1/knowledge/{kb_id}`).
    *
    * A new embedding model or chunking marks the knowledge base stale until it is reindexed.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   updateKnowledgeBase(kbId: string, body: S.KnowledgeBasePatch, options: CallOptions = {}): Promise<S.KnowledgeBaseOut> {
-    return this.request("PATCH", "/v1/knowledge/{kb_id}", { ...options, path: { kb_id: kbId }, body, bodyKind: "json" });
+    return this.request("PATCH", "/v1/knowledge/{kb_id}", { ...options, path: { kb_id: kbId }, body, bodyKind: "json", holdMs: 900000 });
   }
 
   /**
@@ -5202,9 +5300,11 @@ export class AgentCanvasClient extends BaseClient {
    *
    * Upload files (multipart field `files`, up to 20 at a time, 20 MB each), in one transaction: a file that
    * cannot be read or added (unreadable, the same text twice, too many chunks) adds none of them.
+   *
+   * The server may take up to 15 minutes to answer; the client waits as long.
    */
   uploadDocuments(kbId: string, body: FormData, options: CallOptions = {}): Promise<S.DocumentOut[]> {
-    return this.request("POST", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId }, body, bodyKind: "multipart" });
+    return this.request("POST", "/v1/knowledge/{kb_id}/documents", { ...options, path: { kb_id: kbId }, body, bodyKind: "multipart", holdMs: 900000 });
   }
 
   /**
