@@ -211,7 +211,7 @@
     },
     "E098": {
       "what": "This AI model is not one of your organisation's approved models, so runs that use it are refused.",
-      "fix": "Pick an approved model (the message names the one in use; backup models and \u201cUse the cheapest of\u201d count too), or ask an admin to add it in Settings \u203a Policies."
+      "fix": "Pick an approved model (the message names the one in use; backup models and \u201cUse the cheapest of\u201d count too), or ask an admin to approve it in Settings \u203a Models."
     },
     "E099": {
       "what": "This app connector is not one of your organisation's approved connectors, so runs that use it are refused.",
@@ -292,7 +292,7 @@
     },
     "W015": {
       "what": "The cost limit cannot count this model, because its price is unknown.",
-      "fix": "Use a token limit instead, or a model with a known price."
+      "fix": "Ask an admin to set its price in Settings \u203a Models (0 for a model on your own hardware), use a token limit instead, or a model with a known price."
     },
     "W024": {
       "what": "A model in \u201cUse the cheapest of\u201d is listed twice, is a local model (a run never picks those by price), or has no known price (it is chosen only when no priced model qualifies).",
@@ -356,7 +356,7 @@
     },
     "W023": {
       "what": "The provider stops serving this model on the day shown; after it, every call to it fails.",
-      "fix": "Pick a newer model from the list before that day (the provider names a successor)."
+      "fix": "Pick a newer model from the list before that day: the hint names the replacement your organisation chose, or the provider's successor."
     },
     "W028": {
       "what": "This AI model runs in your own cloud account, but no credentials for it were found: neither project secrets nor an identity of the server's.",
@@ -402,7 +402,7 @@
     },
     "W098": {
       "what": "This AI model is not one of your organisation's approved models. Runs still work for now, but each one notes it.",
-      "fix": "Pick an approved model, or ask an admin to add it in Settings \u203a Policies."
+      "fix": "Pick an approved model, or ask an admin to approve it in Settings \u203a Models."
     },
     "W099": {
       "what": "This app connector is not one of your organisation's approved connectors. Runs still work for now, but each one notes it.",
@@ -417,8 +417,8 @@
     },
     {
       "pattern": "refused by your organisation's polic",
-      "what": "Your organisation has a policy that refuses runs of a workflow like this one, or that uses a model or connector it has not approved. The run did not start.",
-      "fix": "The message names the policy and what breaks it; the editor's Problems dock shows the same. Change the workflow to follow it, or ask an admin (Settings \u203a Policies) to change the policy or set it to warn."
+      "what": "Your organisation has a policy that refuses runs of a workflow like this one, that uses a model or connector it has not approved, or that may call a model without a price under a cost limit. The run did not start.",
+      "fix": "The message names the policy and what breaks it; the editor's Problems dock shows the same. Change the workflow to follow it, or ask an admin to change the policy or set it to warn (Settings \u203a Policies), or to approve or price the model (Settings \u203a Models)."
     },
     {
       "pattern": "New runs (in this organisation|of this workflow|of this deployment) are held",

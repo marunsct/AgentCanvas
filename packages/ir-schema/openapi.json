@@ -1010,40 +1010,42 @@
         "title": "Approval",
         "type": "object"
       },
-      "ApprovalOut": {
+      "ApprovalIn": {
         "properties": {
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "comment": {
-            "default": "",
-            "title": "Comment",
-            "type": "string"
-          },
-          "email": {
+          "approved": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "boolean"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Email"
+            "description": "true: on the approved list; false: off it; null: unchanged",
+            "title": "Approved"
           },
-          "user_id": {
-            "title": "User Id",
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: refused whatever the list says; null: unchanged",
+            "title": "Blocked"
+          },
+          "model_id": {
+            "maxLength": 300,
+            "title": "Model Id",
             "type": "string"
           }
         },
         "required": [
-          "user_id",
-          "email",
-          "at"
+          "model_id"
         ],
-        "title": "ApprovalOut",
+        "title": "ApprovalIn",
         "type": "object"
       },
       "ApproveOut": {
@@ -12157,6 +12159,28 @@
             "title": "Reasoning",
             "type": "boolean"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement"
+          },
           "retires": {
             "anyOf": [
               {
@@ -12188,6 +12212,17 @@
             "default": false,
             "title": "Vision",
             "type": "boolean"
+          },
+          "zero_retention": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zero Retention"
           }
         },
         "required": [
@@ -15046,6 +15081,473 @@
         "title": "OrgLimitsOut",
         "type": "object"
       },
+      "OrgModelIn": {
+        "description": "A model of the organisation's own, or what it says of a catalogue model. The whole entry: a field left out\n(or null) keeps the catalogue's value (for a model of its own: unknown).",
+        "properties": {
+          "context_window": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the name people see",
+            "title": "Label"
+          },
+          "model_id": {
+            "description": "provider:model, e.g. openai:gpt-5.5 or ollama:my-finetune",
+            "maxLength": 300,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "price_cache_read_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cache Read Per Mtok"
+          },
+          "price_cache_write_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cache Write Per Mtok"
+          },
+          "price_in_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "USD per million input tokens; 0 for your own hardware",
+            "title": "Price In Per Mtok"
+          },
+          "price_out_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "USD per million output tokens",
+            "title": "Price Out Per Mtok"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where it serves requests, e.g. eu or us-east-1",
+            "title": "Region"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model to move to once it retires",
+            "title": "Replacement"
+          },
+          "retires": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the day the organisation stops using it (W023 from then on)",
+            "title": "Retires"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
+          },
+          "vision": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vision"
+          },
+          "zero_retention": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: the provider keeps no prompts or answers",
+            "title": "Zero Retention"
+          }
+        },
+        "required": [
+          "model_id"
+        ],
+        "title": "OrgModelIn",
+        "type": "object"
+      },
+      "OrgModelOut": {
+        "properties": {
+          "approved": {
+            "description": "the approved list allows it (no list: every model is approved)",
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the list entry that approves it (the model, or a prefix*)",
+            "title": "Approved By"
+          },
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "blocked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked By"
+          },
+          "context_window": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window"
+          },
+          "custom": {
+            "description": "a model of the organisation's own (not in the catalogue)",
+            "title": "Custom",
+            "type": "boolean"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the organisation's entry for it; null: as the catalogue has it",
+            "title": "Entry Id"
+          },
+          "id": {
+            "description": "provider:model",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "own": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnValues"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the organisation's entry as it was saved; null: none"
+          },
+          "price_cache_read_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cache Read Per Mtok"
+          },
+          "price_cache_write_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cache Write Per Mtok"
+          },
+          "price_in_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price In Per Mtok"
+          },
+          "price_out_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Out Per Mtok"
+          },
+          "priced_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "catalogue, organisation, or null: no price",
+            "title": "Priced By"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_label": {
+            "title": "Provider Label",
+            "type": "string"
+          },
+          "reasoning": {
+            "title": "Reasoning",
+            "type": "boolean"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement"
+          },
+          "retired": {
+            "description": "its retirement day has come",
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "retires": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retires"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "vision": {
+            "title": "Vision",
+            "type": "boolean"
+          },
+          "zero_retention": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zero Retention"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "provider",
+          "provider_label",
+          "custom",
+          "entry_id",
+          "price_in_per_mtok",
+          "price_out_per_mtok",
+          "price_cache_read_per_mtok",
+          "price_cache_write_per_mtok",
+          "priced_by",
+          "context_window",
+          "vision",
+          "tools",
+          "reasoning",
+          "retires",
+          "retired",
+          "replacement",
+          "region",
+          "zero_retention",
+          "notes",
+          "approved",
+          "approved_by",
+          "blocked",
+          "blocked_by",
+          "own",
+          "updated_at"
+        ],
+        "title": "OrgModelOut",
+        "type": "object"
+      },
+      "OrgModelsOut": {
+        "properties": {
+          "approval": {
+            "$ref": "#/components/schemas/agentcanvas__api__v1__org_models__ApprovalOut"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/OrgModelOut"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/RegistrySettings"
+          }
+        },
+        "required": [
+          "models",
+          "approval",
+          "settings"
+        ],
+        "title": "OrgModelsOut",
+        "type": "object"
+      },
       "OrgSecurity": {
         "description": "Who may act in the organisation, and from where; a field left out keeps its value.",
         "properties": {
@@ -15404,6 +15906,162 @@
           "projects"
         ],
         "title": "OrgSummary",
+        "type": "object"
+      },
+      "OwnValues": {
+        "description": "What the organisation's entry itself says (null: the catalogue's value applies), for editing it.",
+        "properties": {
+          "context_window": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "price_cache_read_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cache Read Per Mtok"
+          },
+          "price_cache_write_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Cache Write Per Mtok"
+          },
+          "price_in_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price In Per Mtok"
+          },
+          "price_out_per_mtok": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Out Per Mtok"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement"
+          },
+          "retires": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retires"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
+          },
+          "vision": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vision"
+          },
+          "zero_retention": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zero Retention"
+          }
+        },
+        "title": "OwnValues",
         "type": "object"
       },
       "Peer": {
@@ -17786,6 +18444,94 @@
         "title": "RegistryServer",
         "type": "object"
       },
+      "RegistrySettings": {
+        "properties": {
+          "unpriced": {
+            "default": "ignore",
+            "description": "a model without a price: ignore (its calls count nothing, as before), price (charge unpriced_price), refuse (a run under a USD limit that may call it is refused)",
+            "enum": [
+              "ignore",
+              "price",
+              "refuse"
+            ],
+            "title": "Unpriced",
+            "type": "string"
+          },
+          "unpriced_price": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[input, output] USD per million tokens, charged for a model without a price (price)",
+            "title": "Unpriced Price"
+          }
+        },
+        "title": "RegistrySettings",
+        "type": "object"
+      },
+      "RegistrySettingsIn": {
+        "properties": {
+          "unpriced": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ignore",
+                  "price",
+                  "refuse"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a model without a price: ignore (its calls count nothing), price (charge unpriced_price), refuse (a run under a USD limit that may call it is refused)",
+            "title": "Unpriced"
+          },
+          "unpriced_price": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 100000.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 100000.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[input, output] USD per million tokens",
+            "title": "Unpriced Price"
+          }
+        },
+        "title": "RegistrySettingsIn",
+        "type": "object"
+      },
       "ReleaseOut": {
         "properties": {
           "commit": {
@@ -17884,7 +18630,7 @@
           },
           "approvals": {
             "items": {
-              "$ref": "#/components/schemas/ApprovalOut"
+              "$ref": "#/components/schemas/agentcanvas__services__releases__ApprovalOut"
             },
             "title": "Approvals",
             "type": "array"
@@ -19663,6 +20409,24 @@
       "RunPolicyIn": {
         "description": "The organisation's approved models and connectors; a field left out keeps its value.",
         "properties": {
+          "blocked": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "models refused whatever the approved list says (provider:model, or a prefix ending in *)",
+            "title": "Blocked"
+          },
           "connectors": {
             "anyOf": [
               {
@@ -19721,6 +20485,14 @@
       },
       "RunPolicyOut": {
         "properties": {
+          "blocked": {
+            "description": "models refused whatever the approved list says",
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
           "connectors": {
             "description": "[]: every connector is approved",
             "items": {
@@ -26826,6 +27598,43 @@
         "title": "PushIn",
         "type": "object"
       },
+      "agentcanvas__api__v1__org_models__ApprovalOut": {
+        "properties": {
+          "blocked": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "listed": {
+            "description": "the organisation keeps an approved list (false: every model is approved)",
+            "title": "Listed",
+            "type": "boolean"
+          },
+          "mode": {
+            "description": "block: runs using a model not allowed are refused; warn: they note it",
+            "title": "Mode",
+            "type": "string"
+          },
+          "models": {
+            "description": "the approved list's entries, as Settings > Policies shows them",
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "listed",
+          "models",
+          "blocked",
+          "mode"
+        ],
+        "title": "ApprovalOut",
+        "type": "object"
+      },
       "agentcanvas__api__v1__setup__TestOut": {
         "properties": {
           "error": {
@@ -26927,6 +27736,42 @@
           "name"
         ],
         "title": "ToolCall",
+        "type": "object"
+      },
+      "agentcanvas__services__releases__ApprovalOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "comment": {
+            "default": "",
+            "title": "Comment",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "at"
+        ],
+        "title": "ApprovalOut",
         "type": "object"
       }
     },
@@ -42291,6 +43136,371 @@
         ]
       }
     },
+    "/v1/org/models": {
+      "get": {
+        "description": "Every model the organisation can use: the catalogue's, as the organisation changed them, and its own; with\nprices, dates, regions, and whether each is approved or blocked.",
+        "operationId": "list_org_models_v1_org_models_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgModelsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Org Models",
+        "tags": [
+          "organisation models"
+        ]
+      },
+      "put": {
+        "description": "Add a model of the organisation's own, or set what it says of a catalogue model (admins). The body is the\nwhole entry: what it leaves out keeps the catalogue's value.",
+        "operationId": "put_org_model_v1_org_models_put",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgModelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgModelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Org Model",
+        "tags": [
+          "organisation models"
+        ]
+      }
+    },
+    "/v1/org/models/approval": {
+      "put": {
+        "description": "Approve or block one model (admins), on the organisation's approved lists. Approving the first model starts a\nlist: from then on only approved models are allowed. Taking off the last one would approve every model again,\nso it is refused (clear the list in Settings > Policies to mean that).",
+        "operationId": "put_model_approval_v1_org_models_approval_put",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgModelsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Model Approval",
+        "tags": [
+          "organisation models"
+        ]
+      }
+    },
+    "/v1/org/models/settings": {
+      "put": {
+        "description": "How a model without a price is counted (admins): ignore, price (at `unpriced_price`) or refuse. A field left\nout keeps its value.",
+        "operationId": "put_model_registry_settings_v1_org_models_settings_put",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrySettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgModelsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Model Registry Settings",
+        "tags": [
+          "organisation models"
+        ]
+      }
+    },
+    "/v1/org/models/{org_model_id}": {
+      "delete": {
+        "description": "Remove the organisation's entry (admins): a catalogue model is as the catalogue has it again, a model of its\nown is gone. Its place on the approved or blocked list is left as it is (Settings > Policies shows it).",
+        "operationId": "delete_org_model_v1_org_models__org_model_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_model_id",
+            "required": true,
+            "schema": {
+              "title": "Org Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Org Model",
+        "tags": [
+          "organisation models"
+        ]
+      }
+    },
     "/v1/org/notifications": {
       "get": {
         "description": "Where approval notifications go.",
@@ -45668,7 +46878,7 @@
     },
     "/v1/projects/{project_id}/chat-models": {
       "get": {
-        "description": "The chat models set up to answer in this project (judges, simulated users, AI blocks).",
+        "description": "The chat models set up to answer in this project (judges, simulated users, AI blocks): the organisation's own\nmodels among them, and none it does not allow (Settings > Models).",
         "operationId": "chat_models_v1_projects__project_id__chat_models_get",
         "parameters": [
           {
@@ -49010,7 +50220,7 @@
         ]
       },
       "put": {
-        "description": "Save the default model (and its key as a project secret) and mark setup as done.",
+        "description": "Save the default model (and its key as a project secret) and mark setup as done. A model the organisation\ndoes not allow (Settings > Models) is refused.",
         "operationId": "put_setup_v1_projects__project_id__setup_put",
         "parameters": [
           {

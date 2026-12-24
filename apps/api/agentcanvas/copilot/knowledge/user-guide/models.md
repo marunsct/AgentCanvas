@@ -75,7 +75,7 @@ allowed or denied by its access rules (IAM) instead of an API key.
 The API image includes all three (an operator can leave the AWS and Claude-on-Vertex ones out: see
 [Deploy and operate](deploy.md#option-1-docker-compose-on-one-host)). Any other Bedrock model or inference
 profile id works too, for example an application inference profile ARN for cost tracking; the editor then warns
-that it is not in the catalog (`W010`), and an operator can price it with `AGENTCANVAS_MODEL_PRICES`.
+that it is not in the catalog (`W010`); an admin can add it to [your organisation's models](#your-organisations-models-settings-models) with its price, or an operator can price it with `AGENTCANVAS_MODEL_PRICES`.
 
 ### Region: where your prompts go
 
@@ -102,7 +102,7 @@ global one). On Vertex AI the price depends on the region, which is not part of 
 records the price of a regional or multi-region endpoint, the higher one: cost budgets err on the safe side, and a
 `global` endpoint is billed 10% less than they count. Prices were checked on 2026-11-10 against the AWS Bedrock and
 Google Cloud pricing pages and Anthropic's; Gemini is recorded at its 2027 price (double the introductory one).
-Your own negotiated prices: `AGENTCANVAS_MODEL_PRICES`.
+Your own negotiated prices: [Settings › Models](#your-organisations-models-settings-models) for your organisation, or `AGENTCANVAS_MODEL_PRICES` for the whole server.
 
 ### Credentials
 
@@ -221,6 +221,75 @@ Open it from **Choose a model** on Home (until setup is done) or **Settings › 
 | `W029` | A Region or Google Cloud project is set on a model of another provider: it is not used. |
 
 Under the Model field, a hint names the provider, where its key comes from, and its default address.
+
+## Your organisation's models (Settings › Models)
+
+**Settings › Organisation › Models** is the organisation's model registry: every model the catalogue knows, as your
+organisation knows it, and models of its own. Everyone in the organisation can read it; admins change it. For each
+model it shows the price per million tokens in and out (and whether it is the catalogue's or yours), the day it
+retires and what to move to, the region it serves requests from, whether the provider keeps prompts, and whether it is
+approved or blocked.
+
+- **Add a model of your own**: a fine-tune, a model behind your own gateway, or a model on your own servers, by its
+  `provider:model` name (the provider must be one AgentCanvas knows). Give it a name, prices, a context window and
+  what it can do (see images, call tools, reason). The editor then knows it: no `W010`, and its capabilities are
+  checked like a catalogue model's.
+- **Edit** any model to set your organisation's own values. A field left empty keeps the catalogue's.
+  - **Prices**: a negotiated price, or `0` for a model on your own hardware. Runs, cost budgets, cost alerts, the
+    spending caps, the Copilot, AI judges and “Use the cheapest of” all count with it.
+  - **Stop using it on** and **Move to**: from that day the editor warns about every block that uses it (`W023`) and
+    the hint names the model to move to. New choices no longer offer it, and “Use the cheapest of” skips it.
+  - **Region** (your words: `eu`, `us-east-1`…) and **Provider keeps prompts**: [policies](accounts.md#policies)
+    can require them, with `resource.model.region` and `resource.model.zero_retention` (see below).
+- **Forget what you set** removes your values (a catalogue model is as the catalogue has it again); **Remove the
+  model** removes a model of your own.
+
+`GET /v1/org/models` lists the registry; `PUT /v1/org/models` saves one entry (the whole entry: what it leaves out
+keeps the catalogue's value); `DELETE /v1/org/models/{org_model_id}` removes one. Changes reach runs on the server you
+saved on at once, and on the others within a few seconds.
+
+### Approving and blocking models
+
+**Approve** and **Block** beside each model change the organisation's
+[approved models](accounts.md#approved-models-and-connectors): the same list **Settings › Policies** shows as text, so
+the two pages always agree.
+
+- With no list, every model is allowed. Approving the first model starts the list (you are asked first): from then
+  on, only approved models are allowed. **Unapprove** takes a model off the list. The last approved model cannot be
+  taken off, since an empty list would allow every model again: approve another first, block it, or clear the list in
+  Policies. A model approved by a prefix (`anthropic:*`) is changed in Policies.
+- **Block** refuses a model whatever the list says: an exception to a prefix, or one model refused while no list is
+  kept.
+
+What is not allowed shows in the editor (`E098`, or `W098` in warn mode), stops publishing, refuses runs at their start,
+is not offered in model menus, is never picked by “Use the cheapest of”, and cannot be the project's model, the
+Copilot's model or an AI judge's model. **Test connection** does not call it. `PUT /v1/org/models/approval` with
+`model_id` and `approved` or `blocked` does the same.
+
+### Models without a price
+
+A model with no price, from the catalogue or from you, adds nothing to a run's cost. Below the list, choose how such
+a model is counted:
+
+- **Count nothing for it (as before)**: a cost budget and the spending caps do not see its calls. The editor warns
+  (`W015`) when a workflow with a cost budget uses one.
+- **Charge it a price of its own**: every call to a model without a price is charged the price you give (USD per
+  million tokens in and out).
+- **Refuse a run under a cost limit that may call it**: a run whose workflow has a cost budget, or that a spending
+  cap binds, is refused when it starts if any of its models (backup models included) has no price: `422`
+  `policy-refused`, policy *Models without a price*, code `E100`. While a spending cap applies, Copilot answers and
+  AI judges with such a model are refused too. A price of `0` is a price: set it for your own models.
+
+`PUT /v1/org/models/settings` takes `unpriced` (`ignore`, `price`, `refuse`) and `unpriced_price` (`[input, output]`).
+An operator's `AGENTCANVAS_MODEL_PRICES` still prices catalogue models for every organisation; an organisation's own
+price comes first.
+
+### Policies about models
+
+A policy with scope *resource* sees, for each AI model block, `resource.model`: `id`, `provider`, `known` (the
+registry knows it), `region` (`""` when not said), `zero_retention` (`false` when not said), `retires` and
+`priced`. For example, every model must keep no prompts in production: match `resource.type == "model.chat"`,
+require `resource.model.zero_retention`, environments `prod`.
 
 ## LLM judges and simulated users
 
