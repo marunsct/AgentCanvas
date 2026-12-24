@@ -44,6 +44,7 @@ from agentcanvas.db.models import (
 from agentcanvas.errors import Conflict, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
+from agentcanvas.security import token_hash
 from agentcanvas.services.data_subjects import memories_in
 
 log = get_logger(__name__)
@@ -68,7 +69,7 @@ SKIPPED = {
 SECRET_COLUMNS = {
     "personal_token": {"token_hash"},
     "deployment": {"api_key_hash"},
-    "deployment_share": {"token"},
+    "deployment_share": {"token", "token_hash", "token_enc"},
     "share_thread": {"visitor_hash"},
     "stored_file": {"visitor_hash"},
     "connection": {"config"},
@@ -138,8 +139,7 @@ async def make_link(session: AsyncSession, org_id: str, export_id: str) -> tuple
     return token, expires
 
 
-def hash_link(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+hash_link = token_hash.hash_token  # the hashed-token convention (security/token_hash.py)
 
 
 async def use_link(session: AsyncSession, token: str) -> OrgExport:

@@ -17,6 +17,8 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_SECRET_KEY` | `"dev-only-change-me" (change it)` | signs sessions and links; staging and prod refuse the default |
 | `AGENTCANVAS_KMS_KEY` | `""` | master key that wraps each organisation's data key (see agentcanvas/security/kms.py): "" derives it from secret_key (development), or file:<path>, aws:<key ARN>, gcp:<key name>; previous keys still unwrap |
 | `AGENTCANVAS_KMS_PREVIOUS_KEYS` | `[]` | earlier master keys, still used to unwrap data keys after a rotation |
+| `AGENTCANVAS_KMS_CACHE_S` | `300` | seconds an unwrapped organisation data key is kept in memory: a revoked key stops working within this time |
+| `AGENTCANVAS_KMS_ORG_KEYS` | `['aws', 'gcp', 'azure', 'vault']` | the kinds of key an organisation admin may name as their own (BYOK, Settings > Organisation > Security): any of aws, gcp, azure, vault, reached with this server's credentials; [] turns it off |
 | `AGENTCANVAS_AUTH_MODE` | `"dev"` | Authentication. dev = every request is the seeded development admin (refused in staging/prod); oidc = bearer JWTs from the identity provider, checked against its JWKS. matura = bearer JWTs from Matura (oidc_issuer = its realm, oidc_audience = this app's client id): the token names the organisation (`tid`) and its permissions (`perms`); members and roles are managed in Matura. |
 | `AGENTCANVAS_OIDC_ISSUER` |  | e.g. https://login.example.com/realms/acme (the token's `iss`) |
 | `AGENTCANVAS_OIDC_AUDIENCE` |  | the token's `aud` the API accepts |

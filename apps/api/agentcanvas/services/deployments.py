@@ -308,11 +308,9 @@ class DeploymentService:
         return new, value
 
     async def unpublish(self, dep_id: str) -> None:
-        """Like the keys, the share link and OAuth sign-in are turned off: sharing goes off with a new token and the
-        visitors' conversations end, so publishing again does not bring back an old link, its conversations or a
-        sign-in nobody turned on again."""
-        from agentcanvas.services.share import new_token
-
+        """Like the keys, the share link and OAuth sign-in are turned off: sharing goes off and its link is dropped
+        (the next save makes a new one) and the visitors' conversations end, so publishing again does not bring back
+        an old link, its conversations or a sign-in nobody turned on again."""
         dep = await self.require(dep_id)
         dep.active = False
         dep.oauth = None  # nor does sign-in come back on its own
@@ -320,7 +318,7 @@ class DeploymentService:
         await self.s.execute(
             update(DeploymentShare)
             .where(DeploymentShare.deployment_id == dep_id)
-            .values(enabled=False, token=new_token())
+            .values(enabled=False, token_hash=None, token_enc=None, legacy_token=None)
         )
         await self.s.execute(delete(ShareThread).where(ShareThread.deployment_id == dep_id))
         await outbound.emit_for_workflow(

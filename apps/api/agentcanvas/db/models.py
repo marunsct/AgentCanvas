@@ -98,6 +98,8 @@ class OrgDataKey(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True)
     master_key_id: Mapped[str] = mapped_column(Text)  # which master key wrapped it ("local:…", "aws:…", "gcp:…")
     wrapped_key: Mapped[bytes] = mapped_column(LargeBinary)
+    # the organisation's own key (BYOK: "aws:…", "gcp:…", "azure:…", "vault:…") that wraps it; None: the server's
+    master_spec: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now()
     rotated_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
@@ -404,12 +406,17 @@ class ReleaseRequest(Base):
 class DeploymentShare(Base):
     """A deployment's public share link and chat widget (S23): anyone with the link can chat with the deployment.
 
-    The token is a capability link (like an unlisted document link): kept in clear so builders can copy it again,
-    revoked by switching sharing off or regenerating it."""
+    The token is a capability link (like an unlisted document link), revoked by switching sharing off or
+    regenerating it. It is kept as the hashed-token convention says (`security/token_hash.py`): its SHA-256 to find
+    the link, and encrypted with the organisation's data key so builders can copy it again (SEC-10)."""
 
     __tablename__ = "deployment_share"
     deployment_id: Mapped[str] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"), primary_key=True)
-    token: Mapped[str] = mapped_column(Text, unique=True)
+    token_hash: Mapped[str | None] = mapped_column(Text, unique=True)  # None: no link (never saved, or unpublished)
+    token_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # the token in clear, as kept before SEC-10: emptied on first use (or by `python -m agentcanvas.security.kms
+    # rewrap`); the column goes in a later release
+    legacy_token: Mapped[str | None] = mapped_column("token", Text, unique=True)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     title: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     greeting: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")

@@ -20,6 +20,7 @@ vi.mock("../api/client", () => ({
 let admin = true;
 vi.mock("../api/session", () => ({ useCan: () => admin, useCanOrg: () => admin }));
 vi.mock("../ui/dialog", () => ({ toast: () => {} }));
+vi.mock("./OrgEncryptionKey", () => ({ OrgEncryptionKey: () => null })); // OrgEncryptionKey.test.tsx
 
 const { OrgSecurity, networkLines } = await import("./OrgSecurity");
 

@@ -71,6 +71,9 @@ from agentcanvas.services.share import (
     text_inputs,
     visitor_hash,
 )
+from agentcanvas.services.share import (
+    find as find_share,
+)
 
 log = get_logger(__name__)
 router = APIRouter(tags=["share"])  # signed in: a builder's settings of a deployment's link
@@ -102,14 +105,16 @@ class ShareOut(BaseModel):
     updated_at: datetime | None = None
 
 
-async def _share_out(session: AsyncSession, share: DeploymentShare | None, dep: Deployment) -> ShareOut:
+async def _share_out(
+    session: AsyncSession, shares: ShareService, share: DeploymentShare | None, dep: Deployment
+) -> ShareOut:
     """`share` None: a deployment never shared, shown with the settings it would start with."""
     wf = await _pinned(session, dep)
+    token = await shares.reveal(share)
     if share is None:
         share = DeploymentShare(deployment_id=dep.id, enabled=False, title="", greeting="", suggestions=[])
     return ShareOut(
-        deployment_id=dep.id, enabled=share.enabled, token=share.token,
-        path=f"/s/{share.token}" if share.token else None,
+        deployment_id=dep.id, enabled=share.enabled, token=token, path=f"/s/{token}" if token else None,
         title=share.title or wf.name, greeting=share.greeting, suggestions=list(share.suggestions or []),
         input_field=share.input_field, input=input_shape(wf, share.input_field), inputs=text_inputs(wf),
         frame_origins=list(share.frame_origins or []), ai_notice=ai_notice(share, dep), updated_at=share.updated_at,
@@ -126,11 +131,12 @@ async def _pinned(session: AsyncSession, dep: Deployment) -> Workflow:
 
 
 @router.get("/deployments/{dep_id}/share", response_model=ShareOut)
-async def get_share(dep_id: str, session: AsyncSession = Depends(get_session)) -> ShareOut:
+async def get_share(dep_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> ShareOut:
     """The deployment's share link and chat page settings (sharing starts switched off). Reading them creates
     nothing: the link is made when the settings are first saved."""
     dep = await DeploymentService(session).require(dep_id)
-    return await _share_out(session, await ShareService(session).get(dep_id), dep)
+    shares = ShareService(session, request.app.state.keyring)
+    return await _share_out(session, shares, await shares.get(dep_id), dep)
 
 
 @router.put("/deployments/{dep_id}/share", response_model=ShareOut)
@@ -150,18 +156,23 @@ async def update_share(
         wf = await _pinned(session, dep)
         if body.input_field not in text_inputs(wf):
             raise InvalidInput(f"'{body.input_field}' is not a text input of the published version")
-    share = await ShareService(session).update(dep_id, body, user.id, default_ai_notice(dep))
-    return await _share_out(session, share, dep)
+    shares = ShareService(session, request.app.state.keyring)
+    share = await shares.update(dep_id, body, user.id, default_ai_notice(dep))
+    return await _share_out(session, shares, share, dep)
 
 
 @router.post("/deployments/{dep_id}/share/regenerate", response_model=ShareOut)
 async def regenerate_share(
-    dep_id: str, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    dep_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
 ) -> ShareOut:
     """A new link: the old one, and every conversation started on it, stop working at once."""
     dep = await DeploymentService(session).require(dep_id)
-    share = await ShareService(session).regenerate(dep_id, user.id)
-    return await _share_out(session, share, dep)
+    shares = ShareService(session, request.app.state.keyring)
+    share = await shares.regenerate(dep_id, user.id)
+    return await _share_out(session, shares, share, dep)
 
 
 # ------------------------------------------------------------------------------------- visitors ----
@@ -379,7 +390,7 @@ async def _attached(session: AsyncSession, dep: Deployment, wf: Workflow, body: 
 async def share_frame(token: str, session: AsyncSession = Depends(get_session)) -> Response:
     """For the web server: which sites may frame this link's chat page, as an `X-Frame-Ancestors` header (nginx asks
     before it serves the page and puts the answer in the page's Content-Security-Policy)."""
-    share = await session.scalar(select(DeploymentShare).where(DeploymentShare.token == token)) if token else None
+    share = await find_share(session, token)
     return Response(status_code=204, headers={"X-Frame-Ancestors": frame_ancestors(share)})
 
 

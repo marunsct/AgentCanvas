@@ -303,9 +303,9 @@ async def test_concurrent_first_reads_of_a_share_create_it_once(app, api_client)
 
     _, dep, _ = await publish(api_client)
     async with app.state.db.sessionmaker() as s1, app.state.db.sessionmaker() as s2:
-        first = await ShareService(s1).ensure(dep)
+        first = await ShareService(s1, app.state.keyring).ensure(dep)
         await s1.commit()
-        late = ShareService(s2)
+        late = ShareService(s2, app.state.keyring)
 
         async def missed(_dep_id: str) -> None:  # it looked before the other request's insert was committed
             return None
@@ -313,7 +313,7 @@ async def test_concurrent_first_reads_of_a_share_create_it_once(app, api_client)
         late.get = missed  # type: ignore[method-assign]
         second = await late.ensure(dep)
         await s2.commit()
-        assert second.token == first.token
+        assert second.token_hash == first.token_hash and second.token_enc == first.token_enc
     gets = await asyncio.gather(*(api_client.get(f"/v1/deployments/{dep}/share") for _ in range(4)))
     assert {g.status_code for g in gets} == {200} and len({g.json()["token"] for g in gets}) == 1
 

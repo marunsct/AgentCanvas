@@ -8,7 +8,6 @@ time; the token itself is shown once. Tokens may expire, and are revoked by thei
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
@@ -20,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.db.models import AppUser, Membership, PersonalToken
 from agentcanvas.errors import Forbidden, NotFound, Unauthorized
 from agentcanvas.ids import new_id
-from agentcanvas.security import permissions
+from agentcanvas.security import permissions, token_hash
 
 PREFIX = "act_"
 RANK = permissions.RANK  # the built-in roles, weakest first (`user` included, SEC-4)
@@ -31,8 +30,7 @@ def new_token() -> str:
     return PREFIX + secrets.token_urlsafe(32)
 
 
-def hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+hash_token = token_hash.hash_token  # the hashed-token convention (security/token_hash.py)
 
 
 def is_personal(token: str) -> bool:

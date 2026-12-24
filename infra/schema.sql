@@ -515,7 +515,7 @@ ALTER TABLE ONLY public.deployment_release FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE public.deployment_share (
     deployment_id character varying NOT NULL,
-    token text NOT NULL,
+    token text,
     enabled boolean DEFAULT false NOT NULL,
     title text DEFAULT ''::text NOT NULL,
     greeting text DEFAULT ''::text NOT NULL,
@@ -525,7 +525,9 @@ CREATE TABLE public.deployment_share (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     frame_origins jsonb DEFAULT '[]'::jsonb NOT NULL,
-    ai_notice text DEFAULT ''::text NOT NULL
+    ai_notice text DEFAULT ''::text NOT NULL,
+    token_hash text,
+    token_enc bytea
 );
 
 ALTER TABLE ONLY public.deployment_share FORCE ROW LEVEL SECURITY;
@@ -1136,7 +1138,8 @@ CREATE TABLE public.org_data_key (
     master_key_id text NOT NULL,
     wrapped_key bytea NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    rotated_at timestamp with time zone
+    rotated_at timestamp with time zone,
+    master_spec text
 );
 
 ALTER TABLE ONLY public.org_data_key FORCE ROW LEVEL SECURITY;
@@ -2065,6 +2068,13 @@ ALTER TABLE ONLY public.deployment_release
 
 ALTER TABLE ONLY public.deployment_share
     ADD CONSTRAINT deployment_share_pkey PRIMARY KEY (deployment_id);
+
+--
+-- Name: deployment_share deployment_share_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deployment_share
+    ADD CONSTRAINT deployment_share_token_hash_key UNIQUE (token_hash);
 
 --
 -- Name: deployment_share deployment_share_token_key; Type: CONSTRAINT; Schema: public; Owner: -

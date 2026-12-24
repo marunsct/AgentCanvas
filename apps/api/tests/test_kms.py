@@ -106,8 +106,8 @@ def test_cloud_master_keys():
     aws = AwsKmsKey("arn:aws:kms:eu-west-1:1:key/k", client=FakeKms())
     assert aws.id == "aws:arn:aws:kms:eu-west-1:1:key/k" and aws.unwrap(aws.wrap(b"dek")) == b"dek"
     assert master_key("", "dev").id.startswith("local:")
-    with pytest.raises(ValueError, match="file:, aws: or gcp:"):
-        master_key("vault:x", "dev")
+    with pytest.raises(ValueError, match="file:, aws:, gcp:, azure: or vault:"):
+        master_key("hsm:x", "dev")
     with pytest.raises(ValueError, match="32 characters"):
         LocalKey("short")
 

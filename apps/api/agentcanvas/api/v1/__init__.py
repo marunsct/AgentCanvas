@@ -40,6 +40,7 @@ from agentcanvas.api.v1 import (
     notifications,
     online,
     org,
+    org_encryption,
     org_webhooks,
     playground,
     presence,
@@ -71,6 +72,7 @@ signed_in.include_router(org.router)
 signed_in.include_router(roles.router)
 signed_in.include_router(notifications.router)
 signed_in.include_router(org_webhooks.router)
+signed_in.include_router(org_encryption.router)
 signed_in.include_router(org.org_router)
 signed_in.include_router(connections.router)
 signed_in.include_router(connectors.router)

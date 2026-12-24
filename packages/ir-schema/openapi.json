@@ -5814,6 +5814,125 @@
         "title": "Embedding",
         "type": "object"
       },
+      "EncryptionKeyIn": {
+        "properties": {
+          "key": {
+            "description": "aws:arn:aws:kms:<region>:<account>:key/<id>, gcp:projects/\u2026/cryptoKeys/<name>, azure:https://<vault>.vault.azure.net/keys/<name> or vault:<transit mount>/<key>",
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "EncryptionKeyIn",
+        "type": "object"
+      },
+      "EncryptionKeyOut": {
+        "properties": {
+          "available": {
+            "description": "false: the data key cannot be unwrapped, so secrets cannot be read",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "cipher": {
+            "default": "AES-256-GCM",
+            "description": "how new values are encrypted with the data key",
+            "title": "Cipher",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it cannot be unwrapped (admins only)",
+            "title": "Error"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the organisation's own key (admins only); null: the server's",
+            "title": "Key"
+          },
+          "kind": {
+            "description": "server: the server's master key wraps the organisation's data key; otherwise the kind of the organisation's own key",
+            "enum": [
+              "server",
+              "aws",
+              "gcp",
+              "azure",
+              "vault"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kinds": {
+            "description": "the kinds of key this server lets an organisation use as its own",
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "rotated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the data key was last wrapped again",
+            "title": "Rotated At"
+          },
+          "wrapped_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the id of the key that wraps the data key now (admins only)",
+            "title": "Wrapped By"
+          }
+        },
+        "required": [
+          "kind",
+          "available",
+          "kinds"
+        ],
+        "title": "EncryptionKeyOut",
+        "type": "object"
+      },
       "EndUserIn": {
         "properties": {
           "deployment_id": {
@@ -36575,6 +36694,280 @@
         ]
       }
     },
+    "/v1/org/encryption-key": {
+      "delete": {
+        "description": "Go back to the server's master key (the organisation's own key must still work to unwrap the data key).",
+        "operationId": "delete_encryption_key_v1_org_encryption_key_delete",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Encryption Key",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "get": {
+        "description": "Which key wraps the organisation's data key, and whether it can be unwrapped now.",
+        "operationId": "get_encryption_key_v1_org_encryption_key_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Encryption Key",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "put": {
+        "description": "Use the organisation's own key: it wraps and unwraps a test value first, then wraps the data key (nothing\nelse is re-encrypted). 422 saying why when the key cannot be used; nothing changes then.",
+        "operationId": "put_encryption_key_v1_org_encryption_key_put",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptionKeyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Encryption Key",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/encryption-key/rewrap": {
+      "post": {
+        "description": "Wrap the data key again with the key in use: after rotating the organisation's own key, so the newest\nversion wraps it (the old version may then be disabled).",
+        "operationId": "rewrap_encryption_key_v1_org_encryption_key_rewrap_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rewrap Encryption Key",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
     "/v1/org/end-users/erase": {
       "post": {
         "description": "Erase an end user of the organisation's deployments (GDPR Art. 17), by the `user_id` the deployment API was\nsent: their conversations (with checkpoints, feedback and search index), long-term memories and the files their\nruns used. Of one deployment, or of every one. Admins; a deployment's key can do the same for its own end users\n(`POST /v1/deployments/{id}/end-users/erase`).",
@@ -44731,7 +45124,7 @@
     },
     "/v1/projects/{project_id}/setup/test": {
       "post": {
-        "description": "Send one short message to the model with these settings (nothing is saved).",
+        "description": "Send one short message to the model with these settings (nothing is saved). Errors say the error's class,\nthe HTTP status and a hint, never the server's answer.",
         "operationId": "test_model_v1_projects__project_id__setup_test_post",
         "parameters": [
           {

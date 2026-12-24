@@ -40,6 +40,7 @@ from starlette.responses import Response
 from agentcanvas.db.models import AppUser, AuthSession
 from agentcanvas.db.repositories import oidc_subject
 from agentcanvas.errors import Forbidden, Unauthorized
+from agentcanvas.security import token_hash
 from agentcanvas.settings import Settings
 
 SESSION, CSRF, LOGIN = "ac_session", "ac_csrf", "ac_login"
@@ -65,8 +66,7 @@ def cookie_name(settings: Settings, base: str) -> str:
     return f"__Host-{base}" if secure(settings) else base
 
 
-def hash_token(raw: str) -> str:
-    return hashlib.sha256(raw.encode()).hexdigest()
+hash_token = token_hash.hash_token  # the hashed-token convention (security/token_hash.py)
 
 
 def csrf_token(settings: Settings, raw: str) -> str:
