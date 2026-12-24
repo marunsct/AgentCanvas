@@ -520,7 +520,7 @@ class ReleaseService:
         rule: ReleaseRule,
         by: str,
         *,
-        action: Literal["publish", "promote"],
+        action: Literal["publish", "promote", "rollout"],
         checked: Checked,
         from_environment: str | None = None,
         message: str = "",
@@ -629,6 +629,14 @@ class ReleaseService:
             checked.refuse_if_failed("release")
         req.approvals = approvals
         req.status, req.decided_by, req.decided_at = "approved", user_id, datetime.now(UTC)
+        if req.action == "rollout":  # the approvals start a staged rollout; completing it releases (AIQ-03)
+            from agentcanvas.services import rollout
+
+            await rollout.approved(self.s, req)
+            await outbound.emit_for_workflow(self.s, req.workflow_id, "release.approved", _ids(req))
+            await self.s.commit()
+            await self.s.refresh(req)
+            return req, None, None
         dep, key = await self.release(
             row, req.environment, version, req.requested_by, action=req.action,  # type: ignore[arg-type]
             from_environment=req.from_environment, approved_by=[a["user_id"] for a in approvals], request_id=req.id,
@@ -707,7 +715,9 @@ class ReleaseRequestOut(BaseModel):
     version_id: str
     semver: str
     environment: str
-    action: Literal["publish", "promote"]
+    action: Literal["publish", "promote", "rollout"] = Field(
+        description="rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it"
+    )
     from_environment: str | None
     status: Literal["pending", "approved", "rejected", "withdrawn", "expired"]
     requested_by: str | None
@@ -803,6 +813,8 @@ class Announcement:
     def text(self) -> str:
         r = self.req
         source = f", promoted from {r.from_environment}" if r.from_environment else ""
+        if r.action == "rollout":
+            source += ", as a staged rollout (part of its traffic first)"
         return (
             f"{self.requester} asks to release {self.workflow_name} (project {self.project_name}) v{self.semver} to "
             f"{r.environment}{source}.\n"

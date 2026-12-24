@@ -387,11 +387,12 @@ class OnlineScorer:
         insert, when an online evaluator samples it: saved before the run's caller hears it ended)."""
         if h.deployment_id is None or h.origin == "test" or h.drained or h.superseded:
             return  # a run stopped for a hand-over is scored once, when its continuation finishes
-        task = asyncio.create_task(
-            self._route(h.workflow_id, h.run_id, h.thread_id, status), name=f"online-route:{h.run_id}"
-        )
-        self.tasks.add(task)
-        task.add_done_callback(self.tasks.discard)
+        if h.origin != "shadow":  # a rollout's shadow run is scored, but no person reviews it (AIQ-03)
+            task = asyncio.create_task(
+                self._route(h.workflow_id, h.run_id, h.thread_id, status), name=f"online-route:{h.run_id}"
+            )
+            self.tasks.add(task)
+            task.add_done_callback(self.tasks.discard)
         async with self.db.sessionmaker() as s:
             fresh = h.input is not None
             ids = await sample(s, h.deployment_id, h.run_id, h.thread_id, status, dict(h.labels or {}), fresh)
@@ -506,11 +507,15 @@ class OnlineScorer:
             run = await s.scalar(select(Run).options(undefer(Run.output)).where(Run.id == job.run_id))
             if run is None:
                 return Outcome(error="the run was deleted", final=True)
+            shadow = run.origin == "shadow"
             prepared = await self._prepare(s, job, run)
         if prepared is None:
             return Outcome()  # nothing scores it any more (its evaluators were removed, its version deleted)
         finished, chosen, wf, siblings = prepared
         out = await self._evaluate(finished, finished.obs, chosen, wf, siblings)
+        if shadow:  # a rollout's shadow run (AIQ-03): its scores compare the candidate, never the deployment's own
+            for r in out:
+                r.deployment_id = None
         async with self.db.sessionmaker() as s:
             t = OnlineJob
             done = await s.execute(
@@ -524,8 +529,9 @@ class OnlineScorer:
                 return Outcome()
             s.add_all(out)
             await s.commit()
-            await self._drift(s, chosen, finished.workflow_id)
-        if out:
+            if not shadow:
+                await self._drift(s, chosen, finished.workflow_id)
+        if out and not shadow:
             async with self.db.sessionmaker() as s:
                 scores = {r.evaluator: r.score for r in out}
                 await annotation.route(s, finished.workflow_id, finished.run_id, finished.thread_id,

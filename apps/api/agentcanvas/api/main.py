@@ -95,6 +95,7 @@ from agentcanvas.services.red_teaming import RedTeamScheduler
 from agentcanvas.services.redeploy import HandoverJob
 from agentcanvas.services.releases import ReleaseAnnouncer
 from agentcanvas.services.retention import RetentionJob
+from agentcanvas.services.rollout import RolloutJob
 from agentcanvas.services.run_gate import RunGate
 from agentcanvas.services.run_hold import RunHolds
 from agentcanvas.services.run_notify import RunNotifyJob
@@ -423,6 +424,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.online = OnlineScorer(db, runner, drift_every_s=0 if settings.env == "test" else 10.0)
             runner.finish_hooks.append(app.state.online.on_run_finished)
             app.state.incidents = IncidentJob(db)  # AIQ-11: guard spikes of high-risk systems, drafted as incidents
+            # AIQ-03: staged rollouts. Shadow rollouts mirror live runs onto their candidate; the controller compares
+            # candidates with live and rolls them back when a rule breaks (on the servers that run runs)
+            app.state.rollouts = RolloutJob(db, runner)
+            runner.finish_hooks.append(app.state.rollouts.on_run_finished)
+            runner.after_hooks.append(app.state.rollouts.after_run)
             # G-10: finished runs are embedded for "find conversations where …" (the project's embedding model)
             app.state.run_search = RunSearchService(
                 db, knowledge_embedder(adapter), lambda project_id: app.state.projects.secrets.get(project_id, {})
@@ -515,6 +521,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.handover.start()
                     app.state.online.start()
                     app.state.incidents.start()
+                    app.state.rollouts.start()
                 if app.state.dispatch is not None:
                     app.state.dispatch.start()
                 app.state.retention.start()
@@ -566,6 +573,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.timers.stop()
                 await app.state.retention.stop()
                 await app.state.incidents.stop()
+                await app.state.rollouts.stop()
                 await app.state.notifier.stop()
                 await app.state.digests.stop()
                 await app.state.offboarding.stop()

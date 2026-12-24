@@ -272,8 +272,8 @@ class EventService:
         """run.completed / run.failed / interrupt.raised, and events emitted inside the run (sdk.emit)."""
         from agentcanvas.services.projects import PROJECT_OF
 
-        if h.origin == "test":
-            return  # saved test cases run without side effects on the project's handlers
+        if h.origin in ("test", "shadow"):
+            return  # saved test cases and a rollout's shadow runs have no side effects on the project's handlers
         project_id = PROJECT_OF.get(h.workflow_id)
         if project_id is None:
             return

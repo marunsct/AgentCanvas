@@ -900,7 +900,7 @@ class KnowledgeService:
                 .join(Run, Run.id == KnowledgeMiss.run_id)
                 .where(
                     KnowledgeMiss.kb_id == kb_id, KnowledgeMiss.created_at >= since,
-                    or_(Run.origin.is_(None), Run.origin != "test"),
+                    or_(Run.origin.is_(None), Run.origin.not_in(("test", "shadow"))),
                 )
                 .order_by(KnowledgeMiss.created_at.desc())
                 .limit(MAX_MISSES_READ)

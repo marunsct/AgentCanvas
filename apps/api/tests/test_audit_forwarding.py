@@ -118,6 +118,7 @@ def test_security_actions_name_routes_or_the_rows_services_write():
         "sign_in_refused",  # a refused sign-in in the organisation it names (services/read_audit.py)
         "operator_list_orgs", "operator_read_org", "operator_usage",  # an operator's reads (services/operator.py)
         "support_access_ended",  # the retention job, when an operator's support access ran out
+        "rollout_rolled_back",  # the rollout controller, when a candidate broke a rule (services/rollout.py)
     }  # fmt: skip
     assert SECURITY_ACTIONS - written_by_services <= _audited_writes()
 

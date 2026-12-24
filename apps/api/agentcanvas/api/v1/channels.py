@@ -60,6 +60,7 @@ from agentcanvas.services import (
     org_settings,
     project_access,
     roles,
+    rollout,
     teams,
 )
 from agentcanvas.services import channels as ch
@@ -372,6 +373,8 @@ async def _talk(request: Request, s: AsyncSession, talk: Talk) -> None:
     version_id = b.dep.version_id
     if not new:
         wf, version_id = await _continue_on(s, b.dep, wf, thread_id)
+    else:  # a new conversation: a canary's share of them runs its candidate (AIQ-03)
+        wf, version_id = await rollout.serve(s, b.dep, wf, me)
     runner = request.app.state.runner
     try:
         if asked is not None:
