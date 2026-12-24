@@ -37,14 +37,29 @@ from agentcanvas.guards.base import (
 )
 
 __all__ = [
-    "BUILTIN", "EXTERNAL", "PROVIDERS", "PROVIDER_NAMES", "STAGES", "STAGE_NAMES", "Decision", "GuardConnection",
-    "GuardProvider", "GuardUnavailable", "GuardVerdict", "check_connection", "connection_from_env", "decide",
+    "ACTIONS",
+    "BUILTIN",
+    "EXTERNAL",
+    "OUTCOMES",
+    "PROVIDERS",
+    "PROVIDER_NAMES",
+    "STAGES",
+    "STAGE_NAMES",
+    "Decision",
+    "GuardConnection",
+    "GuardProvider",
+    "GuardUnavailable",
+    "GuardVerdict",
+    "check_connection",
+    "connection_from_env",
+    "decide",
     "provider",
-]  # fmt: skip
+]
 
 Action = Literal["flag", "redact", "block"]
 ACTIONS: tuple[str, ...] = ("block", "redact", "flag")
 Outcome = Literal["pass", "flagged", "redacted", "blocked", "error"]
+OUTCOMES: tuple[str, ...] = ("pass", "flagged", "redacted", "blocked", "error")
 MAX_TIMEOUT_S = 30.0
 
 
@@ -156,10 +171,17 @@ async def decide(
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$")
 FIELDS: dict[str, dict[str, tuple[str, ...]]] = {
     "presidio": {
-        "config": ("endpoint", "language", "entities", "score_threshold", "strategy", "allow_private_network",
-                   "timeout_s"),
+        "config": (
+            "endpoint",
+            "language",
+            "entities",
+            "score_threshold",
+            "strategy",
+            "allow_private_network",
+            "timeout_s",
+        ),
         "secret": ("token",),
-    },  # fmt: skip
+    },
     "bedrock": {
         "config": ("region", "guardrail_id", "guardrail_version", "timeout_s"),
         "secret": ("access_key_id", "secret_access_key", "session_token", "api_key"),
@@ -173,9 +195,7 @@ class ConnectionInvalid(ValueError):
     """What is wrong with a guard connection's settings (safe to show)."""
 
 
-def check_connection(
-    kind: str, config: dict[str, Any], *, public_only: bool = False
-) -> dict[str, Any]:
+def check_connection(kind: str, config: dict[str, Any], *, public_only: bool = False) -> dict[str, Any]:
     """A guard connection's settings as kept, or `ConnectionInvalid` saying what is wrong."""
     from agentcanvas.guards import azure, bedrock
 
@@ -242,8 +262,10 @@ def missing_secret(kind: str, secret: dict[str, Any]) -> str | None:
     """What a connection still needs before it can be used, or None."""
     if kind == "azure" and not secret.get("key"):
         return "its key"
-    if kind == "bedrock" and not secret.get("api_key") and not (
-        secret.get("access_key_id") and secret.get("secret_access_key")
+    if (
+        kind == "bedrock"
+        and not secret.get("api_key")
+        and not (secret.get("access_key_id") and secret.get("secret_access_key"))
     ):
         return "an AWS access key and secret, or a Bedrock API key"
     return None

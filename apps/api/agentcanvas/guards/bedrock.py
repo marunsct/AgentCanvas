@@ -55,16 +55,20 @@ def sigv4_headers(
     signed = ";".join(names)
     path = quote(parts.path or "/", safe="/~")  # the path as sent is encoded once; signing encodes it again
     query = "&".join(
-        sorted(f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}" for k, _, v in
-               (p.partition("=") for p in parts.query.split("&") if p))
-    )  # fmt: skip
+        sorted(
+            f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}"
+            for k, _, v in (p.partition("=") for p in parts.query.split("&") if p)
+        )
+    )
     payload = hashlib.sha256(body).hexdigest()
     canonical = "\n".join([method.upper(), path, query, canonical_headers, signed, payload])
     scope = f"{day}/{region}/{service}/aws4_request"
     to_sign = "\n".join(["AWS4-HMAC-SHA256", when, scope, hashlib.sha256(canonical.encode()).hexdigest()])
     key = _hmac(_hmac(_hmac(_hmac(f"AWS4{secret_key}".encode(), day), region), service), "aws4_request")
     signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
-    out["Authorization"] = f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed}, Signature={signature}"
+    out["Authorization"] = (
+        f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed}, Signature={signature}"
+    )
     return {k: v for k, v in out.items() if k != "host"}  # the HTTP client sends Host itself
 
 
@@ -121,9 +125,16 @@ class BedrockProvider:
         if not (s.get("access_key_id") and s.get("secret_access_key")):
             raise GuardUnavailable(f"the guard connection '{self.conn.name}' has no AWS key")
         return sigv4_headers(
-            "POST", self.url, body, region=self.region, service=SERVICE, access_key=str(s["access_key_id"]),
-            secret_key=str(s["secret_access_key"]), session_token=s.get("session_token") or None, headers=base,
-        )  # fmt: skip
+            "POST",
+            self.url,
+            body,
+            region=self.region,
+            service=SERVICE,
+            access_key=str(s["access_key_id"]),
+            secret_key=str(s["secret_access_key"]),
+            session_token=s.get("session_token") or None,
+            headers=base,
+        )
 
     async def check(self, text: str, stage: str) -> GuardVerdict:
         text = clip(text)
@@ -131,8 +142,15 @@ class BedrockProvider:
             return GuardVerdict(False)
         source = "OUTPUT" if stage == "output" else "INPUT"
         body = json.dumps({"source": source, "content": [{"text": {"text": text}}]}).encode()
-        got = await post_json(self.conn, self.url, None, headers=self._headers(body), content=body,
-                              public_only=self.public_only, transport=self.transport)  # fmt: skip
+        got = await post_json(
+            self.conn,
+            self.url,
+            None,
+            headers=self._headers(body),
+            content=body,
+            public_only=self.public_only,
+            transport=self.transport,
+        )
         if not isinstance(got, dict) or "action" not in got:
             raise GuardUnavailable(f"{self.conn.name}: Bedrock's answer cannot be read")
         if got["action"] != "GUARDRAIL_INTERVENED":
@@ -140,9 +158,14 @@ class BedrockProvider:
         cats, blocked = _categories(got.get("assessments"))
         outputs = got.get("outputs") or []
         masked = outputs[0].get("text") if outputs and isinstance(outputs[0], dict) else None
-        reasons = [f"the Bedrock guardrail {'blocked' if blocked else 'masked'} it" + (f" ({', '.join(cats)})"
-                   if cats else "")]  # fmt: skip
+        reasons = [
+            f"the Bedrock guardrail {'blocked' if blocked else 'masked'} it" + (f" ({', '.join(cats)})" if cats else "")
+        ]
         return GuardVerdict(
-            True, reasons, None, {"action": "blocked" if blocked else "masked"}, categories=cats,
+            True,
+            reasons,
+            None,
+            {"action": "blocked" if blocked else "masked"},
+            categories=cats,
             redacted=masked if not blocked and isinstance(masked, str) else None,
-        )  # fmt: skip
+        )
