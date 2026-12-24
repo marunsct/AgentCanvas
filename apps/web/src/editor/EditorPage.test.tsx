@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -86,5 +86,31 @@ describe("HistoryButtons", () => {
     expect([undo().disabled, redo().disabled]).toEqual([true, false]);
     rerender(<HistoryButtons canBuild={false} />);
     expect([undo().disabled, redo().disabled]).toEqual([true, true]);
+  });
+});
+
+describe("the editor bar's actions", () => {
+  it("▶ Test and ✦ Copilot close the Publish drawer that lies over the side panel", async () => {
+    const { EditorActions } = await import("./EditorPage");
+    const { useUi } = await import("./ui");
+    const onTab = vi.fn();
+    const router = createMemoryRouter([{ path: "/", element: <EditorActions onTab={onTab} /> }]);
+    render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
+    act(() => useUi.getState().setPublish("triggers"));
+    expect(screen.getByTestId("publish-button").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("button").filter((b) => b.classList.contains("primary")).map((b) => b.textContent)).toEqual(["▶ Test"]);
+    fireEvent.click(screen.getByRole("button", { name: "▶ Test" }));
+    expect(onTab).toHaveBeenCalledWith("run");
+    expect(useUi.getState().publish).toBeNull(); // the Run tab it shows is under the drawer: it used to seem to do nothing
+    act(() => useUi.getState().setPublish("api"));
+    fireEvent.click(screen.getByTestId("copilot-button"));
+    expect(useUi.getState().publish).toBeNull();
+  });
+
+  it("opens the Publish drawer on the tab a link names (?publish=triggers)", async () => {
+    const { useUi } = await import("./ui");
+    openEditor("a?publish=triggers");
+    expect(useUi.getState().publish).toBe("triggers");
+    act(() => useUi.getState().setPublish(null));
   });
 });

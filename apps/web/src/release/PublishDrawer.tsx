@@ -2,7 +2,7 @@
  * as a chat page or widget, starting it from webhooks and schedules, and exporting it — opened from the top bar's
  * Publish button. Versions (save, compare, restore) stay in the side panel's Versions tab. */
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { apiFetch } from "../api/client";
 import type { DeploymentOut, VersionOut } from "../api/generated";
 import { useEditor } from "../editor/store";
@@ -23,9 +23,26 @@ const TABS: { id: PublishTab; label: string; testId: string }[] = [
   { id: "export", label: "Export", testId: "publish-tab-export" },
 ];
 
+export const PUBLISH_TABS = TABS.map((t) => t.id);
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Tab and Shift+Tab stay inside `box` (a modal's focus trap): from its last control to its first and back. */
+export function trapTab(e: React.KeyboardEvent, box: HTMLElement | null) {
+  if (e.key !== "Tab" || !box) return;
+  const all = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  if (!all.length) return;
+  const [first, last] = [all[0], all[all.length - 1]];
+  if (e.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+}
+
+/** A modal over the side panel: focus stays inside it, and ▶ Test, ✦ Copilot and the command palette close it (the
+ * side panel they switch to is under it). */
 export function PublishDrawer() {
   const tab = useUi((s) => s.publish);
   const wf = useEditor((s) => s.wf);
+  const box = useRef<HTMLElement>(null);
   const open = tab !== null;
   useEffect(() => {
     if (!open) return;
@@ -33,6 +50,7 @@ export function PublishDrawer() {
     document.getElementById(tabId("publish", useUi.getState().publish ?? "api"))?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.querySelector("[data-testid=dialog]")) return; // a confirm dialog closes first
+      if (e.target instanceof HTMLSelectElement) return; // Escape closes an open list first, not the drawer under it
       useUi.getState().setPublish(null);
       document.querySelector<HTMLElement>("[data-testid=publish-button]")?.focus();
     };
@@ -43,7 +61,8 @@ export function PublishDrawer() {
   if (!tab || !wf) return null;
   const close = () => useUi.getState().setPublish(null);
   return (
-    <aside className="publish-drawer" role="dialog" aria-label="Publish" data-testid="publish-drawer">
+    <aside ref={box} className="publish-drawer" role="dialog" aria-modal="true" aria-label="Publish" data-testid="publish-drawer"
+      onKeyDown={(e) => trapTab(e, box.current)}>
       <div className="row gap publish-drawer-head">
         <h3>Publish</h3>
         <span className="muted small">{wf.name}</span>

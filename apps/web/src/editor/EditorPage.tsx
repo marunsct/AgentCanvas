@@ -11,7 +11,7 @@ import { stopCopilotStream, useCopilot } from "../copilot/copilot";
 import { Inspector } from "../inspector/Inspector";
 import { ProblemsPanel } from "../problems/ProblemsPanel";
 import { TestsPanel } from "../release/TestsPanel";
-import { PublishDrawer } from "../release/PublishDrawer";
+import { PUBLISH_TABS, PublishDrawer } from "../release/PublishDrawer";
 import { VersionsPanel } from "../release/VersionsPanel";
 import { ExplainView } from "../run/ExplainView";
 import { RunPanel } from "../run/RunPanel";
@@ -32,7 +32,7 @@ import { HelpDrawer, useFirstVisitHelp } from "../help/HelpDrawer";
 import { useEditor } from "./store";
 import { recallView } from "./viewMemory";
 import { projectRole, useCan, useMe } from "../api/session";
-import { type DockTab, useUi } from "./ui";
+import { type DockTab, type PublishTab, useUi } from "./ui";
 import { SIMPLE_DOCK, SIMPLE_TABS } from "./simple";
 import { PersonMenu } from "../app/AppShell";
 import { TabList, TabPanel } from "./Tabs";
@@ -66,6 +66,27 @@ export function HistoryButtons({ canBuild }: { canBuild: boolean }) {
   );
 }
 
+/** The editor bar's last group: Help, ✦ Copilot, ▶ Test, Publish and the person's menu. It never scrolls out of sight
+ * on a narrow window, and has one primary button: ▶ Test, the first thing to do. `onTab` shows a side tab (and
+ * closes the Publish drawer that lies over it). */
+export function EditorActions({ onTab: show }: { onTab: (tab: "copilot" | "run") => void }) {
+  const publishOpen = useUi((s) => s.publish !== null);
+  const onTab = (tab: "copilot" | "run") => { useUi.getState().setPublish(null); show(tab); };
+  return (
+    <div className="topbar-actions" data-testid="topbar-actions">
+      <button type="button" onClick={() => useUi.getState().setHelp(!useUi.getState().help)} data-testid="help-button"
+        aria-label="Help" title="Help: a short guide for beginners (what the blocks, dots and arrows mean)">❓</button>
+      <button type="button" onClick={() => onTab("copilot")} data-testid="copilot-button"
+        title="Chat with the AI Copilot: describe a workflow, ask questions, get changes to review">✦ Copilot</button>
+      <button type="button" className="primary" onClick={() => onTab("run")}>▶ Test</button>
+      <button type="button" className={`publish-button${publishOpen ? " active" : ""}`} data-testid="publish-button" aria-haspopup="dialog"
+        aria-expanded={publishOpen} onClick={() => useUi.getState().setPublish(publishOpen ? null : "api")}
+        title="Publish behind an API, share as a chat page or widget, add triggers and schedules, send results, export">Publish</button>
+      <PersonMenu />
+    </div>
+  );
+}
+
 export function EditorPage() {
   const canBuild = useCan("builder");
   const role = useMe((s) => projectRole(s.me));
@@ -76,18 +97,20 @@ export function EditorPage() {
   const saving = useEditor((s) => s.pending.length > 0 || s.inflight);
   const unsaved = useEditor((s) => s.unsaved);
   const retrying = useEditor((s) => s.retrying);
-  const [tab, setTab] = useState<Tab>("inspect");
+  const [tab, setSideTab] = useState<Tab>("inspect");
+  // the Publish drawer lies over the side panel: whatever shows a side tab (▶ Test, ✦ Copilot, the palette) closes it,
+  // or the press seemed to do nothing
+  const setTab = (t: Tab) => { useUi.getState().setPublish(null); setSideTab(t); };
   const [error, setError] = useState<string | null>(null);
   const nodeTypes = useNodeTypes();
   const dock = useUi((s) => s.dock);
   const setDock = useUi((s) => s.setDock);
   const blast = useUi((s) => s.blast);
   const simple = useUi((s) => s.simple);
-  const publishOpen = useUi((s) => s.publish !== null);
 /* oxlint-disable react-hooks/exhaustive-deps -- only switching to simple mode moves the open tab and dock */
   useEffect(() => {  // Simple mode hides some panels: leave them for one it shows
     if (!simple) return;
-    if (!SIMPLE_TABS.has(tab)) setTab("inspect");
+    if (!SIMPLE_TABS.has(tab)) setSideTab("inspect");
     if (!SIMPLE_DOCK.has(dock)) setDock("problems");
   }, [simple]);
 /* oxlint-enable react-hooks/exhaustive-deps */
@@ -95,7 +118,7 @@ export function EditorPage() {
   const pendingDecisions = inbox.data?.length ?? 0;
   useFirstVisitHelp();
   const copilotRequest = useCopilot((s) => s.request);
-  useEffect(() => { if (copilotRequest) setTab("copilot"); }, [copilotRequest]);
+  useEffect(() => { if (copilotRequest) { useUi.getState().setPublish(null); setSideTab("copilot"); } }, [copilotRequest]);
 
   useEffect(() => () => { stopStreaming(); stopCopilotStream(); useUi.getState().setPublish(null); }, []); // leaving the editor: stop reading streams
   usePresenceChannel(id); // G-4: tell the others this workflow is open here, and hear who else has it
@@ -121,6 +144,8 @@ export function EditorPage() {
         if (sel && (st.wf?.nodes.some((n) => n.id === sel) || st.wf?.resources.some((r) => r.id === sel))) st.select(sel);
       })
       .catch((e: Error) => { if (current) setError(e.message); });
+    const publish = params.get("publish") as PublishTab | null; // "?publish=triggers": a link into the Publish drawer
+    if (publish && PUBLISH_TABS.includes(publish)) useUi.getState().setPublish(publish);
     const thread = params.get("thread");  // "open this run's timeline", e.g. from an experiment's results
     if (thread) {
       useRun.getState().setThread(thread);
@@ -187,15 +212,7 @@ export function EditorPage() {
         </div>
         <MoreMenu wfId={wf.id} blast={blast} simple={simple} />
         <HistoryButtons canBuild={canBuild} />
-        <button type="button" onClick={() => useUi.getState().setHelp(!useUi.getState().help)} data-testid="help-button"
-          aria-label="Help" title="Help: a short guide for beginners (what the blocks, dots and arrows mean)">❓</button>
-        <button type="button" onClick={() => setTab("copilot")} data-testid="copilot-button"
-          title="Chat with the AI Copilot: describe a workflow, ask questions, get changes to review">✦ Copilot</button>
-        <button type="button" className="primary" onClick={() => setTab("run")}>▶ Test</button>
-        <button type="button" className="primary publish-button" data-testid="publish-button" aria-haspopup="dialog"
-          aria-expanded={publishOpen} onClick={() => useUi.getState().setPublish(publishOpen ? null : "api")}
-          title="Publish behind an API, share as a chat page or widget, add triggers and schedules, export">Publish</button>
-        <PersonMenu />
+        <EditorActions onTab={setTab} />
       </header>
       <NewerVersionNotice />
       {notice && (

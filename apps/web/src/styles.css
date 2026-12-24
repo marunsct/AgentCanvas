@@ -216,9 +216,18 @@ html { overflow-x: clip; }
   transition: background .15s, color .15s;
 }
 .topbar > a:not(.brand):hover, .topbar .inbox-link:hover { background: var(--accent-soft); color: var(--accent); text-decoration: none; }
-.topbar > button { padding: 5px 10px; font-size: 13px; white-space: nowrap; box-shadow: none; }
-.topbar > button:not(.primary):not(.active) { background: transparent; border-color: transparent; color: var(--text-2); }
-.topbar > button:not(.primary):not(.active):hover { background: var(--accent-soft); color: var(--accent); }
+.topbar > button, .topbar-actions > button { padding: 5px 10px; font-size: 13px; white-space: nowrap; box-shadow: none; }
+.topbar > button:not(.primary):not(.active), .topbar-actions > button:not(.primary):not(.active):not(.publish-button) { background: transparent; border-color: transparent; color: var(--text-2); }
+.topbar > button:not(.primary):not(.active):hover, .topbar-actions > button:not(.primary):hover { background: var(--accent-soft); color: var(--accent); }
+/* the editor bar's last group (Help, Copilot, ▶ Test, Publish, you) stays in sight on a narrow window: the rest of the
+   bar scrolls sideways under it, so Publish can never be pushed off screen */
+.topbar-actions {
+  display: flex; align-items: center; gap: 6px; flex-shrink: 0; position: sticky; right: 0; z-index: 1;
+  margin-left: auto; padding-left: 6px; background: var(--raised);
+}
+/* Publish: the second button, outlined in the accent (▶ Test is the one primary) */
+.topbar-actions > .publish-button { border-color: var(--accent); color: var(--accent); background: transparent; }
+.topbar-actions > .publish-button.active { background: var(--accent-soft); }
 .brand {
   display: inline-flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; letter-spacing: -0.02em;
   color: var(--text); text-decoration: none; margin-right: 4px; white-space: nowrap;
@@ -926,7 +935,8 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 /* narrower windows: tighter top bar */
 @media (max-width: 1360px) {
   .topbar { gap: 3px; padding: 0 10px; }
-  .topbar > button, .topbar .toolbar-group button, .more-menu > button { padding-left: 7px; padding-right: 7px; }
+  .topbar > button, .topbar-actions > button, .topbar .toolbar-group button, .more-menu > button { padding-left: 7px; padding-right: 7px; }
+  .topbar-actions { gap: 3px; }
   .topbar > a:not(.brand), .topbar .inbox-link { padding-left: 7px; padding-right: 7px; }
 }
 /* a laptop window: the framework badges give way (the Inspector's workflow settings show the framework) so ▶ Test fits */

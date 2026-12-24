@@ -74,6 +74,26 @@ describe("the Publish drawer", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("is a modal: focus stays inside it, and Escape on a list closes the list, not the drawer", () => {
+    act(() => useUi.getState().setPublish("api"));
+    render(withQueries(<><button type="button">outside</button><PublishDrawer /></>));
+    const drawer = screen.getByRole("dialog", { name: "Publish" });
+    expect(drawer.getAttribute("aria-modal")).toBe("true");
+    const inside = [...drawer.querySelectorAll<HTMLElement>("button, [tabindex]:not([tabindex='-1'])")];
+    const last = inside[inside.length - 1];
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(drawer.contains(document.activeElement)).toBe(true); // back to its first control, not "outside"
+    expect(document.activeElement).toBe(inside[0]);
+    fireEvent.keyDown(inside[0], { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    const select = document.createElement("select");
+    drawer.appendChild(select);
+    fireEvent.keyDown(select, { key: "Escape" });
+    expect(useUi.getState().publish).toBe("api");
+  });
+
   it("is where publishing moved: the Versions tab keeps history and points to it", async () => {
     render(withQueries(<VersionsPanel />));
     expect(screen.queryByText("publish section")).toBeNull();
