@@ -1216,7 +1216,9 @@ CREATE TABLE public.knowledge_source (
     synced_at timestamp with time zone,
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    service_access text DEFAULT 'everyone'::text NOT NULL,
+    CONSTRAINT knowledge_source_service_access CHECK ((service_access = ANY (ARRAY['everyone'::text, 'all'::text])))
 );
 
 ALTER TABLE ONLY public.knowledge_source FORCE ROW LEVEL SECURITY;
