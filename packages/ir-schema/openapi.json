@@ -15735,6 +15735,110 @@
         "title": "ModelInfoOut",
         "type": "object"
       },
+      "ModelMeasureOut": {
+        "properties": {
+          "calls": {
+            "description": "model calls runs made in the last 14 days",
+            "title": "Calls",
+            "type": "integer"
+          },
+          "compared": {
+            "description": "what a block that picks by it compares: fastest, best_quality",
+            "items": {
+              "type": "string"
+            },
+            "title": "Compared",
+            "type": "array"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the average timed call, in milliseconds",
+            "title": "Latency Ms"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the share of those scores that passed",
+            "title": "Pass Rate"
+          },
+          "scores": {
+            "description": "scores of deployment runs it answered, last 30 days",
+            "title": "Scores",
+            "type": "integer"
+          },
+          "timed": {
+            "description": "of those calls, the ones whose duration is known (LangGraph runs time them)",
+            "title": "Timed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "calls",
+          "latency_ms",
+          "timed",
+          "scores",
+          "pass_rate",
+          "compared"
+        ],
+        "title": "ModelMeasureOut",
+        "type": "object"
+      },
+      "ModelMeasuresOut": {
+        "properties": {
+          "latency_days": {
+            "title": "Latency Days",
+            "type": "integer"
+          },
+          "min_calls": {
+            "description": "timed calls before a model's speed is compared",
+            "title": "Min Calls",
+            "type": "integer"
+          },
+          "min_scores": {
+            "description": "scores before a model's rating is compared",
+            "title": "Min Scores",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelMeasureOut"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "quality_days": {
+            "title": "Quality Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "latency_days",
+          "quality_days",
+          "min_calls",
+          "min_scores",
+          "models"
+        ],
+        "title": "ModelMeasuresOut",
+        "type": "object"
+      },
       "ModelOption": {
         "properties": {
           "id": {
@@ -23445,6 +23549,94 @@
         "title": "ReplaceIR",
         "type": "object"
       },
+      "ReplaceModelIn": {
+        "properties": {
+          "model": {
+            "description": "the retiring model",
+            "maxLength": 300,
+            "title": "Model",
+            "type": "string"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model to use instead; default: the one the registry names",
+            "title": "Replacement"
+          },
+          "workflow_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only these workflows; default: every workflow whose draft uses it",
+            "title": "Workflow Ids"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "ReplaceModelIn",
+        "type": "object"
+      },
+      "ReplaceModelOut": {
+        "properties": {
+          "blocks": {
+            "description": "model blocks changed",
+            "title": "Blocks",
+            "type": "integer"
+          },
+          "following": {
+            "description": "blocks left as they are: they follow their project's model",
+            "title": "Following",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "replacement": {
+            "title": "Replacement",
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/ReplaceSkippedOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "workflows": {
+            "description": "drafts changed, each saved as an edit (a new draft version)",
+            "title": "Workflows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "replacement",
+          "workflows",
+          "blocks",
+          "following",
+          "skipped"
+        ],
+        "title": "ReplaceModelOut",
+        "type": "object"
+      },
       "ReplaceNode": {
         "additionalProperties": false,
         "properties": {
@@ -23502,6 +23694,24 @@
           "settings"
         ],
         "title": "ReplaceSettings",
+        "type": "object"
+      },
+      "ReplaceSkippedOut": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "reason"
+        ],
+        "title": "ReplaceSkippedOut",
         "type": "object"
       },
       "RerankSpec": {
@@ -23795,6 +24005,158 @@
           }
         },
         "title": "ResumeRequest",
+        "type": "object"
+      },
+      "RetiringModelOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "projects": {
+            "description": "projects whose model it is",
+            "items": {
+              "$ref": "#/components/schemas/RetiringProjectOut"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the model to move to (the organisation's, else the catalogue's)",
+            "title": "Replacement"
+          },
+          "retired": {
+            "description": "its retirement day has come: calls to it fail",
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "retires": {
+            "format": "date",
+            "title": "Retires",
+            "type": "string"
+          },
+          "workflows": {
+            "items": {
+              "$ref": "#/components/schemas/RetiringUseOut"
+            },
+            "title": "Workflows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model",
+          "label",
+          "retires",
+          "retired",
+          "replacement",
+          "workflows",
+          "projects"
+        ],
+        "title": "RetiringModelOut",
+        "type": "object"
+      },
+      "RetiringProjectOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "name"
+        ],
+        "title": "RetiringProjectOut",
+        "type": "object"
+      },
+      "RetiringReportOut": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/RetiringModelOut"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "workflows": {
+            "description": "workflows that use a retiring model (draft or published)",
+            "title": "Workflows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workflows",
+          "models"
+        ],
+        "title": "RetiringReportOut",
+        "type": "object"
+      },
+      "RetiringUseOut": {
+        "properties": {
+          "blocks": {
+            "description": "the model blocks of the draft that use it (and how: backup, to pick from)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "environments": {
+            "description": "deployments whose published version uses it: publish again",
+            "items": {
+              "type": "string"
+            },
+            "title": "Environments",
+            "type": "array"
+          },
+          "follows_project_model": {
+            "description": "a block uses it as the project's model: change the project's model, not the workflow",
+            "title": "Follows Project Model",
+            "type": "boolean"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "workflow_name",
+          "project_id",
+          "project_name",
+          "blocks",
+          "follows_project_model",
+          "environments"
+        ],
+        "title": "RetiringUseOut",
         "type": "object"
       },
       "RetryPolicySpec": {
@@ -58486,6 +58848,150 @@
         ]
       }
     },
+    "/v1/org/models/retiring": {
+      "get": {
+        "description": "Which workflows of every project use a model that retires (admins): their drafts, their published versions,\nand the projects whose model it is; soonest first.",
+        "operationId": "retiring_models_report_v1_org_models_retiring_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiringReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retiring Models Report",
+        "tags": [
+          "organisation models"
+        ]
+      }
+    },
+    "/v1/org/models/retiring/replace": {
+      "post": {
+        "description": "Replace a retiring model in the drafts of the organisation's workflows (admins): as their model, a backup\nmodel or one to pick from. Each draft is saved as an edit; what is published changes when it is published\nagain. Blocks that follow their project's model are left alone.",
+        "operationId": "replace_retiring_model_v1_org_models_retiring_replace_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceModelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplaceModelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Retiring Model",
+        "tags": [
+          "organisation models"
+        ]
+      }
+    },
     "/v1/org/models/settings": {
       "put": {
         "description": "How a model without a price is counted (admins): ignore, price (at `unpriced_price`) or refuse. A field left\nout keeps its value.",
@@ -58558,6 +59064,73 @@
           }
         ],
         "summary": "Put Model Registry Settings",
+        "tags": [
+          "organisation models"
+        ]
+      }
+    },
+    "/v1/org/models/stats": {
+      "get": {
+        "description": "What the organisation measured of each model lately: how many calls its runs made and how long they took,\nand how its deployment runs were rated. A model block whose 'Pick by' is fastest or best_quality compares\nthese.",
+        "operationId": "org_model_stats_v1_org_models_stats_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelMeasuresOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Org Model Stats",
         "tags": [
           "organisation models"
         ]

@@ -295,8 +295,8 @@
       "fix": "Ask an admin to set its price in Settings \u203a Models (0 for a model on your own hardware), use a token limit instead, or a model with a known price."
     },
     "W024": {
-      "what": "A model in \u201cUse the cheapest of\u201d is listed twice, is a local model (a run never picks those by price), or has no known price (it is chosen only when no priced model qualifies).",
-      "fix": "Remove the repeat, move a local model to the backup models, or ask your operator to set the price."
+      "what": "A model in \u201cUse the cheapest of\u201d is listed twice, is a local model (a run never picks those by price), or has no known price (it is chosen only when no priced model qualifies); or \u201cPick by\u201d asks for the fastest or best rated model while the list is empty.",
+      "fix": "Remove the repeat, move a local model to the backup models, ask your operator to set the price, or list the models to pick from."
     },
     "W016": {
       "what": "This backup model is already tried before it, so it adds nothing when the model fails.",

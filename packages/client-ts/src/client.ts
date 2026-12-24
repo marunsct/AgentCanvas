@@ -3268,6 +3268,17 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Org Model Stats (`GET /v1/org/models/stats`).
+   *
+   * What the organisation measured of each model lately: how many calls its runs made and how long they took,
+   * and how its deployment runs were rated. A model block whose 'Pick by' is fastest or best_quality compares
+   * these.
+   */
+  orgModelStats(options: CallOptions = {}): Promise<S.ModelMeasuresOut> {
+    return this.request("GET", "/v1/org/models/stats", { ...options });
+  }
+
+  /**
    * Org Queue (`GET /v1/org/queue`).
    *
    * The organisation's run queue now: how many runs go and wait, and the longest wait, per project. A project's
@@ -3923,6 +3934,17 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("PUT", "/v1/org/policies/{policy_id}", { ...options, path: { policy_id: policyId }, body, bodyKind: "json" });
   }
 
+  /**
+   * Replace Retiring Model (`POST /v1/org/models/retiring/replace`).
+   *
+   * Replace a retiring model in the drafts of the organisation's workflows (admins): as their model, a backup
+   * model or one to pick from. Each draft is saved as an edit; what is published changes when it is published
+   * again. Blocks that follow their project's model are left alone.
+   */
+  replaceRetiringModel(body: S.ReplaceModelIn, options: CallOptions = {}): Promise<S.ReplaceModelOut> {
+    return this.request("POST", "/v1/org/models/retiring/replace", { ...options, body, bodyKind: "json" });
+  }
+
   /** Replace User (`PUT /scim/v2/Users/{user_id}`). */
   replaceUser(userId: string, options: CallOptions = {}): Promise<unknown> {
     return this.request("PUT", "/scim/v2/Users/{user_id}", { ...options, path: { user_id: userId } });
@@ -3954,6 +3976,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   resumeThread(threadId: string, body: S.ResumeRequest, options: CallOptions = {}): Promise<EventStream> {
     return this.stream("POST", "/v1/threads/{thread_id}/resume", { ...options, path: { thread_id: threadId }, body, bodyKind: "json" });
+  }
+
+  /**
+   * Retiring Models Report (`GET /v1/org/models/retiring`).
+   *
+   * Which workflows of every project use a model that retires (admins): their drafts, their published versions,
+   * and the projects whose model it is; soonest first.
+   */
+  retiringModelsReport(options: CallOptions = {}): Promise<S.RetiringReportOut> {
+    return this.request("GET", "/v1/org/models/retiring", { ...options });
   }
 
   /**
