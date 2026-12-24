@@ -45,8 +45,8 @@ def docx(text: str) -> bytes:
     return out.getvalue()
 
 
-def message(role: str = "human", **fields: Any) -> dict[str, Any]:
-    return {"type": role, "content": "hello", **fields}
+def message(kind: str = "human", **fields: Any) -> dict[str, Any]:
+    return {"type": kind, "content": "hello", **fields}
 
 
 SKIPPED_BEFORE = ("id", "type", "role", "tool_call_id", "name", "kind", "mime_type", "media_type", "url", "ref")
@@ -62,7 +62,7 @@ HIDING_PLACES: dict[str, Any] = {
     "a part's address": [message(content=[{"type": "image_url", "image_url": {"url": f"https://x.example/{BAD}"}}])],
     "a key": {"ada@example.com": 1},
     "a deep key": {"a": [{"b": {"ada@example.com": None}}]},
-    "a message's key": [message(**{"ada@example.com": True})],
+    "a message's key": [{**message(), "ada@example.com": True}],
     "text beside a message": [message(), BAD],
     "an object beside a message": [message(), {"note": BAD}],
     "a system message": [message("system", content=BAD), message()],
