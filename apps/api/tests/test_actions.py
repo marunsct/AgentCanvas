@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 import httpx
 import pytest
 from sqlalchemy import select, update
+from test_experiments import finished
 from test_runs_v1 import events, linear, make
 
 from agentcanvas.adapters.langchain import actions as acts
@@ -28,7 +29,7 @@ from agentcanvas.adapters.langchain.actions import (
 )
 from agentcanvas.adapters.langchain.nodes import Resources
 from agentcanvas.adapters.langchain.testing import DemoResources
-from agentcanvas.db.models import AuditLog, EventDedup, Thread
+from agentcanvas.db.models import AuditLog, EventDedup, InterruptTask, Thread
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime import previews
 from agentcanvas.validation import validate
@@ -484,3 +485,19 @@ async def test_the_tests_a_publish_runs_leave_no_question_in_the_inbox(app, api_
     # a person who runs the test themself still gets to answer it
     await api_client.post(f"/v1/workflows/{wf}/test-cases/run", json={})
     assert [i["preview"] for i in (await api_client.get("/v1/inbox")).json()] == [True]
+
+
+async def test_an_experiments_paused_runs_leave_no_question_in_the_inbox(app, api_client, service):
+    """Five hundred examples of a flow with an approval were five hundred questions for its approvers."""
+    wf = await make(api_client, linear(DRAFT, ASK, http_step(), channels=CHANNELS))
+    ds = (await api_client.post(f"/v1/workflows/{wf}/datasets", json={"name": "d"})).json()["id"]
+    r = await api_client.post(f"/v1/datasets/{ds}/examples", json={"examples": [{"input": {"who": "Ada"}}]})
+    assert r.status_code == 200, r.text
+    r = await api_client.post(f"/v1/workflows/{wf}/experiments", json={"dataset_id": ds})
+    assert r.status_code in (200, 201, 202), r.text
+    exp = r.json()["id"]
+    got = await finished(app, api_client, exp)
+    assert got["status"] == "done", got
+    async with app.state.db.sessionmaker() as s:
+        assert [t.status for t in (await s.scalars(select(InterruptTask))).all()] == ["cancelled"]
+    assert (await api_client.get("/v1/inbox")).json() == [] and service.got == []

@@ -330,11 +330,17 @@ async def test_the_api_refuses_to_start_when_its_connections_would_see_no_rows(a
 async def test_an_owner_that_is_not_a_superuser_still_creates_the_api_role(app):
     """Only a superuser may give a role a default for a custom setting. A managed Postgres's owner (RDS, Cloud SQL)
     is not one: the role is still created, and the step says what it could not do instead of failing the upgrade."""
-    from agentcanvas.db.app_role import ensure
+    from agentcanvas.db.app_role import RUN_STORE, ensure
 
     owner, role = "agentcanvas_rls_owner", "agentcanvas_rls_made"
     engine = create_async_engine(async_url(URL))
     async with engine.begin() as conn:
+        # the run store's tables may be another test's API role's: here everything is the owner's, as on a new server
+        others = (await conn.execute(text(
+            "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(:names)"
+            " AND tableowner <> current_user"), {"names": list(RUN_STORE)})).all()  # fmt: skip
+        for table, _ in others:
+            await conn.execute(text(f"ALTER TABLE public.{table} OWNER TO CURRENT_USER"))
         for r in (role, owner):
             await conn.execute(text(f"DROP ROLE IF EXISTS {r}"))
         await conn.execute(text(f"CREATE ROLE {owner} LOGIN CREATEROLE PASSWORD '{owner}'"))
@@ -349,4 +355,6 @@ async def test_an_owner_that_is_not_a_superuser_still_creates_the_api_role(app):
             for r in (role, owner):
                 await conn.execute(text(f"DROP OWNED BY {r}"))
                 await conn.execute(text(f"DROP ROLE {r}"))
+            for table, was in others:
+                await conn.execute(text(f'ALTER TABLE public.{table} OWNER TO "{was}"'))
         await engine.dispose()

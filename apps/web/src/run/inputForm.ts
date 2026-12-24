@@ -43,7 +43,7 @@ function kindOf(c: Channel, sample: unknown): FieldKind {
   }
 }
 
-/** Fields a block's text reads (`state.tone`, `state["tone"]`) that no block writes (its `output`, a Set values
+/** Fields a block's text reads (`state.tone`, `state["tone"]`) that no block writes (its outputs, a Set values
  * block's keys): only the run's input can fill them in, so the form shows and sends them (the guided build adds
  * `tone` to a prompt, then runs again). */
 export function readOnlyFromInput(wf: WF): Set<string> {
@@ -58,7 +58,10 @@ export function readOnlyFromInput(wf: WF): Set<string> {
   for (const n of wf.nodes) {
     const config = (n.config ?? {}) as Record<string, unknown>;
     walk(config);
-    if (typeof config.output === "string") written.add(config.output);
+    for (const [key, v] of Object.entries(config)) {
+      if (key.endsWith("output") && typeof v === "string") written.add(v); // output, flag_output, report_output, …
+      else if ((key === "writes" || key === "outputs") && Array.isArray(v)) for (const x of v) if (typeof x === "string") written.add(x);
+    }
     if (n.type === "core.set" && config.values && typeof config.values === "object") {
       for (const k of Object.keys(config.values)) written.add(k);
     }

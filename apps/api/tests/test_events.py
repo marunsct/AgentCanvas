@@ -326,8 +326,13 @@ async def test_a_run_that_starts_itself_through_its_events_stops(app, api_client
     await asyncio.sleep(0.3)
     handles = [h for h in app.state.runner.handles.values() if h.workflow_id == wf]
     assert len(handles) == 6  # the first run + 5 levels of runs started by its events
-    ticks = [e for e in (await api_client.get(f"{P}/events")).json() if e["type"] == "echo.tick"]
-    assert any(e["status"] == "error" and "levels deep" in (e["results"][0]["error"] or "") for e in ticks)
+    for _ in range(200):  # the sixth run's event is delivered (and refused) after the run ended
+        ticks = [e for e in (await api_client.get(f"{P}/events")).json() if e["type"] == "echo.tick"]
+        refused = [e for e in ticks if e["status"] == "error"]
+        if refused:
+            break
+        await asyncio.sleep(0.05)
+    assert any("levels deep" in (e["results"][0]["error"] or "") for e in refused)
 
 
 PAYMENTS = """from agentcanvas.sdk import on

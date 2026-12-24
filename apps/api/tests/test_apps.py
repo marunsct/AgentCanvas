@@ -13,6 +13,7 @@ from test_publish import make_greeter
 from agentcanvas.api.deps import current_user
 from agentcanvas.db.models import Run, Thread
 from agentcanvas.ir.models import Workflow
+from agentcanvas.registry import load_manifests
 from agentcanvas.services.apps import form_shape, read_from_input, result_of
 
 
@@ -391,3 +392,27 @@ async def test_a_form_share_link_answers_a_question_and_shows_the_result(app, ap
     after = events((await api_client.post(resume, json={"visitor": visitor, "text": "Ace"})).text)[-1]
     assert after["status"] == "success"
     assert after["result"] == [{"field": "nick", "label": "Nickname", "kind": "text", "value": "Ace"}]
+
+
+def test_a_flag_a_block_writes_is_not_asked_of_people():
+    """The approvals app showed its own "suspicious" flag, written by the injection check, as a tick box."""
+    wf = Workflow.model_validate({
+        "id": "wf_x", "name": "X",
+        "state": {"channels": [{"name": "request", "io": "in"}, {"name": "suspicious", "type": {"type": "boolean"}}]},
+        "nodes": [
+            {"id": "n_g", "type": "guard.injection", "name": "g",
+             "config": {"input": "request", "on_fail": "flag", "flag_output": "suspicious"}},
+            {"id": "n_r", "type": "core.router", "name": "r",
+             "config": {"cases": [{"when": "state.suspicious == true", "route": "held"}], "default": "ok"}},
+        ],
+        "edges": [],
+    })  # fmt: skip
+    assert read_from_input(wf) == set()
+    assert [f.name for f in form_shape(wf).fields if f.primary] == ["request"]
+
+
+def test_the_form_knows_every_setting_that_names_a_field_a_block_writes():
+    for m in load_manifests():
+        named = [f for f in m.channel_fields if f != "input"]  # `input`: read and written back, so still an input
+        assert all(f.endswith("output") for f in named), m.type
+        assert set(m.list_write_fields) <= {"writes", "outputs"} and set(m.channel_map_fields) <= {"values"}, m.type
