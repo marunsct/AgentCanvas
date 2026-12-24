@@ -43,13 +43,13 @@ GUARD_ID = "n_recipe_guard"
 QuestionKind = Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone"]
 
 
-class Option(BaseModel):
+class RecipeOption(BaseModel):
     value: str
     label: str
     help: str = ""
 
 
-class Question(BaseModel):
+class RecipeQuestion(BaseModel):
     """One question of a wizard, asked with a picker where there is one."""
 
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
@@ -61,14 +61,14 @@ class Question(BaseModel):
     placeholder: str = ""
     long: bool = Field(default=False, description="text: several lines")
     max_length: int = Field(default=200, ge=1, le=4000)
-    options: list[Option] = Field(default_factory=list, description="choice: the choices")
+    options: list[RecipeOption] = Field(default_factory=list, description="choice: the choices")
     connection_kinds: list[str] = Field(default_factory=list, description="connection: the kinds that fit")
     when: dict[str, str | list[str]] = Field(
         default_factory=dict, description="asked only when these earlier answers are given (one of the values)"
     )
 
     @model_validator(mode="after")
-    def _shape(self) -> Question:
+    def _shape(self) -> RecipeQuestion:
         if self.kind == "choice" and not self.options:
             raise ValueError(f"question '{self.id}': a choice needs options")
         if self.kind == "connection" and not self.connection_kinds:
@@ -114,7 +114,7 @@ class Recipe(BaseModel):
     template: str | None = None
     workflow: dict[str, Any] | None = Field(default=None, description="a workflow of its own, instead of a template")
     skip_files: list[str] = Field(default_factory=list, description="kit files left out, by path prefix")
-    questions: list[Question] = Field(min_length=1, max_length=8)
+    questions: list[RecipeQuestion] = Field(min_length=1, max_length=8)
     set: list[SetStep] = Field(default_factory=list)
     guard_first: str | None = Field(default=None, description="the input field a prompt-injection check reads first")
     triggers: list[RecipeTrigger] = Field(default_factory=list)
@@ -133,7 +133,7 @@ class Recipe(BaseModel):
             raise ValueError(f"recipe '{self.key}': two questions have the same id")
         return self
 
-    def question(self, qid: str) -> Question | None:
+    def question(self, qid: str) -> RecipeQuestion | None:
         return next((q for q in self.questions if q.id == qid), None)
 
 
@@ -144,7 +144,7 @@ class RecipeOut(BaseModel):
     title: str
     outcome: str
     icon: str
-    questions: list[Question]
+    questions: list[RecipeQuestion]
     makes: list[str] = Field(description="what applying it makes, in plain words")
     notes: list[str]
     share: str | None
@@ -232,7 +232,7 @@ def _asked(q_when: dict[str, str | list[str]], answers: dict[str, Any]) -> bool:
     return True
 
 
-def _text(q: Question, v: Any) -> str:
+def _text(q: RecipeQuestion, v: Any) -> str:
     if not isinstance(v, str):
         raise InvalidInput(f"{q.label}: type some text")
     v = v.strip()
@@ -245,7 +245,7 @@ def _text(q: Question, v: Any) -> str:
     return v
 
 
-def _emails(q: Question, v: Any) -> list[str]:
+def _emails(q: RecipeQuestion, v: Any) -> list[str]:
     items = v if isinstance(v, list) else re.split(r"[\s,;]+", v) if isinstance(v, str) else None
     if items is None:
         raise InvalidInput(f"{q.label}: give e-mail addresses")
@@ -258,7 +258,7 @@ def _emails(q: Question, v: Any) -> list[str]:
     return found
 
 
-def _one(q: Question, v: Any, project: Project) -> Any:
+def _one(q: RecipeQuestion, v: Any, project: Project) -> Any:
     """An answer as the recipe uses it (None: not given)."""
     if v is None or v == "" or v == []:
         return None

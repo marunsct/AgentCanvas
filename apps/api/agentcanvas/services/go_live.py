@@ -57,19 +57,19 @@ GOOD_RUN = ("success", "interrupted")  # a run that paused for a person worked t
 ACTING = ("action.email", "action.message", "action.http", "action.add_row", "connector.action")
 
 
-class Fix(BaseModel):
+class GoLiveFix(BaseModel):
     kind: Literal["action", "edit", "open"]
     label: str = Field(description="the button's words")
     to: str | None = Field(default=None, description="open: where (see the module's docstring)")
     edit: dict[str, Any] | None = Field(default=None, description="edit: the editor command to apply")
 
 
-class Check(BaseModel):
+class GoLiveCheck(BaseModel):
     id: str
     title: str
     status: Status
     why: str = Field(description="what was found, in a sentence or two")
-    fix: Fix | None = None
+    fix: GoLiveFix | None = None
 
 
 class GoLiveOut(BaseModel):
@@ -77,7 +77,7 @@ class GoLiveOut(BaseModel):
     ready: bool = Field(description="nothing in the way (no check is todo)")
     done: int = Field(description="checks that are ok")
     total: int = Field(description="checks that apply")
-    checks: list[Check]
+    checks: list[GoLiveCheck]
 
 
 Health = Callable[[str, str | None, bool], Awaitable[Any]]  # (model, base_url, own key) -> ModelHealth
@@ -102,7 +102,7 @@ def _plural(n: int, one: str, many: str | None = None) -> str:
 
 
 # ------------------------------------------------------------------------------------------------- checks ---
-async def _model(doc: dict[str, Any], default: dict[str, Any] | None, health: Health) -> Check:
+async def _model(doc: dict[str, Any], default: dict[str, Any] | None, health: Health) -> GoLiveCheck:
     title = "The AI model answers"
     seen: dict[tuple[str, str | None], bool] = {}
     for b in model_blocks(doc):
@@ -114,7 +114,7 @@ async def _model(doc: dict[str, Any], default: dict[str, Any] | None, health: He
         base = (default or {}).get("base_url") if follows else cfg.get("base_url")
         seen.setdefault((model, base or None), bool(cfg.get("api_key")) and not follows)
     if not seen:
-        return Check(id="model", title=title, status="skip", why="It has no AI step.")
+        return GoLiveCheck(id="model", title=title, status="skip", why="It has no AI step.")
     bad, unsure = [], []
     for (model, base), own in seen.items():
         h = await health(model, base, own)
@@ -123,27 +123,27 @@ async def _model(doc: dict[str, Any], default: dict[str, Any] | None, health: He
         (unsure if h.status == "unknown" else bad).append(f"{model}: {h.detail}")
     if bad:
         to = "/settings/secrets" if any("Secrets" in b for b in bad) else "/settings/models"
-        return Check(
+        return GoLiveCheck(
             id="model",
             title=title,
             status="todo",
             why="; ".join(bad),
-            fix=Fix(kind="open", label="Set up the model", to=to),
+            fix=GoLiveFix(kind="open", label="Set up the model", to=to),
         )
     if unsure:
-        return Check(
+        return GoLiveCheck(
             id="model",
             title=title,
             status="warn",
             why="; ".join(unsure),
-            fix=Fix(kind="open", label="Check the model", to="/settings/models"),
+            fix=GoLiveFix(kind="open", label="Check the model", to="/settings/models"),
         )
-    return Check(id="model", title=title, status="ok", why=f"{_plural(len(seen), 'model')} ready to answer.")
+    return GoLiveCheck(id="model", title=title, status="ok", why=f"{_plural(len(seen), 'model')} ready to answer.")
 
 
 async def _connections(
     s: AsyncSession, row: WorkflowRow, doc: dict[str, Any], triggers: list[Trigger], settings: Settings
-) -> Check:
+) -> GoLiveCheck:
     title = "Its connections work"
     names = {
         str(n["config"]["connection"])
@@ -153,7 +153,7 @@ async def _connections(
     mails = [n for n in _walk(doc.get("nodes")) if n["type"] == "action.email" and not n["config"].get("connection")]
     ids = {str(t.config["connection_id"]) for t in triggers if t.kind == "email" and t.config.get("connection_id")}
     if not names and not ids and not mails:
-        return Check(id="connections", title=title, status="skip", why="It sends nothing through a connection.")
+        return GoLiveCheck(id="connections", title=title, status="skip", why="It sends nothing through a connection.")
     rows = (await s.scalars(select(Connection).where(Connection.project_id == row.project_id))).all()
     by_name: dict[str, list[Connection]] = {}
     for c in rows:
@@ -162,9 +162,9 @@ async def _connections(
     missing = sorted(n for n in names if n not in by_name) + (
         ["the e-mail trigger's mailbox"] if ids - {c.id for c in rows} else []
     )
-    open_ = Fix(kind="open", label="Open Connections", to="/settings/action-connections")
+    open_ = GoLiveFix(kind="open", label="Open Connections", to="/settings/action-connections")
     if missing:
-        return Check(
+        return GoLiveCheck(
             id="connections",
             title=title,
             status="todo",
@@ -172,17 +172,17 @@ async def _connections(
             fix=open_,
         )
     if mails and not notifier.smtp_ready(settings):
-        return Check(
+        return GoLiveCheck(
             id="connections",
             title=title,
             status="todo",
             why=f"“{_label(mails[0])}” sends through this server's mail server, and it has none: pick an "
             "e-mail connection on the step.",
-            fix=Fix(kind="open", label="Open the step", to=f"node:{mails[0]['id']}"),
+            fix=GoLiveFix(kind="open", label="Open the step", to=f"node:{mails[0]['id']}"),
         )
     failed = [c.name for c in used if c.status == "failed"]
     if failed:
-        return Check(
+        return GoLiveCheck(
             id="connections",
             title=title,
             status="todo",
@@ -191,7 +191,7 @@ async def _connections(
         )
     untested = sorted({c.name for c in used if c.status != "ok"})
     if untested:
-        return Check(
+        return GoLiveCheck(
             id="connections",
             title=title,
             status="warn",
@@ -202,7 +202,7 @@ async def _connections(
     why = (
         f"{_plural(n, 'connection')} tested and working." if n else "It sends e-mail through this server's mail server."
     )
-    return Check(id="connections", title=title, status="ok", why=why)
+    return GoLiveCheck(id="connections", title=title, status="ok", why=why)
 
 
 async def _last_runs(s: AsyncSession, wf_id: str, limit: int = 1) -> list[Run]:
@@ -235,55 +235,59 @@ async def _recorded(s: AsyncSession, wf_id: str) -> str | None:
     return None
 
 
-def _sample(runs: list[Run]) -> Check:
+def _sample(runs: list[Run]) -> GoLiveCheck:
     title = "A sample run worked"
-    run_it = Fix(kind="open", label="Run the sample", to="run")
+    run_it = GoLiveFix(kind="open", label="Run the sample", to="run")
     if not runs:
-        return Check(id="sample_run", title=title, status="todo", why="It has not run yet: try it once.", fix=run_it)
+        return GoLiveCheck(
+            id="sample_run", title=title, status="todo", why="It has not run yet: try it once.", fix=run_it
+        )
     last = runs[0]
     when = f"{last.started_at:%d %b %H:%M}" if isinstance(last.started_at, datetime) else "recently"
     if last.status in GOOD_RUN:
         paused = " (it paused for a person, as it should)" if last.status == "interrupted" else ""
-        return Check(id="sample_run", title=title, status="ok", why=f"The last run worked{paused}: {when}.")
+        return GoLiveCheck(id="sample_run", title=title, status="ok", why=f"The last run worked{paused}: {when}.")
     error = re.sub(r"\s+", " ", last.error or last.status)[:200]
-    return Check(id="sample_run", title=title, status="todo", why=f"The last run ({when}) failed: {error}", fix=run_it)
+    return GoLiveCheck(
+        id="sample_run", title=title, status="todo", why=f"The last run ({when}) failed: {error}", fix=run_it
+    )
 
 
-async def _tests(s: AsyncSession, wf_id: str) -> Check:
+async def _tests(s: AsyncSession, wf_id: str) -> GoLiveCheck:
     title = "It has a saved test"
     cases = (await s.scalars(select(TestCase).where(TestCase.workflow_id == wf_id))).all()
     if not cases:
         fix = (
-            Fix(kind="action", label="Save the last good run as a test")
+            GoLiveFix(kind="action", label="Save the last good run as a test")
             if await _recorded(s, wf_id)
-            else Fix(kind="open", label="Open the tests", to="tests")
+            else GoLiveFix(kind="open", label="Open the tests", to="tests")
         )
-        return Check(
+        return GoLiveCheck(
             id="tests", title=title, status="todo", why="A saved test shows at once when a change breaks it.", fix=fix
         )
     failed = [c.name for c in cases if (c.last_result or {}).get("passed") is False]
     if failed:
-        return Check(
+        return GoLiveCheck(
             id="tests",
             title=title,
             status="warn",
             why=f"Failed last time: {', '.join(failed[:3])}.",
-            fix=Fix(kind="open", label="Open the tests", to="tests"),
+            fix=GoLiveFix(kind="open", label="Open the tests", to="tests"),
         )
-    return Check(id="tests", title=title, status="ok", why=f"{_plural(len(cases), 'saved test')}.")
+    return GoLiveCheck(id="tests", title=title, status="ok", why=f"{_plural(len(cases), 'saved test')}.")
 
 
-def _approvals(doc: dict[str, Any], diagnostics: list[Diagnostic]) -> Check:
+def _approvals(doc: dict[str, Any], diagnostics: list[Diagnostic]) -> GoLiveCheck:
     title = "A person approves what the AI writes before it goes out"
     acting = [n for n in _walk(doc.get("nodes")) if n["type"] in ACTING]
     if not acting:
-        return Check(id="approvals", title=title, status="skip", why="It sends nothing out.")
+        return GoLiveCheck(id="approvals", title=title, status="skip", why="It sends nothing out.")
     w130 = [d for d in diagnostics if d.code == "W130"]
     if w130:
         node = w130[0].node_id
-        fix = Fix(kind="open", label="Open the step", to=f"node:{node}") if node else None
-        return Check(id="approvals", title=title, status="todo", why=w130[0].message, fix=fix)
-    return Check(
+        fix = GoLiveFix(kind="open", label="Open the step", to=f"node:{node}") if node else None
+        return GoLiveCheck(id="approvals", title=title, status="todo", why=w130[0].message, fix=fix)
+    return GoLiveCheck(
         id="approvals",
         title=title,
         status="ok",
@@ -292,39 +296,43 @@ def _approvals(doc: dict[str, Any], diagnostics: list[Diagnostic]) -> Check:
     )
 
 
-async def _spending(s: AsyncSession, wf: Workflow, row: WorkflowRow, settings: Settings) -> Check:
+async def _spending(s: AsyncSession, wf: Workflow, row: WorkflowRow, settings: Settings) -> GoLiveCheck:
     title = "Spending has a limit"
     if usd_budget(wf):
-        return Check(id="spend_cap", title=title, status="ok", why="The workflow has a spending limit of its own.")
+        return GoLiveCheck(
+            id="spend_cap", title=title, status="ok", why="The workflow has a spending limit of its own."
+        )
     project = await s.get(Project, row.project_id)
     if spend_caps.project_caps(project.settings if project else None):
-        return Check(id="spend_cap", title=title, status="ok", why="The project has a spending cap.")
+        return GoLiveCheck(id="spend_cap", title=title, status="ok", why="The project has a spending cap.")
     org = await s.get(Organization, project.org_id) if project else None
     eff = org_settings.effective(settings, org.settings if org else None)
     if any(float(eff.get(k) or 0) > 0 for k in spend_caps.CAP_FIELDS):
-        return Check(id="spend_cap", title=title, status="ok", why="The organisation has a spending cap.")
+        return GoLiveCheck(id="spend_cap", title=title, status="ok", why="The organisation has a spending cap.")
     b = wf.settings.budget.model_dump(exclude_none=True) if wf.settings.budget else {}
     edit = {"op": "UpdateSettings", "patch": {"budget": {**b, "daily_max_cost_usd": DAILY_LIMIT_USD}}}
-    return Check(
+    return GoLiveCheck(
         id="spend_cap",
         title=title,
         status="todo",
         why="Nothing stops its runs from spending on models: a loop or a flood of e-mails could cost a lot.",
-        fix=Fix(kind="edit", label=f"Limit it to {DAILY_LIMIT_USD:g} USD a day", edit=edit),
+        fix=GoLiveFix(kind="edit", label=f"Limit it to {DAILY_LIMIT_USD:g} USD a day", edit=edit),
     )
 
 
-async def _alerts(s: AsyncSession, wf_id: str, settings: Settings, email: str | None) -> Check:
+async def _alerts(s: AsyncSession, wf_id: str, settings: Settings, email: str | None) -> GoLiveCheck:
     title = "Someone hears when it fails"
     rules = (await s.scalars(select(RunNotifyRule).where(RunNotifyRule.workflow_id == wf_id))).all()
     on = [r for r in rules if r.enabled and "failure" in (r.events or [])]
     if on:
-        return Check(id="alerts", title=title, status="ok", why=f"Failures go to {on[0].target_hint or on[0].channel}.")
+        return GoLiveCheck(
+            id="alerts", title=title, status="ok", why=f"Failures go to {on[0].target_hint or on[0].channel}."
+        )
     if notifier.smtp_ready(settings) and email:
-        fix = Fix(kind="action", label=f"Send failures to {email}")
+        fix = GoLiveFix(kind="action", label=f"Send failures to {email}")
     else:
-        fix = Fix(kind="open", label="Set up an alert", to="publish:notify")
-    return Check(id="alerts", title=title, status="todo", why="Nobody is told when its runs fail.", fix=fix)
+        fix = GoLiveFix(kind="open", label="Set up an alert", to="publish:notify")
+    return GoLiveCheck(id="alerts", title=title, status="todo", why="Nobody is told when its runs fail.", fix=fix)
 
 
 async def _deployments(s: AsyncSession, wf_id: str) -> list[Deployment]:
@@ -332,11 +340,11 @@ async def _deployments(s: AsyncSession, wf_id: str) -> list[Deployment]:
     return list((await s.scalars(q.order_by(Deployment.created_at.desc()))).all())
 
 
-async def _published(s: AsyncSession, row: WorkflowRow, deps: list[Deployment]) -> Check:
+async def _published(s: AsyncSession, row: WorkflowRow, deps: list[Deployment]) -> GoLiveCheck:
     title = "It is published"
-    open_ = Fix(kind="open", label="Publish it", to="publish:api")
+    open_ = GoLiveFix(kind="open", label="Publish it", to="publish:api")
     if not deps:
-        return Check(
+        return GoLiveCheck(
             id="published",
             title=title,
             status="todo",
@@ -346,14 +354,14 @@ async def _published(s: AsyncSession, row: WorkflowRow, deps: list[Deployment]) 
     ver = await s.get(WorkflowVersion, deps[0].version_id)
     where = ", ".join(sorted({d.environment for d in deps}))
     if ver is not None and ver.ir_hash != row.ir_hash:
-        return Check(
+        return GoLiveCheck(
             id="published",
             title=title,
             status="warn",
             why=f"Published in {where} (v{ver.semver}); the draft has changes since.",
             fix=open_,
         )
-    return Check(id="published", title=title, status="ok", why=f"Published in {where}.")
+    return GoLiveCheck(id="published", title=title, status="ok", why=f"Published in {where}.")
 
 
 SHARE_TITLES = {
@@ -390,25 +398,27 @@ async def _reach(s: AsyncSession, deps: list[Deployment]) -> dict[str, bool]:
     return {"website": bool(shares), "app": bool(apps), "slack": "slack" in kinds, "teams": "teams" in kinds}
 
 
-def _share(where: str, reach: dict[str, bool]) -> Check | None:
+def _share(where: str, reach: dict[str, bool]) -> GoLiveCheck | None:
     if where not in SHARE_TITLES:
         return None
     title, thing = SHARE_TITLES[where]
     if reach.get(where):
-        return Check(id="share", title=title, status="ok", why=f"Its {thing} is on.")
-    return Check(
+        return GoLiveCheck(id="share", title=title, status="ok", why=f"Its {thing} is on.")
+    return GoLiveCheck(
         id="share",
         title=title,
         status="todo",
         why=f"Its {thing} is not set up yet (it needs a published version).",
-        fix=Fix(kind="open", label=f"Set up the {thing}", to="publish:share"),
+        fix=GoLiveFix(kind="open", label=f"Set up the {thing}", to="publish:share"),
     )
 
 
-def _ai_notice(doc: dict[str, Any], diagnostics: list[Diagnostic], reach: dict[str, bool], where: str | None) -> Check:
+def _ai_notice(
+    doc: dict[str, Any], diagnostics: list[Diagnostic], reach: dict[str, bool], where: str | None
+) -> GoLiveCheck:
     title = "People know an AI is involved"
     if any(d.code == "W130" for d in diagnostics):
-        return Check(
+        return GoLiveCheck(
             id="ai_notice",
             title=title,
             status="warn",
@@ -416,20 +426,20 @@ def _ai_notice(doc: dict[str, Any], diagnostics: list[Diagnostic], reach: dict[s
             "message that an AI wrote it.",
         )
     if where in SHARE_TITLES or any(reach.values()):
-        return Check(
+        return GoLiveCheck(
             id="ai_notice",
             title=title,
             status="ok",
             why="Its chat page, app and Slack or Teams bot always tell people they are talking to an AI.",
         )
     if any(n["type"] in ACTING for n in _walk(doc.get("nodes"))):
-        return Check(
+        return GoLiveCheck(
             id="ai_notice",
             title=title,
             status="ok",
             why="A person approves what the AI writes before anyone outside sees it.",
         )
-    return Check(id="ai_notice", title=title, status="skip", why="Nobody outside sees what the AI writes.")
+    return GoLiveCheck(id="ai_notice", title=title, status="skip", why="Nobody outside sees what the AI writes.")
 
 
 TRIGGER_WORDS = {"email": "an e-mail", "form": "its form", "cron": "its schedule", "webhook": "its webhook"}
@@ -440,49 +450,49 @@ async def _trigger(
     deps: list[Deployment],
     where: str | None,
     warnings: Callable[[Trigger], Awaitable[list[str]]],
-) -> Check:
+) -> GoLiveCheck:
     title = "Something starts it"
     if not triggers:
         if where in SHARE_TITLES:
-            return Check(id="trigger", title=title, status="ok", why="People start it by asking.")
-        return Check(
+            return GoLiveCheck(id="trigger", title=title, status="ok", why="People start it by asking.")
+        return GoLiveCheck(
             id="trigger",
             title=title,
             status="warn",
             why="Only the editor and its API start it: add a schedule, a webhook, an e-mail or a form.",
-            fix=Fix(kind="open", label="Add a trigger", to="publish:triggers"),
+            fix=GoLiveFix(kind="open", label="Add a trigger", to="publish:triggers"),
         )
     on = [t for t in triggers if t.enabled]
     problems = [w for t in on for w in await warnings(t)]
     if problems:
-        return Check(
+        return GoLiveCheck(
             id="trigger",
             title=title,
             status="todo",
             why=problems[0],
-            fix=Fix(kind="open", label="Open the triggers", to="publish:triggers"),
+            fix=GoLiveFix(kind="open", label="Open the triggers", to="publish:triggers"),
         )
     if not on:
         fix_words = "Turn it on" if len(triggers) == 1 else "Turn them on"
         where_to = " (the published version)" if deps else " (the draft, until you publish)"
-        return Check(
+        return GoLiveCheck(
             id="trigger",
             title=title,
             status="todo",
             why=f"{_plural(len(triggers), 'trigger')}, switched off.",
-            fix=Fix(kind="action", label=fix_words + where_to),
+            fix=GoLiveFix(kind="action", label=fix_words + where_to),
         )
     words = ", ".join(dict.fromkeys(TRIGGER_WORDS.get(t.kind, t.kind) for t in on))
     draft = [t for t in on if t.deployment_id is None]
     if draft and deps:
-        return Check(
+        return GoLiveCheck(
             id="trigger",
             title=title,
             status="warn",
             why=f"Starts on {words}, but runs the draft, not the published version.",
-            fix=Fix(kind="open", label="Open the triggers", to="publish:triggers"),
+            fix=GoLiveFix(kind="open", label="Open the triggers", to="publish:triggers"),
         )
-    return Check(id="trigger", title=title, status="ok", why=f"Starts on {words}.")
+    return GoLiveCheck(id="trigger", title=title, status="ok", why=f"Starts on {words}.")
 
 
 # ---------------------------------------------------------------------------------------------- the list ---
