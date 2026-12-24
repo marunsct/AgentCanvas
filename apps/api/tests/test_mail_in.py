@@ -13,6 +13,7 @@ import hmac
 import imaplib
 import json
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 
@@ -37,7 +38,7 @@ def message(
     sender: str = '"Ada Lovelace" <ada@example.com>',
     headers: dict[str, str] | None = None,
     html: str | None = None,
-    files: list[tuple[str, str, bytes]] = (),
+    files: Sequence[tuple[str, str, bytes]] = (),
 ) -> bytes:
     m = EmailMessage()
     m["From"] = sender
@@ -373,10 +374,10 @@ async def test_what_a_mailbox_trigger_does_not_run(app, api_client, box):
     await poller.tick(T0)
     box.add(message(mid="ooo", headers={"Auto-Submitted": "auto-replied"}))
     assert await poller.tick(T0 + timedelta(minutes=1)) == []
-    assert "automatic message" in (await _trigger(app, trig["id"])).last_error
+    assert "automatic message" in str((await _trigger(app, trig["id"])).last_error)
     box.add(message(mid="stranger", sender="eve@evil.org"))
     assert await poller.tick(T0 + timedelta(minutes=2)) == []
-    assert "not one this trigger takes mail from" in (await _trigger(app, trig["id"])).last_error
+    assert "not one this trigger takes mail from" in str((await _trigger(app, trig["id"])).last_error)
     app.state.settings.mail_max_mb, saved = 0.0001, app.state.settings.mail_max_mb
     try:
         box.add(message(mid="big", body="x" * 2000))
@@ -384,13 +385,15 @@ async def test_what_a_mailbox_trigger_does_not_run(app, api_client, box):
     finally:
         app.state.settings.mail_max_mb = saved
     row = await _trigger(app, trig["id"])
-    assert "larger than may be read" in row.last_error and row.failures == 0
+    assert "larger than may be read" in str(row.last_error) and row.failures == 0
     assert row.config["mailbox"]["last_uid"] == 103
 
     box.password = "changed"  # the mailbox's password was changed: the trigger says so, and keeps its place
     assert await poller.tick(T0 + timedelta(minutes=4)) == []
     row = await _trigger(app, trig["id"])
-    assert "AUTHENTICATIONFAILED" in row.last_error and row.failures == 1 and row.config["mailbox"]["last_uid"] == 103
+    assert (
+        "AUTHENTICATIONFAILED" in str(row.last_error) and row.failures == 1 and row.config["mailbox"]["last_uid"] == 103
+    )
     box.password = "pw"
     box.validity = 8  # the folder was made again: its UIDs mean other messages now, so it starts from now
     box.add(message(mid="after"))
