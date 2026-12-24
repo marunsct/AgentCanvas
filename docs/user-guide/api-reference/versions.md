@@ -64,7 +64,7 @@ What callers depend on: input/output fields, required context, pause points, and
 ## `GET /v1/workflows/{wf_id}/export.zip` { #export_zip }
 
 The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-deploy kit for `target` when it is a LangGraph service.
+deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11).
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `export_zip`, TypeScript `exportZip`
@@ -83,7 +83,7 @@ deploy kit for `target` when it is a LangGraph service.
 
 ## `GET /v1/workflows/{wf_id}/export/plan` { #export_plan }
 
-What deploying the export to `target` will need, before downloading it.
+What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11).
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `export_plan`, TypeScript `exportPlan`
@@ -240,7 +240,8 @@ The workflow's versions, newest first; a page at a time with `limit` and `cursor
 
 ## `POST /v1/workflows/{wf_id}/versions` { #create_version }
 
-Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed).
+Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that
+take a saved prompt get the text its label points at now first (AIQ-10), so the version holds it.
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `create_version`, TypeScript `createVersion`

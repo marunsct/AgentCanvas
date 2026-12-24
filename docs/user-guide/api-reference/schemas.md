@@ -2965,6 +2965,8 @@ What creating the workflow added beside it.
 | `evaluators` | integer |  | Default `0`. |
 | `files_kept` | array of string |  | already in the workspace: left as they were |
 | `files_written` | array of string |  |  |
+| `prompts` | array of string |  | saved prompts made in the project |
+| `prompts_kept` | array of string |  | the project's own: left as they were |
 | `tests` | integer |  | Default `0`. |
 | `triggers` | integer |  | Default `0`. |
 
@@ -3076,6 +3078,84 @@ What creating the workflow added beside it.
 |---|---|---|---|
 | `items` | array of [`LegalHoldOut`](#legalholdout) | yes |  |
 | `next_cursor` | string or null | yes |  |
+
+## LibraryBlock { #libraryblock }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `description` | string |  | Default `""`. |
+| `import_path` | string |  | org.tools.&lt;module&gt;:&lt;function&gt;, org.scripts.&lt;module&gt;:run, … Default `""`. |
+| `kind` | one of `"tool"`, `"block"`, `"script"` | yes |  |
+| `language` | string or null |  | javascript for a .mjs script |
+| `name` | string | yes |  |
+| `type` | string or null |  | a custom block's type (org.&lt;name&gt;) |
+
+## LibraryPage { #librarypage }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`LibraryVersionOut`](#libraryversionout) | yes |  |
+| `next_cursor` | string or null | yes |  |
+
+## LibraryPinIn { #librarypinin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `tag` | string or null | yes | the version to pin; null: pin none (the org/ copy is removed) |
+
+## LibraryPinOut { #librarypinout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `available` | boolean |  | the pinned version is still in the library (else: removed since) Default `true`. |
+| `blocks` | array of [`LibraryBlock`](#libraryblock) |  | what the pinned version offers |
+| `digest` | string or null |  |  |
+| `latest` | string or null |  | the library's newest version |
+| `missing_requirements` | array of string |  | of those, the ones the project's requirements.txt does not list |
+| `modified` | boolean |  | the files under org/ are not the pinned version's any more Default `false`. |
+| `requirements` | array of string |  | Python packages the library's code needs (org/requirements.txt) |
+| `tag` | string or null | yes | the version this project pins (null: none) |
+| `update_available` | boolean |  | a newer version than the pinned one is in the library Default `false`. |
+
+## LibraryPublishIn { #librarypublishin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `base` | string or null |  | start from this version's files ('latest': the newest version; null: from no files) Default `"latest"`. |
+| `files` | object of string |  | library files to add or replace, by their path in the library (text) |
+| `message` | string |  | what changed, shown with the version Default `""`. |
+| `paths` | array of string |  | files of this project's workspace to add or replace, by their path there (tools/, nodes/ or scripts/, or a workflow's own flows/&lt;workflow&gt;/tools/ …): they keep their path inside the library |
+| `remove` | array of string |  | library files the new version leaves out |
+| `tag` | string | yes | the new version's tag, e.g. v3 or 2.1.0 (used once) |
+
+## LibraryVersionFiles { #libraryversionfiles }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `blocks` | array of [`LibraryBlock`](#libraryblock) | yes |  |
+| `contents` | object of string | yes | each file's text, by its path in the library |
+| `created_at` | string (date-time) | yes |  |
+| `created_by` | string or null | yes |  |
+| `digest` | string | yes | sha256 over its files: the same files, the same digest |
+| `files` | array of string | yes |  |
+| `message` | string | yes |  |
+| `size` | integer | yes | bytes of all its files |
+| `source` | object |  | the project and files it was published from |
+| `tag` | string | yes |  |
+
+## LibraryVersionOut { #libraryversionout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `blocks` | array of [`LibraryBlock`](#libraryblock) | yes |  |
+| `created_at` | string (date-time) | yes |  |
+| `created_by` | string or null | yes |  |
+| `digest` | string | yes | sha256 over its files: the same files, the same digest |
+| `files` | array of string | yes |  |
+| `message` | string | yes |  |
+| `size` | integer | yes | bytes of all its files |
+| `source` | object |  | the project and files it was published from |
+| `tag` | string | yes |  |
 
 ## LinkDecision { #linkdecision }
 
@@ -3519,6 +3599,7 @@ A runtime step in the graph.
 | `metadata` | object |  |  |
 | `name` | string | yes |  |
 | `policies` | [`NodePolicies`](#nodepolicies) or null |  |  |
+| `prompts` | object of [`PromptRef`](#promptref) |  |  |
 | `type` | string | yes |  |
 
 ## NodeBlast { #nodeblast }
@@ -4414,6 +4495,146 @@ One person (by the email they are a member of the organisation with) or one SCIM
 | `override_reason` | string or null |  | admins: promote although the release gate fails (audited) |
 | `to_environment` | string | yes | the environment that will serve the version |
 | `version` | string or null |  | or a version by id or semver (when the target's rule allows it) |
+
+## PromptDetail { #promptdetail }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |
+| `description` | string | yes |  |
+| `labels` | object of integer | yes | label -&gt; the version it points at |
+| `latest` | integer | yes | the newest version's number (what the label 'latest' points at) |
+| `name` | string | yes |  |
+| `text` | string | yes | the newest version's text |
+| `updated_at` | string (date-time) | yes |  |
+
+## PromptDiffOut { #promptdiffout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `a` | integer | yes |  |
+| `b` | integer | yes |  |
+| `lines` | array of string | yes | unified diff lines from version a to version b (empty: the same text) |
+
+## PromptIn { #promptin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `description` | string |  | Default `""`. |
+| `labels` | array of string |  | labels that point at it |
+| `message` | string |  | what this version is for Default `""`. |
+| `name` | string | yes | lower case letters, digits, '-' and '_' |
+| `text` | string | yes | version 1's text: a template, like a block's |
+
+## PromptLabelIn { #promptlabelin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `version` | integer | yes | the version the label points at from now on |
+
+## PromptOut { #promptout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `description` | string | yes |  |
+| `labels` | object of integer | yes | label -&gt; the version it points at |
+| `latest` | integer | yes | the newest version's number (what the label 'latest' points at) |
+| `name` | string | yes |  |
+| `updated_at` | string (date-time) | yes |  |
+
+## PromptPage { #promptpage }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`PromptOut`](#promptout) | yes |  |
+| `next_cursor` | string or null |  |  |
+
+## PromptPatch { #promptpatch }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `description` | string | yes |  |
+
+## PromptRef { #promptref }
+
+A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
+copies that text into the block's own setting and notes its `version`, so a published version never changes
+when the prompt does. The block's own text is also what runs when the prompt cannot be found.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string |  | Default `"latest"`. |
+| `name` | string | yes |  |
+| `version` | integer or null |  |  |
+
+## PromptSyncOut { #promptsyncout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `changed` | array of string | yes | the blocks whose text was brought up to date (top-level block ids) |
+| `version` | integer | yes | the draft's version after it (If-Match) |
+
+## PromptUsageOut { #promptusageout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `deployments` | array of [`PromptUsedDeployment`](#promptuseddeployment) | yes | deployments running a version published with its text |
+| `drafts` | array of [`PromptUsedDraft`](#promptuseddraft) | yes | workflows whose draft names it: their test runs use it |
+
+## PromptUsedBlock { #promptusedblock }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `block` | string | yes | the block's name (inside subflows: their names first, '/' between) |
+| `field` | string | yes |  |
+| `label` | string | yes |  |
+| `node_id` | string | yes |  |
+
+## PromptUsedDeployment { #promptuseddeployment }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `deployment_id` | string | yes |  |
+| `environment` | string | yes |  |
+| `semver` | string | yes |  |
+| `versions` | array of integer | yes | the prompt's versions the published workflow version holds |
+| `workflow_id` | string | yes |  |
+| `workflow_name` | string | yes |  |
+
+## PromptUsedDraft { #promptuseddraft }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `blocks` | array of [`PromptUsedBlock`](#promptusedblock) | yes |  |
+| `workflow_id` | string | yes |  |
+| `workflow_name` | string | yes |  |
+
+## PromptVersionIn { #promptversionin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `labels` | array of string |  | labels to move to it |
+| `message` | string |  | what changed Default `""`. |
+| `text` | string | yes |  |
+
+## PromptVersionOut { #promptversionout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |
+| `created_by` | string or null | yes |  |
+| `labels` | array of string | yes | the labels that point at it now ('latest' included) |
+| `message` | string | yes |  |
+| `number` | integer | yes |  |
+| `text` | string | yes |  |
+
+## PromptVersionPage { #promptversionpage }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `items` | array of [`PromptVersionOut`](#promptversionout) | yes |  |
+| `next_cursor` | string or null |  |  |
 
 ## ProposalDecision { #proposaldecision }
 
