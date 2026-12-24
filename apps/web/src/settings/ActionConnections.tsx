@@ -12,7 +12,7 @@ import { ACTION_CONNECTIONS, useActionConnections } from "../inspector/ActionFie
 import { confirmDialog, toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 
-type Kind = "smtp" | "http_auth" | "slack_webhook" | "slack_bot" | "teams_webhook" | "webhook";
+type Kind = "smtp" | "imap" | "http_auth" | "slack_webhook" | "slack_bot" | "teams_webhook" | "webhook";
 
 /** The form's values: every setting as text (port and hosts are converted on save). */
 export interface Draft {
@@ -31,19 +31,27 @@ export const EMPTY: Draft = {
 };
 
 const KIND_LABEL: Record<Kind, string> = {
-  smtp: "E-mail (SMTP server)", http_auth: "Web API sign-in", slack_webhook: "Slack (incoming webhook)",
+  smtp: "E-mail (SMTP server)", imap: "Mailbox (IMAP, for e-mail triggers)", http_auth: "Web API sign-in", slack_webhook: "Slack (incoming webhook)",
   slack_bot: "Slack (bot token)", teams_webhook: "Microsoft Teams (workflow webhook)", webhook: "Webhook (Zapier, Make, Power Automate…)",
 };
 /** The kinds whose address is their secret. */
 const URL_KINDS: Kind[] = ["slack_webhook", "teams_webhook", "webhook"];
 /** Where a person finds what a kind of connection needs, in one sentence. */
 const HOW: Partial<Record<Kind, string>> = {
+  imap: "The mailbox e-mail triggers read (new mail is left unread). For Gmail: imap.gmail.com with an app password (Google Account › Security › App passwords); for Outlook / Microsoft 365: outlook.office365.com, if your admin allows IMAP.",
   slack_webhook: "In Slack: create an app (or open yours) › Incoming Webhooks › Add New Webhook to Workspace, pick the channel and copy the address (https://hooks.slack.com/services/…).",
   slack_bot: "In Slack: your app › OAuth & Permissions › add the chat:write scope, install it to the workspace and copy the Bot User OAuth Token (xoxb-…). Invite the bot to each channel it posts in.",
   teams_webhook: "In Teams: the channel's … › Workflows › “Post to a channel when a webhook request is received”, then copy the address the workflow shows.",
   webhook: "Any address that takes JSON by POST, e.g. a Zapier “Catch Hook”, a Make webhook or a Power Automate HTTP trigger. Post message sends {title, text, fields, link}; Add row sends the row's columns.",
 };
 const SCHEMES: Record<string, string> = { bearer: "Bearer token", api_key: "API key in a header", basic: "User name and password" };
+
+/** A kind's own defaults when it is picked (a mailbox reads over TLS on 993; mail is sent with STARTTLS on 587). */
+export function kindDefaults(kind: Kind): Partial<Draft> {
+  if (kind === "imap") return { kind, port: "993", security: "tls" };
+  if (kind === "smtp") return { kind, port: "587", security: "starttls" };
+  return { kind };
+}
 
 /** The draft as the API takes it: only the settings of its kind (and of its sign-in scheme), the secret if typed. */
 export function toBody(d: Draft): { name: string; kind: Kind; config: Record<string, unknown>; secret?: Record<string, string>; environment?: string } {
@@ -53,6 +61,10 @@ export function toBody(d: Draft): { name: string; kind: Kind; config: Record<str
   if (d.kind === "smtp") {
     put("host", d.host.trim()); put("port", Number(d.port) || undefined); put("security", d.security);
     put("username", d.username.trim()); put("from", d.from.trim());
+    if (d.secret) secret = { password: d.secret };
+  } else if (d.kind === "imap") {
+    put("host", d.host.trim()); put("port", Number(d.port) || undefined); put("security", d.security);
+    put("username", d.username.trim()); put("address", d.from.trim());
     if (d.secret) secret = { password: d.secret };
   } else if (d.kind !== "http_auth") {
     if (d.kind !== "webhook") put("channel", d.channel.trim());
@@ -76,7 +88,7 @@ export function toDraft(c: ActionConnectionOut): Draft {
   const s = (k: string) => (c.config[k] == null ? "" : String(c.config[k]));
   return {
     ...EMPTY, name: c.name, kind: c.kind as Kind, host: s("host"), port: s("port") || EMPTY.port,
-    security: s("security") || EMPTY.security, username: s("username"), from: s("from"), scheme: s("scheme") || EMPTY.scheme,
+    security: s("security") || EMPTY.security, username: s("username"), from: s(c.kind === "imap" ? "address" : "from"), scheme: s("scheme") || EMPTY.scheme,
     header: s("header") || EMPTY.header, hosts: Array.isArray(c.config.hosts) ? (c.config.hosts as string[]).join(", ") : "",
     test_url: s("test_url"), channel: s("channel"), privateNetwork: c.config.allow_private_network === true,
     environment: c.environment ?? "",
@@ -182,9 +194,9 @@ function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCancel }:
   );
   const kept = (k: string) => Boolean(editing?.secrets_set.includes(k));
   const keptSecret = Boolean(editing?.secrets_set.some((k) => k !== "url"));
-  const secretLabel = draft.kind === "smtp" ? "Password" : draft.kind === "slack_bot" ? "Bot token" : draft.kind === "webhook" ? "Token (optional)"
+  const secretLabel = draft.kind === "smtp" || draft.kind === "imap" ? "Password" : draft.kind === "slack_bot" ? "Bot token" : draft.kind === "webhook" ? "Token (optional)"
     : draft.scheme === "basic" ? "Password" : draft.scheme === "api_key" ? "API key" : "Token";
-  const messaging = draft.kind !== "smtp" && draft.kind !== "http_auth";
+  const messaging = draft.kind !== "smtp" && draft.kind !== "imap" && draft.kind !== "http_auth";
   const secretField = (k: keyof Draft, label: string, placeholder = "") => (
     <label className="stack">
       <span>{label}</span>
@@ -198,7 +210,7 @@ function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCancel }:
         {text("name", "Name", "Support mailbox")}
         <label className="stack">
           <span>Kind</span>
-          <select aria-label="Kind" value={draft.kind} disabled={Boolean(editing)} onChange={(e) => set({ kind: e.target.value as Kind })}>
+          <select aria-label="Kind" value={draft.kind} disabled={Boolean(editing)} onChange={(e) => set(kindDefaults(e.target.value as Kind))}>
             {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
           </select>
         </label>
@@ -224,6 +236,23 @@ function ConnectionForm({ draft, setDraft, editing, pending, onSave, onCancel }:
               May reach the company network (a private address; never in the hosted edition)
             </label>
           )}
+        </div>
+      ) : draft.kind === "imap" ? (
+        <div className="stack gap">
+          {HOW.imap && <p className="muted small">{HOW.imap}</p>}
+          <div className="row gap wrap">
+            {text("host", "Mail server", "imap.example.com")}
+            {text("port", "Port", "993")}
+            <label className="stack">
+              <span>Encryption</span>
+              <select aria-label="Encryption" value={draft.security} onChange={(e) => set({ security: e.target.value })}>
+                <option value="tls">TLS (port 993)</option>
+                <option value="starttls">STARTTLS (port 143)</option>
+              </select>
+            </label>
+            {text("username", "User name", "support@example.com")}
+            {text("from", "Its address (shown to copy)", "support@example.com", "email")}
+          </div>
         </div>
       ) : draft.kind === "smtp" ? (
         <div className="row gap wrap">

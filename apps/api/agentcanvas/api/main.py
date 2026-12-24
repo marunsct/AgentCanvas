@@ -62,6 +62,7 @@ from agentcanvas.services.experiments import ExperimentJob
 from agentcanvas.services.files import FileStore
 from agentcanvas.services.knowledge import CrawlJob, Searcher, knowledge_embedder
 from agentcanvas.services.knowledge_sync import SyncJob
+from agentcanvas.services.mail_in import MailPoller
 from agentcanvas.services.matura import MaturaFeed
 from agentcanvas.services.notifier import NotifierJob
 from agentcanvas.services.offboarding import OffboardingJob
@@ -406,6 +407,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 jitter_s=0.0 if settings.env == "test" else 2.0,
             )
             app.state.cron.start_failed_hooks.append(app.state.run_notify.could_not_start)
+            # HELP-4: e-mail triggers that read a mailbox (each mailbox by one replica a round)
+            app.state.mail = MailPoller(db, runner, app.state.keyring, settings, settings.mail_poll_s or 60)
             app.state.ratelimit = RateLimiter(db)
             app.state.retention = RetentionJob(
                 db, runner, settings.retention_days, settings.retention_interval_s,
@@ -444,6 +447,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if role != "api":  # what starts runs runs where runs run (an api server would only dispatch them)
                     app.state.experiments.start()
                     app.state.cron.start()
+                    if settings.mail_poll_s > 0:
+                        app.state.mail.start()
                     app.state.timers.start()
                     app.state.handover.start()
                     app.state.online.start()
@@ -488,6 +493,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if app.state.dispatch is not None:
                     await app.state.dispatch.stop()  # a draining server takes no more runs
                 await app.state.cron.stop()
+                await app.state.mail.stop()
                 await app.state.timers.stop()
                 await app.state.retention.stop()
                 await app.state.notifier.stop()

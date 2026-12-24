@@ -25,7 +25,7 @@ log = get_logger(__name__)
 READS = {"GET", "HEAD", "OPTIONS"}
 # public run calls (volume), checks that change nothing, and canvas positions (cosmetic)
 SKIPPED = {
-    "api_run_wait", "api_run_stream", "api_run_start", "webhook", "webhook_token", "check_expression",
+    "api_run_wait", "api_run_stream", "api_run_start", "webhook", "webhook_token", "submit_form", "check_expression",
     "validate_workflow", "inspect_mcp", "dry_run", "set_layout", "share_run_stream", "inspect_approval_link",
 }  # fmt: skip
 # public run calls that are recorded only when they carry a decision (an AG-UI resume): the route notes it

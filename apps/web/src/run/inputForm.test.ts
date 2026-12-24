@@ -90,3 +90,12 @@ describe("run input form", () => {
     expect(draftsFrom(fields, { question: "q", topics: ["a", "b"], depth: 2, unknown: 1 })).toEqual({ question: "q", topics: "a\nb", depth: "2" });
   });
 });
+
+describe("labels (HELP-4)", () => {
+  it("shows a field by its schema's title when it has one", () => {
+    const wf = normalize({ id: "l", name: "l", state: { channels: [
+      { name: "who", type: { type: "string", title: " Your name " }, io: "in" }, { name: "plain", type: { type: "string" }, io: "in" },
+    ] }, nodes: [], edges: [] });
+    expect(inputFields(wf).map((f) => f.label)).toEqual(["Your name", undefined]);
+  });
+});

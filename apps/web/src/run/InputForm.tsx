@@ -144,7 +144,7 @@ function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: Inpu
   if (f.kind === "boolean") {
     return (
       <div className="run-field">
-        <label className="row"><input type="checkbox" id={id} checked={draft === true} aria-describedby={help} onChange={(e) => onChange(e.target.checked)} /> {f.name}</label>
+        <label className="row"><input type="checkbox" id={id} checked={draft === true} aria-describedby={help} onChange={(e) => onChange(e.target.checked)} /> {f.label ?? f.name}</label>
         {notes}
       </div>
     );
@@ -155,7 +155,7 @@ function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: Inpu
   const placeholder = f.kind === "object" && f.properties?.length ? `{ ${f.properties.map((p) => `"${p}": …`).join(", ")} }` : undefined;
   return (
     <div className="run-field">
-      <label htmlFor={id}>{f.name}{HINT[f.kind] && <span className="muted"> · {HINT[f.kind]}</span>}</label>
+      <label htmlFor={id}>{f.label ?? f.name}{HINT[f.kind] && <span className="muted"> · {HINT[f.kind]}</span>}</label>
       {f.kind === "number" || f.kind === "integer" ? (
         <input id={id} type="number" step={f.kind === "integer" ? 1 : "any"} value={value} aria-invalid={Boolean(error) || undefined}
           aria-describedby={help} onChange={(e) => onChange(e.target.value)} />

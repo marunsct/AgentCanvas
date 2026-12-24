@@ -331,6 +331,7 @@ _WRITES: tuple[tuple[str, str], ...] = (
     (r"^/deployments/\{dep_id\}/(runs|threads/|files$|mcp$|a2a$|ag-ui$)", "run.start"),
     (r"^/share/", "run.start"),
     (r"^/hooks/", "run.start"),
+    (r"^/forms/", "run.start"),
     (r"^/deployments/\{dep_id\}/online-evaluators", "eval.manage"),
     (r"^/deployments/\{dep_id\}/", "deployment.manage"),
     (r"^/projects/\{project_id\}/secrets/", "secrets.manage"),

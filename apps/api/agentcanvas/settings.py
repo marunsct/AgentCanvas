@@ -222,6 +222,9 @@ class Settings(BaseSettings):
     # share links: requests per minute from one client address to one link, on top of the deployment's and
     # project's limits, so one anonymous visitor cannot use up a deployment's whole budget
     rate_limit_per_share_client: int = 30
+    # form triggers: answers a minute from one client address to one form, on top of the form's own limit (the
+    # webhook one) and the project's, so one visitor cannot fill a form in a loop
+    rate_limit_per_form_client: int = 10
     # runs in flight at once in one organisation, across every server; past it a run waits in the organisation's
     # queue (highest priority, then oldest, first). 50 by default, so one organisation cannot pile runs onto the API
     # servers' event loops; raise it with more replicas. 0 = no limit. An organisation may set a lower one.
@@ -291,6 +294,14 @@ class Settings(BaseSettings):
     github_app_private_key: str | None = None
     github_app_host: str = ""
     github_app_orgs: list[str] = []
+    # e-mail triggers that read a mailbox (IMAP): how often each mailbox is read, in seconds (at least 60: one replica
+    # reads it each round); 0 = mailboxes are not read
+    mail_poll_s: float = Field(default=60, ge=0)
+    # the largest e-mail an e-mail trigger reads from a mailbox, in MB (at most 50); a larger one is skipped and the
+    # trigger says so
+    mail_max_mb: float = Field(default=10, gt=0, le=50)
+    # the most e-mails read from one mailbox each round; the rest are read in the rounds after
+    mail_per_poll: int = Field(default=20, ge=1, le=500)
     # the largest file a person may attach to a run (Run tab, share links, inline in API calls), in MB; at most 20,
     # the largest request body the web server accepts (infra/nginx.conf)
     max_upload_mb: float = Field(default=10, gt=0, le=20)

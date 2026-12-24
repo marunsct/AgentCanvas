@@ -1415,6 +1415,7 @@ class Trigger(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('webhook','cron','email','form','channel','app')", name="trigger_kind"),
         Index("trigger_workflow_idx", "workflow_id"),
+        Index("trigger_token_idx", "token_hash", unique=True),  # a form's link is looked up by its token's hash
     )
     id: Mapped[str] = mapped_column(String, primary_key=True)
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflow.id", ondelete="CASCADE"))
@@ -1435,6 +1436,8 @@ class Trigger(Base):
     listen_until: Mapped[datetime | None] = mapped_column(UtcDateTime())
     sample_enc: Mapped[str | None] = mapped_column(Text)
     sample_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    # form (HELP-4): the SHA-256 of the token in the form's link (`/f/{token}`); its encrypted copy is config.token_enc
+    token_hash: Mapped[str | None] = mapped_column(String(64))
 
 
 class RunNotifyRule(Base):

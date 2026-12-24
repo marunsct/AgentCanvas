@@ -115,3 +115,44 @@ async def test_test_signs_in_to_the_mail_server_and_calls_the_api_s_test_address
     assert failed == {"ok": False, "error": "the test address answered HTTP 401"}
     [row] = [c for c in (await api_client.get(URL)).json() if c["id"] == api]
     assert row["status"] == "failed" and row["status_detail"] == "the test address answered HTTP 401"
+
+
+async def test_a_mailbox_connection_is_for_email_triggers_and_its_test_signs_in(api_client, monkeypatch):
+    """HELP-4: an IMAP mailbox: encrypted (TLS or STARTTLS: never a password in the clear), not offered to steps,
+    and Test signs in and opens the inbox (a fake server: nothing is connected to)."""
+    from agentcanvas.services import mail_in
+
+    monkeypatch.setattr(nodes, "_resolve", public_dns)
+    seen: list[tuple] = []
+
+    class Server:
+        def __init__(self, *args):
+            seen.append(args[:4])
+
+        def login(self, user, password):
+            if password != "pw":
+                raise mail_in.imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials")
+            seen.append((user,))
+
+        def status(self, mailbox, names):
+            return "OK", [b'"INBOX" (UIDNEXT 5 UIDVALIDITY 1)']
+
+        def logout(self):
+            pass
+
+    monkeypatch.setattr(mail_in, "imap_connect", Server)
+    plain = {
+        "name": "Inbox",
+        "kind": "imap",
+        "config": {"host": "imap.example.com", "username": "me", "security": "none"},
+    }
+    assert (await api_client.post(URL, json=plain)).status_code == 422
+    made = await api_client.post(URL, json={**plain, "config": {"host": "imap.example.com", "username": "me"}})
+    out = made.json()
+    assert made.status_code == 201 and out["steps"] == [] and out["needs"] == "the password of its user"
+    await api_client.patch(f"{URL}/{out['id']}", json={"secret": {"password": "wrong"}})
+    failed = (await api_client.post(f"{URL}/{out['id']}/test")).json()
+    assert not failed["ok"] and "AUTHENTICATIONFAILED" in failed["error"]
+    await api_client.patch(f"{URL}/{out['id']}", json={"secret": {"password": "pw"}})
+    assert (await api_client.post(f"{URL}/{out['id']}/test")).json() == {"ok": True, "error": None}
+    assert seen[0] == ("imap.example.com", "93.184.216.34", 993, "tls") and ("me",) in seen

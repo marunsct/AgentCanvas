@@ -30,6 +30,7 @@ from agentcanvas.api.v1 import (
     experiments,
     files,
     finetune,
+    forms,
     gates,
     gitsync,
     guide,
@@ -141,6 +142,7 @@ router.include_router(deployments.public_router)
 router.include_router(protocols.router)  # MCP and A2A, deployment keys
 router.include_router(agui.router)  # AG-UI, deployment keys
 router.include_router(triggers.public_router)
+router.include_router(forms.public_router)  # form triggers' pages (HELP-4): the token is the capability
 router.include_router(share.public_router)  # share links (S23): the token is the capability
 router.include_router(approval_links.public_router)  # approval notifications' links (F-9): the token
 router.include_router(org.exports_router)  # an organisation export's download link (E-7): the token is the capability

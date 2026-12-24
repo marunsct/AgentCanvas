@@ -24,6 +24,13 @@
   scheduler ticked in (a restart, an outage, a slow tick) is caught up: the latest one missed within
   `AGENTCANVAS_CRON_CATCHUP_S` fires once, never one before the trigger existed or while it was switched off.
 
+- **E-mail** (HELP-4, services/mail_in.py): each e-mail that arrives in a mailbox (IMAP) or that a mail service
+  posts (a Mailgun route, SendGrid Inbound Parse, Postmark inbound) starts a run; a mail service's post arrives at
+  `POST /v1/hooks/{trigger_id}` (or a secret address) and is checked as that service's webhooks are.
+- **Form** (HELP-4): a public page, `/f/{token}`, that asks for the workflow's input fields and starts a run with
+  what is sent (`POST /v1/forms/{token}`). The token is kept as its SHA-256 in `trigger.token_hash` (looked up by
+  it) and, so builders can copy the link again, encrypted with the organisation's data key in `config.token_enc`.
+
 A trigger runs its deployment's pinned version when it has one, otherwise the draft.
 """
 
@@ -56,6 +63,7 @@ from agentcanvas.errors import Conflict, DomainError, InvalidInput, NotFound, Un
 from agentcanvas.expr import render_template
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
+from agentcanvas.security import token_hash
 from agentcanvas.security.kms import Keyring
 from agentcanvas.services import webhook_auth
 from agentcanvas.services.run_hold import RunsHeld
@@ -212,13 +220,93 @@ def zone(name: str | None) -> ZoneInfo:
         raise ValueError(f"'{name}' is not a time zone: use an IANA name such as Europe/Berlin or UTC") from None
 
 
+_LINE = re.compile(r"^[^\r\n]*$")
+MAX_SENDERS = 100
+
+
+class EmailConfig(BaseModel):
+    """An e-mail trigger (services/mail_in.py): where its mail comes from and what of each e-mail fills the input."""
+
+    source: str = Field(
+        description="imap: a mailbox (a project connection of kind imap); mailgun, sendgrid, postmark: the mail "
+        "service posts each e-mail to the trigger's address"
+    )
+    connection_id: str | None = Field(default=None, description="imap: the project's mailbox connection")
+    folder: str = Field(default="INBOX", min_length=1, max_length=200, description="imap: the folder read")
+    senders: list[str] = Field(
+        default_factory=list, max_length=MAX_SENDERS,
+        description="only mail from these addresses or domains (example.com) starts a run; empty: anyone's",
+    )  # fmt: skip
+    skip_automatic: bool = Field(default=True, description="auto-replies, bounces and bulk mail start no run")
+    input_mapping: dict[str, str] | None = Field(
+        default=None, description="input field -> template over `body` (the e-mail: body.subject, body.text, …); "
+        "omit to use the e-mail's fields as the input",
+    )  # fmt: skip
+
+    @field_validator("folder")
+    @classmethod
+    def _folder(cls, v: str) -> str:
+        if not _LINE.match(v):
+            raise ValueError("a folder name is one line")
+        return v.strip()
+
+    @field_validator("senders")
+    @classmethod
+    def _senders(cls, v: list[str]) -> list[str]:
+        out = []
+        for given in v:
+            e = given.strip().lower()
+            if not e:
+                continue
+            if len(e) > 320 or not re.match(r"^([^@\s]+@)?@?[a-z0-9.-]+\.[a-z]{2,}$", e):
+                raise ValueError(f"'{given[:80]}' is not an e-mail address or a domain such as example.com")
+            out.append(e)
+        return out
+
+    @field_validator("input_mapping")
+    @classmethod
+    def _mapping(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        WebhookConfig(input_mapping=v)
+        return v
+
+
+class FormConfig(BaseModel):
+    """A form trigger's page: its wording, and which input fields it asks for (with the labels people see)."""
+
+    title: str = Field(default="", max_length=200)
+    description: str = Field(default="", max_length=4000, description="shown under the title")
+    fields: list[str] | None = Field(
+        default=None, max_length=100, description="the input fields it asks for, in order; null: every input field"
+    )
+    labels: dict[str, str] = Field(default_factory=dict, description="field -> the label people see")
+    submit_label: str = Field(default="Send", min_length=1, max_length=60)
+    success_message: str = Field(
+        default="Thank you. We have received your answers.", min_length=1, max_length=1000,
+        description="what people see once they have sent the form",
+    )  # fmt: skip
+
+    @field_validator("labels")
+    @classmethod
+    def _labels(cls, v: dict[str, str]) -> dict[str, str]:
+        if len(v) > 100 or any(len(k) > 100 or len(t) > 200 or not _LINE.match(t) for k, t in v.items()):
+            raise ValueError("at most 100 labels, each one line of at most 200 characters")
+        return {k: t.strip() for k, t in v.items() if t.strip()}
+
+
+# what a trigger's config keeps that is never shown: a webhook's secret, a token's or password's hash, a form's
+# token (encrypted)
+PRIVATE = ("secret", "token_hash", "password_hash", "token_enc")
+FORM_PREFIX = "fm_"
+
+
 class TriggerIn(BaseModel):
-    kind: Literal["webhook", "cron"]  # the table also allows email, form, channel and app, for what comes next
+    kind: Literal["webhook", "cron", "email", "form"]  # the table also allows channel and app, for what comes next
     deployment_id: str | None = None
     config: dict[str, Any] = Field(default_factory=dict)
     secret: str | None = Field(
         default=None, max_length=4096,
-        description="webhooks with auth=preset: the app's signing secret (or SendGrid's public key); never shown again",
+        description="webhooks with auth=preset (and e-mail from Mailgun): the app's signing secret (or SendGrid's "
+        "public key); never shown again",
     )  # fmt: skip
 
 
@@ -226,11 +314,15 @@ class TriggerPatch(BaseModel):
     enabled: bool | None = None
     secret: str | None = Field(default=None, max_length=4096, description="webhooks: set the app's signing secret")
     rotate_secret: bool = Field(
-        default=False, description="webhooks: make a new secret, token or password (shown once)"
+        default=False, description="webhooks: make a new secret, token or password (shown once); forms: a new link"
     )
     input_mapping: dict[str, str] | None = Field(
-        default=None, description="webhooks: replace the mapping (null: the body is the input)"
+        default=None, description="webhooks and e-mail: replace the mapping (null: the body or e-mail is the input)"
     )
+    config: dict[str, Any] | None = Field(
+        default=None, description="e-mail: senders, folder, skip_automatic; forms: the page's wording and fields "
+        "(each given setting replaces the one kept)",
+    )  # fmt: skip
 
 
 def _first_error(exc: ValidationError) -> str:
@@ -341,6 +433,9 @@ class Accepted:
     preset: webhook_auth.Preset | None = None
 
 
+AI_STEPS = {"core.llm", "core.agent", "core.decide"}  # steps where a model reads what the run was given
+
+
 def person_connectors(draft_ir: dict[str, Any] | None) -> list[str]:
     """Names of the app connectors that sign in as the person who started the run (`oauth.identity: starter`), and
     of the business app blocks and steps that act as them (`identity: starter`, their default)."""
@@ -380,6 +475,8 @@ class TriggerService:
             if dep is None or dep.workflow_id != wf_id:
                 raise InvalidInput(f"deployment '{body.deployment_id}' is not a deployment of this workflow")
         secret = None
+        trig_id = new_id("trg")
+        form_hash: str | None = None
         if body.kind == "webhook":
             try:
                 hook = WebhookConfig.model_validate(body.config).checked()
@@ -389,18 +486,94 @@ class TriggerService:
             if hook.hmac is not None:
                 config["hmac"] = hook.hmac.model_dump()
             secret = await self._set_secret(wf_id, config, body.secret)
+        elif body.kind == "email":
+            config = await self._email_config(row, body.config)
+            if config.get("auth"):  # a mail service posts the e-mail: checked as its webhooks are
+                secret = await self._set_secret(wf_id, config, body.secret)
+            elif body.secret:
+                raise InvalidInput("a mailbox signs in with its connection: leave out `secret`")
+        elif body.kind == "form":
+            try:
+                config = FormConfig.model_validate(body.config).model_dump()
+            except ValidationError as exc:
+                raise InvalidInput(_first_error(exc)) from None
+            secret, form_hash = await self._form_token(wf_id, config)
         else:
             try:
                 config = CronConfig.model_validate(body.config).model_dump()
             except ValidationError as exc:
                 raise InvalidInput(_first_error(exc)) from None
         trig = Trigger(
-            id=new_id("trg"), workflow_id=wf_id, deployment_id=body.deployment_id, kind=body.kind, config=config
+            id=trig_id,
+            workflow_id=wf_id,
+            deployment_id=body.deployment_id,
+            kind=body.kind,
+            config=config,
+            token_hash=form_hash,
         )
         self.s.add(trig)
         await self.s.commit()
         await self.s.refresh(trig)
         return trig, secret
+
+    async def _email_config(self, row: WorkflowRow, given: dict[str, Any], kept: dict[str, Any] | None = None) -> dict:
+        """An e-mail trigger's config as kept: checked, its mailbox connection one of the workflow's project's, and
+        how a mail service's post is checked (`auth`, `preset`) set from its source."""
+        from agentcanvas.db.models import Connection as ConnectionRow
+        from agentcanvas.services import mail_in
+
+        try:
+            cfg = EmailConfig.model_validate(given)
+        except ValidationError as exc:
+            raise InvalidInput(_first_error(exc)) from None
+        config = cfg.model_dump(exclude_none=True)
+        if cfg.source in mail_in.PUSH_SOURCES:
+            if cfg.connection_id:
+                raise InvalidInput(f"{mail_in.SOURCE_LABELS[cfg.source]} posts the e-mail: leave out `connection_id`")
+            auth, preset = mail_in.PUSH_SOURCES[cfg.source]
+            config["auth"] = auth
+            if preset:
+                config["preset"] = preset
+        elif cfg.source in mail_in.SOURCES:
+            conn = await self.s.get(ConnectionRow, cfg.connection_id) if cfg.connection_id else None
+            if conn is None or conn.project_id != row.project_id:
+                raise InvalidInput("choose the mailbox to read: one of the project's connections (in Settings)")
+            if conn.kind not in mail_in.SOURCES[cfg.source].connection_kinds:
+                raise InvalidInput(f"the connection '{conn.name}' is not a mailbox")
+        else:
+            known = sorted({*mail_in.SOURCES, *mail_in.PUSH_SOURCES})
+            raise InvalidInput(f"unknown e-mail source '{cfg.source}'; one of: {', '.join(known)}")
+        for key in ("mailbox", *PRIVATE):  # what the trigger keeps for itself stays
+            if kept and key in kept:
+                config[key] = kept[key]
+        return config
+
+    async def _form_token(self, wf_id: str, config: dict[str, Any]) -> tuple[str, str]:
+        """A new link for a form: its token (shown in the link), kept as its hash and encrypted with the
+        organisation's data key (so builders can copy the link again)."""
+        token = token_hash.new_token(FORM_PREFIX, 24)
+        config["token_enc"] = _ORG_KEY + (await self._org_fernet(wf_id)).encrypt(token.encode()).decode()
+        return token, token_hash.hash_token(token)
+
+    async def form_token(self, trig: Trigger) -> str | None:
+        """A form's token, for its link (None for any other trigger)."""
+        if trig.kind != "form" or not trig.config.get("token_enc"):
+            return None
+        return await self._decrypt(trig, str(trig.config["token_enc"]))
+
+    async def open_form(self, token: str) -> Trigger:
+        """The enabled form trigger with this token. Every failure (an unknown, wrong or switched-off link) is the
+        same 404, and from here the database shows the form's organisation's rows only."""
+        missing = NotFound("this form does not exist or is closed")
+        if not token.startswith(FORM_PREFIX) or len(token) > 200:
+            raise missing
+        trig = await self.s.scalar(select(Trigger).where(Trigger.token_hash == token_hash.hash_token(token)))
+        if trig is None or trig.kind != "form" or not trig.enabled or not token_hash.matches(trig.token_hash, token):
+            raise missing
+        org_id = await ScopeRepo(self.s).org_of("workflow", trig.workflow_id)
+        if org_id:
+            await rls.scope(self.s, org_id)
+        return trig
 
     async def _set_secret(self, wf_id: str, config: dict[str, Any], given: str | None) -> str | None:
         """Put a webhook's credential into `config` (encrypted, or only its hash) and return what is shown once: the
@@ -447,8 +620,36 @@ class TriggerService:
         trig = await self.require(trigger_id)
         shown = None
         changes = patch.model_fields_set - {"enabled"}
-        if changes and trig.kind != "webhook":
-            raise InvalidInput("only a webhook has a secret or an input mapping")
+        allowed = {
+            "webhook": {"secret", "rotate_secret", "input_mapping"},
+            "email": {"secret", "rotate_secret", "input_mapping", "config"} if trig.config.get("auth")
+            else {"input_mapping", "config"},
+            "form": {"rotate_secret", "config"},
+        }.get(trig.kind, set())  # fmt: skip
+        if changes - allowed:
+            what = ", ".join(sorted(changes - allowed))
+            raise InvalidInput(f"a {trig.kind} trigger has no {what} to change")
+        if trig.kind == "form" and changes:
+            config = dict(trig.config)
+            if patch.config is not None:
+                kept = {k: v for k, v in config.items() if k in FormConfig.model_fields}
+                try:
+                    merged = FormConfig.model_validate({**kept, **patch.config})
+                except ValidationError as exc:
+                    raise InvalidInput(_first_error(exc)) from None
+                config.update(merged.model_dump())
+            if patch.rotate_secret:  # a new link: the old one stops working
+                shown, trig.token_hash = await self._form_token(trig.workflow_id, config)
+            trig.config = config
+            changes = set()
+        if trig.kind == "email" and patch.config is not None:
+            row = await self.s.get(WorkflowRow, trig.workflow_id)
+            assert row is not None
+            given = {k: v for k, v in trig.config.items() if k in EmailConfig.model_fields}
+            if set(patch.config) & {"source", "connection_id"}:
+                raise InvalidInput("an e-mail trigger keeps where its mail comes from: make another one to change it")
+            trig.config = await self._email_config(row, {**given, **patch.config}, kept=trig.config)
+            changes = changes - {"config"}
         if changes:
             config = dict(trig.config)
             if "input_mapping" in patch.model_fields_set:
@@ -485,6 +686,23 @@ class TriggerService:
             "set it to the service connection (an admin connects it) or its calls will fail"
             for name in person_connectors(row.draft_ir if row else None)
         ] + await self._model_keys(row)
+
+    async def trigger_warnings(self, trig: Trigger) -> list[str]:
+        """What is risky about this trigger in particular: an e-mail or form trigger takes text from anyone, so a
+        workflow whose AI reads it without a prompt-injection check first can be steered by what is sent."""
+        if trig.kind not in ("email", "form"):
+            return []
+        row = await self.s.get(WorkflowRow, trig.workflow_id)
+        nodes = [n for n in ((row.draft_ir if row else None) or {}).get("nodes") or [] if not n.get("disabled")]
+        types = {str(n.get("type") or "") for n in nodes}
+        ai = any(t in AI_STEPS or t.startswith(("agent.", "crewai.")) for t in types)
+        if not ai or "guard.injection" in types:
+            return []
+        who = "e-mail" if trig.kind == "email" else "a form"
+        return [
+            f"Anyone who can send {who} can put instructions in it: add a 'Check for prompt injection' step "
+            "before the first AI step, so text sent in cannot steer the AI"
+        ]
 
     async def _model_keys(self, row: WorkflowRow | None) -> list[str]:
         """W033 for a trigger: its runs start unattended, so a model with no key fails where nobody sees it."""
@@ -531,8 +749,8 @@ class TriggerService:
     async def listen(self, trigger_id: str, on: bool, now: datetime | None = None) -> Trigger:
         """Keep the next delivery as a sample instead of running it (for up to `LISTEN_FOR`), or stop listening."""
         trig = await self.require(trigger_id)
-        if trig.kind != "webhook":
-            raise InvalidInput("only a webhook receives deliveries")
+        if trig.kind not in ("webhook", "email"):
+            raise InvalidInput("only webhooks and e-mail triggers receive deliveries")
         trig.listen_until = ((now or datetime.now(UTC)) + LISTEN_FOR) if on else None
         if on:
             trig.sample_enc, trig.sample_at = None, None
@@ -593,7 +811,9 @@ class TriggerService:
         now = now if now is not None else datetime.now(UTC).timestamp()
         refused = Unauthorized(REFUSED)
         trig = await self.s.get(Trigger, trigger_id)
-        if trig is None or trig.kind != "webhook" or not trig.enabled:
+        if trig is None or trig.kind not in ("webhook", "email") or not trig.enabled:
+            raise refused
+        if trig.kind == "email" and not trig.config.get("auth"):  # a mailbox's trigger is read, never posted to
             raise refused
         auth = trig.config.get("auth", "agentcanvas")
         if (token is not None) != (auth == "token"):  # a secret address only with its token, and the reverse
@@ -680,6 +900,13 @@ class TriggerService:
     async def release_delivery(self, claim_id: str) -> None:
         """Forget a claimed delivery whose run did not start, so the sender's retry is accepted."""
         await self.s.execute(delete(EventDedup).where(EventDedup.id == claim_id))
+        await self.s.commit()
+
+    async def started(self, trigger_id: str, run_id: str) -> None:
+        """Keep the run a trigger last started (and that it started: no error any more)."""
+        await self.s.execute(
+            update(Trigger).where(Trigger.id == trigger_id).values(last_run_id=run_id, last_error=None, failures=0)
+        )
         await self.s.commit()
 
     async def project_of(self, trig: Trigger) -> str:

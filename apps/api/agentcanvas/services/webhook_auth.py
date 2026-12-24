@@ -28,6 +28,18 @@ from agentcanvas.security import token_hash
 PRESETS_FILE = Path(__file__).resolve().parents[1] / "registry" / "webhook_presets.json"
 ALGORITHMS = {"sha1": hashlib.sha1, "sha256": hashlib.sha256, "sha512": hashlib.sha512}
 MAX_FIELDS = 1000  # form fields read from one delivery
+MAX_PARTS = 200  # parts of one multipart body (text fields and files together)
+
+
+@dataclass
+class Part:
+    """A file sent in a multipart form: the field it was sent as, the name the sender gave it, what the sender says
+    it is (never trusted: services/files.py sniffs it) and its bytes."""
+
+    field: str
+    filename: str
+    content_type: str
+    data: bytes
 
 
 class Refused(Exception):
@@ -43,6 +55,7 @@ class Delivery:
     headers: dict[str, str]
     url: str = ""
     _form: list[tuple[str, str]] | None = field(default=None, repr=False)
+    _files: list[Part] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         self.headers = {k.lower(): v for k, v in self.headers.items()}
@@ -59,7 +72,8 @@ class Delivery:
         return (self.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
 
     def form(self) -> list[tuple[str, str]]:
-        """The body's form fields, in order (an x-www-form-urlencoded body; none otherwise)."""
+        """The body's form fields, in order (an x-www-form-urlencoded body, or a multipart form's text fields; none
+        otherwise)."""
         if self._form is None:
             self._form = []
             if self.content_type == "application/x-www-form-urlencoded":
@@ -68,7 +82,17 @@ class Delivery:
                 except UnicodeDecodeError:
                     raise Refused("the form is not UTF-8") from None
                 self._form = parse_qsl(text, keep_blank_values=True, max_num_fields=MAX_FIELDS)
+            elif self.content_type == "multipart/form-data":
+                try:
+                    self._form, self._files = parse_multipart(self.body, self.headers.get("content-type") or "")
+                except ValueError as exc:
+                    raise Refused(str(exc)) from None
         return self._form
+
+    def files(self) -> list[Part]:
+        """The files of a multipart form (none for any other body)."""
+        self.form()
+        return self._files or []
 
 
 class HmacSpec(BaseModel):
@@ -341,19 +365,17 @@ hash_token = token_hash.hash_token
 # ------------------------------------------------------------------------------------------------ bodies ----
 def parse_body(d: Delivery, form_json_field: str | None = None) -> Any:
     """The delivery's body as data: JSON, or a form's fields (`a=1&b=2` → {"a": "1", "b": "2"}; a name sent more
-    than once → a list). ValueError when it is neither."""
+    than once → a list). A multipart form's files are described (file name, type, size), not carried. ValueError
+    when it is none of these."""
     raw = d.body.strip()
-    if d.content_type == "application/x-www-form-urlencoded":
+    if d.content_type in ("application/x-www-form-urlencoded", "multipart/form-data"):
         try:
-            pairs = d.form()
+            out = _grouped(d.form())
         except Refused as exc:
             raise ValueError(str(exc)) from None
-        out: dict[str, Any] = {}
-        for k, v in pairs:
-            if k in out:
-                out[k] = [*out[k], v] if isinstance(out[k], list) else [out[k], v]
-            else:
-                out[k] = v
+        for f in d.files():  # the trigger that takes files reads them itself (services/mail_in.py)
+            described = {"filename": f.filename, "content_type": f.content_type, "size": len(f.data)}
+            out[f.field] = [*_listed(out[f.field]), described] if f.field in out else described
         if form_json_field and isinstance(out.get(form_json_field), str):
             try:
                 out[form_json_field] = json.loads(out[form_json_field])
@@ -361,8 +383,56 @@ def parse_body(d: Delivery, form_json_field: str | None = None) -> Any:
                 pass  # left as the text it is
         return out
     if d.content_type.startswith("multipart/"):
-        raise ValueError("multipart bodies are not accepted: send JSON or a URL-encoded form")
+        raise ValueError("only multipart/form-data is accepted: send JSON, a URL-encoded form or a multipart form")
     return json.loads(raw or b"{}")
+
+
+def _listed(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else [value]
+
+
+def _grouped(pairs: list[tuple[str, str]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        out[k] = [*_listed(out[k]), v] if k in out else v
+    return out
+
+
+def parse_multipart(body: bytes, content_type: str) -> tuple[list[tuple[str, str]], list[Part]]:
+    """A multipart/form-data body's text fields (in order) and files. ValueError when it is not one (no boundary, no
+    parts, more than `MAX_PARTS`). Read with the standard library's MIME parser: a form is a MIME multipart."""
+    from email import policy
+    from email.parser import BytesParser
+
+    if "boundary=" not in content_type.lower():
+        raise ValueError("a multipart body needs a boundary")
+    head = b"Content-Type: " + content_type.encode("latin-1", errors="replace") + b"\r\n\r\n"
+    msg = BytesParser(policy=policy.HTTP).parsebytes(head + body)
+    if not msg.is_multipart():
+        raise ValueError("not a multipart body")
+    parts = list(msg.iter_parts())
+    if not any(p.get_param("name", header="content-disposition") for p in parts):
+        raise ValueError("the multipart body has no form fields")
+    if len(parts) > MAX_PARTS:
+        raise ValueError(f"a multipart body has at most {MAX_PARTS} parts")
+    fields: list[tuple[str, str]] = []
+    files: list[Part] = []
+    for part in parts:
+        name = part.get_param("name", header="content-disposition")
+        if not isinstance(name, str) or not name:
+            continue  # not a form field
+        data = part.get_payload(decode=True)
+        data = data if isinstance(data, bytes) else b""
+        filename = part.get_filename()
+        if filename is not None:
+            files.append(Part(name, filename, part.get_content_type(), data))
+        else:
+            charset = part.get_content_charset() or "utf-8"
+            try:
+                fields.append((name, data.decode(charset, errors="replace")))
+            except LookupError:  # a charset Python does not know
+                fields.append((name, data.decode("utf-8", errors="replace")))
+    return fields, files
 
 
 def at_path(value: Any, path: str) -> Any:
