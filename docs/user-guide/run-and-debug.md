@@ -42,14 +42,16 @@ and the Run tab shows **Approval needed** with the value under review.
 
 ![A run waiting for approval](img/approval.png)
 
-- **Approve** or **Reject**. Approvals can also edit the value before approving.
+- **Approve** or **Reject**. What is asked is shown to be read: text as text, an object as its fields by name.
+  **Edit** opens the same text or fields to change before approving (or the JSON, under **Edit as JSON**); a number stays
+  a number, and what you did not touch goes on exactly as it was.
 - Paused runs are durable: you can close the browser or restart the server and resume later. A decision nobody
   gives within 90 days (the operator's `AGENTCANVAS_APPROVAL_EXPIRY_DAYS`) expires: the run is cancelled with
   *the approval expired*, the item leaves the Inbox, and the conversation is then deleted with the others once the
   organisation's retention has passed. A step can escalate instead ([Who may decide](#who-may-decide)).
 - The **Inbox** (top bar) lists every pending decision across all workflows you can see, so reviewers don't need
   to open the editor. Reviewers (and above) can answer. An admin can have the people who may decide told by e-mail,
-  in a Slack channel or through a webhook, with a link to the item ([Approval notifications](settings.md#approval-notifications)).
+  in a Slack or Teams channel or through a webhook, with a link to the item ([Approval notifications](settings.md#approval-notifications)).
 - By default you may approve a run you started yourself. For a four-eyes control (payments, outbound email,
   destructive tools), an admin turns **Approving your own runs** off under **Settings › Organisation › General ›
   Limits and policies** (the operator can turn it off for every organisation with
@@ -58,6 +60,14 @@ and the Run tab shows **Approval needed** with the value under review.
   continues the request of the person who asked, so the approver of one step may approve the next one too. Runs of
   a published deployment (API keys, share links) are answered by their callers as before, unless the step names who
   decides it (below).
+
+### Several at once
+
+When approvals of the same step wait in the Inbox, tick the ones to decide (or **Choose all like this**), then
+**Approve** or **Reject** them together, at most 50 at a time. A summary lists each before anything happens. Each is
+approved as it was asked, checked on its own (who may decide it, approving your own runs) and has its own entry in the
+audit log. One that cannot be decided stays in the Inbox with the reason, and the others go on. In the API: `POST
+/v1/workflows/{id}/inbox/decisions` with `{"interrupt_ids": […], "decision": "approve" | "reject"}`.
 
 ### Several pauses at once
 
