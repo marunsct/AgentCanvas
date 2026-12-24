@@ -57,7 +57,10 @@ async def _configure(api, **body) -> dict:
 
 async def test_an_admin_sets_where_notifications_go_and_secrets_stay_hidden(app, api_client, smtp):
     api = api_client
-    assert (await api.get("/v1/org/notifications")).json()["email"] == {"enabled": False, "to": [], "available": True}
+    # a new organisation tells its approvers by e-mail from the start (N5); everything else is a choice
+    start = (await api.get("/v1/org/notifications")).json()
+    assert start["email"] == {"enabled": True, "to": [], "available": True}
+    assert not (start["slack"] or start["teams"] or start["webhook_url"] or start["actions"] or start["digest"])
     bad = await api.put("/v1/org/notifications", json={"slack_url": "https://evil.example.com/services/x"})
     assert bad.status_code == 422 and "hooks.slack.com" in bad.text
     for url in ("http://10.0.0.5/hook", "https://169.254.169.254/latest", "https://user:pw@hooks.example.com/x"):
@@ -400,3 +403,92 @@ def test_the_hosted_edition_never_sends_notifications_to_private_addresses():
     assert not notifier.private_allowed(hosted)
     with pytest.raises(InvalidInput, match="private or internal"):
         notifier.check_webhook_url("https://10.0.0.5/hook", notifier.private_allowed(hosted))
+
+
+TEAMS = "https://prod-1.westeurope.logic.azure.com/workflows/SECRETFLOW/triggers/manual/paths/invoke?sig=SECRETSIG"
+
+
+async def test_teams_gets_a_card_without_what_the_run_asks(app, triage_api, smtp):  # noqa: F811
+    api, wf = triage_api, triage_api.wf_id
+    for url in ("https://evil.example.com/workflows/x", "http://a.logic.azure.com/x", "https://logic.azure.com.evil/x"):
+        r = await api.put("/v1/org/notifications", json={"teams_url": url})
+        assert r.status_code == 422 and "Teams" in r.text, url
+    saved = await _configure(api, email=False, teams_url=TEAMS)
+    assert saved["teams"] is True and "SECRET" not in json.dumps(saved)
+    async with app.state.db.sessionmaker() as s:
+        assert b"SECRET" not in ((await s.get(OrgNotifier, "org_default")).teams_url or b"")
+    await edit_node(api, wf, "n_ag", approvers={"roles": ["admin"]})
+    item = await _waiting(api, wf, "th_teams")
+    wire = Wire(app.state.notifier)
+    assert await app.state.notifier.tick(datetime.now(UTC)) == 1
+    [sent] = wire.requests
+    assert str(sent.url) == TEAMS and not wire.mails
+    [attachment] = json.loads(sent.content)["attachments"]
+    card = attachment["content"]
+    assert attachment["contentType"] == "application/vnd.microsoft.card.adaptive" and card["type"] == "AdaptiveCard"
+    assert "Support triage" in json.dumps(card["body"]) and "Invoice?" not in json.dumps(card)
+    [button] = card["actions"]
+    assert button["type"] == "Action.OpenUrl" and f"item={item['id']}" in button["url"]
+    assert (await _configure(api, teams_url=None))["teams"] is False
+
+
+def test_a_name_cannot_make_links_in_a_teams_card():
+    card = notifier.teams_card("[Click](https://evil.example)", ["*now*"], [])["attachments"][0]["content"]
+    assert [b["text"] for b in card["body"]] == [r"\[Click\](https://evil.example)", r"\*now\*"]
+
+
+async def _no_choice_yet(app) -> None:
+    """An organisation from before notifications started on: no row at all."""
+    async with app.state.db.sessionmaker() as s:
+        await s.delete(await s.get(OrgNotifier, "org_default"))
+        await s.commit()
+
+
+async def test_an_approver_turns_on_their_own_notice_without_an_admin(app, triage_api, smtp):  # noqa: F811
+    api, wf = triage_api, triage_api.wf_id
+    await _no_choice_yet(app)
+    await _member(app, "usr_lee", "lee@example.com", "reviewer")
+    await _member(app, "usr_kim", "kim@example.com", "reviewer")
+    await _member(app, "usr_vi", "vi@example.com", "viewer")
+    await edit_node(api, wf, "n_ag", approvers={"people": ["lee@example.com", "kim@example.com"]})
+    job, now = app.state.notifier, datetime.now(UTC)
+    wire = Wire(job)
+    await _waiting(api, wf, "th_before")
+    assert await job.tick(now) == 0 and not wire.mails  # an existing organisation: nothing starts by itself
+    try:
+        for who, role in (("usr_lee", "reviewer"), ("usr_vi", "viewer")):  # a viewer may ask; they decide nothing
+            act_as(app, role, who)
+            assert (await api.put("/v1/me/preferences", json={"approval_email": True})).status_code == 200
+        act_as(app, "reviewer", "usr_lee")
+        mine = (await api.get("/v1/inbox/notices")).json()
+        assert mine == {"mail": True, "organisation": [], "mine": True, "address": "lee@example.com",
+                        "may_set_organisation": False}  # fmt: skip
+    finally:
+        app.dependency_overrides.pop(current_user, None)
+    item = await _waiting(api, wf, "th_after")
+    assert await job.tick(now + timedelta(minutes=1)) == 1
+    [(to, subject, text)] = wire.mails
+    assert to == ["lee@example.com"] and subject.startswith("Approval waiting") and item["id"] in text
+
+    # the organisation tells everyone itself: Lee still gets one message, not two
+    await _configure(api, email=True)
+    await _waiting(api, wf, "th_both")
+    await job.tick(now + timedelta(minutes=2))
+    assert sorted(to for m in wire.mails[1:] for to in m[0]) == ["kim@example.com", "lee@example.com"]
+    # it writes to one team address: Lee asked, so Lee hears too, for a step that names nobody in particular
+    await _configure(api, email_to=["team@example.com"])
+    await edit_node(api, wf, "n_ag", approvers={"roles": ["reviewer"]})
+    await _waiting(api, wf, "th_team")
+    before = len(wire.mails)
+    await job.tick(now + timedelta(minutes=3))
+    told = [to for m in wire.mails[before:] for to in m[0]]
+    assert sorted(told) == sorted(set(told)) and "lee@example.com" in told
+
+
+async def test_an_organisation_the_operator_makes_tells_its_approvers(app):
+    from agentcanvas.services import operator
+
+    async with app.state.db.sessionmaker() as s:
+        made = await operator.create_org(s, "Acme", None)
+        row = await s.get(OrgNotifier, made["id"])
+        assert row is not None and row.email and not (row.actions or row.digest or row.slack_url or row.webhook_url)

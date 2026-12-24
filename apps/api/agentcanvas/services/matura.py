@@ -36,7 +36,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from agentcanvas import observability
-from agentcanvas.db.models import AppUser, Membership, Organization
+from agentcanvas.db.models import AppUser, Membership, Organization, new_org_notifier
 from agentcanvas.errors import Forbidden, InvalidInput, Unauthorized, Unavailable
 from agentcanvas.log import get_logger
 from agentcanvas.vendor.matura import Contract, MaturaAPI, Principal, Sync
@@ -619,6 +619,8 @@ async def _provision(session: AsyncSession, p: Principal, role: str) -> None:
     await contract_for(conn.dialect.name).apply_principal(conn, p)
     if await session.get(Organization, p.tenant_id) is None:
         session.add(Organization(id=p.tenant_id, name=p.tenant_slug or p.tenant_id))
+        await session.flush()
+        session.add(new_org_notifier(p.tenant_id))
     user = await session.get(AppUser, p.user_id)
     if user is None:
         session.add(AppUser(id=p.user_id, oidc_subject=subject(p.user_id), email=p.email, display_name=p.name))

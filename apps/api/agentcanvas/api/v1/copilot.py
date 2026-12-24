@@ -393,10 +393,10 @@ async def _start_turn(
         ]  # fmt: skip
 
     async def go_live_list() -> dict[str, Any]:  # the stream outlives this request's session
-        from agentcanvas.api.v1.recipes import _checklist, _email
+        from agentcanvas.api.v1.recipes import _checklist
 
         async with db.sessionmaker() as s:
-            out = await _checklist(request, s, settings, wf_id, await _email(s, user))
+            out = await _checklist(request, s, settings, wf_id, user)
         return out.model_dump(mode="json")
 
     async def exported(wf: Workflow) -> Workflow:  # the stream outlives this request's session
