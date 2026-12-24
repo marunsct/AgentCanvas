@@ -54,6 +54,7 @@ from agentcanvas.registry import use_models
 from agentcanvas.runtime.runner import usage_cost
 from agentcanvas.security import run_content
 from agentcanvas.services import simulation
+from agentcanvas.services.datasets import pending
 from agentcanvas.services.simulation import Simulation
 
 log = get_logger(__name__)
@@ -422,8 +423,14 @@ class ExperimentService:
         """`targets` are resolved: {label, version, version_id, overrides, ir}."""
         if split is not None:
             examples = [e for e in examples if e.get("split", "") == split]
+        waiting = sum(pending(e) for e in examples)
+        examples = [e for e in examples if not pending(e)]  # generated, nobody reviewed them yet (AIQ-08c)
         if not examples:
-            raise InvalidInput("the dataset version has no examples" + (f" in split '{split}'" if split else ""))
+            raise InvalidInput(
+                "the dataset version has no examples"
+                + (f" in split '{split}'" if split else "")
+                + (f" that were reviewed: {waiting} generated example(s) wait for review" if waiting else "")
+            )
         if not 1 <= repetitions <= MAX_REPETITIONS:
             raise InvalidInput(f"repetitions is 1 to {MAX_REPETITIONS}")
         if len(examples) * len(targets) * repetitions > MAX_RUNS:
