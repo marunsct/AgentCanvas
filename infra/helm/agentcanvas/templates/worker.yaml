@@ -90,12 +90,7 @@ spec:
         - name: home
           emptyDir: { sizeLimit: 256Mi }
         - name: workspaces
-          {{- if .Values.workspaces.persistence.enabled }}
-          persistentVolumeClaim:
-            claimName: {{ .Values.workspaces.persistence.existingClaim | default (printf "%s-workspaces" $name) }}
-          {{- else }}
-          emptyDir: {}
-          {{- end }}
+          {{- include "agentcanvas.workspacesVolume" . | nindent 10 }}
       {{- with .Values.worker.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
       {{- end }}

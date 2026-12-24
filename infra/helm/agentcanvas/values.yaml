@@ -229,8 +229,27 @@ backup:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
 
+# Where attached files and organisation export archives keep their bytes (AGENTCANVAS_BLOB_STORE), and the
+# workspaces with workspaces.storage object: db = in the database (as before), s3 = an S3-compatible bucket (AWS S3,
+# MinIO, Ceph, Google Cloud Storage with HMAC keys, Cloudflare R2). Credentials: AGENTCANVAS_BLOB_S3_ACCESS_KEY_ID and
+# AGENTCANVAS_BLOB_S3_SECRET_ACCESS_KEY in the Secret, or none there and a role for the API's service account
+# (api.serviceAccount, EKS IRSA). Move bytes already in the database with python -m agentcanvas.storage.migrate
+blobStore:
+  kind: db                        # db | s3
+  s3:
+    endpoint: ""                  # e.g. https://s3.eu-west-1.amazonaws.com, http://minio.minio:9000
+    bucket: ""
+    region: us-east-1
+    prefix: ""                    # a folder inside the bucket ("" = its root)
+    virtualHosted: false          # <bucket>.<endpoint host> instead of <endpoint>/<bucket>
+
 workspaces:
-  # project workspaces (git repositories) are shared by every API replica: a ReadWriteMany volume
+  # volume: project workspaces (git repositories) are shared by every API and worker pod: a ReadWriteMany volume.
+  # object: no shared volume; every change is kept in the blob store (blobStore.kind s3) and each pod keeps its own
+  # copy in an emptyDir of at most copySizeLimit (docs/user-guide/operations.md, "Workspaces without a shared
+  # volume"). Moving an install: python -m agentcanvas.storage.migrate --workspaces once, with the volume still mounted
+  storage: volume                 # volume | object
+  copySizeLimit: 10Gi
   persistence:
     enabled: true
     storageClass: ""

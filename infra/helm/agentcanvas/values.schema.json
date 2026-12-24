@@ -939,9 +939,56 @@
       },
       "additionalProperties": false
     },
+    "blobStore": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "db",
+            "s3"
+          ]
+        },
+        "s3": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "type": "string"
+            },
+            "bucket": {
+              "type": "string"
+            },
+            "region": {
+              "type": "string"
+            },
+            "prefix": {
+              "type": "string"
+            },
+            "virtualHosted": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "workspaces": {
       "type": "object",
       "properties": {
+        "storage": {
+          "type": "string",
+          "enum": [
+            "volume",
+            "object"
+          ]
+        },
+        "copySizeLimit": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
         "persistence": {
           "type": "object",
           "properties": {

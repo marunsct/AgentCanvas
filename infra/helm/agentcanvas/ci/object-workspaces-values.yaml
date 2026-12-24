@@ -1,0 +1,11 @@
+# On top of test-values.yaml: no ReadWriteMany volume. Workspaces and attached files in an S3-compatible bucket, each
+# API and worker pod with its own copy of the workspaces in an emptyDir; credentials from the service account (IRSA).
+blobStore:
+  kind: s3
+  s3: { endpoint: "https://s3.eu-west-1.amazonaws.com", bucket: agentcanvas-ci, region: eu-west-1, prefix: prod }
+workspaces: { storage: object, copySizeLimit: 5Gi }
+worker: { enabled: true }
+api:
+  serviceAccount:
+    create: true
+    annotations: { eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/agentcanvas" }

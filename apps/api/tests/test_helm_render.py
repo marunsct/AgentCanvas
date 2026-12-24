@@ -253,3 +253,30 @@ def test_keda_scales_the_workers_on_the_queue():
     assert api and _env(api)["AGENTCANVAS_ROLE"] == "all" and _env(api)["AGENTCANVAS_MAX_RUNS_PER_SERVER"] == "4"
     done = template(CI_VALUES, sets=("worker.enabled=true", "worker.keda.enabled=true"))
     assert done.returncode != 0 and "worker.keda.serverAddress" in done.stderr
+
+
+@needs_helm
+def test_object_workspaces_need_no_shared_volume():
+    """OPS-5b: workspaces.storage object gives every API, worker and doctor pod an emptyDir of its own, no
+    ReadWriteMany claim, and the settings that keep the workspaces in the bucket; it refuses to render without one."""
+    docs = docs_of(CI_VALUES, CHART / "ci" / "object-workspaces-values.yaml")
+    assert not [d for d in docs if d["kind"] == "PersistentVolumeClaim"]
+    for suffix, kind in (("-api", "Deployment"), ("-worker", "Deployment")):
+        doc = find(docs, kind, suffix)
+        assert doc, suffix
+        (volume,) = [v for v in doc["spec"]["template"]["spec"]["volumes"] if v["name"] == "workspaces"]
+        assert volume == {"name": "workspaces", "emptyDir": {"sizeLimit": "5Gi"}}
+        env = _env(doc)
+        assert env["AGENTCANVAS_WORKSPACE_STORAGE"] == "object" and env["AGENTCANVAS_BLOB_STORE"] == "s3"
+        assert env["AGENTCANVAS_BLOB_S3_BUCKET"] == "agentcanvas-ci" and env["AGENTCANVAS_BLOB_S3_PREFIX"] == "prod"
+    doctor = find(docs, "Pod", "-doctor")
+    assert doctor and {"name": "workspaces", "emptyDir": {"sizeLimit": "5Gi"}} in doctor["spec"]["volumes"]
+    # the default keeps the shared claim and sets neither (the server's defaults: volume, db)
+    default = docs_of(CI_VALUES)
+    assert find(default, "PersistentVolumeClaim", "-workspaces")
+    api = find(default, "Deployment", "-api")
+    assert api and "AGENTCANVAS_WORKSPACE_STORAGE" not in _env(api) and "AGENTCANVAS_BLOB_STORE" not in _env(api)
+    done = template(CI_VALUES, sets=("workspaces.storage=object",))
+    assert done.returncode != 0 and "blobStore.kind=s3" in done.stderr
+    done = template(CI_VALUES, sets=("blobStore.kind=s3",))
+    assert done.returncode != 0 and "blobStore.s3.endpoint" in done.stderr
