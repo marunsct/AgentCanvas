@@ -51,6 +51,7 @@ class RunSpec:
     # closed by then, so it is handed over here and still counts for the run's tokens and cost
     on_usage: Callable[[dict[str, Any]], None] | None = None
     service_connection: bool = False  # connectors set to the service identity may use it though a person started it
+    unattended: bool = False  # a deployment's run, or a trigger's (also once a person answered it): `identity: auto`
     # deployment and trigger runs: app connectors offer only the tools pinned at publish, unchanged (OWASP ASI04)
     pin_tools: bool = False
     # tools the caller's application runs itself, and what it tells the agents (AG-UI): [{name, description,

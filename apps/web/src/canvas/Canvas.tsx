@@ -406,6 +406,8 @@ export function addElement(
     // a new AI model follows the project's model from first-run setup, so it works without filling anything in and
     // changes with it (Settings › Models)
     ...(type === "model.chat" && projectModel.current ? { ...projectModel.current, use_project_model: true } : {}),
+    // a new business app block works in a run nobody starts too: as the organisation there, as you in a draft
+    ...(type === "connector.app" || type === "connector.action" ? { identity: "auto" } : {}),
     ...preset?.config,
   };
   const cmd: Command = m.kind === "resource"

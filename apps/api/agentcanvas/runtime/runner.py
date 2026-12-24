@@ -827,14 +827,19 @@ class Runner:
                 )
                 s.add(row)
                 decided: list[str] = []
-                requested_by = user_id
+                requested_by, unattended = user_id, deployment_id is not None
                 if resume is not None:
                     who = decided_by or (None if resume.wake else user_id)  # a Wait step's time came: nobody
                     decided, resume = await self._decide_interrupts(s, thread_id, resume, who)
                     await outbound.emit_decided(s, org_id, project_id, decided)  # with the decision (event webhooks)
                     # an answer continues the request of whoever asked, not of who answered
                     asked_by = select(InterruptTask.requested_by).where(InterruptTask.id.in_(decided))
-                    requested_by = next((u for u in (await s.scalars(asked_by)).all() if u), None)
+                    askers = (await s.scalars(asked_by)).all()
+                    requested_by = next((u for u in askers if u), None)
+                    # a trigger's run stays nobody's when a person answers its approval: what comes after it acts as
+                    # the organisation, like what came before (a pause a person's own message led to is theirs)
+                    started_by_nobody = thread is not None and thread.created_by is None and org_id is not None
+                    unattended = unattended or (started_by_nobody and bool(askers) and requested_by is None)
                 elif not fresh and (input is not None or checkpoint_id is not None):
                     # a new message (or a replay) leaves the step the conversation waited at: its Wait steps end
                     # rather than wake a run that has moved on
@@ -850,7 +855,7 @@ class Runner:
                         input, resume, decided, mode=mode, breakpoints_before=breakpoints_before or [],
                         breakpoints_after=breakpoints_after or [], durability=durability, checkpoint_id=checkpoint_id,
                         pins=pins or {}, mocks=mocks or {}, dry_run=dry_run, user_id=user_id,
-                        service_connection=service_connection or deployment_id is not None,
+                        service_connection=service_connection or unattended, unattended=unattended,
                     ) | {"dispatch": _plain({
                         "workflow": routed.model_dump(mode="json"), "routing": routing, "notes": notes,
                         "requested_by": requested_by, "fresh": fresh, "caller_run_id": caller_run_id,
@@ -888,7 +893,7 @@ class Runner:
             breakpoints_before=breakpoints_before or [], breakpoints_after=breakpoints_after or [],
             context=context or {}, durability=durability, checkpoint_id=checkpoint_id, pins=pins or {},
             dry_run=dry_run, mocks=mocks or {}, org_id=org_id, user_id=user_id,
-            service_connection=service_connection or deployment_id is not None, origin=origin,
+            service_connection=service_connection or unattended, unattended=unattended, origin=origin,
             deployment_id=deployment_id, version_id=version_id, labels=labels or {}, client_tools=client_tools or [],
             client_context=client_context or [], event_depth=event_depth, handed_over=handed_over, routing=routing,
             notes=notes, guards=check.changes.get("guards"), project_id=project_id,
@@ -918,6 +923,7 @@ class Runner:
         org_id: str | None,
         user_id: str | None,
         service_connection: bool,
+        unattended: bool,
         origin: str,
         deployment_id: str | None,
         version_id: str | None,
@@ -963,6 +969,7 @@ class Runner:
             org_id=org_id,
             user_id=user_id,
             service_connection=service_connection,
+            unattended=unattended,
             pin_tools=deployment_id is not None or origin == "trigger",
             client_tools=list(client_tools),
             client_context=list(client_context),
@@ -1098,7 +1105,8 @@ class Runner:
             breakpoints_after=list(kept.get("breakpoints_after") or []), context=dict(row.context or {}),
             durability=kept.get("durability"), checkpoint_id=kept.get("checkpoint_id"), pins=kept.get("pins") or {},
             dry_run=bool(kept.get("dry_run")), mocks=kept.get("mocks") or {}, org_id=org_id,
-            user_id=kept.get("user_id"), service_connection=bool(kept.get("service_connection")), origin=origin,
+            user_id=kept.get("user_id"), service_connection=bool(kept.get("service_connection")),
+            unattended=bool(kept.get("unattended")), origin=origin,
             deployment_id=deployment_id, version_id=row.workflow_version_id, labels=dict(row.labels or {}),
             client_tools=list(d.get("client_tools") or []), client_context=list(d.get("client_context") or []),
             event_depth=row.event_depth or 0, handed_over=False, routing=list(d.get("routing") or []),
@@ -1419,7 +1427,7 @@ class Runner:
         h.started = True  # from here on a cancel reaches the code below, which always finishes the run
         started = time.perf_counter()
         # app connectors that sign in read it per call (G-7), and A2A and MCP calls name the run (runtime/nesting.py)
-        CURRENT.set(RunIdentity(spec.org_id, spec.user_id, spec.service_connection, run_id=h.run_id))
+        CURRENT.set(RunIdentity(spec.org_id, spec.user_id, spec.service_connection, spec.unattended, run_id=h.run_id))
         CONTENT_ORG.set(spec.org_id)  # SEC-8: what the run stores is encrypted with its organisation's key
         GUARDS.set(h.guards)  # tool results, knowledge and what steps send pass the organisation's guards there
         own.CURRENT.set(h.own_connectors)  # its blocks find its own organisation's connectors, never another's

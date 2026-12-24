@@ -58,6 +58,11 @@ describe("adding a block (palette, command palette, drop)", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
+  it("makes a new business app block work in a run nobody starts too (FIX-10)", () => {
+    act(() => addElement("connector.app", undefined, { name: "slack", config: { connector: "slack" } }));
+    expect(dispatch.mock.calls[0][0][0]).toMatchObject({ op: "AddResource", resource: { config: { connector: "slack", identity: "auto" } } });
+  });
+
   it("does not add to the hidden top level while a subgraph or a Copilot proposal is shown", () => {
     act(() => useCopilot.setState({ ghost: { workflow: triage(), diff: { added: [], changed: [], removed: [] } } as never }));
     act(() => addElement("core.agent"));

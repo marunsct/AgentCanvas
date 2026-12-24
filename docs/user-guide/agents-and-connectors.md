@@ -320,7 +320,7 @@ one shared key. Each person connects their own account, once:
      the same block. Use it for schedules, webhooks and deployments, and when the app account should be shared on purpose.
      A draft run that a builder starts in the editor does not use it (that would lend the admin's account to every
      builder): publish the workflow, to a test environment if you like, and run it there. Organisation admins' own runs,
-     and a deployment's runs resumed from the inbox, do use it; an admin of one project only
+     and a deployment's or a trigger's runs resumed from the inbox, do use it; an admin of one project only
      ([project members](accounts.md#projects-and-their-members)) is a builder here.
 3. **Browse tools** uses your own connection (or the service one, when the block is set to it and you are an
    organisation admin).
@@ -405,9 +405,16 @@ Two blocks in the palette's **Apps** group use them. Both are filled in with lis
   only preview it (`status: "preview"`, *Would post a message in Slack*), a retried run does not repeat it, it counts
   towards the run's limit of actions, **Stop all runs** stops it, and each one is in the audit log.
 
-Both act as the person who started the run (*Acts as: starter*, their own connection) or as the organisation's
-service account (*service*). Schedules, webhooks and deployments have no person, so set them to *service*. The editor
-says when an app is not switched on, when the service account is not connected (W062), or when a Business app block
+Whose account they use is *Acts as*:
+
+- **auto** (new blocks): the organisation's service account in runs nobody starts (a schedule, a webhook, an app
+  trigger) and in a published version's runs, also after somebody approves in them; your own account when you try
+  the draft. An admin's draft uses the service account when it is connected, so they try it as it will run.
+- **starter**: always the person who started the run. A schedule, a trigger or a deployment has no such person, so
+  these runs fail. A block with nothing chosen (one made before *auto* existed) works this way.
+- **service**: always the organisation's service account, which a builder's own draft run may not use.
+
+The editor says when an app is not switched on, when the service account is not connected (W062), or when a Business app block
 is plugged into nothing (W061). The block's panel shows whether you are connected, with **Connect** and **Test**.
 The template *GitHub issues digest to Slack* shows both blocks.
 

@@ -85,6 +85,14 @@ describe("business app blocks in the Inspector (COMP-3)", () => {
     expect((await screen.findByRole("status")).textContent).toBe("Works: signed in as alice");
   });
 
+  it("shows both connections a block that chooses by itself uses, and who connects the organisation's", async () => {
+    render(wrap(<BusinessAppPanel element={{ id: "r", type: "connector.action", name: "post", config: { connector: "slack", identity: "auto" } } as never} />));
+    const panel = await screen.findByTestId("business-app-connection");
+    expect(panel.textContent).toContain("On a schedule, a trigger or once published, this acts as the organisation.");
+    expect(panel.textContent).toContain("connected your account at Slack");
+    expect(screen.getByTestId("auto-service-state").textContent).toBe("not connected the organisation's account at Slack An admin of your organisation connects it.");
+  });
+
   it("says a builder cannot connect the service account", async () => {
     render(wrap(<BusinessAppPanel element={{ id: "r", type: "connector.app", name: "slack", config: { connector: "slack", identity: "service" } } as never} />));
     expect((await screen.findByTestId("business-app-connection")).textContent).toContain("An admin connects the service account.");

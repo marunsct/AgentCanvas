@@ -26,7 +26,7 @@ from agentcanvas.connectors.manifest import Action, Manifest, builtin
 APP = "connector.app"
 STEP = "connector.action"
 TYPES = (APP, STEP)
-IDENTITIES = ("starter", "service")
+IDENTITIES = ("starter", "service", "auto")  # what each means: `connectors.whose`
 
 
 def manifest_of(connector_id: Any) -> Manifest | None:
@@ -45,6 +45,17 @@ def tool_name(block: str, action: str) -> str:
 def identity_of(config: dict[str, Any]) -> str:
     who = config.get("identity", "starter")
     return who if who in IDENTITIES else "starter"
+
+
+def unattended_problem(config: dict[str, Any], service: str | None) -> str | None:
+    """Why a block's identity cannot work in a run no person starts (a schedule, a trigger), or None: `starter`
+    (nobody started it), `missing` or `reconnect` (the organisation's service connection). `service`: that
+    connection's state there (None: there is none)."""
+    if identity_of(config) == "starter":
+        return "starter"
+    if service == "active":
+        return None
+    return "reconnect" if service else "missing"
 
 
 def chosen(config: dict[str, Any], manifest: Manifest | None = None) -> list[Action]:

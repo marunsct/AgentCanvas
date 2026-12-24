@@ -8,6 +8,7 @@ import { useShallow } from "zustand/react/shallow";
 import { apiFetch } from "../api/client";
 import type { ConnectorTestOut } from "../api/generated";
 import { useCanOrg } from "../api/session";
+import { useT } from "../i18n";
 import { useEditor } from "../editor/store";
 import type { IRNode, IRResource } from "../ir/model";
 import {
@@ -147,8 +148,11 @@ export function ConnectorArgsField(props: FieldProps) {
 /** Under a business app block: whose connection its runs use, its state, and Connect / Test (or where to set it up). */
 export function BusinessAppPanel({ element }: { element: IRNode | IRResource }) {
   const cfg = (element.config ?? {}) as { connector?: string; identity?: string };
-  const service = cfg.identity === "service";
+  const t = useT();
+  const auto = cfg.identity === "auto";
   const admin = useCanOrg("admin");
+  // a block that chooses by itself needs the organisation's connection once it runs by itself: that one is shown
+  const service = cfg.identity === "service" || (auto && admin);
   const qc = useQueryClient();
   const app = useBusinessConnector(cfg.connector);
   const [error, setError] = useState<string | null>(null);
@@ -168,7 +172,7 @@ export function BusinessAppPanel({ element }: { element: IRNode | IRResource }) 
   return (
     <div className="connect-panel" aria-label="Connection" data-testid="business-app-connection">
       <p className="small">
-        {service
+        {auto ? t("connector.identity.auto") : service
           ? "Runs use the organisation's service account, which an admin connects (schedules, webhooks and deployments need it)."
           : "Runs use the account of the person who starts them."}
       </p>
@@ -179,6 +183,13 @@ export function BusinessAppPanel({ element }: { element: IRNode | IRResource }) 
         <>
           <p className="small"><span className={`badge ${status === "active" ? "ok" : "warn"}`}>{statusText(status)}</span>{" "}
             {service ? "service account" : "your account"} at {c.title}</p>
+          {auto && !service && (
+            <p className="small" data-testid="auto-service-state">
+              <span className={`badge ${c.connection.service === "active" ? "ok" : "warn"}`}>{statusText(c.connection.service as Status)}</span>{" "}
+              {t("connector.identity.service", { app: c.title })}
+              {c.connection.service !== "active" && <> {t("connector.identity.askAdmin")}</>}
+            </p>
+          )}
           {may && c.auth === "oauth2" && (
             <button type="button" disabled={busy} onClick={() => void signIn()}>
               {busy ? "Opening the sign-in…" : status ? "Connect again" : service ? "Connect the service account" : "Connect"}

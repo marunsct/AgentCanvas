@@ -19,6 +19,10 @@ class RunIdentity:
     # the organisation's service connection may be used although a person started it: a run of a deployment (resumed
     # from the inbox, say) or an admin's own. A builder's draft run may not borrow the admin's connection.
     service_ok: bool = False
+    # no person started what this run does, though one may have answered it since: a run of a deployment, or one a
+    # trigger started. Steps set to choose by themselves (`identity: auto`) then act as the organisation, never as
+    # whoever happened to approve
+    unattended: bool = False
     run_id: str | None = field(default=None, compare=False)  # the run itself (its calls to deployments name it)
 
 

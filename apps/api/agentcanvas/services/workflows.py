@@ -435,7 +435,7 @@ class WorkflowService:
                             hint="an operator sets AGENTCANVAS_CONNECTORS_ENABLED") for el in used]  # fmt: skip
         rows = await self._org_connectors(project_id)
         service: dict[str, str] = {}
-        if any(blocks.identity_of(el.config) == "service" for el in used) and rows:
+        if any(blocks.identity_of(el.config) != "starter" for el in used) and rows:
             org_id = next(iter(rows.values())).org_id
             found = await self.repo.s.execute(select(OAuthConnection.resource, OAuthConnection.status).where(
                 OAuthConnection.org_id == org_id, OAuthConnection.owner == oauth.SERVICE,
@@ -453,6 +453,13 @@ class WorkflowService:
                 said = "needs connecting again" if service.get(m.id) else "is not connected yet"
                 out.append(warning(
                     "W062", f"'{el.name}' acts as the organisation's {m.title} service connection, which {said}",
+                    node_id=el.id, hint=hint,
+                ))  # fmt: skip
+            elif blocks.identity_of(el.config) == "auto" and service.get(m.id) != "active":
+                said = "needs connecting again" if service.get(m.id) else "is not connected yet"
+                out.append(warning(
+                    "W062", f"'{el.name}' acts as the organisation's {m.title} service connection on a schedule, a "
+                    f"trigger and once published, and it {said}: only a draft run you start works, as you",
                     node_id=el.id, hint=hint,
                 ))  # fmt: skip
         return out
