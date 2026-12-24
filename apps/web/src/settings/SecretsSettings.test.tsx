@@ -43,4 +43,26 @@ describe("Settings › Secrets", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/projects/prj_default/secrets/API_TOKEN?environment=dev", { method: "PUT", json: { value: "tok-dev-1" } }));
   });
+
+  it("saves a reference instead of a value, shows it and marks a secret due for rotation", async () => {
+    const { apiFetch } = await import("../api/client");
+    const fetch = vi.mocked(apiFetch);
+    fetch.mockImplementation(async (path: string, init?: { method?: string }) =>
+      init?.method ? {} : path === "/org/settings" ? { offered_environments: [] }
+        : [{ name: "CRM_TOKEN", environment: null, reference: "vault://secret/crm#token", reference_error: "Vault answered 403 (permission denied)" },
+           { name: "OLD_KEY", environment: null, rotation_due: true, rotation_due_at: "2026-01-01T00:00:00Z" }]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><SecretsSettings /></QueryClientProvider>);
+    expect((await screen.findByText("vault://secret/crm#token")).tagName).toBe("CODE");
+    expect(screen.getByRole("status").textContent).toContain("403");
+    expect(screen.getByTestId("rotate-OLD_KEY").textContent).toBe("rotate");
+    fireEvent.change(screen.getByLabelText("secret name"), { target: { value: "DB_PASSWORD" } });
+    fireEvent.change(screen.getByLabelText("secret source"), { target: { value: "reference" } });
+    fireEvent.change(screen.getByLabelText("secret reference"), { target: { value: " awssm://eu-west-1/prod/db#password " } });
+    fireEvent.change(screen.getByLabelText("rotate after days"), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save secret" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/projects/prj_default/secrets/DB_PASSWORD", {
+      method: "PUT", json: { reference: "awssm://eu-west-1/prod/db#password", rotate_after_days: 30 },
+    }));
+  });
 });
