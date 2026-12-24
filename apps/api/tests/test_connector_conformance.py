@@ -1,27 +1,25 @@
 """Every business connector passes one conformance suite against a fake provider (tests/fake_provider.py): each
 action and trigger has scripted exchanges in tests/connectors/<id>.json, run through the real path (an admin switches
 it on, the service identity connects through the API, then `connectors.execute` / `connectors.poll` as a run no
-person started). The manifests are also checked for what a reviewer would look for: writes are not GETs, templates
-use only declared arguments, OAuth actions name their scopes."""
+person started). The manifests are also checked for what a reviewer would look for (`connectors/check.py`, which
+`make connector-check` runs): writes are not GETs, templates use only declared arguments, OAuth actions name their
+scopes."""
 
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
 from connector_kit import ALICE, as_service, cclient, connect, enable, provider_for, settings  # noqa: F401
 
 from agentcanvas import connectors
-from agentcanvas.connectors.manifest import Manifest, builtin
+from agentcanvas.connectors import check
+from agentcanvas.connectors.check import review
+from agentcanvas.connectors.manifest import builtin, parse
 
 FIXTURES = Path(__file__).parent / "connectors"
 IDS = sorted(builtin())
-# OAuth providers with no scopes: what a connection reaches is what the person picks when they connect
-NO_SCOPES = {"notion": "Notion grants the pages each person shares at sign-in, and has no scopes"}
-# a read whose filters go in a POST body: HubSpot's and Notion's searches, a Notion database query, Google's free/busy
-READ_POSTS = ("/search", "/query", "/freeBusy")
 
 
 def fixture(cid: str) -> dict:
@@ -36,17 +34,6 @@ def subset(want, got) -> bool:
             return False
         return all(subset(a, b) for a, b in zip(want, got, strict=True))
     return want == got
-
-
-def _strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for v in value.values():
-            yield from _strings(v)
-    elif isinstance(value, list):
-        for v in value:
-            yield from _strings(v)
 
 
 def test_at_least_a_few_connectors_ship():
@@ -64,22 +51,36 @@ def test_every_action_and_trigger_has_a_scripted_case(cid):
 
 @pytest.mark.parametrize("cid", IDS)
 def test_the_manifest_is_what_a_reviewer_expects(cid):
-    m: Manifest = builtin()[cid]
-    for a in [*m.actions, *m.triggers]:
-        declared = set(a.input_schema.get("properties", {}))
-        used = {u for s in _strings(a.request.model_dump()) for u in re.findall(r"args\.([A-Za-z0-9_]+)", s)}
-        assert used <= declared, f"{cid}.{a.name} uses undeclared arguments {used - declared}"
-        if m.auth.type == "oauth2" and a.name != m.test and cid not in NO_SCOPES:
-            assert a.scopes, f"{cid}.{a.name} names no OAuth scope"
-    for a in m.actions:
-        if a.effect == "write":
-            assert a.request.method != "GET", f"{cid}.{a.name} writes with GET"
-        else:  # a search that takes its filters in a POST body (HubSpot's) is still a read
-            search = a.request.method == "POST" and (a.request.path or a.request.url or "").endswith(READ_POSTS)
-            reads = a.request.method == "GET" or a.request.graphql is not None or search
-            assert reads, f"{cid}.{a.name} reads with a write"
-    assert m.action(m.test).effect == "read"
-    assert len(m.allowed_hosts) <= 3, "a connector reaches a handful of hosts, not the internet"
+    """`connectors/check.py`'s review (what `make connector-check` runs): writes are not GETs, templates use only
+    declared arguments, OAuth actions name their scopes, a handful of hosts."""
+    assert review(builtin()[cid]) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        (lambda m: m["actions"][1].update(effect="write", request={"method": "GET", "path": "/x"}), "with GET"),
+        (lambda m: m["actions"][1]["request"].update(path="/repos/{{ args.nobody }}"), "does not declare: nobody"),
+        (lambda m: m["actions"][1].pop("scopes"), "names no OAuth scope"),
+        (lambda m: m["actions"][2].update(request={"method": "POST", "path": "/x"}), "reads with POST"),
+        (lambda m: m.update(allowed_hosts=["api.github.com", "a.github.com", "b.github.com", "c.github.com"]), "hosts"),
+    ],
+)
+def test_the_review_finds_what_it_looks_for(change, says):
+    m = builtin()["github"].model_dump(mode="json", exclude_none=True)
+    change(m)
+    assert any(says in p for p in review(parse(m))), review(parse(m))
+
+
+def test_the_check_command_reports_problems_in_files(tmp_path, capsys):
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(builtin()["github"].model_dump(mode="json", exclude_none=True)))
+    assert check.main([str(good)]) == 0
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}")
+    assert check.main([str(good), str(bad)]) == 1
+    assert "bad.json: connector manifest:" in capsys.readouterr().out
+    assert check.main([]) == 0  # every built-in one
 
 
 def cases():
