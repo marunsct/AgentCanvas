@@ -482,12 +482,18 @@ DEMO_REPLY = "Demo reply (no model key configured)."
 PYTHON_HELPER = {"tool.python", "core.script", "knowledge.search"}  # what a Mastra flow runs in python/sidecar.py
 
 
+GUARDRAIL_PASS = json.dumps({"valid": True, "feedback": None})  # CrewAI's LLMGuardrailResult: the check is content
+
+
 def demo_mocks(wf: Workflow, stack: Stack) -> dict[str, list[Any]]:
     """A flow's DEMO_MODE replies, one per model block: text, or a JSON value shaped as the typed answer of a step the
     block serves, so the step can read it. Never a tool call (a saved case's replies fit that case's path only: after
-    an approval the run may take another)."""
+    an approval the run may take another). A CrewAI task's guardrail asks the task's own model for a verdict, so that
+    block's reply carries one next to its text (ScriptedLLM, adapters/crewai/packager.py): with the text alone every
+    check fails, and so does every demo run."""
     by_id = {r.id: r.name for r in wf.resources if r.type == "model.chat"}
     typed: dict[str, str] = {}
+    checked: set[str] = set()
     for e in wf.edges:
         if e.kind != "wiring" or e.source.node not in by_id or (e.target.port or "") != "model":
             continue
@@ -495,7 +501,17 @@ def demo_mocks(wf: Workflow, stack: Stack) -> dict[str, list[Any]]:
         schema = (node.config.get("response_format") or node.config.get("response_schema")) if node else None
         if isinstance(schema, dict) and by_id[e.source.node] not in typed:
             typed[by_id[e.source.node]] = json.dumps(_demo_value(schema))
-    return {name: [typed.get(name, DEMO_REPLY)] for name in stack.models}
+        if node and node.type.startswith("crewai.") and _has_guardrail(node.config):
+            checked.add(by_id[e.source.node])
+    texts = {name: typed.get(name, DEMO_REPLY) for name in stack.models}
+    return {name: [{"content": text, "guardrail": GUARDRAIL_PASS} if name in checked else text]
+            for name, text in texts.items()}  # fmt: skip
+
+
+def _has_guardrail(config: dict[str, Any]) -> bool:
+    """A task block's guardrail, or one on a task of a crew block (adapters/crewai/codegen.py writes both)."""
+    tasks = config.get("tasks") or []
+    return bool(config.get("guardrail") or any(isinstance(t, dict) and t.get("guardrail") for t in tasks))
 
 
 def _demo_value(schema: dict[str, Any], depth: int = 0) -> Any:
