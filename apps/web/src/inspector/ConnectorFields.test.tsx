@@ -13,7 +13,8 @@ const slack = {
   actions: [{ name: "list_channels", title: "List channels", effect: "read" }, { name: "post_message", title: "Post a message", effect: "write" }],
   action_details: [
     { name: "list_channels", title: "List channels", effect: "read", input_schema: { type: "object", properties: {} } },
-    { name: "post_message", title: "Post a message", effect: "write", description: "Posts it.", input_schema: {
+    { name: "post_message", title: "Post a message", effect: "write", description: "Posts it.",
+      picking: { channel: { title: "a channel", needs: [], sets: [], folders: false, address: "/archives/([A-Z0-9]{3,})" }, thread_ts: { typed: "From an earlier step" } }, input_schema: {
       type: "object", required: ["channel", "text"],
       properties: { thread_ts: { type: "string", title: "Thread" }, channel: { type: "string", title: "Channel" }, text: { type: "string", title: "Text" } },
     } },
@@ -25,6 +26,7 @@ vi.mock("../api/client", () => ({
   apiFetch: vi.fn(async (path: string) => {
     if (path === "/connectors") return { enabled: true, connectors: [slack, { ...slack, id: "github", title: "GitHub", org: { enabled: false } }, { ...slack, id: "pets", title: "Petstore", custom: true }] };
     if (path === "/connectors/slack") return slack;
+    if (path === "/connectors/slack/options/post_message") return { options: [{ id: "C2", label: "support" }], cursor: null, needs: [], account: "you", problem: null };
     if (path === "/connectors/slack/test") return { ok: true, detail: "signed in as alice" };
     return new Promise(() => undefined);
   }),
@@ -60,6 +62,19 @@ describe("business app blocks in the Inspector (COMP-3)", () => {
     expect(lastPatch(dispatch)).toMatchObject({ arguments: { channel: null } });
   });
 
+  it("fills in a channel from the app's own list, or from its pasted address (FIX-10)", async () => {
+    const dispatch = vi.fn();
+    useEditor.setState({ wf: triage(), dispatch });
+    const step = { id: "s", type: "connector.action", name: "post", config: { connector: "slack", action: "post_message", identity: "auto", arguments: { text: "hi" } } } as never;
+    render(wrap(<ConfigForm element={step} manifest={manifest("connector.action")} isResource={false} />));
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "Choose a channel…" })); });
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "support" })); });
+    expect(lastPatch(dispatch)).toMatchObject({ arguments: { channel: "C2" } });
+    await act(async () => { fireEvent.change(screen.getByLabelText("Channel *"), { target: { value: "https://acme.slack.com/archives/C777" } }); });
+    expect(lastPatch(dispatch)).toMatchObject({ arguments: { channel: "C777" } });
+    expect(screen.getByText("From an earlier step.")).toBeTruthy(); // the thread is typed, and it says why
+  });
+
   it("lists the organisation's own connectors by name, and says when a block's connector is gone", async () => {
     useEditor.setState({ wf: triage(), dispatch: vi.fn() });
     const step = { id: "s", type: "connector.action", name: "add", config: { connector: "removed-one" } } as never;
@@ -83,6 +98,14 @@ describe("business app blocks in the Inspector (COMP-3)", () => {
     expect((await screen.findByTestId("business-app-connection")).textContent).toContain("connected your account at Slack");
     fireEvent.click(screen.getByRole("button", { name: "Test the connection" }));
     expect((await screen.findByRole("status")).textContent).toBe("Works: signed in as alice");
+  });
+
+  it("shows both connections a block that chooses by itself uses, and who connects the organisation's", async () => {
+    render(wrap(<BusinessAppPanel element={{ id: "r", type: "connector.action", name: "post", config: { connector: "slack", identity: "auto" } } as never} />));
+    const panel = await screen.findByTestId("business-app-connection");
+    expect(panel.textContent).toContain("On a schedule, a trigger or once published, this acts as the organisation.");
+    expect(panel.textContent).toContain("connected your account at Slack");
+    expect(screen.getByTestId("auto-service-state").textContent).toBe("not connected the organisation's account at Slack An admin of your organisation connects it.");
   });
 
   it("says a builder cannot connect the service account", async () => {

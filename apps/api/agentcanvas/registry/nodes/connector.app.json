@@ -5,7 +5,7 @@
   "category": "Apps",
   "icon": "briefcase",
   "color": "#0F766E",
-  "description": "Lets an agent use a business app such as Slack, GitHub or Airtable: pick the app and the actions the agent may take. An admin switches the app on in Settings › Connectors, and each person connects their own account there. Actions that change something ask a person first, unless you say otherwise.",
+  "description": "Lets an agent use a business app such as Slack, GitHub or Airtable: pick the app and the actions the agent may take. An admin switches the app on in Settings \u203a Connectors, and each person connects their own account there. Actions that change something ask a person first, unless you say otherwise.",
   "outputs": [
     {
       "name": "tools",
@@ -40,12 +40,13 @@
       },
       "identity": {
         "enum": [
+          "auto",
           "starter",
           "service"
         ],
         "title": "Acts as",
         "default": "starter",
-        "description": "starter = the person who started the run (their own connection); service = the organisation's service connection, which an admin connects. Schedules, webhooks and deployments need service"
+        "description": "auto = the organisation's service connection on a schedule, a trigger or once published, and your own when you try the draft (new blocks use it); starter = always the person who started the run (their own connection); service = always the service connection, which an admin connects. Left out: starter"
       },
       "approval": {
         "enum": [

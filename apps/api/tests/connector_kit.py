@@ -10,6 +10,7 @@ import contextlib
 import time
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import parse_qsl
 
 import httpx
 import pytest
@@ -97,3 +98,35 @@ def as_service() -> Iterator[None]:
     """A run no person started (a schedule, a webhook): it uses the service connection."""
     with connectors.acting_as(ORG, None):
         yield
+
+
+class Providers:
+    """Several fake providers at once, for a workflow that uses more than one app: a request goes to the provider
+    that issued its token (Outlook and Teams share one address) or its code."""
+
+    def __init__(self, *fakes: FakeProvider):
+        self.fakes = {f.m.id: f for f in fakes}
+
+    def __getitem__(self, connector_id: str) -> FakeProvider:
+        return self.fakes[connector_id]
+
+    def client(self, *_: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.handle), timeout=5)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        form = dict(parse_qsl(request.content.decode(errors="replace"))) if request.method == "POST" else {}
+        for fake in self.fakes.values():
+            if token in fake.access or token in fake.keys or form.get("code") in fake.codes:
+                return fake.handle(request)
+            if form.get("refresh_token") in fake.refresh:
+                return fake.handle(request)
+        raise AssertionError(f"no provider expects {request.method} {request.url}")
+
+
+def providers_for(monkeypatch, **wanted: dict[str, str]) -> Providers:
+    """`providers_for(monkeypatch, outlook={"tenant": "contoso.com"}, slack={})`: every one of them at once."""
+    many = Providers(*(FakeProvider(builtin()[cid], params) for cid, params in wanted.items()))
+    monkeypatch.setattr(oauth, "client_factory", many.client)
+    monkeypatch.setattr(executor, "client_factory", many.client)
+    return many

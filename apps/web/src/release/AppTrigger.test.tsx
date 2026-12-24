@@ -12,6 +12,7 @@ const github = {
 const slack = { ...github, id: "slack", title: "Slack", org: { ...github.org, enabled: false } };
 const calls: [string, unknown][] = [];
 let polled: unknown = {};
+vi.mock("../api/session", () => ({ useCanOrg: () => false }));
 vi.mock("../api/client", () => ({
   API_BASE: "/api/v1",
   apiFetch: vi.fn(async (path: string, init?: { json?: unknown; method?: string }) => {
@@ -21,9 +22,11 @@ vi.mock("../api/client", () => ({
       return {
         connector: "github", trigger: "new_issue", title: "New issue in a repository", description: "An issue is opened.",
         input_schema: { type: "object", properties: { owner: { type: "string" }, repo: { type: "string" } }, required: ["owner", "repo"] },
+        picking: { owner: { title: "an owner" }, repo: { title: "a repository", sets: ["owner"] } },
         sample: { id: 1, title: "Something is broken", user: { login: "octocat" } },
       };
     }
+    if (path === "/connectors/github/options/new_issue") return { options: [{ id: "website", label: "acme/website", sets: { owner: "acme" } }], cursor: null, needs: [], account: "service", problem: null };
     if (path.endsWith("/poll-now")) return polled;
     return {};
   }),
@@ -45,6 +48,15 @@ describe("app triggers (COMP-5)", () => {
     const schema = { properties: { label: { type: "string" }, n: { type: "integer" }, repo: { type: "string" } }, required: ["repo"] };
     expect(settingsOf(schema).map((s) => s.name)).toEqual(["repo", "label", "n"]);
     expect(paramsOf({ repo: " app ", label: "", n: "5" }, schema)).toEqual({ repo: "app", n: 5 });
+  });
+
+  it("lets a person choose the repository, which fills in its owner too (FIX-10)", async () => {
+    wrap(<NewAppTrigger onCreate={vi.fn()} wf={wf} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a repository…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "acme/website" }));
+    expect((screen.getByLabelText("setting owner") as HTMLInputElement).value).toBe("acme");
+    expect((screen.getByLabelText("setting repo") as HTMLInputElement).value).toBe("website");
+    expect(calls.find(([p]) => p.endsWith("/options/new_issue"))![1]).toMatchObject({ field: "repo", identity: "service" });
   });
 
   it("is made from the app, its event, its settings and a mapping clicked in a sample item", async () => {

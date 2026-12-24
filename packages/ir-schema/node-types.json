@@ -2510,12 +2510,13 @@
         },
         "identity": {
           "enum": [
+            "auto",
             "starter",
             "service"
           ],
           "title": "Acts as",
           "default": "starter",
-          "description": "starter = the person who started the run (their own connection); service = the organisation's service connection, which an admin connects. Schedules, webhooks and deployments need service"
+          "description": "auto = the organisation's service connection on a schedule, a trigger or once published, and your own when you try the draft (new blocks use it); starter = always the person who started the run (their own connection); service = always the service connection, which an admin connects. Left out: starter"
         },
         "approval": {
           "enum": [
@@ -2604,12 +2605,13 @@
         },
         "identity": {
           "enum": [
+            "auto",
             "starter",
             "service"
           ],
           "title": "Acts as",
           "default": "starter",
-          "description": "starter = the person who started the run; service = the organisation's service connection (schedules, webhooks and deployments)"
+          "description": "auto = the organisation's service connection on a schedule, a trigger or once published, and your own when you try the draft (new steps use it); starter = always the person who started the run; service = always the service connection. Left out: starter"
         },
         "output": {
           "type": "string",

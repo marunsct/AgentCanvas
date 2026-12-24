@@ -743,5 +743,23 @@
         "archived": false
       }
     }
-  ]
+  ],
+  "lists": [
+    {"name": "find_contacts", "title": "Contacts, the newest first", "description": "Contacts, the newest first, to pick one.", "effect": "read", "scopes": ["crm.objects.contacts.read"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/crm/v3/objects/contacts/search", "body": {"query": "{{ args.text }}", "after": "{{ cursor }}", "properties": ["email", "firstname", "lastname"], "sorts": [{"propertyName": "createdate", "direction": "DESCENDING"}], "limit": 50}}, "items_path": "results", "paginate": {"style": "cursor", "cursor_path": "paging.next.after", "cursor_param": "after"}},
+    {"name": "find_deals", "title": "Deals, the newest first", "description": "Deals, the newest first, to pick one.", "effect": "read", "scopes": ["crm.objects.deals.read"], "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/crm/v3/objects/deals/search", "body": {"query": "{{ args.text }}", "after": "{{ cursor }}", "properties": ["dealname", "dealstage"], "sorts": [{"propertyName": "createdate", "direction": "DESCENDING"}], "limit": 50}}, "items_path": "results", "paginate": {"style": "cursor", "cursor_path": "paging.next.after", "cursor_param": "after"}},
+    {"name": "list_pipelines", "title": "The deal pipelines", "description": "The deal pipelines, to pick one.", "effect": "read", "scopes": ["crm.objects.deals.read"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/crm/v3/pipelines/deals"}, "items_path": "results"},
+    {"name": "list_stages", "title": "The stages of a deal pipeline", "description": "The stages of a deal pipeline, to pick one.", "effect": "read", "scopes": ["crm.objects.deals.read"], "input_schema": {"type": "object", "properties": {"pipeline": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$"}}, "additionalProperties": false, "required": ["pipeline"]}, "request": {"method": "GET", "path": "/crm/v3/pipelines/deals/{{ args.pipeline }}/stages"}, "items_path": "results"}
+  ],
+  "pickers": {
+    "contact": {"title": "a contact", "action": "find_contacts", "value": "id", "label": "properties.email", "detail": "properties.lastname", "search": "text", "address": "/(?:contact|record/0-1)/([0-9]+)"},
+    "deal": {"title": "a deal", "action": "find_deals", "value": "id", "label": "properties.dealname", "detail": "properties.dealstage", "search": "text", "address": "/(?:deal|record/0-3)/([0-9]+)"},
+    "pipeline": {"title": "a pipeline", "action": "list_pipelines", "value": "id", "label": "label"},
+    "stage": {"title": "a deal stage", "action": "list_stages", "value": "id", "label": "label", "needs": ["pipeline"]}
+  },
+  "options_from": {
+    "contact_id": "contact",
+    "deal_id": "deal",
+    "pipeline": "pipeline",
+    "dealstage": "stage"
+  }
 }

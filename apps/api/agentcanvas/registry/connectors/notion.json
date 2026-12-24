@@ -176,5 +176,18 @@
       },
       "output": {"path": "results", "fields": ["id", "type"]}
     }
-  ]
+  ],
+  "lists": [
+    {"name": "find_pages", "title": "Pages shared with the connection", "description": "Pages shared with the connection, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/search", "body": {"query": "{{ args.text }}", "filter": {"property": "object", "value": "page"}, "page_size": 50, "start_cursor": "{{ cursor }}", "sort": {"direction": "descending", "timestamp": "last_edited_time"}}}, "items_path": "results", "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor"}},
+    {"name": "find_databases", "title": "Databases shared with the connection", "description": "Databases shared with the connection, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "POST", "path": "/search", "body": {"query": "{{ args.text }}", "filter": {"property": "object", "value": "database"}, "page_size": 50, "start_cursor": "{{ cursor }}", "sort": {"direction": "descending", "timestamp": "last_edited_time"}}}, "items_path": "results", "paginate": {"style": "cursor", "cursor_path": "next_cursor", "cursor_param": "start_cursor"}}
+  ],
+  "pickers": {
+    "page": {"title": "a page", "action": "find_pages", "value": "id", "label": "properties.*.title.*.plain_text", "detail": "last_edited_time", "search": "text", "address": "([0-9a-f]{32})(?:[?#]|$)"},
+    "database": {"title": "a database", "action": "find_databases", "value": "id", "label": "title.*.plain_text", "detail": "last_edited_time", "search": "text", "address": "([0-9a-f]{32})(?:[?#]|$)"}
+  },
+  "options_from": {
+    "page_id": "page",
+    "parent_page_id": "page",
+    "database_id": "database"
+  }
 }

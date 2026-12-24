@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RecipeQuestion } from "../../api/generated";
+import type { QuestionOut as RecipeQuestion } from "../../api/generated";
 import { asked, fullUrl, initial, missing, toBody } from "./answers";
 
 const Q: RecipeQuestion[] = [

@@ -46,12 +46,13 @@
       },
       "identity": {
         "enum": [
+          "auto",
           "starter",
           "service"
         ],
         "title": "Acts as",
         "default": "starter",
-        "description": "starter = the person who started the run; service = the organisation's service connection (schedules, webhooks and deployments)"
+        "description": "auto = the organisation's service connection on a schedule, a trigger or once published, and your own when you try the draft (new steps use it); starter = always the person who started the run; service = always the service connection. Left out: starter"
       },
       "output": {
         "type": "string",

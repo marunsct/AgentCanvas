@@ -5,8 +5,9 @@ API here:
 
     await connectors.execute("slack", "post_message", {"channel": "C1", "text": "hi"}, identity="starter")
 
-`identity` is whose connection signs the call: `starter` (the person who started the run) or `service` (the
-organisation's, for schedules, webhooks and deployments), as for MCP servers (`services/oauth.owner_for`). The call
+`identity` is whose connection signs the call: `starter` (the person who started the run), `service` (the
+organisation's, for schedules, webhooks and deployments), as for MCP servers (`services/oauth.owner_for`), or `auto`
+(`whose`: the organisation's in runs nobody starts, the person's own when they try a draft). The call
 acts for the run identity in `runtime/identity.CURRENT`; `acting_as` sets one outside a run (the API's Test button).
 A connector is usable in an organisation once an admin switched it on (Settings > Connectors) and gave its settings.
 """
@@ -47,6 +48,7 @@ from agentcanvas.validation import allow_lists
 __all__ = [
     "ConnectorError", "ConnectorOff", "RateLimited", "Runtime", "acting_as", "browse", "check_config", "execute",
     "fetch_item", "install", "item_permissions", "knowledge_list", "manifest_for", "poll", "preview", "test_connection",
+    "whose",
 ]  # fmt: skip
 
 
@@ -147,11 +149,32 @@ async def setup(org_id: str, connector_id: str) -> tuple[Manifest, dict[str, str
     return manifest, check_params(manifest, row.params)
 
 
+async def whose(identity: str, resource: str) -> tuple[str, str]:
+    """(organisation, connection owner) that signs a call. `auto` is the organisation's service connection in a run
+    no person starts and in a published version's runs, whoever answered an approval in them. In a draft run a
+    person starts it is their own, except where they may use the service connection (an admin) and there is one: an
+    admin then tries the draft as it will run."""
+    if identity != "auto":
+        return oauth.owner_for(identity, resource)
+    org_id, user_id = oauth.whom()
+    ident = CURRENT.get()
+    if user_id is None or (ident is not None and ident.unattended):
+        return org_id, oauth.SERVICE
+    if ident is not None and ident.service_ok:
+        async with _runtime().db.sessionmaker() as s:
+            found = await s.scalar(select(OAuthConnection.id).where(
+                OAuthConnection.org_id == org_id, OAuthConnection.owner == oauth.SERVICE,
+                OAuthConnection.resource == resource, OAuthConnection.status == "active"))  # fmt: skip
+        if found is not None:
+            return org_id, oauth.SERVICE
+    return org_id, user_id
+
+
 async def credential(manifest: Manifest, identity: str) -> Credential:
     """The secret that signs the connector's calls for whoever the current run acts for."""
     rt = _runtime()
     resource = auth.resource_for(manifest.id)
-    org_id, owner = oauth.owner_for(identity, resource)
+    org_id, owner = await whose(identity, resource)
     token = await rt.tokens.access_token(org_id, owner, resource)
     async with rt.db.sessionmaker() as s:
         meta = await s.scalar(

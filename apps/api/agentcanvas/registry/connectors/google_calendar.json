@@ -635,5 +635,14 @@
         "updated": "2026-12-24T09:00:00.000Z"
       }
     }
-  ]
+  ],
+  "pickers": {
+    "calendar": {"title": "a calendar", "action": "list_calendars", "value": "id", "label": "summary", "detail": "id"},
+    "event": {"title": "an event", "action": "list_events", "value": "id", "label": "summary", "detail": "start.dateTime", "args": {"time_min": "{{ now }}"}, "search": "query", "needs": ["calendar"]}
+  },
+  "options_from": {
+    "calendar": "calendar",
+    "calendars": "calendar",
+    "event_id": "event"
+  }
 }

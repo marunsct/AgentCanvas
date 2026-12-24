@@ -30,8 +30,12 @@ public_router = APIRouter(tags=["forms"])
 class TriggerFormField(BaseModel):
     name: str
     label: str | None = Field(None, description="what people see; the field's name when none is set")
-    description: str | None = None
+    description: str | None = Field(None, description="a line under the field, for the person who fills it in")
     type: dict[str, Any] = Field(description="the field's JSON Schema (`title`: its label)")
+    input: str | None = Field(
+        None, description="text fields: line, email or text (a longer text, also when none is set)"
+    )
+    required: bool = Field(False, description="it must be filled in: a form sent without it is refused")
     reducer: str = Field("replace", description="add_messages: a conversation's field, sent as one message")
     file: bool = False
     accept: str | None = Field(None, description="file fields: the kinds of file it takes, e.g. image/*")

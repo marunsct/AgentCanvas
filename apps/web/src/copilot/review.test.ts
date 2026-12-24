@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Command } from "../ir/commands";
 import { normalize } from "../ir/model";
-import { dependencies, describe as say, lineDiff, preview, settingChanges, shortValue, toggle } from "./review";
+import { dependencies, describe as say, lineDiff, preview, settingChanges, shortChange, shortValue, toggle } from "./review";
 
 const base = normalize({
   id: "wf_1", name: "Base",
@@ -72,6 +72,19 @@ describe("reviewing a proposal", () => {
     ]);
     expect(shortValue(null)).toBe("(not set)");
     expect(shortValue("a".repeat(100), 10)).toBe("aaaaaaaaa…");
+  });
+
+  it("shows where a long text differs, not the beginning both sides share", () => {
+    const text = (what: string) => `Hello {{ state.name }}, your request was ${what} by {{ state.approver }}. Thank you for asking us.`;
+    const [before, after] = shortChange(text("approved"), text("turned down"));
+    expect(before).toMatch(/^….*was approved/);
+    expect(after).toMatch(/^….*was turned down/);
+    expect(Math.max(before.length, after.length)).toBeLessThanOrEqual(41);
+    expect(shortChange("old", "new")).toEqual(["old", "new"]); // short ones whole
+    expect(shortChange(null, "x".repeat(60))).toEqual(["(not set)", `${"x".repeat(39)}…`]);
+    const long = "word ".repeat(30);
+    expect(shortChange(long, `${long}and more`)[1]).toContain("and more"); // added at the end
+    expect(shortChange(`One ${long}`, `Two ${long}`)[0]).toMatch(/^One word/); // different from the start: no "…" before
   });
 
   it("diffs a changed file line by line (C5)", () => {

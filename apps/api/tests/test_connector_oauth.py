@@ -218,7 +218,11 @@ async def test_try_shows_the_request_and_sends_it_only_when_asked(app, cclient, 
 
 async def test_the_server_switch_hides_the_catalogue_and_refuses_calls(app, cclient):  # noqa: F811
     app.state.settings = app.state.settings.model_copy(update={"connectors_enabled": False})
-    assert (await cclient.get("/v1/connectors", headers=ALICE)).json() == {"enabled": False, "connectors": []}
+    assert (await cclient.get("/v1/connectors", headers=ALICE)).json() == {
+        "enabled": False,
+        "connectors": [],
+        "ask": [],
+    }
     assert (await cclient.put("/v1/org/connectors/slack", json={}, headers=ALICE)).status_code == 503
     connectors.RUNTIME.enabled = False  # type: ignore[union-attr]
     try:

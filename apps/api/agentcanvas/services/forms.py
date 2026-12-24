@@ -9,12 +9,14 @@ larger than `MAX_JSON`), a conversation's field as one message, and a file field
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.files import accepts, is_file_schema
 from agentcanvas.ir.models import Channel, Workflow
 
+EMAIL = re.compile(r"[^\s@,;<>]{1,200}@[^\s@,;<>]{1,200}")
 MAX_TEXT = 20_000  # characters of one text field
 MAX_JSON = 100_000  # characters of one list or object, as JSON
 MAX_FILES = 5  # files of one file field
@@ -41,21 +43,31 @@ def default_fields(wf: Workflow) -> list[str]:
 
 def fields(wf: Workflow, config: dict[str, Any]) -> list[dict[str, Any]]:
     """The form's fields, in its order: each input field it asks for, with the label people see (also as its
-    schema's `title`, which the shared input form shows), its description, and for a file field what it takes."""
+    schema's `title`, which the shared input form shows), the line under it, and for a file field what it takes.
+    That line is the form's own (`help`): a data field's description is a note for whoever builds the workflow, so only
+    a form made before `help` existed still shows it, and none that only repeats the label."""
     by = {c.name: c for c in _inputs(wf)}
     chosen = config.get("fields")
     names = [n for n in (chosen if isinstance(chosen, list) else default_fields(wf)) if n in by]
     given = config.get("labels")
     labels: dict[str, Any] = given if isinstance(given, dict) else {}
+    own = config.get("help")
+    typed: dict[str, Any] = config.get("inputs") or {}
+    needed = set(config.get("required") or [])
     out = []
     for name in dict.fromkeys(names):
         c = by[name]
         label = str(labels.get(name) or "").strip() or None
+        about = own.get(name) if isinstance(own, dict) else c.description
+        if about and _plain(about) == _plain(label or name):
+            about = None
         schema = dict(c.type or {})
         if label:
             schema["title"] = label
+        is_text = schema.get("type", "string") == "string" and c.reducer != "add_messages"
         out.append({
-            "name": name, "label": label, "description": c.description, "type": schema, "reducer": c.reducer,
+            "name": name, "label": label, "description": about or None, "type": schema, "reducer": c.reducer,
+            "input": typed.get(name) if is_text else None, "required": name in needed,
             "file": is_file_schema(c.type), "accept": accepts(c.type),
             "multiple": is_file_schema(c.type) and (c.type or {}).get("type") == "array",
         })  # fmt: skip
@@ -72,6 +84,17 @@ def left_empty(channels: list[Channel], given: dict[str, Any]) -> dict[str, Any]
         for c in channels
         if c.name not in given and c.default is None and c.reducer != "add_messages" and not is_file_schema(c.type)
     }
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\W+", " ", text).strip().casefold()
+
+
+def _blank(value: Any) -> bool:
+    """Nothing given: left out, only spaces, an empty list or message, a box not ticked (0 is an answer)."""
+    if isinstance(value, list) and len(value) == 1 and isinstance(value[0], dict) and "content" in value[0]:
+        value = value[0]["content"]
+    return value is None or value is False or value in ([], {}) or (isinstance(value, str) and not value.strip())
 
 
 def _json_size(value: Any) -> int:
@@ -98,6 +121,9 @@ def submission(form_fields: list[dict[str, Any]], values: Any) -> dict[str, Any]
         raise InvalidInput("send the form's fields as an object")
     by = {f["name"]: f for f in form_fields}
     out: dict[str, Any] = {}
+    for name, f in by.items():
+        if f.get("required") and _blank(values.get(name)):
+            raise InvalidInput(f"'{f['label'] or name}' is needed")
     for name, value in values.items():
         f = by.get(name)
         if f is None:
@@ -120,6 +146,11 @@ def submission(form_fields: list[dict[str, Any]], values: Any) -> dict[str, Any]
         if kind == "string" or (kind is None and isinstance(value, str)):
             if not isinstance(value, str) or len(value) > MAX_TEXT:
                 raise InvalidInput(f"'{label}' takes text of at most {MAX_TEXT} characters")
+            if f.get("input") == "email":  # it may be written to: one address, nothing a mail header would read as more
+                if not EMAIL.fullmatch(value.strip()):
+                    raise InvalidInput(f"'{label}' takes one e-mail address, such as name@example.com")
+                out[name] = value.strip()
+                continue
         elif kind in ("number", "integer"):
             whole = isinstance(value, int) or (isinstance(value, float) and value.is_integer())
             if isinstance(value, bool) or not isinstance(value, (int, float)) or (kind == "integer" and not whole):

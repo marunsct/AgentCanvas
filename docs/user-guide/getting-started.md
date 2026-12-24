@@ -21,16 +21,24 @@ at the top of the Run tab.
 ## Set up a job in a few questions
 
 The quickest way to something that does real work: on **Home**, under **Set up a job in a few questions** (or
-**Set up a job** at `/wizards`), pick one of five jobs and answer three to five questions. Each question is a
+**Set up a job** at `/wizards`), pick one of seven jobs and answer three to seven questions. Each question is a
 choice, a picker or a short text; there is nothing to write in a template language.
 
 | Job | What it asks | What it makes |
 |---|---|---|
-| **Answer a support inbox** | where the e-mails come in (a mailbox, or Mailgun, SendGrid or Postmark), the mail server to send from, how to sign the replies, who hears when it stops working | a workflow that sorts each e-mail and drafts a reply a person approves before it is sent, an e-mail trigger, failure alerts, a sample test |
+| **Answer a support inbox** | where the messages arrive (Gmail, Outlook or Zendesk; another mailbox; or Mailgun, SendGrid or Postmark), how to sign the replies, whether each must carry an order or case number (and an example of one), who hears when it stops working | a workflow that sorts each message and drafts a reply a person approves before it is sent, a trigger, failure alerts, a sample test |
 | **Answer from our documents** | which knowledge base, where people ask (a website widget, Slack, Teams or an app), a sample question, who hears when it stops working | a workflow that answers from your documents and says where it found it, failure alerts, a sample test |
-| **A report every morning** | the time, which days, the time zone, where to post it (Slack, Teams or a web address), who it is for | a schedule, a workflow that writes the report and posts it, failure alerts, a sample test |
-| **Approve requests** | the request form's title, the rules a request must meet, who approves, the mail server to answer from | a form, a workflow that checks each request against the rules and asks an approver, a table of every decision, a sample test |
+| **A report every morning** | the time, which days, the time zone, where to post it (a Slack or Teams channel, or a webhook), who it is for | a schedule, a workflow that writes the report and posts it, failure alerts, a sample test |
+| **Approve requests** | the request form's title, the rules a request must meet, who approves, what to answer from (Gmail, Outlook or a mail server) | a form, a workflow that checks each request against the rules and asks an approver, a table of every decision, a sample test |
 | **Handle form or lead submissions** | a form of ours or another tool that posts them, who gets each result | a form or a secret web address, a workflow that rates each lead and suggests the next step, result e-mails, a sample test |
+
+| **Sum up a shared folder** | the Google Drive folder, how often and when, the Slack or Teams channel | a schedule, a workflow in which an agent reads the files that changed and writes a digest a person approves before it is posted, a sample test |
+| **Draft a reply on each support ticket** | the documents it may answer from, how to sign and sound | a trigger for each new Zendesk ticket, a workflow that adds the draft as an internal note only your agents see, a sample test |
+
+Gmail, Outlook, Zendesk, Slack, Teams and Google Drive are used through your organisation's
+[business apps](connectors/index.md): nobody enters a password, and a channel or folder is picked from a list. If the
+app is not switched on or connected yet, the wizard says so: an admin gets a link to set it up, everyone else sees
+whom to ask. You can set the job up before that; its Go-live checklist keeps the open point in view.
 
 A connection the job needs (a mailbox, a mail server, Slack) is picked from the ones in **Settings › Mailboxes and webhooks**,
 or added in place with **+ Add a new one**. Who hears when it stops working starts with your own address. A job
@@ -61,7 +69,7 @@ When the Copilot is switched off (**Settings › Copilot**) the box is not shown
 
 ## Option C: start from a template
 
-On **Home**, the [template gallery](templates.md) creates a ready-to-run workflow from one of 39 templates, beginner to advanced:
+On **Home**, the [template gallery](templates.md) creates a ready-to-run workflow from one of 41 templates, beginner to advanced:
 customer support bots, content writers, data extraction, research, sales, HR, engineering and operations helpers.
 Search it or pick a category, then click a card: a preview shows its steps in order and what it needs (the model,
 tools, app connectors, knowledge, approvals, secrets). **Use this template** creates it. The ones to start with:

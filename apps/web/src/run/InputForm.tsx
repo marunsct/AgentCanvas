@@ -136,6 +136,9 @@ const HINT: Partial<Record<FieldKind, string>> = {
   list: msg("input.hint.list"), object: msg("input.hint.object"), message: msg("input.hint.message"),
 };
 
+/** Beside the name of a field that must be filled in (the field itself tells a screen reader). */
+const NEEDED = <span aria-hidden="true"> *</span>;
+
 /** One input field of the form: its name, what it takes, its description (the data field's) and what is wrong with it. */
 function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: InputField; draft: Draft; error?: string; onChange: (d: Draft) => void }) {
   const t = useT();
@@ -149,7 +152,7 @@ function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: Inpu
   if (f.kind === "boolean") {
     return (
       <div className="run-field">
-        <label className="row"><input type="checkbox" id={id} checked={draft === true} aria-describedby={help} onChange={(e) => onChange(e.target.checked)} /> {f.label ?? f.name}</label>
+        <label className="row"><input type="checkbox" id={id} required={f.required} checked={draft === true} aria-describedby={help} onChange={(e) => onChange(e.target.checked)} /> {f.label ?? f.name}{f.required && NEEDED}</label>
         {notes}
       </div>
     );
@@ -161,12 +164,15 @@ function InputFieldView({ id, f, draft, error, onChange }: { id: string; f: Inpu
   const placeholder = f.kind === "object" && f.properties?.length ? `{ ${f.properties.map((p) => `"${p}": …`).join(", ")} }` : undefined;
   return (
     <div className="run-field">
-      <label htmlFor={id}>{f.label ?? f.name}{hint && <span className="muted"> · {t(hint)}</span>}</label>
+      <label htmlFor={id}>{f.label ?? f.name}{f.required && NEEDED}{hint && <span className="muted"> · {t(hint)}</span>}</label>
       {f.kind === "number" || f.kind === "integer" ? (
-        <input id={id} type="number" step={f.kind === "integer" ? 1 : "any"} value={value} aria-invalid={Boolean(error) || undefined}
+        <input id={id} required={f.required} type="number" step={f.kind === "integer" ? 1 : "any"} value={value} aria-invalid={Boolean(error) || undefined}
+          aria-describedby={help} onChange={(e) => onChange(e.target.value)} />
+      ) : f.kind === "string" && f.input && lines === 1 ? (
+        <input id={id} required={f.required} type={f.input === "email" ? "email" : "text"} autoComplete={f.input === "email" ? "email" : undefined} value={value}
           aria-describedby={help} onChange={(e) => onChange(e.target.value)} />
       ) : (
-        <textarea id={id} className={json ? "mono" : undefined} value={value} placeholder={placeholder} aria-invalid={Boolean(error) || undefined}
+        <textarea id={id} required={f.required} className={json ? "mono" : undefined} value={value} placeholder={placeholder} aria-invalid={Boolean(error) || undefined}
           aria-describedby={help} rows={Math.min(8, Math.max(json || f.kind === "lines" ? 3 : 2, lines, Math.ceil(value.length / 48)))}
           onChange={(e) => onChange(e.target.value)} />
       )}

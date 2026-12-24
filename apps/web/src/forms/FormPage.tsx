@@ -65,12 +65,12 @@ function FormView({ token, info }: { token: string; info: FormInfo }) {
     <main className="form-page">
       <h1>{info.title}</h1>
       {info.description && <p className="form-description" dir="auto">{info.description}</p>}
-      <form onSubmit={(e) => void submit(e)} aria-label={info.title} noValidate>
+      <form onSubmit={(e) => void submit(e)} aria-label={info.title}>
         {form.view}
         {files.map((f) => (
           <div className="run-field" key={f.name}>
-            <label htmlFor={`form-file-${f.name}`}>{f.label ?? f.name}</label>
-            <input id={`form-file-${f.name}`} type="file" multiple={Boolean(f.multiple)} accept={f.accept ?? undefined}
+            <label htmlFor={`form-file-${f.name}`}>{f.label ?? f.name}{f.required && <span aria-hidden="true"> *</span>}</label>
+            <input id={`form-file-${f.name}`} type="file" required={f.required} multiple={Boolean(f.multiple)} accept={f.accept ?? undefined}
               onChange={(e) => setPicked({ ...picked, [f.name]: Array.from(e.target.files ?? []) })} />
             {f.description && <small className="muted field-help">{f.description}</small>}
           </div>

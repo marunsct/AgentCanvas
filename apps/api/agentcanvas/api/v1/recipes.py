@@ -26,7 +26,7 @@ from agentcanvas.api.v1.triggers import _shown
 from agentcanvas.api.v1.workflows import create_with_kit, undo_create
 from agentcanvas.db.models import AppUser, Connection, OrgNotifier, Project, new_org_notifier
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound
-from agentcanvas.services import approver_notices, go_live, notifier, recipes
+from agentcanvas.services import app_states, approver_notices, go_live, notifier, recipes
 from agentcanvas.services import run_notify as rn
 from agentcanvas.services.approver_notices import Caller
 from agentcanvas.services.knowledge import KnowledgeService
@@ -59,7 +59,8 @@ class ApplyIn(BaseModel):
     answers: dict[str, Any] = Field(
         default_factory=dict,
         description="question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a "
-        "knowledge base's name, a time (HH:MM) or a time zone",
+        "knowledge base's name, a time (HH:MM), a time zone, or a channel or folder of an app (its id, or an object "
+        "with the question's `fields`)",
     )
     name: str | None = Field(
         None, min_length=1, max_length=200, description="the workflow's name (default: the wizard's)"
@@ -76,6 +77,13 @@ class AppliedTrigger(BaseModel):
     secret: str | None = Field(None, description="what the sending app checks with, shown this once")
 
 
+class WaitingApp(BaseModel):
+    connector: str
+    title: str
+    problem: str = Field(description="off (not switched on), missing (not connected), reconnect or gone")
+    detail: str
+
+
 class RecipeApplied(BaseModel):
     workflow_id: str
     name: str
@@ -84,6 +92,10 @@ class RecipeApplied(BaseModel):
     trigger: AppliedTrigger | None = None
     test_id: str | None = Field(None, description="the saved sample test the wizard runs")
     notes: list[str] = Field(default_factory=list)
+    waiting: list[WaitingApp] = Field(
+        default_factory=list, description="the apps it uses that an admin has yet to set up: the job waits for them"
+    )
+    ask: list[str] = Field(default_factory=list, description="admins of the organisation who can, when one must")
 
 
 async def _project_facts(session: AsyncSession, project_id: str) -> recipes.Project:
@@ -170,11 +182,17 @@ async def apply_recipe(
     except Exception:  # never half of it: the workflow goes, and what was made with it
         await undo_create(request, svc, project_id, wf_id, added.files_written)
         raise
+    states = await app_states.states(session, project.org_id, recipes.apps_of(r, answers))
+    waiting = [
+        WaitingApp(connector=a.connector, title=a.title, problem=a.problem, detail=a.why)
+        for a in states.values() if a.problem is not None
+    ]  # fmt: skip
+    ask = await app_states.who_to_ask(session, project.org_id) if waiting else []
     note(request, recipe=r.key, workflow_id=wf_id, trigger=shown.kind if shown else None, rules=rules)
     response.headers["Location"] = f"/v1/workflows/{wf_id}"
     return RecipeApplied(
         workflow_id=wf_id, name=view.row.name, made=made, skipped=skipped, trigger=shown, test_id=test_id,
-        notes=list(shown_as.notes),
+        notes=list(shown_as.notes), waiting=waiting, ask=ask,
     )  # fmt: skip
 
 

@@ -165,5 +165,14 @@
       "cursor": {"field": "created", "param": "created[gt]"},
       "sample": {"id": "evt_1Q2w3e4r5t", "object": "event", "type": "payment_intent.succeeded", "created": 1766566800, "data": {"object": {"id": "pi_3Q1a2b3c", "object": "payment_intent", "amount": 4900, "amount_received": 4900, "currency": "eur", "customer": "cus_Q1a2b3c4d5", "description": "Annual plan", "status": "succeeded", "created": 1766566790}}}
     }
-  ]
+  ],
+  "lists": [
+    {"name": "find_customers", "title": "Customers", "description": "Customers, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\r\\n]+$"}}, "additionalProperties": false}, "request": {"method": "GET", "path": "/customers/search", "query": {"query": "{% if args.text is defined and args.text | length > 2 %}name~\"{{ args.text | replace('\\\\', ' ') | replace('\"', ' ') | trim }}\" OR email~\"{{ args.text | replace('\\\\', ' ') | replace('\"', ' ') | trim }}\"{% else %}created>0{% endif %}", "limit": 50}}, "items_path": "data", "paginate": {"style": "cursor", "cursor_path": "next_page", "cursor_param": "page"}}
+  ],
+  "pickers": {
+    "customer": {"title": "a customer", "action": "find_customers", "value": "id", "label": "name", "detail": "email", "search": "text", "address": "/customers/(cus_[A-Za-z0-9]+)"}
+  },
+  "options_from": {
+    "customer": "customer"
+  }
 }

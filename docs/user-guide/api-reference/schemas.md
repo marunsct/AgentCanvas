@@ -18,6 +18,7 @@ Every request and answer body of the API, by the name the generated clients give
 | `files` | array of integer or null |  | the indices of the files to write; null = all |
 | `notes` | boolean |  | add the proposal's notes to the project's Copilot notes Default `true`. |
 | `tests` | array of integer or null |  | the indices of the tests to save; null = all |
+| `triggers` | array of integer or null |  | the indices of the triggers to make, switched off; null = all |
 
 ## AcceptOut { #acceptout }
 
@@ -296,7 +297,7 @@ one parent.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `answers` | object |  | question id -&gt; answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM) or a time zone |
+| `answers` | object |  | question id -&gt; answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM), a time zone, or a channel or folder of an app (its id, or an object with the question's `fields`) |
 | `name` | string or null |  | the workflow's name (default: the wizard's) |
 
 ## AppResultOut { #appresultout }
@@ -1056,6 +1057,7 @@ One field of the shared graph state.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `ask` | array of string |  | admins of the organisation: who switches an app on and connects it |
 | `connectors` | array of [`ConnectorSummary`](#connectorsummary) | yes |  |
 | `enabled` | boolean | yes | false: business connectors are switched off on this server |
 
@@ -1086,7 +1088,7 @@ One field of the shared graph state.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `action_details` | array of object | yes | each action with its description and input schema |
+| `action_details` | array of object | yes | each action: description, input schema, and how its fields that take an id are chosen (`picking`: field -&gt; title, or why it is typed) |
 | `actions` | array of object | yes | name, title, effect (read or write) |
 | `allowed_hosts` | array of string | yes | the only hosts its requests may go to |
 | `auth` | one of `"oauth2"`, `"api_key"`, `"basic"` | yes |  |
@@ -2614,7 +2616,7 @@ What opening the pull request after a publish or a saved version did (`error`: i
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `edit` | object or null |  | edit: the editor command to apply |
+| `edit` | object or null |  | edit: the editor command to apply, or {commands: [...]}, undone together |
 | `kind` | one of `"action"`, `"edit"`, `"open"` | yes |  |
 | `label` | string | yes | the button's words |
 | `to` | string or null |  | open: where (see the module's docstring) |
@@ -4012,6 +4014,52 @@ The operator's ceilings for one organisation, below the server's; a field left o
 | `session_idle_minutes` | integer or null |  | a web sign-in nobody used for this many minutes ends (cookie sessions) |
 | `session_max_hours` | integer or null |  | every web sign-in ends this many hours after it started (cookie sessions) |
 
+## OptionNeed { #optionneed }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `field` | string | yes |  |
+| `title` | string | yes |  |
+
+## OptionOut { #optionout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `detail` | string or null |  |  |
+| `folder` | boolean |  | it can be opened, by asking again with `folder` Default `false`. |
+| `id` | string | yes | what goes into the field |
+| `label` | string | yes |  |
+| `pickable` | boolean |  | false: only there to be opened Default `true`. |
+| `sets` | object of string |  | other fields choosing it fills in |
+
+## OptionProblem { #optionproblem }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `detail` | string | yes |  |
+| `kind` | one of `"off"`, `"connect"`, `"refused"` | yes | off: an admin has not switched the app on; connect: there is no working connection; refused: the app does not let this connection list them (connect again, or give the key the right) |
+
+## OptionsIn { #optionsin }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string or null |  | the next page, from the answer before |
+| `field` | string | yes | the field to fill in, e.g. channel |
+| `folder` | string or null |  | look inside this folder (an option with `folder`) |
+| `identity` | one of `"starter"`, `"service"`, `"auto"` |  | the connection the step will use (its *Acts as*); the service connection is admins' Default `"starter"`. |
+| `search` | string or null |  | only options with these words |
+| `values` | object |  | the other fields as filled in so far (the team of a channel) |
+
+## OptionsOut { #optionsout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `account` | one of `"you"`, `"service"` | yes | whose connection the options were read with |
+| `cursor` | string or null |  | there is more: ask again with it |
+| `needs` | array of [`OptionNeed`](#optionneed) |  | fields to fill in first |
+| `options` | array of [`OptionOut`](#optionout) | yes |  |
+| `problem` | [`OptionProblem`](#optionproblem) or null |  | why there is nothing to choose: the id can still be typed |
+
 ## OrgConnectorIn { #orgconnectorin }
 
 | Field | Type | Required | Description |
@@ -4772,6 +4820,7 @@ when the prompt does. The block's own text is also what runs when the prompt can
 | `notes` | boolean |  | accepted: add the proposal's notes to the project's Copilot notes Default `true`. |
 | `status` | one of `"accepted"`, `"rejected"` | yes |  |
 | `tests` | array of integer or null |  | accepted: the indices of the tests to save; null = all |
+| `triggers` | array of integer or null |  | accepted: the indices of the triggers to make; null = all |
 
 ## ProviderInfo { #providerinfo }
 
@@ -4838,6 +4887,28 @@ A model provider: the `provider:` prefix of a model id, its integration and wher
 | `pr_number` | integer or null |  |  |
 | `pr_url` | string or null |  |  |
 
+## QuestionOut { #questionout }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `connection_kinds` | array of string |  | connection: the kinds that fit |
+| `connector` | string or null |  | item: the app it is in |
+| `default` | string or null |  |  |
+| `field` | string or null |  | item: that action's field, chosen with its picker |
+| `fields` | array of string |  | item: every field the answer gives |
+| `help` | string |  | Default `""`. |
+| `id` | string | yes |  |
+| `kind` | one of `"choice"`, `"text"`, `"emails"`, `"connection"`, `"knowledge_base"`, `"members"`, `"time"`, `"timezone"`, `"item"`, `"example"` | yes |  |
+| `label` | string | yes |  |
+| `long` | boolean |  | text: several lines Default `false`. |
+| `max_length` | integer |  | Default `200`. |
+| `options` | array of [`RecipeOption`](#recipeoption) |  | choice: the choices |
+| `owner` | string or null |  | item: the action or trigger that will take it |
+| `picking` | object or null |  | item: its picker, as for a step's field |
+| `placeholder` | string |  | Default `""`. |
+| `required` | boolean |  | Default `true`. |
+| `when` | object of string or array of string |  | asked only when these earlier answers are given (one of the values) |
+
 ## QueueIn { #queuein }
 
 | Field | Type | Required | Description |
@@ -4897,18 +4968,21 @@ rather than composing BaseMessage, because it carries no name.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `ask` | array of string |  | admins of the organisation who can, when one must |
 | `made` | array of string | yes | what was made, in plain words |
 | `name` | string | yes |  |
 | `notes` | array of string |  |  |
 | `skipped` | array of string |  | what could not be set up, and why |
 | `test_id` | string or null |  | the saved sample test the wizard runs |
 | `trigger` | [`AppliedTrigger`](#appliedtrigger) or null |  |  |
+| `waiting` | array of [`WaitingApp`](#waitingapp) |  | the apps it uses that an admin has yet to set up: the job waits for them |
 | `workflow_id` | string | yes |  |
 
 ## RecipeOption { #recipeoption }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `connector` | string or null |  | the app this choice works through: its connection is shown, and who sets it up |
 | `help` | string |  | Default `""`. |
 | `label` | string | yes |  |
 | `value` | string | yes |  |
@@ -4919,33 +4993,15 @@ A wizard as the gallery shows it: what it does, its questions, and what applying
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `apps` | array of string |  | the apps it always works through |
 | `icon` | string | yes |  |
 | `key` | string | yes |  |
 | `makes` | array of string | yes | what applying it makes, in plain words |
 | `notes` | array of string | yes |  |
 | `outcome` | string | yes |  |
-| `questions` | array of [`RecipeQuestion`](#recipequestion) | yes |  |
+| `questions` | array of [`QuestionOut`](#questionout) | yes |  |
 | `share` | string or null | yes |  |
 | `title` | string | yes |  |
-
-## RecipeQuestion { #recipequestion }
-
-One question of a wizard, asked with a picker where there is one.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `connection_kinds` | array of string |  | connection: the kinds that fit |
-| `default` | string or null |  |  |
-| `help` | string |  | Default `""`. |
-| `id` | string | yes |  |
-| `kind` | one of `"choice"`, `"text"`, `"emails"`, `"connection"`, `"knowledge_base"`, `"members"`, `"time"`, `"timezone"` | yes |  |
-| `label` | string | yes |  |
-| `long` | boolean |  | text: several lines Default `false`. |
-| `max_length` | integer |  | Default `200`. |
-| `options` | array of [`RecipeOption`](#recipeoption) |  | choice: the choices |
-| `placeholder` | string |  | Default `""`. |
-| `required` | boolean |  | Default `true`. |
-| `when` | object of string or array of string |  | asked only when these earlier answers are given (one of the values) |
 
 ## Recipient { #recipient }
 
@@ -7218,12 +7274,14 @@ A project's trace destination (stored in the project's settings under `trace_exp
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `accept` | string or null |  | file fields: the kinds of file it takes, e.g. image/* |
-| `description` | string or null |  |  |
+| `description` | string or null |  | a line under the field, for the person who fills it in |
 | `file` | boolean |  | Default `false`. |
+| `input` | string or null |  | text fields: line, email or text (a longer text, also when none is set) |
 | `label` | string or null |  | what people see; the field's name when none is set |
 | `multiple` | boolean |  | Default `false`. |
 | `name` | string | yes |  |
 | `reducer` | string |  | add_messages: a conversation's field, sent as one message Default `"replace"`. |
+| `required` | boolean |  | it must be filled in: a form sent without it is refused Default `false`. |
 | `type` | object | yes | the field's JSON Schema (`title`: its label) |
 
 ## TriggerIn { #triggerin }
@@ -7292,6 +7350,7 @@ Whether a trigger of the workflow may run its draft (services/draft_triggers.py)
 | `connector` | string | yes |  |
 | `description` | string | yes |  |
 | `input_schema` | object | yes | the trigger's settings (an app trigger's `params`) |
+| `picking` | object of object |  | the settings that take an id: with a picker (`title`), or why typed |
 | `sample` | object | yes | one item as the app sends it: what an app trigger's mapping reads as `body` |
 | `title` | string | yes |  |
 | `trigger` | string | yes |  |
@@ -7489,6 +7548,15 @@ A video part.
 | `metadata` | any or null |  |  |
 | `source` | [`DataSource`](#datasource) or [`UrlSource`](#urlsource) or [`FileSource`](#filesource) | yes |  |
 | `type` | `"video"` |  | Default `"video"`. |
+
+## WaitingApp { #waitingapp }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `connector` | string | yes |  |
+| `detail` | string | yes |  |
+| `problem` | string | yes | off (not switched on), missing (not connected), reconnect or gone |
+| `title` | string | yes |  |
 
 ## WaitsFor { #waitsfor }
 

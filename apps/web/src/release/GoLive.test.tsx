@@ -61,6 +61,16 @@ describe("the Go-live checklist (HELP-8)", () => {
     expect((await screen.findByTestId("go-live-left")).textContent).toContain("3 of 5 done");
   });
 
+  it("applies a fix of several steps as one change", async () => {
+    const commands = [{ op: "UpdateNode", id: "n_1", patch: {} }, { op: "UpdateResource", id: "r_1", patch: {} }];
+    const list = checks("todo");
+    list.checks[2] = { ...list.checks[2], id: "apps", fix: { kind: "edit", label: "Let them choose", edit: { commands } } } as never;
+    apiFetch.mockResolvedValueOnce(list);
+    renderIt();
+    await act(async () => { fireEvent.click(await screen.findByTestId("go-live-fix-apps")); });
+    expect(editor.dispatch).toHaveBeenCalledWith(commands);
+  });
+
   it("makes the spending limit an editor change that undo takes back", async () => {
     renderIt();
     await act(async () => { fireEvent.click(await screen.findByTestId("go-live-fix-spend_cap")); });

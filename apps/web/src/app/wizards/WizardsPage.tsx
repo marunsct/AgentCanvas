@@ -1,22 +1,24 @@
-/** Outcome wizards (HELP-8): pick a job (answer a support inbox, answer from our documents, a morning report,
- * approve requests, handle form submissions), answer three to five plain questions with pickers, and get a workflow
+/** Outcome wizards (HELP-8): pick a job (answer a support inbox, answer from our documents, a morning report…),
+ * answer a few plain questions with pickers (a channel or folder is chosen from the app itself), and get a workflow
  * that does it: its trigger (switched off until you go live), who hears when it fails, a saved sample test. Then try
  * the sample and land on the Go-live checklist. No JSON, no templates to write. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { API_BASE, apiFetch } from "../../api/client";
-import type { ActionConnectionOut, KnowledgeBaseOut, RecipeApplied, RecipeOut, RecipeQuestion, TestRunOut } from "../../api/generated";
+import type { ActionConnectionOut, KnowledgeBaseOut, QuestionOut as RecipeQuestion, RecipeApplied, RecipeOut, TestRunOut } from "../../api/generated";
 import { PROJECT_ID } from "../../api/queries";
-import { useCan, useMe } from "../../api/session";
+import { useCan, useCanOrg, useMe } from "../../api/session";
 import { rich, useT } from "../../i18n";
 import { ACTION_CONNECTIONS, useActionConnections } from "../../inspector/ActionFields";
 import { CopyText } from "../../release/CopyText";
 import { ConnectionForm, type Draft, EMPTY, type Kind, kindDefaults, kindLabel, toBody as connectionBody } from "../../settings/ActionConnections";
+import { useBusinessConnectors } from "../../settings/businessConnectors";
+import { fromAddress, OptionPicker, type Picking } from "../../settings/OptionPicker";
 import { PageHeader } from "../../ui/PageHeader";
 import { QueryStatus } from "../../ui/QueryStatus";
 import { SampleOutcome } from "./SampleOutcome";
-import { type Answers, asked, browserZone, fullUrl, initial, missing, toBody } from "./answers";
+import { type Answers, asked, browserZone, fullUrl, initial, itemOf, missing, ready, suggested, toBody } from "./answers";
 
 export function useRecipes() {
   return useQuery({ queryKey: ["recipes"], queryFn: () => apiFetch<RecipeOut[]>("/recipes"), staleTime: 60_000 });
@@ -51,7 +53,7 @@ export function WizardCards({ recipes }: { recipes: RecipeOut[] }) {
           <Link to={`/wizards/${r.key}`} className="card" data-testid={`wizard-${r.key}`}>
             <b>{r.title}</b>
             <span className="muted">{r.outcome}</span>
-            <small>{t("wizard.questions", { n: r.questions.length })}</small>
+            <small>{t("wizard.questions", { n: r.questions.filter((q) => asked(q, initial(r.questions, ""))).length })}</small>
           </Link>
         </li>
       ))}
@@ -67,9 +69,11 @@ export function Wizard({ recipe }: { recipe: RecipeOut }) {
   const t = useT();
   const email = useMe((s) => s.me.email);
   const qc = useQueryClient();
-  const [answers, setAnswers] = useState<Answers>(() => initial(recipe.questions, email));
+  const apps = useBusinessConnectors().data?.connectors;
+  const [given, setGiven] = useState<Answers>({});
+  const answers = { ...initial(recipe.questions, email), ...suggested(recipe.questions, apps ?? []), ...given };
   const [key] = useState(newKey); // one per filled-in wizard: a retry or a double click makes nothing twice
-  const set = (id: string, v: string) => setAnswers((a) => ({ ...a, [id]: v }));
+  const set = (id: string, v: string) => setGiven((a) => ({ ...a, [id]: v }));
   const apply = useMutation({
     mutationFn: () => apiFetch<RecipeApplied>(`/projects/${PROJECT_ID}/recipes/${recipe.key}/apply`, {
       method: "POST", json: { answers: toBody(recipe.questions, answers) }, headers: { "Idempotency-Key": key },
@@ -81,6 +85,7 @@ export function Wizard({ recipe }: { recipe: RecipeOut }) {
   const lacking = missing(recipe.questions, answers);
   return (
     <form className="wizard stack gap" data-testid="wizard-form" onSubmit={(e) => { e.preventDefault(); if (!lacking) apply.mutate(); }}>
+      {(recipe.apps ?? []).map((id) => <AppReady key={id} connector={id} needed />)}
       <ol className="wizard-questions stack gap">
         {shown.map((q) => (
           <li key={q.id} className="settings-card" data-testid={`question-${q.id}`}>
@@ -110,6 +115,7 @@ function Question({ q, value, onChange }: { q: RecipeQuestion; value: string; on
   const help = q.help ? <p className="muted small" id={`${id}-help`}>{q.help}</p> : null;
   const optional = q.required === false ? <span className="muted small">{t("wizard.optional")}</span> : null;
   if (q.kind === "choice") {
+    const chosenApp = q.options?.find((o) => o.value === value)?.connector;
     return (
       <fieldset className="stack">
         <legend><b>{q.label}</b></legend>
@@ -120,12 +126,14 @@ function Question({ q, value, onChange }: { q: RecipeQuestion; value: string; on
           </label>
         ))}
         {help}
+        {chosenApp && <AppReady connector={chosenApp} />}
       </fieldset>
     );
   }
   const label = <label htmlFor={id}><b>{q.label}</b>{optional}</label>;
   let control;
   if (q.kind === "connection") return <ConnectionQuestion q={q} value={value} onChange={onChange} label={label} help={help} id={id} />;
+  if (q.kind === "item") return <ItemQuestion q={q} value={value} onChange={onChange} help={help} id={id} />;
   if (q.kind === "knowledge_base") return <KnowledgeQuestion value={value} onChange={onChange} label={label} help={help} id={id} />;
   if (q.kind === "time") control = <input id={id} type="time" value={value} onChange={(e) => onChange(e.target.value)} />;
   else if (q.kind === "timezone") control = <TimeZone id={id} value={value} onChange={onChange} />;
@@ -139,6 +147,60 @@ function Question({ q, value, onChange }: { q: RecipeQuestion; value: string; on
     );
   }
   return <div className="stack">{label}{control}{help}</div>;
+}
+
+/** Whether an app a job works through can be used, and what to do when it cannot: an admin sets it up in Settings,
+ * others see whom to ask. The job can be set up before that; its Go-live checklist keeps saying it. */
+function AppReady({ connector, needed }: { connector: string; needed?: boolean }) {
+  const t = useT();
+  const admin = useCanOrg("admin");
+  const list = useBusinessConnectors();
+  const app = list.data?.connectors.find((c) => c.id === connector);
+  if (!list.data) return null;
+  const name = app?.title ?? connector;
+  if (ready(app)) return <p className="small ok-text" data-testid={`app-${connector}`}>{t("wizard.app.ready", { app: name })}</p>;
+  const ask = list.data.ask ?? [];
+  return (
+    <div className="notes small" role="note" data-testid={`app-${connector}`}>
+      {!app?.org.enabled ? t("wizard.app.off", { app: name })
+        : app.connection.service === "reconnect" ? t("wizard.app.reconnect", { app: name }) : t("wizard.app.missing", { app: name })}{" "}
+      {admin ? <Link to="/settings/connectors">{t("wizard.app.setUp", { app: name })}</Link>
+        : ask.length ? t("wizard.app.ask", { who: ask.join(", ") }) : t("wizard.app.askAdmin")}{" "}
+      {needed ? t("wizard.app.goOnNeeded") : t("wizard.app.goOn")}
+    </div>
+  );
+}
+
+const idName = (field: string) => field.replace(/_/g, " ").replace(/\bid\b/, "ID");
+
+/** A channel or folder in an app: chosen from a list the app gives, or its id or web address typed. */
+function ItemQuestion({ q, value, onChange, help, id }: {
+  q: RecipeQuestion; value: string; onChange: (v: string) => void; help: React.ReactNode; id: string;
+}) {
+  const t = useT();
+  const item = itemOf(value);
+  const fields = q.fields ?? [];
+  const main = q.field ?? "";
+  const picking = (q.picking ?? {}) as Picking;
+  const type = (f: string, text: string) => {
+    const { label: _was, ...rest } = item; // the name belonged to what was chosen before
+    onChange(JSON.stringify({ ...rest, [f]: f === main ? fromAddress(text, picking) : text }));
+  };
+  return (
+    <fieldset className="stack">
+      <legend><b>{q.label}</b></legend>
+      {item.label && <span data-testid={`chosen-${q.id}`}>{item.label}</span>}
+      <OptionPicker connector={q.connector ?? ""} owner={q.owner ?? ""} field={main} picking={picking} values={item} identity="auto"
+        onPick={(patch, o) => onChange(JSON.stringify({ ...item, ...patch, label: o.label }))} />
+      {fields.map((f) => (
+        <label key={f} className="stack small" htmlFor={`${id}-${f}`}>
+          <span className="muted">{f === main && picking.address ? t("wizard.item.typedOrPasted", { field: idName(f) }) : t("wizard.item.typed", { field: idName(f) })}</span>
+          <input id={`${id}-${f}`} type="text" value={item[f] ?? ""} maxLength={1000} autoComplete="off" onChange={(e) => type(f, e.target.value)} />
+        </label>
+      ))}
+      {help}
+    </fieldset>
+  );
 }
 
 function TimeZone({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
@@ -215,6 +277,7 @@ function KnowledgeQuestion({ value, onChange, label, help, id }: {
 /** What was made, what to keep (a form's link, a secret address shown once), the sample tried, and the way on. */
 function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
   const t = useT();
+  const admin = useCanOrg("admin");
   const navigate = useNavigate();
   const sample = useMutation({
     mutationFn: () => apiFetch<TestRunOut>(`/workflows/${out.workflow_id}/test-cases/run`, { method: "POST", json: { ids: [out.test_id], outcome: true } }),
@@ -238,6 +301,15 @@ function Done({ recipe, out }: { recipe: RecipeOut; out: RecipeApplied }) {
         {trigger?.url && <p className="small">{rich("wizard.done.mail", { url: <code>{fullUrl(trigger.url, location.origin, API_BASE)}</code> })}</p>}
         {recipe.notes.map((n) => <p key={n} className="muted small">{n}</p>)}
       </div>
+      {!!out.waiting?.length && (
+        <div className="settings-card" data-testid="wizard-waiting">
+          <h3>{t("wizard.waiting.title")}</h3>
+          <ul>{out.waiting.map((w) => <li key={w.connector}>{w.detail}</li>)}</ul>
+          <p className="small">{admin ? <Link to="/settings/connectors">{t("wizard.waiting.setUp")}</Link>
+            : out.ask?.length ? t("wizard.app.ask", { who: out.ask.join(", ") }) : t("wizard.app.askAdmin")}</p>
+          <p className="muted small">{t("wizard.waiting.later")}</p>
+        </div>
+      )}
       {out.test_id && (
         <div className="settings-card">
           <h3>{t("wizard.sample.title")}</h3>

@@ -10,6 +10,7 @@ import type { ConnectorSummary, PollNowOut, SampleOut, TriggerOut, TriggerSample
 import type { WF } from "../ir/model";
 import { inputFields } from "../run/inputForm";
 import { useBusinessConnectors } from "../settings/businessConnectors";
+import { fromAddress, OptionPicker, type Pickings } from "../settings/OptionPicker";
 import { FieldMapper, type Mapping } from "./FieldMapper";
 
 interface TriggerInfo { name: string; title: string }
@@ -49,15 +50,18 @@ const useTriggerSample = (connector: string, trigger: string) => useQuery({
   staleTime: Infinity,
 });
 
-function Settings({ schema, values, onChange }: {
-  schema: Record<string, unknown> | undefined; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
+/** The settings, with a list to choose from where one takes the id of something in the app (read as the trigger reads
+ * the app: with the organisation's connection, or for a builder with their own). Also the wizards'. */
+export function Settings({ connector, trigger, picking, schema, values, onChange }: {
+  connector: string; trigger: string; picking: Pickings | undefined; schema: Record<string, unknown> | undefined; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
 }) {
   const fields = settingsOf(schema);
   if (!fields.length) return null;
   return (
     <div className="row gap wrap small" aria-label="the app trigger's settings">
       {fields.map(({ name, prop, required }) => (
-        <label key={name} className="row gap" title={prop.description}>
+        <div key={name}>
+        <label className="row gap" title={prop.description}>
           {name}{required ? " *" : ""}
           {Array.isArray(prop.enum)
             ? (
@@ -67,8 +71,13 @@ function Settings({ schema, values, onChange }: {
               </select>
             )
             : <input aria-label={`setting ${name}`} value={values[name] ?? ""} placeholder={prop.description ?? ""} size={14}
-              onChange={(e) => onChange({ ...values, [name]: e.target.value })} />}
+              onChange={(e) => onChange({ ...values, [name]: fromAddress(e.target.value, picking?.[name]) })} />}
         </label>
+        {picking?.[name] && (
+          <OptionPicker connector={connector} owner={trigger} field={name} picking={picking[name]} values={values} identity="service"
+            onPick={(patch) => onChange({ ...values, ...Object.fromEntries(Object.entries(patch).filter(([k]) => fields.some((f) => f.name === k))) })} />
+        )}
+        </div>
       ))}
     </div>
   );
@@ -121,7 +130,7 @@ export function NewAppTrigger({ onCreate, wf }: {
             </label>
           </div>
           {info.data?.description && <p className="small muted">{info.data.description}</p>}
-          <Settings schema={schema} values={values} onChange={setValues} />
+          <Settings connector={chosen.id} trigger={event?.name ?? ""} picking={info.data?.picking as Pickings | undefined} schema={schema} values={values} onChange={setValues} />
           {service !== "active" && (
             <p className="small warn-text" role="note">
               ⚠ {chosen.title} {service === "reconnect" ? "needs Reconnect" : "has no service connection yet"}: an admin

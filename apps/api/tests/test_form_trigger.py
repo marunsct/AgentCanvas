@@ -9,6 +9,7 @@ import asyncio
 import base64
 import json
 
+import pytest
 from sqlalchemy import select
 from test_publish import make_greeter
 from test_ratelimit import limits  # noqa: F401 - fixture
@@ -16,9 +17,11 @@ from test_roles import as_role  # noqa: F401 - fixture
 from test_runs_v1 import linear, make
 
 from agentcanvas.db.models import StoredFile, Trigger
+from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import redact_path
 from agentcanvas.security.token_hash import hash_token
+from agentcanvas.services import forms
 from agentcanvas.services.apps import form_input
 from agentcanvas.services.batch_runs import Sheet, inputs
 
@@ -70,6 +73,82 @@ async def test_a_form_asks_for_the_chosen_fields_and_starts_a_run(app, api_clien
     sent = await api_client.post(f"/v1/forms/{token}", json={"values": {"who": "Ada"}})
     assert sent.status_code == 202 and sent.json() == {"message": "Thank you. We have received your answers."}
     assert (await _last_run(app, api_client, trig["id"]))["out"] == "Hello Ada"
+
+
+async def test_a_forms_page_speaks_to_the_visitor(app, api_client):
+    """A data field's description is written for the builder ("Who asks"): the visitor read it under the field."""
+    wf = await make_greeter(api_client)
+    ir = (await api_client.get(f"/v1/workflows/{wf}")).json()
+    next(c for c in ir["ir"]["state"]["channels"] if c["name"] == "who")["description"] = "Who asks"
+    r = await api_client.put(f"/v1/workflows/{wf}", json={"ir": ir["ir"]}, headers={"If-Match": str(ir["version"])})
+    assert r.status_code == 200, r.text
+
+    async def under(**config) -> str | None:
+        token = (await _form(api_client, wf, fields=["who"], **config))["secret"]
+        return (await api_client.get(f"/v1/forms/{token}")).json()["fields"][0]["description"]
+
+    assert await under(help={"who": "As on your  badge"}) == "As on your badge"
+    assert await under(help={}) is None
+    assert (
+        await under(labels={"who": "Your name"}, help={"who": "Your name."}) is None
+    )  # says nothing the label does not
+    assert await under() == "Who asks"  # a form made before it had lines of its own is as it was
+    long = {"kind": "form", "config": {"help": {"who": "x" * 501}}}
+    assert (await api_client.post(f"/v1/workflows/{wf}/triggers", json=long)).status_code == 422
+
+
+async def test_an_address_field_takes_one_address(app, api_client):
+    wf = await make_greeter(api_client)
+    token = (await _form(api_client, wf, fields=["who"], inputs={"who": "email"}))["secret"]
+    assert (await api_client.get(f"/v1/forms/{token}")).json()["fields"][0]["input"] == "email"
+    for bad in ("Ada", "a@example.com, b@example.com", "a@example.com\nBcc: b@example.com", "Ada <a@example.com>"):
+        r = await api_client.post(f"/v1/forms/{token}", json={"values": {"who": bad}})
+        assert r.status_code == 422 and "one e-mail address" in r.json()["detail"], bad
+    assert (await api_client.post(f"/v1/forms/{token}", json={"values": {"who": " a@example.com "}})).status_code == 202
+    plain = (await _form(api_client, wf, fields=["who"]))["secret"]  # a form that says nothing asks as before
+    assert (await api_client.get(f"/v1/forms/{plain}")).json()["fields"][0]["input"] is None
+    odd = {"kind": "form", "config": {"inputs": {"who": "password"}}}
+    assert (await api_client.post(f"/v1/workflows/{wf}/triggers", json=odd)).status_code == 422
+
+
+async def test_a_needed_field_cannot_be_left_empty(app, api_client):
+    """The approvals form was accepted, and thanked for, with no name, no address and no request."""
+    wf = await make_greeter(api_client)
+    token = (await _form(api_client, wf, fields=["who"], labels={"who": "Your name"}, required=["who", "gone"]))[
+        "secret"
+    ]
+    assert (await api_client.get(f"/v1/forms/{token}")).json()["fields"][0]["required"] is True
+    for values in ({}, {"who": ""}, {"who": "  \n"}, {"who": None}):
+        r = await api_client.post(f"/v1/forms/{token}", json={"values": values})
+        assert r.status_code == 422 and r.json()["detail"] == "'Your name' is needed", values
+    assert (await api_client.post(f"/v1/forms/{token}", json={"values": {"who": "Ada"}})).status_code == 202
+    before = (await _form(api_client, wf, fields=["who"]))["secret"]  # nothing is needed unless the form says so
+    assert (await api_client.get(f"/v1/forms/{before}")).json()["fields"][0]["required"] is False
+
+
+def test_what_counts_as_left_empty():
+    def ask(kind: str, value, **field) -> dict:
+        f = {"name": "x", "label": None, "type": {"type": kind}, "reducer": "replace", "file": False, "required": True}
+        return forms.submission([f | field], {"x": value})
+
+    assert ask("integer", 0) == {"x": 0} and ask("boolean", True) == {"x": True}
+    messages: dict = {"reducer": "add_messages"}
+    assert ask("array", "Hi", **messages)["x"][0]["content"] == "Hi"
+    for kind, value, field in (("boolean", False, {}), ("array", [], {}), ("object", {}, {}),
+                               ("array", [{"role": "user", "content": " "}], messages),
+                               ("object", None, {"file": True, "multiple": False})):  # fmt: skip
+        with pytest.raises(InvalidInput, match="'x' is needed"):
+            ask(kind, value, **field)
+
+
+@pytest.mark.parametrize("key", ["approve_requests", "form_submissions"])
+def test_a_wizards_form_says_nothing_meant_for_the_builder(key):
+    from agentcanvas.services import recipes
+
+    (form,) = [t for t in recipes.recipe(key).triggers if t.kind == "form"]
+    assert isinstance(form.config.get("help"), dict), "without its own lines the page shows the data fields' notes"
+    needed = {"approve_requests": ["name", "email", "request"], "form_submissions": ["lead"]}
+    assert form.config["required"] == needed[key]  # what the workflow answers to, and what it is about
 
 
 async def test_a_form_reads_what_is_sent_strictly(app, api_client):
@@ -183,3 +262,15 @@ def test_a_form_apps_and_a_bulk_rows_empty_field_is_sent_as_empty():
     sheet = Sheet(columns=["who", "cost", "notes"], rows=[{"who": "Ada", "cost": "", "notes": ""}])
     rows = inputs(wf, sheet, {"who": "who", "cost": "cost", "notes": "notes"})
     assert rows == [{"who": "Ada", "cost": ""}]
+
+
+async def test_an_optional_email_field_may_stay_empty():
+    """The address check is for what was typed: an optional field left empty goes through as empty."""
+    field = {"name": "mail", "label": "Your e-mail", "type": {"type": "string"}, "reducer": "replace", "input": "email",
+             "required": False, "file": False, "multiple": False}  # fmt: skip
+    assert forms.submission([field], {"mail": ""}) == {}
+    assert forms.submission([field], {}) == {}
+    with pytest.raises(InvalidInput):
+        forms.submission([field], {"mail": "not an address"})
+    with pytest.raises(InvalidInput):
+        forms.submission([{**field, "required": True}], {"mail": " "})

@@ -106,6 +106,32 @@ event, and each item id starts at most one run.
 - Do not ship a trigger whose cursor is coarser than the provider's events (Notion rounds times to the minute): it
   would miss items. Point people at the provider's webhooks instead.
 
+### Pickers: no field asks for an id by heart
+
+A field that takes the id of something in the app (a channel, a folder, a project) says what it is chosen from, and the
+step, app trigger and wizard forms show a list beside it. Typing the id stays possible.
+
+```json
+"lists": [{"name": "list_tables", "title": "The tables of a base", "effect": "read", "request": {}, "items_path": "tables"}],
+"pickers": {"table": {"title": "a table", "action": "list_tables", "value": "id", "label": "name", "needs": ["base_id"],
+                      "address": "/(tbl[A-Za-z0-9]{14})"}},
+"options_from": {"base_id": "base", "table": "table"},
+"typed": {"record_id": "It comes from an earlier step or the trigger"}
+```
+
+- A picker's `action` is one of the read actions, or one of `lists`: read calls only pickers use, never offered to
+  agents or steps. A list asks for as few scopes as it can: one the actions do not have yet makes people sign in again.
+- `value` and `label` (and `detail`, a word more) are paths in an item; `*` stands for whichever key has something.
+- `search` names the list's argument for typed words; without one, the first pages are read and searched here.
+- `needs` are fields to fill in first (each has a picker of its own); `uses` are sent when they are filled in. `sets`
+  fills in other fields from the chosen item (a repository's owner). `only` keeps the items with these values.
+- `browse` opens folders: `arg` is the list's argument for the folder, `path` (and `equals`) tells a folder.
+- `address` is a pattern whose one group is the id in the thing's web address, so a pasted address works.
+- `options_from` keys are field names, or `<action>.<field>` for one action. `typed` says why a field has no picker.
+
+The review (`python -m agentcanvas.connectors.check`) asks for one or the other for every field that takes an id, and
+`tests/connectors/pickers.json` scripts one case for each picker.
+
 ### Knowledge sources
 
 `knowledge` lets a knowledge base follow a folder, library or space: `config_schema` (the source's settings),

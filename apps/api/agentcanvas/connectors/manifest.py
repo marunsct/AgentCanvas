@@ -367,6 +367,65 @@ class Knowledge(_Strict):
         return v
 
 
+# an item field in a picker: a dotted path in which `*` stands for whichever key has something (a Notion page's title is
+# the text of the one property of type title, under a name each database chooses)
+ITEM_PATH = r"^([A-Za-z0-9_\-]+|\*)(\.([A-Za-z0-9_\-]+|\*))*$"
+FIELD = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+
+
+class PickerBrowse(_Strict):
+    """Options that are folders: opened, they list what is inside them (`arg` of the list set to the folder's id)."""
+
+    arg: str = Field(pattern=FIELD, description="the list's argument for the folder to look in")
+    start: str | None = Field(None, description="its value for the top level (Google Drive's root); left out: none")
+    path: str = Field(pattern=PATH, description="the item field that tells a folder")
+    equals: str | None = Field(None, description="its value for a folder; left out: any value tells one")
+    folders_only: bool = Field(False, description="the field takes a folder: other items are left out")
+
+
+class Picker(_Strict):
+    """How a field that takes the id of something in the app (a channel, a folder, a project) is chosen from a list
+    instead: a list action, and which parts of its items are the value to fill in and the words to show."""
+
+    title: str = Field(description="what is picked, as people say it: a channel")
+    action: str = Field(pattern=NAME, description="what lists them: a read action, or one of the connector's `lists`")
+    value: str = Field(pattern=ITEM_PATH)
+    label: str = Field(pattern=ITEM_PATH)
+    detail: str | None = Field(None, pattern=ITEM_PATH, description="more words, to tell two of the same name apart")
+    args: dict[str, Any] = Field(default_factory=dict, description="arguments the list is always asked with")
+    search: str | None = Field(
+        None, pattern=FIELD, description="the list's argument for typed words; left out: AgentCanvas looks for them in "
+        "the first pages of the list")  # fmt: skip
+    needs: list[str] = Field(
+        default_factory=list,
+        description="fields the list needs first (a channel's team), given to its arguments of the same name. One the "
+        "action does not have is asked for with that field's own picker",
+    )
+    uses: list[str] = Field(default_factory=list, description="fields the list takes when they are filled in")
+    only: dict[str, Any] = Field(
+        default_factory=dict, description="items whose field (a dotted path) has this value; true: has any value"
+    )
+    browse: PickerBrowse | None = None
+    sets: dict[str, str] = Field(
+        default_factory=dict, description="other fields a choice fills in: name -> item path (a repository's owner)"
+    )
+    address: str | None = Field(
+        None, max_length=300, description="a regular expression whose first group is the id in a pasted web address"
+    )
+
+    @field_validator("address")
+    @classmethod
+    def _one_group(cls, v: str | None) -> str | None:
+        if v is not None and re.compile(v).groups < 1:
+            raise ValueError("address has a group: the id")
+        return v
+
+    @field_validator("args")
+    @classmethod
+    def _args(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return _templates(v)
+
+
 class Manifest(_Strict):
     id: str = Field(pattern=ID)
     title: str
@@ -388,6 +447,22 @@ class Manifest(_Strict):
     )
     actions: list[Action] = Field(min_length=1)
     triggers: list[Trigger] = Field(default_factory=list)
+    lists: list[Action] = Field(
+        default_factory=list,
+        description="read actions that only fill pickers: not offered to agents or as steps, so what those may do does "
+        "not grow with them",
+    )
+    pickers: dict[str, Picker] = Field(default_factory=dict)
+    options_from: dict[str, str] = Field(
+        default_factory=dict,
+        description="field -> the picker it is chosen with, for every action and trigger that has the field, or "
+        "`<action>.<field>` for one of them",
+    )
+    typed: dict[str, str] = Field(
+        default_factory=dict,
+        description="fields that look like an id but have no picker, with why, in words for the person filling them in "
+        "(field, or `<action>.<field>`)",
+    )
     knowledge: Knowledge | None = None
     hooks: list[Literal["after_connect", "build_body", "sign", "shape"]] = Field(default_factory=list)
     test: str = Field(description="a read action that checks a connection works")
@@ -404,6 +479,7 @@ class Manifest(_Strict):
             raise ValueError(f"test names '{self.test}', which is not a read action of this connector")
         if len({p.name for p in self.params}) != len(self.params):
             raise ValueError("parameter names repeat")
+        self._pickers()
         _template(self.base_url)
         example = {p.name: p.example for p in self.params}
         for pattern in self.allowed_hosts:
@@ -419,6 +495,61 @@ class Manifest(_Strict):
                     raise ValueError("the sign-in addresses must be https")
         return self
 
+    def _pickers(self) -> None:
+        names = [a.name for a in [*self.actions, *self.lists]]
+        if len(set(names)) != len(names):
+            raise ValueError("a list has the name of an action or another list")
+        for act in self.lists:
+            if act.effect != "read":
+                raise ValueError(f"list '{act.name}' is not a read")
+        for name, p in self.pickers.items():
+            act = self.listing(p.action)
+            if act is None or act.effect != "read":
+                raise ValueError(f"picker '{name}' names '{p.action}', which is not a read action or list here")
+            takes = set(act.input_schema.get("properties") or {})
+            given = {*p.args, *p.needs, *p.uses, *([p.search] if p.search else []),
+                     *([p.browse.arg] if p.browse else [])}  # fmt: skip
+            if given - takes:
+                raise ValueError(f"picker '{name}': '{p.action}' takes no {', '.join(sorted(given - takes))}")
+        fields: dict[str, set[str]] = {
+            a.name: set(a.input_schema.get("properties") or {}) for a in [*self.actions, *self.triggers]
+        }
+        every = set().union(*fields.values()) | {n for p in self.pickers.values() for n in p.needs}
+        for where, picker in [*self.options_from.items(), *((w, "") for w in self.typed)]:
+            owner, _, field = where.rpartition(".")
+            if field not in (fields.get(owner, set()) if owner else every):
+                raise ValueError(f"'{where}' is not a field of this connector")
+            if picker and picker not in self.pickers:
+                raise ValueError(f"'{where}' names the picker '{picker}', which is not there")
+        for name, p in self.pickers.items():
+            for need in p.needs:
+                if need not in self.options_from:
+                    raise ValueError(f"picker '{name}' needs '{need}', which has no picker of its own")
+
+    def listing(self, name: str) -> Action | None:
+        """The read action or list a picker names."""
+        return next((a for a in [*self.actions, *self.lists] if a.name == name), None)
+
+    def picker_of(self, owner: str, field: str) -> Picker | None:
+        """The picker of a field of the action or trigger `owner`."""
+        name = self.options_from.get(f"{owner}.{field}") or self.options_from.get(field)
+        return self.pickers.get(name) if name else None
+
+    def picking(self, act: Action | Trigger) -> dict[str, dict[str, Any]]:
+        """How each field of an action or trigger that takes the id of something is filled in, for its form: with a
+        picker (`title`, whether it can search or open folders, what it needs first and fills in), or typed, and why."""
+        out: dict[str, dict[str, Any]] = {}
+        for field in act.input_schema.get("properties") or {}:
+            p = self.picker_of(act.name, field)
+            if p is not None:
+                out[field] = {
+                    "title": p.title, "needs": list(p.needs), "sets": sorted(p.sets), "folders": p.browse is not None,
+                    "address": p.address,
+                }  # fmt: skip
+            elif why := self.typed.get(f"{act.name}.{field}") or self.typed.get(field):
+                out[field] = {"typed": why}
+        return out
+
     def action(self, name: str) -> Action | None:
         return next((a for a in self.actions if a.name == name), None)
 
@@ -431,6 +562,7 @@ class Manifest(_Strict):
             return []
         found = [*self.auth.scopes, *(s for a in self.actions for s in a.scopes)]
         found += [s for t in self.triggers for s in t.scopes]
+        found += [s for a in self.lists for s in a.scopes]
         found += self.knowledge.scopes if self.knowledge else []
         return list(dict.fromkeys(found))
 

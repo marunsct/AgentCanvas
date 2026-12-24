@@ -70,5 +70,20 @@
       },
       "output": {"fields": ["id", "fields", "createdTime"]}
     }
-  ]
+  ],
+  "lists": [
+    {"name": "list_bases", "title": "The bases the key can open", "description": "The bases the key can open, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/meta/bases"}, "items_path": "bases", "paginate": {"style": "cursor", "cursor_path": "offset", "cursor_param": "offset"}},
+    {"name": "list_tables", "title": "The tables of a base", "description": "The tables of a base, to pick one.", "effect": "read", "input_schema": {"type": "object", "properties": {"base_id": {"type": "string", "pattern": "^app[A-Za-z0-9]{14}$"}}, "additionalProperties": false, "required": ["base_id"]}, "request": {"method": "GET", "path": "/meta/bases/{{ args.base_id }}/tables"}, "items_path": "tables"}
+  ],
+  "pickers": {
+    "base": {"title": "a base", "action": "list_bases", "value": "id", "label": "name", "address": "airtable\\.com/(app[A-Za-z0-9]{14})"},
+    "table": {"title": "a table", "action": "list_tables", "value": "id", "label": "name", "needs": ["base_id"], "address": "/(tbl[A-Za-z0-9]{14})"}
+  },
+  "options_from": {
+    "base_id": "base",
+    "table": "table"
+  },
+  "typed": {
+    "view": "The view's name, as Airtable shows it above the table"
+  }
 }

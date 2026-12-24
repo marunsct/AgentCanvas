@@ -27,6 +27,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from agentcanvas.connectors import blocks
 from agentcanvas.db.models import (
     ChannelBinding,
     Connection,
@@ -45,7 +46,7 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.errors import InvalidInput
 from agentcanvas.ir.models import Workflow
-from agentcanvas.services import approver_notices, draft_triggers, notifier, org_settings, spend_caps
+from agentcanvas.services import app_states, approver_notices, draft_triggers, notifier, org_settings, spend_caps
 from agentcanvas.services.org_models import usd_budget
 from agentcanvas.services.workflows import PROJECT_MODEL, model_blocks
 from agentcanvas.settings import Settings
@@ -56,13 +57,16 @@ DAILY_LIMIT_USD = 10.0  # the one-click spending limit
 ACTIONS = ("trigger", "alerts", "tests", approver_notices.CHECK)  # the checks whose fix the server does
 GOOD_RUN = ("success", "interrupted")  # a run that paused for a person worked too
 ACTING = ("action.email", "action.message", "action.http", "action.add_row", "connector.action")
+APP_BLOCKS = (blocks.STEP, "connector.app")  # a step in a business app, and an app an agent is given
 
 
 class GoLiveFix(BaseModel):
     kind: Literal["action", "edit", "open"]
     label: str = Field(description="the button's words")
     to: str | None = Field(default=None, description="open: where (see the module's docstring)")
-    edit: dict[str, Any] | None = Field(default=None, description="edit: the editor command to apply")
+    edit: dict[str, Any] | None = Field(
+        default=None, description="edit: the editor command to apply, or {commands: [...]}, undone together"
+    )
 
 
 class GoLiveCheck(BaseModel):
@@ -96,6 +100,11 @@ def _walk(doc: Any) -> list[dict[str, Any]]:
 
 def _label(node: dict[str, Any]) -> str:
     return str(node.get("label") or node.get("name") or node.get("id"))
+
+
+def _acts(node: dict[str, Any]) -> bool:
+    """Whether a step sends or changes something outside: a business app step only when its action does."""
+    return node["type"] in ACTING and (node["type"] != blocks.STEP or blocks.writes(node["config"]))
 
 
 def _plural(n: int, one: str, many: str | None = None) -> str:
@@ -154,7 +163,9 @@ async def _connections(
     mails = [n for n in _walk(doc.get("nodes")) if n["type"] == "action.email" and not n["config"].get("connection")]
     ids = {str(t.config["connection_id"]) for t in triggers if t.kind == "email" and t.config.get("connection_id")}
     if not names and not ids and not mails:
-        return GoLiveCheck(id="connections", title=title, status="skip", why="It sends nothing through a connection.")
+        return GoLiveCheck(
+            id="connections", title=title, status="skip", why="It uses none of the project's connections."
+        )
     rows = (await s.scalars(select(Connection).where(Connection.project_id == row.project_id))).all()
     by_name: dict[str, list[Connection]] = {}
     for c in rows:
@@ -204,6 +215,86 @@ async def _connections(
         f"{_plural(n, 'connection')} tested and working." if n else "It sends e-mail through this server's mail server."
     )
     return GoLiveCheck(id="connections", title=title, status="ok", why=why)
+
+
+def _in_words(names: list[str]) -> str:
+    quoted = [f"“{n}”" for n in dict.fromkeys(names)]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+
+
+def _app_blocks(doc: dict[str, Any], top: Workflow) -> list[tuple[dict[str, Any], str | None]]:
+    """Every business app block switched on, with the editor command that lets it choose its account by itself (None
+    for one inside a group of steps: it is changed there)."""
+    ids = {n.id for n in top.nodes} | {r.id for r in top.resources}
+    found = [n for n in _walk([doc.get("nodes"), doc.get("resources")]) if n["type"] in APP_BLOCKS]
+    return [(n, n["id"] if n["id"] in ids else None) for n in found if not n.get("disabled")]
+
+
+async def _apps(
+    s: AsyncSession, org_id: str, wf: Workflow, doc: dict[str, Any], triggers: list[Trigger], deps: list[Deployment]
+) -> GoLiveCheck | None:
+    """The business apps it uses: with whose account each block acts when nobody starts the run (a schedule, a
+    trigger, a published workflow called by another program), and whether that account is there. None: it uses none."""
+    used = _app_blocks(doc, wf)
+    reads = [t for t in triggers if t.kind == "app"]
+    if not used and not reads:
+        return None
+    title = "Its apps work without you"
+
+    def app(node: dict[str, Any]) -> str:
+        return str(node["config"].get("connector") or "")
+
+    states = await app_states.states(
+        s,
+        org_id,
+        [c for c in [*(app(n) for n, _ in used), *(str(t.config.get("connector") or "") for t in reads)] if c],
+    )
+
+    def check(status: Status, why: str, fix: GoLiveFix | None = None) -> GoLiveCheck:
+        return GoLiveCheck(id="apps", title=title, status=status, why=why, fix=fix)
+
+    personal = [(n, top) for n, top in used if blocks.unattended_problem(n["config"], "active") == "starter"]
+    if personal:
+        n = personal[0][0]
+        apps = list(dict.fromkeys(states[app(x)].title if app(x) in states else app(x) for x, _ in personal))
+        why = (
+            f"{_in_words([_label(x) for x, _ in personal])} act{'s' if len(personal) == 1 else ''} in "
+            f"{' and '.join(apps)} with the account of the person who starts the run. "
+            + ("Its triggers start runs with no such person, so " if triggers
+               else "A schedule, a trigger or a published workflow has no such person, so ")
+            + ("this step would fail." if len(personal) == 1 else "these would fail.")
+        )  # fmt: skip
+        if any(where is None for _, where in personal):
+            fix = GoLiveFix(kind="open", label="Open the step", to=f"node:{n['id']}")
+        else:
+            edits = [
+                {"op": "UpdateNode" if x["type"] == blocks.STEP else "UpdateResource", "id": where,
+                 "patch": {"config": {"identity": "auto"}}}
+                for x, where in personal
+            ]  # fmt: skip
+            fix = GoLiveFix(
+                kind="edit", label="Use the organisation's account on its own",
+                edit=edits[0] if len(edits) == 1 else {"commands": edits},
+            )  # fmt: skip
+        return check("todo" if triggers or deps else "warn", why, fix)
+    broken = [a for a in states.values() if a.problem is not None]
+    if broken:
+        ask = app_states.asking(await app_states.who_to_ask(s, org_id))
+        gone = broken[0].problem == "gone"
+        return check(
+            "todo", " ".join(a.why for a in broken) + (" Choose another app." if gone else f" {ask}"),
+            GoLiveFix(kind="open", label="Open Connectors", to="/settings/connectors"),
+        )  # fmt: skip
+    asleep = [t for t in reads if not t.enabled and (t.last_error or "").startswith("switched off:")]
+    if asleep:  # its connection failed and works again: the trigger waits for a person
+        return check("warn", f"The app trigger was {asleep[0].last_error}",
+                     GoLiveFix(kind="open", label="Open the triggers", to="publish:triggers"))  # fmt: skip
+    names = [a.title for a in states.values()]
+    mine = [_label(n) for n, _ in used if blocks.identity_of(n["config"]) == "auto"]
+    why = f"On its own it uses your organisation's account in {' and '.join(names)}."
+    if mine:
+        why += " When you try the draft, it uses yours."
+    return check("ok", why)
 
 
 async def _last_runs(s: AsyncSession, wf_id: str, limit: int = 1) -> list[Run]:
@@ -278,9 +369,33 @@ async def _tests(s: AsyncSession, wf_id: str) -> GoLiveCheck:
     return GoLiveCheck(id="tests", title=title, status="ok", why=f"{_plural(len(cases), 'saved test')}.")
 
 
-def _approvals(doc: dict[str, Any], diagnostics: list[Diagnostic]) -> GoLiveCheck:
+def _unread(wf: Workflow, doc: dict[str, Any]) -> dict[str, Any] | None:
+    """A business app step that sends out what an AI wrote with no approval before it (W130 looks at the other steps
+    that act). A note only colleagues see (`public` false) and a step that asks a person first are fine."""
+    from agentcanvas.registry import default_registry
+    from agentcanvas.validation.engine import ValidationContext
+    from agentcanvas.validation.rules import actions
+
+    by_id = {n["id"]: n for n in doc.get("nodes") or []}
+    steps = [
+        n for n in by_id.values()
+        if n["type"] == blocks.STEP and not n.get("disabled") and _acts(n) and not n["config"].get("approve")
+        and str((n["config"].get("arguments") or {}).get("public")).lower() != "false"
+    ]  # fmt: skip
+    if not steps:
+        return None
+    ctx = ValidationContext(wf, default_registry())
+    writers = actions.ai_writers(ctx)
+    for n in steps:
+        used = ctx.reads.get(n["id"], set())
+        if any(chans & used and actions.reaches_ungated(ctx, w, n["id"]) for w, chans in writers.items()):
+            return n
+    return None
+
+
+def _approvals(wf: Workflow, doc: dict[str, Any], diagnostics: list[Diagnostic]) -> GoLiveCheck:
     title = "A person approves what the AI writes before it goes out"
-    acting = [n for n in _walk(doc.get("nodes")) if n["type"] in ACTING]
+    acting = [n for n in _walk(doc.get("nodes")) if _acts(n)]
     if not acting:
         return GoLiveCheck(id="approvals", title=title, status="skip", why="It sends nothing out.")
     w130 = [d for d in diagnostics if d.code == "W130"]
@@ -288,6 +403,13 @@ def _approvals(doc: dict[str, Any], diagnostics: list[Diagnostic]) -> GoLiveChec
         node = w130[0].node_id
         fix = GoLiveFix(kind="open", label="Open the step", to=f"node:{node}") if node else None
         return GoLiveCheck(id="approvals", title=title, status="todo", why=w130[0].message, fix=fix)
+    if unread := _unread(wf, doc):
+        return GoLiveCheck(
+            id="approvals", title=title, status="warn",
+            why=f"“{_label(unread)}” puts text an AI wrote into "
+            f"{unread['config'].get('connector')} with nobody approving it.",
+            fix=GoLiveFix(kind="open", label="Open the step", to=f"node:{unread['id']}"),
+        )  # fmt: skip
     return GoLiveCheck(
         id="approvals",
         title=title,
@@ -445,7 +567,7 @@ def _ai_notice(
             status="ok",
             why="Its chat page, app and Slack or Teams bot always tell people they are talking to an AI.",
         )
-    if any(n["type"] in ACTING for n in _walk(doc.get("nodes"))):
+    if any(_acts(n) for n in _walk(doc.get("nodes"))):
         return GoLiveCheck(
             id="ai_notice",
             title=title,
@@ -455,7 +577,8 @@ def _ai_notice(
     return GoLiveCheck(id="ai_notice", title=title, status="skip", why="Nobody outside sees what the AI writes.")
 
 
-TRIGGER_WORDS = {"email": "an e-mail", "form": "its form", "cron": "its schedule", "webhook": "its webhook"}
+TRIGGER_WORDS = {"email": "an e-mail", "form": "its form", "cron": "its schedule", "webhook": "its webhook",
+                 "app": "new items in its app"}  # fmt: skip
 
 
 async def _trigger(
@@ -536,12 +659,14 @@ async def checklist(
     reach = await _reach(s, deps)
     where = ((wf.metadata or {}).get("recipe") or {}).get("share")
     where = where if isinstance(where, str) else None
+    apps = await _apps(s, project.org_id, wf, doc, triggers, deps) if project else None
     checks = [
         await _model(doc, default, health),
         await _connections(s, row, doc, triggers, settings),
+        *([apps] if apps else []),
         _sample(runs),
         await _tests(s, row.id),
-        _approvals(doc, diagnostics),
+        _approvals(wf, doc, diagnostics),
         await _approvers_told(s, project, doc, settings, caller),
         _ai_notice(doc, diagnostics, reach, where),
         await _spending(s, wf, row, settings),

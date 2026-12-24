@@ -400,5 +400,13 @@
     "scopes": [
       "https://www.googleapis.com/auth/drive.readonly"
     ]
+  },
+  "pickers": {
+    "folder": {"title": "a folder", "action": "search_files", "value": "id", "label": "name", "args": {"mime_type": "application/vnd.google-apps.folder"}, "search": "name_contains", "browse": {"arg": "folder_id", "start": "root", "path": "mimeType", "equals": "application/vnd.google-apps.folder", "folders_only": true}, "address": "(?:/folders/|/d/|[?&]id=)([A-Za-z0-9_-]{10,})"},
+    "file": {"title": "a file", "action": "search_files", "value": "id", "label": "name", "detail": "modifiedTime", "search": "name_contains", "browse": {"arg": "folder_id", "start": "root", "path": "mimeType", "equals": "application/vnd.google-apps.folder"}, "address": "(?:/folders/|/d/|[?&]id=)([A-Za-z0-9_-]{10,})"}
+  },
+  "options_from": {
+    "folder_id": "folder",
+    "file_id": "file"
   }
 }

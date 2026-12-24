@@ -20,9 +20,10 @@ from pydantic import ValidationError
 
 from agentcanvas import designs
 from agentcanvas.copilot import docs, rules, skillbook
+from agentcanvas.copilot.apps import TRIGGER_ERRORS, AppsAccess
 from agentcanvas.copilot.pack import block_summary
 from agentcanvas.copilot.runs import RunAccess, RunFinder
-from agentcanvas.errors import InvalidInput
+from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ir.commands import Command, CommandError, CommandList, UpdateResource, apply_batch, parse_commands
 from agentcanvas.ir.models import Workflow
 from agentcanvas.registry import Registry
@@ -38,6 +39,7 @@ from agentcanvas.workspace.store import Workspace, WorkspaceError
 
 MAX_COMMANDS = 80  # per proposal: a whole workflow fits, a runaway loop does not
 MAX_RESULT = 12_000  # characters of one tool result sent back to the model
+MAX_TRIGGERS = 5  # what starts a workflow, in one proposal
 MAX_CALLS_PER_REPLY = 8  # tool calls run from one model reply; the rest are refused (a runaway reply runs no more)
 MAX_TEST_RUNS = 6  # run_test and reproduce_run calls per turn: each runs the workflow, which may call models
 TOO_MANY_CALLS = f"not run: one reply runs at most {MAX_CALLS_PER_REPLY} tool calls; send the rest in your next reply"
@@ -52,9 +54,11 @@ class Proposal:
     files: list[dict[str, Any]] = field(
         default_factory=list
     )  # workspace files {path, content, before}, written when accepted
+    # what starts the workflow {kind, config, title}: made switched off when accepted (FIX-10)
+    triggers: list[dict[str, Any]] = field(default_factory=list)
 
     def __bool__(self) -> bool:
-        return bool(self.commands or self.tests or self.notes or self.files)
+        return bool(self.commands or self.tests or self.notes or self.files or self.triggers)
 
 
 KnowledgeLister = Callable[[], Awaitable[list[dict[str, Any]]]]
@@ -81,6 +85,7 @@ class ToolContext:
     carried: dict[str, Any] | None = None  # the open proposal this turn started from: its id and what it added
     knowledge: KnowledgeLister | None = None  # the project's knowledge bases: names, counts, model; never contents
     go_live: GoLiveReader | None = None  # what is left before the workflow goes live (HELP-8)
+    apps: AppsAccess | None = None  # the project's connections and the organisation's business apps (FIX-10)
     exported: Exporter | None = None  # export_plan reads the workflow as the Export box would export it
     test_runs: int = 0  # run_test and reproduce_run calls this turn (each runs the workflow): see MAX_TEST_RUNS
     result_limit: int = MAX_RESULT  # characters of one tool result: less for a model with a small context window
@@ -240,16 +245,17 @@ def carry_pending(ctx: ToolContext, proposals: list[dict[str, Any]]) -> None:
         except (CommandError, ValidationError):
             return
     tests, notes = list(pending.get("tests") or []), list(pending.get("notes") or [])
-    files = list(pending.get("files") or [])
+    files, triggers = list(pending.get("files") or []), list(pending.get("triggers") or [])
     ctx.proposal.commands.extend(commands)
     ctx.proposal.tests.extend(tests)
     ctx.proposal.notes.extend(notes)
     ctx.proposal.files.extend(files)
+    ctx.proposal.triggers.extend(triggers)
     if summary := str(pending.get("summary") or "").strip():
         ctx.proposal.summary.append(summary)
     ctx.carried = {
         "id": pending.get("id"), "commands": len(commands), "tests": len(tests), "notes": len(notes),
-        "files": len(files), "summary": summary,
+        "files": len(files), "triggers": len(triggers), "summary": summary,
     }  # fmt: skip
 
 
@@ -573,6 +579,63 @@ async def list_knowledge_bases(ctx: ToolContext, args: dict[str, Any]) -> dict[s
         "ok": True, "knowledge_bases": bases, "used_by_workflow": used, "missing": [n for n in used if n not in names],
         "note": "a stale base searches with old settings until it is reindexed; the person adds documents and "
         "reindexes on the Knowledge page",
+    }  # fmt: skip
+
+
+async def list_connections(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    if ctx.apps is None:
+        return {"ok": False, "error": "connections are not available here"}
+    return {
+        "ok": True, **await ctx.apps.connections(),
+        "note": "`connections` are what the send, post and mail steps name; `apps` what app steps, app tools and app "
+        "triggers use (list_apps has their actions). The person adds and connects them in Settings",
+    }  # fmt: skip
+
+
+async def list_apps(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    if ctx.apps is None:
+        return {"ok": False, "error": "business apps are not available here"}
+    if app := str(args.get("app") or "").strip():
+        try:
+            return {"ok": True, **await ctx.apps.app(app)}
+        except NotFound as exc:
+            return {"ok": False, "error": f"{exc}; list_apps without `app` names them all"}
+    return {"ok": True, "apps": await ctx.apps.apps(), "note": "call list_apps with `app` for what its actions take"}
+
+
+async def propose_triggers(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    """What starts the workflow, part of the proposal: made, switched off, only when the person accepts it."""
+    if ctx.apps is None:
+        return {"ok": False, "error": "triggers are not available here"}
+    raw = args.get("triggers")
+    if not isinstance(raw, list) or not raw or not all(isinstance(t, dict) for t in raw):
+        return {"ok": False, "error": "send a non-empty list of triggers, each {kind, config}"}
+    inputs = {c.name for c in ctx.workflow.state.channels if c.io in ("in", "inout")}
+    made: list[dict[str, Any]] = []
+    for i, t in enumerate(raw):
+        kind, given = str(t.get("kind") or ""), t.get("config")
+        try:
+            config, title = await ctx.apps.checked(kind, given if isinstance(given, dict) else {})
+        except TRIGGER_ERRORS as exc:
+            why = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
+            return {"ok": False, "error": f"trigger #{i}: {why}"}
+        fills = config.get("input") if kind == "cron" else config.get("fields") if kind == "form" else \
+            config.get("input_mapping")  # fmt: skip
+        if unknown := sorted(set(fills or ()) - inputs):
+            return {
+                "ok": False,
+                "error": f"trigger #{i} fills {', '.join(unknown)}, which the workflow does not take as input (it "
+                f"takes: {', '.join(sorted(inputs)) or 'nothing'})",
+            }
+        made.append({"kind": kind, "config": config, "title": title})
+    if len(ctx.proposal.triggers) + len(made) > MAX_TRIGGERS:
+        return {"ok": False, "error": f"a proposal holds at most {MAX_TRIGGERS} triggers"}
+    ctx.proposal.triggers.extend(t for t in made if t not in ctx.proposal.triggers)
+    if summary := str(args.get("summary") or "").strip():
+        ctx.proposal.summary.append(summary)
+    return {
+        "ok": True, "triggers": [t["title"] for t in made],
+        "note": "made switched off when the person accepts; they turn it on from the Go-live checklist",
     }  # fmt: skip
 
 
@@ -908,6 +971,21 @@ TOOLS: dict[str, Tool] = {
             list_knowledge_bases,
         ),
         Tool(
+            "list_connections",
+            "The project's connections (name, kind, how the last test went), what starts this workflow now, and the "
+            "business apps that are switched on. Use these names in steps; never invent one.",
+            {"type": "object", "properties": {}},
+            list_connections,
+        ),
+        Tool(
+            "list_apps",
+            "The business apps (Gmail, Slack, Zendesk…): whether each is switched on, whether the organisation and the "
+            "person are connected, and the names of its actions and triggers. With `app` (its id): what each action "
+            "and trigger takes, and an example of the item a trigger sends.",
+            {"type": "object", "properties": {"app": {"type": "string", "description": "e.g. gmail"}}},
+            list_apps,
+        ),
+        Tool(
             "go_live_check",
             "What is left before this workflow does its job on its own: does its model answer, do its connections "
             "work, did a sample run work, has it a saved test, an approval before AI text goes out, a spending "
@@ -961,6 +1039,32 @@ TOOLS: dict[str, Tool] = {
                 "required": ["tests"],
             },
             propose_tests,
+            writes=True,
+        ),
+        Tool(
+            "propose_triggers",
+            "Propose what starts the workflow: each {kind, config}. `app`: {connector, trigger, params, input_mapping: "
+            "{input field: template over `body`, the item}} with names from list_apps; `cron`: {schedule: five cron "
+            "fields, timezone, input}; `form`: {title, description, fields, labels}. Made switched off when accepted.",
+            {
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string"},
+                    "triggers": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "kind": {"type": "string", "enum": ["app", "cron", "form"]},
+                                "config": {"type": "object"},
+                            },
+                            "required": ["kind", "config"],
+                        },
+                    },
+                },
+                "required": ["triggers"],
+            },
+            propose_triggers,
             writes=True,
         ),
         Tool(

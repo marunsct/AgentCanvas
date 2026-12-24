@@ -11,7 +11,13 @@
      "default": "Up to 500 EUR is fine when it is for work. Anything more needs a reason and a manager's yes."},
     {"id": "approvers", "kind": "members", "label": "Who approves the requests?", "required": false,
      "help": "Members of your organisation, by e-mail address. Leave it empty to let anyone who answers the Inbox decide."},
-    {"id": "send_from", "kind": "connection", "label": "Send the decisions from", "connection_kinds": ["smtp"], "required": false,
+    {"id": "send_with", "kind": "choice", "label": "How should the decision e-mails go out?", "default": "smtp",
+     "options": [
+       {"value": "gmail", "label": "From a Gmail or Google Workspace mailbox", "connector": "gmail"},
+       {"value": "outlook", "label": "From an Outlook or Microsoft 365 mailbox", "connector": "outlook"},
+       {"value": "smtp", "label": "Through a mail server", "help": "This server's own, or one you add."}
+     ]},
+    {"id": "send_from", "kind": "connection", "label": "Which mail server?", "connection_kinds": ["smtp"], "required": false, "when": {"send_with": "smtp"},
      "help": "Leave it empty to send through this server's own mail server."},
     {"id": "alert_to", "kind": "emails", "label": "Who should hear when it stops working?", "required": false}
   ],
@@ -25,7 +31,7 @@
       {"name": "email", "io": "in", "description": "Their e-mail address: the decision goes there"},
       {"name": "request", "io": "in", "description": "What they need, and why"},
       {"name": "amount", "io": "in", "default": "", "description": "What it costs (optional)"},
-      {"name": "suspicious", "type": {"type": "boolean"}, "description": "True when the request tries to give the AI instructions"},
+      {"name": "suspicious", "io": "private", "type": {"type": "boolean"}, "description": "True when the request tries to give the AI instructions"},
       {"name": "summary", "io": "out", "description": "The summary the approver reads"},
       {"name": "approved", "type": {"type": "boolean"}, "io": "out", "description": "The decision"},
       {"name": "decision_sent", "io": "out", "description": "What the decision e-mail did (a test run only says what it would send)"},
@@ -73,10 +79,20 @@
     ],
     "metadata": {"gallery": {"sample_input": {"name": "Sam Lee", "email": "sam@example.com", "request": "A second monitor for working from home", "amount": "180 EUR"}}}
   },
+  "edits": [
+    {"when": {"send_with": "gmail"}, "nodes": [
+       {"id": "n_yes", "type": "connector.action", "name": "tell_approved", "label": "Tell them: approved", "config": {"connector": "gmail", "action": "send_email", "identity": "auto", "output": "decision_sent", "arguments": {"to": "{{ [state.email] | tojson }}", "subject": "Your request was approved", "text": "Hello {{ state.name }},\n\nyour request was approved:\n\n{{ state.request }}\n\nThis message was sent automatically."}}},
+       {"id": "n_no", "type": "connector.action", "name": "tell_declined", "label": "Tell them: declined", "config": {"connector": "gmail", "action": "send_email", "identity": "auto", "output": "decision_sent", "arguments": {"to": "{{ [state.email] | tojson }}", "subject": "Your request was declined", "text": "Hello {{ state.name }},\n\nyour request was declined:\n\n{{ state.request }}\n\nAsk the approver if you would like to know more. This message was sent automatically."}}}
+    ]},
+    {"when": {"send_with": "outlook"}, "nodes": [
+       {"id": "n_yes", "type": "connector.action", "name": "tell_approved", "label": "Tell them: approved", "config": {"connector": "outlook", "action": "send_email", "identity": "auto", "output": "decision_sent", "arguments": {"to": "{{ [state.email] | tojson }}", "subject": "Your request was approved", "body": "Hello {{ state.name }},\n\nyour request was approved:\n\n{{ state.request }}\n\nThis message was sent automatically."}}},
+       {"id": "n_no", "type": "connector.action", "name": "tell_declined", "label": "Tell them: declined", "config": {"connector": "outlook", "action": "send_email", "identity": "auto", "output": "decision_sent", "arguments": {"to": "{{ [state.email] | tojson }}", "subject": "Your request was declined", "body": "Hello {{ state.name }},\n\nyour request was declined:\n\n{{ state.request }}\n\nAsk the approver if you would like to know more. This message was sent automatically."}}}
+    ]}
+  ],
   "set": [
     {"node": "n_approve", "path": "config.approvers.people", "value": "{{ answers.approvers }}"},
-    {"node": "n_yes", "path": "config.connection", "value": "{{ answers.send_from }}"},
-    {"node": "n_no", "path": "config.connection", "value": "{{ answers.send_from }}"}
+    {"node": "n_yes", "path": "config.connection", "value": "{{ answers.send_from }}", "when": {"send_with": "smtp"}},
+    {"node": "n_no", "path": "config.connection", "value": "{{ answers.send_from }}", "when": {"send_with": "smtp"}}
   ],
   "triggers": [
     {"kind": "form", "config": {
@@ -84,7 +100,7 @@
       "description": "Say what you need and why. You get an e-mail once it is decided.",
       "fields": ["name", "email", "request", "amount"],
       "labels": {"name": "Your name", "email": "Your e-mail address", "request": "What do you need, and why?", "amount": "What does it cost? (optional)"},
-      "submit_label": "Ask for approval",
+      "required": ["name", "email", "request"], "inputs": {"name": "line", "email": "email", "amount": "line"}, "help": {"email": "The decision is sent to this address."}, "submit_label": "Ask for approval",
       "success_message": "Thank you. You will get an e-mail once your request is decided."
     }}
   ],

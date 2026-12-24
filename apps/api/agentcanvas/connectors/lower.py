@@ -30,6 +30,7 @@ GAPS = "connector_gaps"  # the workflow's metadata key holding what the export l
 APPROVING = ("core.agent", "agent.deep", "agent.subagent")  # blocks with a list of tools that need approval
 _ARG = re.compile(r"\{\{\s*args\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 _ONLY_ARG = re.compile(r"^\s*\{\{\s*args\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}\s*$")
+HOST = re.compile(r"[A-Za-z0-9.-]+")
 _PARAM = re.compile(r"\{\{\s*params\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 
 
@@ -257,10 +258,15 @@ def _http_config(
     header = m.auth.header if m.auth.type == "api_key" else "Authorization"
     headers[header] = {"$secret": secret_name(m.id)}
     hosts = sorted({_params(h, given).removeprefix("*.") for h in m.allowed_hosts})
+    if "<" in address:  # a setting nobody filled in: the address stays unusable, so no key goes to a guessed host
+        blank = ", ".join(dict.fromkeys(re.findall(r"<(\w+)>", address)))
+        notes.append(f"{m.title} is not set up in this organisation: put your own {blank} in the export's addresses "
+                     "and allowed hosts.")  # fmt: skip
     return {
         "description": f"{m.title}: {act.title}. {act.description}", "method": req.method, "url": address,
         "args_schema": act.input_schema or {"type": "object", "properties": {}}, "send_args": send,
-        "headers": headers, "allowed_domains": [h for h in hosts if re.fullmatch(r"[A-Za-z0-9.-]+", h)] or hosts,
+        "headers": headers, "allowed_domains": [h for h in hosts if HOST.fullmatch(h)]
+        or [re.sub(r"[<>]", "", h).replace("_", "-") for h in hosts],
     }  # fmt: skip
 
 

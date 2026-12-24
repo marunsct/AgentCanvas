@@ -414,5 +414,18 @@
       }
     }
   ],
-  "test": "who_am_i"
+  "test": "who_am_i",
+  "pickers": {
+    "workbook": {"title": "a workbook", "action": "find_workbooks", "value": "id", "label": "name", "detail": "lastModifiedDateTime", "args": {"query": ".xlsx"}, "search": "query", "sets": {"drive_id": "parentReference.driveId"}},
+    "worksheet": {"title": "a worksheet", "action": "list_worksheets", "value": "name", "label": "name", "needs": ["item_id"], "uses": ["drive_id"]},
+    "table": {"title": "a table", "action": "list_tables", "value": "name", "label": "name", "needs": ["item_id"], "uses": ["drive_id"]}
+  },
+  "options_from": {
+    "item_id": "workbook",
+    "worksheet": "worksheet",
+    "table": "table"
+  },
+  "typed": {
+    "drive_id": "Filled in when you pick the workbook; left empty, it is your own OneDrive"
+  }
 }

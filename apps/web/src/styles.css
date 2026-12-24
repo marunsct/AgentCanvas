@@ -837,6 +837,7 @@ label.button:has(+ input:focus-visible) { outline: 2px solid var(--accent); outl
 .go-live-warn .go-live-mark { color: var(--warn); }
 .go-live-skip { opacity: .65; }
 ul.cards, .wizard-questions { list-style: none; padding: 0; margin: 0; }
+.wizards .stack.gap { display: flex; flex-direction: column; gap: 12px; }
 .wizard-questions fieldset { border: 0; padding: 0; margin: 0; }
 .wizard-questions textarea, .wizard-questions input[type="text"] { width: 100%; max-width: 560px; }
 .help-drawer h3 { margin: 0; }
@@ -1227,6 +1228,11 @@ button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); background:
 .connector-row p { margin: 4px 0; }
 .connector-detail, .connector-setup { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px 12px; }
 .connector-actions label, .connector-args label { font-weight: normal; }
+.connector-arg { margin-bottom: 6px; }
+.option-list { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; margin: 4px 0; }
+.option-list ul { list-style: none; margin: 4px 0; padding: 0; max-height: 220px; overflow: auto; }
+.option-list li > .link:first-child { text-align: left; }
+.option-list input[type="search"] { width: 100%; }
 .connector-args label { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .danger-zone { border-color: color-mix(in srgb, var(--err) 35%, var(--border)); }
 .danger-zone > button { margin-top: 6px; }

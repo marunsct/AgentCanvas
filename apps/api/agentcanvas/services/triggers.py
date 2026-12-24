@@ -280,6 +280,17 @@ class FormConfig(BaseModel):
         default=None, max_length=100, description="the input fields it asks for, in order; null: every input field"
     )
     labels: dict[str, str] = Field(default_factory=dict, description="field -> the label people see")
+    help: dict[str, str] | None = Field(
+        default=None, description="field -> a line shown under it, for the person who fills it in; null (a form "
+        "made before this setting): the data fields' own descriptions",
+    )  # fmt: skip
+    inputs: dict[str, Literal["line", "email", "text"]] = Field(
+        default_factory=dict, description="text fields -> what is typed: one line, an e-mail address, or a longer text "
+        "(the default)",
+    )  # fmt: skip
+    required: list[str] = Field(
+        default_factory=list, max_length=100, description="the fields that must be filled in (a box to tick: ticked)"
+    )
     submit_label: str = Field(default="Send", min_length=1, max_length=60)
     success_message: str = Field(
         default="Thank you. We have received your answers.", min_length=1, max_length=1000,
@@ -292,6 +303,15 @@ class FormConfig(BaseModel):
         if len(v) > 100 or any(len(k) > 100 or len(t) > 200 or not _LINE.match(t) for k, t in v.items()):
             raise ValueError("at most 100 labels, each one line of at most 200 characters")
         return {k: t.strip() for k, t in v.items() if t.strip()}
+
+    @field_validator("help")
+    @classmethod
+    def _help(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        if v is None:
+            return None
+        if len(v) > 100 or any(len(k) > 100 or len(t) > 500 for k, t in v.items()):
+            raise ValueError("at most 100 lines under the fields, each at most 500 characters")
+        return {k: " ".join(t.split()) for k, t in v.items() if t.strip()}
 
 
 # what a trigger's config keeps that is never shown: a webhook's secret, a token's or password's hash, a form's
@@ -478,11 +498,12 @@ class TriggerService:
         return await self.keys.fernet(self.s, org_id)
 
     async def create(
-        self, wf_id: str, body: TriggerIn, enabled: bool = True, replaces: bool = False
+        self, wf_id: str, body: TriggerIn, enabled: bool = True, replaces: bool = False, commit: bool = True
     ) -> tuple[Trigger, str | None]:
         """A new trigger and what is shown of its secret once; `enabled` False: made switched off (an outcome
         wizard's, until the Go-live checklist turns it on). `replaces`: it stands in for one that runs the draft
-        already (a manifest changed its settings), so it may go on doing so."""
+        already (a manifest changed its settings), so it may go on doing so. `commit` False: saved with what the
+        caller commits."""
         row = await self.s.get(WorkflowRow, wf_id)
         if row is None:
             raise NotFound(f"workflow '{wf_id}' not found")
@@ -546,8 +567,9 @@ class TriggerService:
             enabled=enabled,
         )
         self.s.add(trig)
-        await self.s.commit()
-        await self.s.refresh(trig)
+        if commit:
+            await self.s.commit()
+            await self.s.refresh(trig)
         return trig, secret
 
     async def _email_config(self, row: WorkflowRow, given: dict[str, Any], kept: dict[str, Any] | None = None) -> dict:

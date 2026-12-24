@@ -127,5 +127,18 @@
       "cursor": {"field": "created_at", "param": "since"},
       "sample": {"id": 1, "number": 42, "title": "Something is broken", "state": "open", "html_url": "https://github.com/acme/app/issues/42", "user": {"login": "octocat"}, "created_at": "2026-12-24T09:00:00Z"}
     }
-  ]
+  ],
+  "lists": [
+    {"name": "list_repositories", "title": "Your repositories, the last changed first", "description": "Your repositories, the last changed first, to pick one.", "effect": "read", "scopes": ["repo"], "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}, "request": {"method": "GET", "path": "/user/repos", "query": {"sort": "pushed", "per_page": 100}}, "paginate": {"style": "link"}}
+  ],
+  "pickers": {
+    "owner": {"title": "an owner", "action": "list_repositories", "value": "owner.login", "label": "owner.login"},
+    "repository": {"title": "a repository", "action": "list_repositories", "value": "name", "label": "full_name", "detail": "description", "sets": {"owner": "owner.login"}},
+    "issue": {"title": "an issue", "action": "list_issues", "value": "number", "label": "title", "detail": "number", "needs": ["owner", "repo"]}
+  },
+  "options_from": {
+    "owner": "owner",
+    "repo": "repository",
+    "number": "issue"
+  }
 }

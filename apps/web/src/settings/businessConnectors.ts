@@ -5,6 +5,7 @@ import { apiFetch } from "../api/client";
 import type { AuthorizeOut, ConnectorCatalogueOut, ConnectorDetail, ConnectorSummary } from "../api/generated";
 import { confirmDialog } from "../ui/dialog";
 import { signInQuestion } from "./connections";
+import type { Pickings } from "./OptionPicker";
 
 export const BUSINESS_KEY = ["business-connectors"];
 export const businessKey = (id: string) => ["business-connector", id];
@@ -21,7 +22,7 @@ export function useBusinessConnector(id: string | undefined) {
   });
 }
 
-export interface ActionInfo { name: string; title: string; description?: string; effect: "read" | "write"; input_schema?: Record<string, unknown> }
+export interface ActionInfo { name: string; title: string; description?: string; effect: "read" | "write"; input_schema?: Record<string, unknown>; picking?: Pickings }
 
 /** The actions of an app, with their fields when the detail is loaded. */
 export const actionsOf = (c: ConnectorSummary | ConnectorDetail | undefined): ActionInfo[] =>
@@ -45,15 +46,16 @@ export async function connectApp(id: string, service: boolean): Promise<boolean>
   return true;
 }
 
-export interface Field { name: string; title: string; description: string; type: string; required: boolean }
+export interface Field { name: string; title: string; description: string; type: string; required: boolean; ofIds?: boolean }
 
 /** An action's fields, in the order its schema lists them, required ones first. */
 export function fieldsOf(action: ActionInfo | undefined): Field[] {
-  const schema = (action?.input_schema ?? {}) as { properties?: Record<string, { title?: string; description?: string; type?: unknown }>; required?: string[] };
+  const schema = (action?.input_schema ?? {}) as { properties?: Record<string, { title?: string; description?: string; type?: unknown; items?: { type?: unknown } }>; required?: string[] };
   const required = new Set(schema.required ?? []);
   const all = Object.entries(schema.properties ?? {}).map(([name, p]) => ({
     name, title: p.title ?? name.replace(/_/g, " "), description: p.description ?? "",
     type: Array.isArray(p.type) ? String(p.type[0]) : String(p.type ?? "string"), required: required.has(name),
+    ofIds: (p.items as { type?: unknown } | undefined)?.type === "object",
   }));
   return [...all.filter((f) => f.required), ...all.filter((f) => !f.required)];
 }

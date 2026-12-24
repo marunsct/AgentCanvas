@@ -244,6 +244,7 @@ applies the commands too, all or nothing.
 | `notes` | boolean |  | accepted: add the proposal's notes to the project's Copilot notes Default `true`. |
 | `status` | one of `"accepted"`, `"rejected"` | yes |  |
 | `tests` | array of integer or null |  | accepted: the indices of the tests to save; null = all |
+| `triggers` | array of integer or null |  | accepted: the indices of the triggers to make; null = all |
 
 | Answer | Meaning | Body |
 |---|---|---|
@@ -253,10 +254,10 @@ applies the commands too, all or nothing.
 ## `POST /v1/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept` { #accept_proposal }
 
 Accept a proposal, or the ticked part of it, all or nothing: the kept changes are applied to the draft the
-editor has (`If-Match`), its tests and notes saved, its workspace files written and the proposal marked
-accepted, or none of it happens. Refused (409) when the draft or a file changed since in a way the proposal no
-longer fits; refused (422) when leaving changes out would break the workflow (a step without the field it
-writes, a wire without its step).
+editor has (`If-Match`), its tests and notes saved, its triggers made (switched off), its workspace files
+written and the proposal marked accepted, or none of it happens. Refused (409) when the draft or a file changed
+since in a way the proposal no longer fits; refused (422) when leaving changes out would break the
+workflow (a step without the field it writes, a wire without its step).
 
 - **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
 - **Clients:** Python `accept_proposal`, TypeScript `acceptProposal`
@@ -275,6 +276,7 @@ writes, a wire without its step).
 | `files` | array of integer or null |  | the indices of the files to write; null = all |
 | `notes` | boolean |  | add the proposal's notes to the project's Copilot notes Default `true`. |
 | `tests` | array of integer or null |  | the indices of the tests to save; null = all |
+| `triggers` | array of integer or null |  | the indices of the triggers to make, switched off; null = all |
 
 | Answer | Meaning | Body |
 |---|---|---|

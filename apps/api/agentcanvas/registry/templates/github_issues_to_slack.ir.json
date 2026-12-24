@@ -2,7 +2,7 @@
   "ir_version": "1.1",
   "id": "tpl_github_issues_to_slack",
   "name": "GitHub issues digest to Slack",
-  "description": "An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. An admin switches GitHub and Slack on in Settings › Connectors, and you connect your own accounts there.",
+  "description": "An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. An admin switches GitHub and Slack on in Settings › Connectors and connects the organisation's accounts there; to try it, connect your own.",
   "state": {
     "channels": [
       {
@@ -76,7 +76,7 @@
         "actions": [
           "list_issues"
         ],
-        "identity": "starter",
+        "identity": "auto",
         "approval": "writes"
       }
     }
@@ -115,7 +115,7 @@
       "config": {
         "connector": "slack",
         "action": "post_message",
-        "identity": "starter",
+        "identity": "auto",
         "arguments": {
           "channel": "{{ state.slack_channel }}",
           "text": "{{ state.messages[-1].content }}"

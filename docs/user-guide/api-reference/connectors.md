@@ -2,7 +2,7 @@
 
 # API reference: connectors
 
-The 11 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 12 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
@@ -12,6 +12,7 @@ The 11 endpoints of this area, as the server of this release describes them. Wha
 | [`POST /v1/connectors/{connector_id}/authorize`](#authorize_connector) | `authorize_connector` |
 | [`GET /v1/connectors/{connector_id}/browse`](#browse_connector) | `browse_connector` |
 | [`PUT /v1/connectors/{connector_id}/credentials`](#put_credentials) | `put_credentials` |
+| [`POST /v1/connectors/{connector_id}/options/{action}`](#connector_options) | `connector_options` |
 | [`POST /v1/connectors/{connector_id}/test`](#test_connector) | `test_connector` |
 | [`GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample`](#connector_trigger_sample) | `connector_trigger_sample` |
 | [`POST /v1/org/connectors/from-openapi`](#connector_from_openapi) | `connector_from_openapi` |
@@ -139,6 +140,34 @@ service connection. Kept encrypted; never shown again.
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | [`ConnectorConnectionState`](schemas.md#connectorconnectionstate) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `POST /v1/connectors/{connector_id}/options/{action}` { #connector_options }
+
+What a field of an action or trigger (`action`: its name) may be, a page at a time, from the app itself.
+
+- **Sign-in:** permission `workflow.edit` (built-in roles from builder up)
+- **Clients:** Python `connector_options`, TypeScript `connectorOptions`
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `connector_id` | path | string | yes |  |
+| `action` | path | string | yes |  |
+
+**Body** (`application/json`, required): [`OptionsIn`](schemas.md#optionsin)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cursor` | string or null |  | the next page, from the answer before |
+| `field` | string | yes | the field to fill in, e.g. channel |
+| `folder` | string or null |  | look inside this folder (an option with `folder`) |
+| `identity` | one of `"starter"`, `"service"`, `"auto"` |  | the connection the step will use (its *Acts as*); the service connection is admins' Default `"starter"`. |
+| `search` | string or null |  | only options with these words |
+| `values` | object |  | the other fields as filled in so far (the team of a channel) |
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | [`OptionsOut`](schemas.md#optionsout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/connectors/{connector_id}/test` { #test_connector }

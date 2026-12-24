@@ -66,6 +66,21 @@
             ],
             "description": "the indices of the tests to save; null = all",
             "title": "Tests"
+          },
+          "triggers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the indices of the triggers to make, switched off; null = all",
+            "title": "Triggers"
           }
         },
         "title": "AcceptIn",
@@ -1668,7 +1683,7 @@
         "properties": {
           "answers": {
             "additionalProperties": true,
-            "description": "question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM) or a time zone",
+            "description": "question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM), a time zone, or a channel or folder of an app (its id, or an object with the question's `fields`)",
             "title": "Answers",
             "type": "object"
           },
@@ -4973,6 +4988,14 @@
       },
       "ConnectorCatalogueOut": {
         "properties": {
+          "ask": {
+            "description": "admins of the organisation: who switches an app on and connects it",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ask",
+            "type": "array"
+          },
           "connectors": {
             "items": {
               "$ref": "#/components/schemas/ConnectorSummary"
@@ -5095,7 +5118,7 @@
       "ConnectorDetail": {
         "properties": {
           "action_details": {
-            "description": "each action with its description and input schema",
+            "description": "each action: description, input schema, and how its fields that take an id are chosen (`picking`: field -> title, or why it is typed)",
             "items": {
               "additionalProperties": true,
               "type": "object"
@@ -12343,7 +12366,7 @@
                 "type": "null"
               }
             ],
-            "description": "edit: the editor command to apply",
+            "description": "edit: the editor command to apply, or {commands: [...]}, undone together",
             "title": "Edit"
           },
           "kind": {
@@ -19625,6 +19648,228 @@
         "title": "OperatorQuotas",
         "type": "object"
       },
+      "OptionNeed": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "title"
+        ],
+        "title": "OptionNeed",
+        "type": "object"
+      },
+      "OptionOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "folder": {
+            "default": false,
+            "description": "it can be opened, by asking again with `folder`",
+            "title": "Folder",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "what goes into the field",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "pickable": {
+            "default": true,
+            "description": "false: only there to be opened",
+            "title": "Pickable",
+            "type": "boolean"
+          },
+          "sets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "other fields choosing it fills in",
+            "title": "Sets",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "OptionOut",
+        "type": "object"
+      },
+      "OptionProblem": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "description": "off: an admin has not switched the app on; connect: there is no working connection; refused: the app does not let this connection list them (connect again, or give the key the right)",
+            "enum": [
+              "off",
+              "connect",
+              "refused"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "detail"
+        ],
+        "title": "OptionProblem",
+        "type": "object"
+      },
+      "OptionsIn": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the next page, from the answer before",
+            "title": "Cursor"
+          },
+          "field": {
+            "description": "the field to fill in, e.g. channel",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Field",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "look inside this folder (an option with `folder`)",
+            "title": "Folder"
+          },
+          "identity": {
+            "default": "starter",
+            "description": "the connection the step will use (its *Acts as*); the service connection is admins'",
+            "enum": [
+              "starter",
+              "service",
+              "auto"
+            ],
+            "title": "Identity",
+            "type": "string"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only options with these words",
+            "title": "Search"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "the other fields as filled in so far (the team of a channel)",
+            "maxProperties": 50,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "title": "OptionsIn",
+        "type": "object"
+      },
+      "OptionsOut": {
+        "properties": {
+          "account": {
+            "description": "whose connection the options were read with",
+            "enum": [
+              "you",
+              "service"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "there is more: ask again with it",
+            "title": "Cursor"
+          },
+          "needs": {
+            "description": "fields to fill in first",
+            "items": {
+              "$ref": "#/components/schemas/OptionNeed"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionProblem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why there is nothing to choose: the id can still be typed"
+          }
+        },
+        "required": [
+          "options",
+          "account"
+        ],
+        "title": "OptionsOut",
+        "type": "object"
+      },
       "OrgConnectorIn": {
         "properties": {
           "client_id": {
@@ -23761,6 +24006,21 @@
             ],
             "description": "accepted: the indices of the tests to save; null = all",
             "title": "Tests"
+          },
+          "triggers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "accepted: the indices of the triggers to make; null = all",
+            "title": "Triggers"
           }
         },
         "required": [
@@ -24050,6 +24310,172 @@
         "title": "PushOut",
         "type": "object"
       },
+      "QuestionOut": {
+        "properties": {
+          "connection_kinds": {
+            "description": "connection: the kinds that fit",
+            "items": {
+              "type": "string"
+            },
+            "title": "Connection Kinds",
+            "type": "array"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "item: the app it is in",
+            "title": "Connector"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "item: that action's field, chosen with its picker",
+            "title": "Field"
+          },
+          "fields": {
+            "description": "item: every field the answer gives",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "help": {
+            "default": "",
+            "title": "Help",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "choice",
+              "text",
+              "emails",
+              "connection",
+              "knowledge_base",
+              "members",
+              "time",
+              "timezone",
+              "item",
+              "example"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "long": {
+            "default": false,
+            "description": "text: several lines",
+            "title": "Long",
+            "type": "boolean"
+          },
+          "max_length": {
+            "default": 200,
+            "maximum": 4000.0,
+            "minimum": 1.0,
+            "title": "Max Length",
+            "type": "integer"
+          },
+          "options": {
+            "description": "choice: the choices",
+            "items": {
+              "$ref": "#/components/schemas/RecipeOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "item: the action or trigger that will take it",
+            "title": "Owner"
+          },
+          "picking": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "item: its picker, as for a step's field",
+            "title": "Picking"
+          },
+          "placeholder": {
+            "default": "",
+            "title": "Placeholder",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "when": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "description": "asked only when these earlier answers are given (one of the values)",
+            "title": "When",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label"
+        ],
+        "title": "QuestionOut",
+        "type": "object"
+      },
       "QueueIn": {
         "properties": {
           "instructions": {
@@ -24305,6 +24731,14 @@
       },
       "RecipeApplied": {
         "properties": {
+          "ask": {
+            "description": "admins of the organisation who can, when one must",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ask",
+            "type": "array"
+          },
           "made": {
             "description": "what was made, in plain words",
             "items": {
@@ -24354,6 +24788,14 @@
               }
             ]
           },
+          "waiting": {
+            "description": "the apps it uses that an admin has yet to set up: the job waits for them",
+            "items": {
+              "$ref": "#/components/schemas/WaitingApp"
+            },
+            "title": "Waiting",
+            "type": "array"
+          },
           "workflow_id": {
             "title": "Workflow Id",
             "type": "string"
@@ -24369,6 +24811,18 @@
       },
       "RecipeOption": {
         "properties": {
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the app this choice works through: its connection is shown, and who sets it up",
+            "title": "Connector"
+          },
           "help": {
             "default": "",
             "title": "Help",
@@ -24393,6 +24847,14 @@
       "RecipeOut": {
         "description": "A wizard as the gallery shows it: what it does, its questions, and what applying it makes.",
         "properties": {
+          "apps": {
+            "description": "the apps it always works through",
+            "items": {
+              "type": "string"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
           "icon": {
             "title": "Icon",
             "type": "string"
@@ -24422,7 +24884,7 @@
           },
           "questions": {
             "items": {
-              "$ref": "#/components/schemas/RecipeQuestion"
+              "$ref": "#/components/schemas/QuestionOut"
             },
             "title": "Questions",
             "type": "array"
@@ -24454,114 +24916,6 @@
           "share"
         ],
         "title": "RecipeOut",
-        "type": "object"
-      },
-      "RecipeQuestion": {
-        "description": "One question of a wizard, asked with a picker where there is one.",
-        "properties": {
-          "connection_kinds": {
-            "description": "connection: the kinds that fit",
-            "items": {
-              "type": "string"
-            },
-            "title": "Connection Kinds",
-            "type": "array"
-          },
-          "default": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default"
-          },
-          "help": {
-            "default": "",
-            "title": "Help",
-            "type": "string"
-          },
-          "id": {
-            "pattern": "^[a-z][a-z0-9_]*$",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "choice",
-              "text",
-              "emails",
-              "connection",
-              "knowledge_base",
-              "members",
-              "time",
-              "timezone"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "long": {
-            "default": false,
-            "description": "text: several lines",
-            "title": "Long",
-            "type": "boolean"
-          },
-          "max_length": {
-            "default": 200,
-            "maximum": 4000.0,
-            "minimum": 1.0,
-            "title": "Max Length",
-            "type": "integer"
-          },
-          "options": {
-            "description": "choice: the choices",
-            "items": {
-              "$ref": "#/components/schemas/RecipeOption"
-            },
-            "title": "Options",
-            "type": "array"
-          },
-          "placeholder": {
-            "default": "",
-            "title": "Placeholder",
-            "type": "string"
-          },
-          "required": {
-            "default": true,
-            "title": "Required",
-            "type": "boolean"
-          },
-          "when": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                }
-              ]
-            },
-            "description": "asked only when these earlier answers are given (one of the values)",
-            "title": "When",
-            "type": "object"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "label"
-        ],
-        "title": "RecipeQuestion",
         "type": "object"
       },
       "Recipient": {
@@ -36578,12 +36932,25 @@
                 "type": "null"
               }
             ],
+            "description": "a line under the field, for the person who fills it in",
             "title": "Description"
           },
           "file": {
             "default": false,
             "title": "File",
             "type": "boolean"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "text fields: line, email or text (a longer text, also when none is set)",
+            "title": "Input"
           },
           "label": {
             "anyOf": [
@@ -36611,6 +36978,12 @@
             "description": "add_messages: a conversation's field, sent as one message",
             "title": "Reducer",
             "type": "string"
+          },
+          "required": {
+            "default": false,
+            "description": "it must be filled in: a form sent without it is refused",
+            "title": "Required",
+            "type": "boolean"
           },
           "type": {
             "additionalProperties": true,
@@ -37040,6 +37413,15 @@
             "additionalProperties": true,
             "description": "the trigger's settings (an app trigger's `params`)",
             "title": "Input Schema",
+            "type": "object"
+          },
+          "picking": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "description": "the settings that take an id: with a picker (`title`), or why typed",
+            "title": "Picking",
             "type": "object"
           },
           "sample": {
@@ -37937,6 +38319,35 @@
           "source"
         ],
         "title": "VideoPart",
+        "type": "object"
+      },
+      "WaitingApp": {
+        "properties": {
+          "connector": {
+            "title": "Connector",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "problem": {
+            "description": "off (not switched on), missing (not connected), reconnect or gone",
+            "title": "Problem",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector",
+          "title",
+          "problem",
+          "detail"
+        ],
+        "title": "WaitingApp",
         "type": "object"
       },
       "WaitsFor": {
@@ -44541,6 +44952,101 @@
           }
         ],
         "summary": "Put Credentials",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{connector_id}/options/{action}": {
+      "post": {
+        "description": "What a field of an action or trigger (`action`: its name) may be, a page at a time, from the app itself.",
+        "operationId": "connector_options_v1_connectors__connector_id__options__action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Connector Options",
         "tags": [
           "connectors"
         ]
@@ -83818,7 +84324,7 @@
     },
     "/v1/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept": {
       "post": {
-        "description": "Accept a proposal, or the ticked part of it, all or nothing: the kept changes are applied to the draft the\neditor has (`If-Match`), its tests and notes saved, its workspace files written and the proposal marked\naccepted, or none of it happens. Refused (409) when the draft or a file changed since in a way the proposal no\nlonger fits; refused (422) when leaving changes out would break the workflow (a step without the field it\nwrites, a wire without its step).",
+        "description": "Accept a proposal, or the ticked part of it, all or nothing: the kept changes are applied to the draft the\neditor has (`If-Match`), its tests and notes saved, its triggers made (switched off), its workspace files\nwritten and the proposal marked accepted, or none of it happens. Refused (409) when the draft or a file changed\nsince in a way the proposal no longer fits; refused (422) when leaving changes out would break the\nworkflow (a step without the field it writes, a wire without its step).",
         "operationId": "accept_proposal_v1_workflows__wf_id__copilot_proposals__proposal_id__accept_post",
         "parameters": [
           {

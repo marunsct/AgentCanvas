@@ -41,7 +41,7 @@ function open() {
   });
   const commands = [{ op: "UpdateMeta", name: "proposed" } as Command, { op: "UpdateMeta", description: "d" } as Command];
   useCopilot.setState({
-    workflowId: "wf_1", error: null, selection: { changes: new Set([0]), tests: new Set(), notes: true, files: new Set() },
+    workflowId: "wf_1", error: null, selection: { changes: new Set([0]), tests: new Set(), notes: true, files: new Set(), triggers: new Set([1]) },
     conversation: { pending: { id: "p1", status: "pending", stale: false, commands } } as never,
   });
 }
@@ -54,7 +54,7 @@ describe("accepting a Copilot proposal (C4: all or nothing)", () => {
     await useCopilot.getState().accept();
     expect(requests.filter((r) => r.method === "POST")).toEqual([expect.objectContaining({
       path: "/workflows/wf_1/copilot/proposals/p1/accept", version: 1,
-      json: { commands: [0], tests: [], notes: true, files: [] },
+      json: { commands: [0], tests: [], notes: true, files: [], triggers: [1] },
     })]); // the editor no longer saves the commands itself before recording the decision
     const editor = useEditor.getState();
     expect(editor.version).toBe(2);

@@ -34,7 +34,7 @@ CONNECTION_KINDS = {
 }
 
 
-def _ai_writers(ctx: ValidationContext) -> dict[str, set[str]]:
+def ai_writers(ctx: ValidationContext) -> dict[str, set[str]]:
     """Steps whose output an AI model writes, and the fields they write: steps with a model (they spend), agents."""
     out: dict[str, set[str]] = {}
     for n in ctx.wf.nodes:
@@ -56,7 +56,7 @@ def _stays_here(n: Any) -> bool:
     )
 
 
-def _reaches_ungated(ctx: ValidationContext, start: str, target: str) -> bool:
+def reaches_ungated(ctx: ValidationContext, start: str, target: str) -> bool:
     """Whether the flow can go from `start` to `target` without passing an approval or question step."""
     gates = {n.id for n in ctx.wf.nodes if n.type in GATES and not n.disabled}
     seen: set[str] = set()
@@ -77,12 +77,12 @@ def ai_content_needs_approval(ctx: ValidationContext) -> Iterator[Diagnostic]:
     actions = [n for n in ctx.wf.nodes if is_action(n.type) and not n.disabled and not _stays_here(n)]
     if not actions:
         return
-    writers = _ai_writers(ctx)
+    writers = ai_writers(ctx)
     names = {n.id: n.name for n in ctx.wf.nodes}
     for a in actions:
         used = ctx.reads.get(a.id, set())
         found = sorted(
-            (names[w], ch) for w, chans in writers.items() for ch in chans & used if _reaches_ungated(ctx, w, a.id)
+            (names[w], ch) for w, chans in writers.items() for ch in chans & used if reaches_ungated(ctx, w, a.id)
         )
         if not found:
             continue
