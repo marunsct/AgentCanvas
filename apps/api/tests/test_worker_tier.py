@@ -378,7 +378,7 @@ async def test_a_dispatched_run_keeps_the_environment_it_runs_as(settings):
 async def test_a_dispatched_run_keeps_the_organisations_model_prices(settings):
     """A run a worker adopts prices its model calls with the organisation's registry (AIQ-06a), as one the api
     server ran itself would: the start check that loads the prices runs again on the worker."""
-    async with server(settings, role="api") as (api, a), server(settings, role="worker") as (worker, _):
+    async with server(settings, role="api") as (_api, a), server(settings, role="worker") as (worker, _):
         r = await a.put(
             "/v1/org/models", json={"model_id": "ollama:house-model", "price_in_per_mtok": 1.5, "price_out_per_mtok": 3}
         )
