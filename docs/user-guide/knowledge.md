@@ -59,8 +59,44 @@ removed. A page that cannot be fetched keeps its document and is listed as faile
 setting. A page you removed by hand is not added back while the sitemap still lists it. The same refusal of private
 and internal addresses applies to every fetch, redirects and sitemaps included.
 
-Google Drive and other sources: download the files and upload them, or connect the source's MCP server to an
-agent (see [Agents and connectors](agents-and-connectors.md)).
+### Keep a Google Drive folder or an S3 bucket in step
+
+Under **Sources**, a knowledge base can follow a **Google Drive folder** (and the folders inside it) or an **S3
+bucket** (AWS S3, or an S3-compatible service such as MinIO, Cloudflare R2 or Ceph) and a key prefix. Each **sync**
+compares what the source holds now with what it added before:
+
+- a new file is fetched, read like an upload and added;
+- a changed file is fetched again and its document replaced (a new revision with the same text, say a rename, only
+  notes the revision: nothing is embedded again);
+- a deleted file (or one moved out, or in Drive's bin) has its document removed;
+- a file of a type the knowledge base cannot read (a video, a picture without OCR) is skipped, and one larger than
+  `AGENTCANVAS_KNOWLEDGE_SYNC_MAX_MB` (20 MB by default) is not fetched and is listed as failed.
+
+**Sync now** runs it at once; the list next to it sets a schedule (every 6 hours, daily, weekly, or by hand), and
+each source shows its last result. One sync fetches at most 100 files: a large first sync goes on at the next one.
+A source that lists more than 5,000 files fails without removing anything; follow a smaller folder or a longer
+prefix. A synced document is removed by its sync, not by hand: remove the file at the source, or remove the source
+(which removes its documents and leaves the files where they are). A sync that stopped half way (a restart) keeps
+what it added, and the next sync carries on.
+
+- **Google Drive**: an admin switches the [Google Drive connector](connectors/google_drive.md) on and connects the
+  organisation's **service** connection under **Settings › Connectors**. Every sync reads with that connection,
+  never a person's, so what the knowledge base holds does not depend on who pressed Sync; an admin adds the folder
+  (browse the service connection's folders, or paste a folder id). Anyone who can change the knowledge base can then
+  sync it or change its schedule. Google Docs are read as Markdown (their headings are kept), Sheets as CSV and
+  Slides as text; PDF, Word, text, Markdown, CSV and HTML files as they are.
+- **S3 bucket**: give the bucket, its region and a prefix (optional), and pick two of the project's secrets: the
+  access key id and the secret access key (add them under **Settings › Secrets** first; the source names them and
+  never holds the keys). For another S3-compatible service give its address as the endpoint, and tick path-style
+  addresses if it needs them (MinIO, Ceph). Requests are signed with those keys only, never the server's own AWS
+  keys, and never go to a cloud metadata address (on the hosted edition, to public addresses only). Read-only keys
+  for the one bucket are enough (`s3:ListBucket` and `s3:GetObject`).
+
+Permissions are not copied: everyone who can search the knowledge base can read every synced document, whoever can
+open the file at the source. Follow a folder whose files everyone in the project may read.
+
+For other sources, download the files and upload them, or connect the source's MCP server to an agent (see
+[Agents and connectors](agents-and-connectors.md)).
 
 ## Chunking and embeddings
 

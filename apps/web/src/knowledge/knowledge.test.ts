@@ -51,3 +51,14 @@ describe("re-crawl summary (G-6)", () => {
     expect(latestFailure([{ submittedAt: 0, isSuccess: false, isError: false, error: null }])).toBeNull(); // never run
   });
 });
+
+describe("syncSummary (COMP-6)", () => {
+  const base = { added: 0, updated: 0, removed: 0, unchanged: 4, skipped: 0, failed: [], more: false, error: null };
+  it("says what a sync did, what failed, and when it goes on next time", async () => {
+    const { syncSummary } = await import("./knowledge");
+    expect(syncSummary(null)).toBe("Not synced yet.");
+    expect(syncSummary(base)).toBe("4 unchanged");
+    expect(syncSummary({ ...base, added: 2, more: true, failed: [{ name: "a", error: "b" }] })).toBe("2 added, 4 unchanged; 1 file failed; more at the next sync");
+    expect(syncSummary({ ...base, error: "connect the service connection" })).toBe("Stopped: connect the service connection");
+  });
+});

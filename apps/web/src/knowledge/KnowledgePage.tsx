@@ -15,6 +15,7 @@ import {
 } from "./knowledge";
 import { confirmDialog } from "../ui/dialog";
 import { PageHeader } from "../ui/PageHeader";
+import { Sources } from "./Sources";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** A long upload that ran out of time may still finish on the server: say so, and that trying again is safe. */
@@ -240,6 +241,7 @@ function KnowledgeBase({ kb, builder, onChange, onDeleted }: {
       )}
 
       <Recrawl kb={kb} base={base} builder={builder} onChange={done} />
+      <Sources kbId={kb.id} builder={builder} onChange={done} />
 
       <QueryStatus q={docs} what="documents" />
       <table className="memory-table">
@@ -348,7 +350,9 @@ function DocumentRow({ doc, base, open, builder, onToggle, onRemove }: {
           {host ? <a href={doc.url!} target="_blank" rel="noreferrer">{host}</a> : doc.url || doc.source}
         </td>
         <td>{doc.chunks}</td>
-        <td>{builder && <button type="button" aria-label={`remove ${doc.name}`} onClick={onRemove}>Remove</button>}</td>
+        <td>{builder && (doc.source_id
+          ? <span className="muted small" title="kept in step with a source: removed there, it goes here at the next sync">synced</span>
+          : <button type="button" aria-label={`remove ${doc.name}`} onClick={onRemove}>Remove</button>)}</td>
       </tr>
       {open && (
         <tr><td colSpan={4}>

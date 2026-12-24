@@ -88,3 +88,25 @@ export function latestFailure(attempts: Attempt[]): unknown {
   const failed = attempts.filter((a) => a.isError && a.submittedAt > lastOk).sort((a, b) => b.submittedAt - a.submittedAt);
   return failed[0]?.error ?? null;
 }
+
+/** What a knowledge source is, in words. */
+export function sourceKind(connector: string): string {
+  return connector === "s3" ? "S3 bucket" : connector === "google_drive" ? "Google Drive" : connector;
+}
+
+interface Synced {
+  added: number; updated: number; removed: number; unchanged: number; skipped: number;
+  failed: Record<string, string>[]; more: boolean; error?: string | null;
+}
+
+/** A source's last sync in one line: "3 added, 1 removed, 4 unchanged; 1 file failed; more next time". */
+export function syncSummary(last: Synced | null | undefined): string {
+  if (!last) return "Not synced yet.";
+  if (last.error) return `Stopped: ${last.error}`;
+  const parts = [
+    last.added && `${last.added} added`, last.updated && `${last.updated} updated`, last.removed && `${last.removed} removed`,
+    `${last.unchanged} unchanged`, last.skipped && `${last.skipped} skipped (not a type it reads)`,
+  ].filter(Boolean);
+  const failed = last.failed.length;
+  return `${parts.join(", ")}${failed ? `; ${failed} file${failed === 1 ? "" : "s"} failed` : ""}${last.more ? "; more at the next sync" : ""}`;
+}

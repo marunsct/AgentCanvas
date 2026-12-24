@@ -1,7 +1,8 @@
 # Google Drive
 
-Search Google Drive, read Docs and text files as text, upload files, and start a workflow when a file is
-added to a folder.
+Search Google Drive, read Docs and text files as text, upload files, start a workflow when a file is
+added to a folder, and keep a [knowledge base](../knowledge.md#keep-a-google-drive-folder-or-an-s3-bucket-in-step) in
+step with a folder.
 
 ## What it can do
 
@@ -64,6 +65,9 @@ Actions that change something ask a person first by default.
   Markdown or HTML), up to Google's 10 MB export limit. **Read a text file** reads a file stored as it is (a `.txt`,
   `.csv` or `.md` file) up to 5 MB; it does not read PDFs or images (sync them into a [knowledge base](../knowledge.md)
   instead).
+- A **knowledge source** (Knowledge › Sources) follows a folder and the folders inside it with the organisation's
+  service connection (`drive.readonly`): an admin connects it and picks the folder. Docs are read as Markdown,
+  Sheets as CSV, Slides as text.
 - **Upload a file** creates a file from text. With `convert`, a text file becomes a Google Doc and a CSV a Google
   Sheet. In an export it is left out (AgentCanvas builds the upload), as `GAPS.md` says.
 - **New file in a folder** fires for files created in the folder after its first check. A file moved in from

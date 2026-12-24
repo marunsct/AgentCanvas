@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const last = { at: "2026-12-24T09:00:00Z", added: 3, updated: 0, removed: 1, unchanged: 2, skipped: 1, more: false, error: null,
+  failed: [{ name: "archive.zip", error: "larger than 20 MB: not fetched" }] };
+const sources = [{ id: "s1", kb_id: "kb1", connector: "google_drive", name: "Team", config: { folder_id: "top" }, every_hours: 24,
+  documents: 5, running: false, last, synced_at: "2026-12-24T09:00:00Z", created_at: "" }];
+const apiFetch = vi.fn(async (path: string, init?: { method?: string }): Promise<unknown> => {
+  if (path === "/knowledge/kb1/sources" && !init?.method) return sources;
+  if (path.startsWith("/connectors/google_drive/browse")) return path.includes("path=f1") ? [] : [{ id: "f1", name: "Policies" }];
+  if (path.endsWith("/secrets")) return [{ name: "S3_KEY" }, { name: "S3_SECRET" }];
+  if (path.endsWith("/sync")) return last;
+  return { id: "s9" };
+});
+let admin = true;
+vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch, SLOW_REQUEST_TIMEOUT_MS: 600_000 }));
+vi.mock("../api/session", () => ({ can: () => true, canOrg: () => admin, useCan: () => true, useCanOrg: () => admin, ME: { role: "builder" } }));
+vi.mock("../ui/dialog", () => ({ confirmDialog: async () => true }));
+vi.mock("../api/queries", async () => {
+  const { useQuery } = await import("@tanstack/react-query");
+  return { PROJECT_ID: "p1", useSecretNames: () => useQuery({ queryKey: ["secrets"], queryFn: () => apiFetch("/projects/p1/secrets") }) };
+});
+
+const { Sources } = await import("./Sources");
+
+afterEach(() => { cleanup(); apiFetch.mockClear(); admin = true; });
+
+function renderSources(builder = true) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><MemoryRouter><Sources kbId="kb1" builder={builder} onChange={() => undefined} /></MemoryRouter></QueryClientProvider>);
+}
+
+describe("Knowledge sources (COMP-6)", () => {
+  it("lists a source with its last sync, changes its schedule, syncs it and removes it", async () => {
+    renderSources();
+    expect((await screen.findByTestId("kb-source-last")).textContent).toBe("3 added, 1 removed, 2 unchanged, 1 skipped (not a type it reads); 1 file failed");
+    fireEvent.change(screen.getByLabelText("sync Team"), { target: { value: "" } });
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources/s1", { method: "PATCH", json: { every_hours: null } }));
+    fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources/s1/sync", { method: "POST", timeoutMs: 600_000 }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "remove source Team" })); });
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources/s1", { method: "DELETE" }));
+  });
+
+  it("lets an admin browse the service connection's folders and follow one, then syncs it", async () => {
+    renderSources();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a Google Drive folder…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Policies" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/connectors/google_drive/browse?path=f1"));
+    fireEvent.click(await screen.findByRole("button", { name: "Follow Policies" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources",
+      { method: "POST", json: { connector: "google_drive", name: "Policies", config: { folder_id: "f1" } } }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources/s9/sync", { method: "POST", timeoutMs: 600_000 }));
+  });
+
+  it("tells a builder an admin adds a Drive folder, and never browses for them", async () => {
+    admin = false;
+    renderSources();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a Google Drive folder…" }));
+    expect(screen.getByRole("status").textContent).toContain("an admin adds it");
+    expect(apiFetch.mock.calls.some(([p]) => String(p).includes("/browse"))).toBe(false);
+  });
+
+  it("adds an S3 bucket whose keys are two of the project's secrets", async () => {
+    renderSources();
+    fireEvent.click(await screen.findByRole("button", { name: "Add an S3 bucket…" }));
+    fireEvent.change(screen.getByLabelText("bucket"), { target: { value: "docs-bucket" } });
+    fireEvent.change(screen.getByLabelText("prefix"), { target: { value: "handbook/" } });
+    await screen.findAllByRole("option", { name: "S3_KEY" });
+    fireEvent.change(screen.getByLabelText("access key id secret"), { target: { value: "S3_KEY" } });
+    fireEvent.change(screen.getByLabelText("secret access key secret"), { target: { value: "S3_SECRET" } });
+    fireEvent.click(screen.getByRole("button", { name: "Follow the bucket" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/knowledge/kb1/sources", { method: "POST", json: {
+      connector: "s3", config: { bucket: "docs-bucket", region: "us-east-1", prefix: "handbook/", path_style: false,
+        access_key_id: { $secret: "S3_KEY" }, secret_access_key: { $secret: "S3_SECRET" } } } }));
+  });
+
+  it("shows nothing to a viewer when the knowledge base follows no source", async () => {
+    sources.length = 0;
+    renderSources(false);
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+    expect(screen.queryByTestId("kb-sources")).toBeNull();
+  });
+});
