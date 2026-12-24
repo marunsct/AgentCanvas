@@ -1,10 +1,12 @@
 /** Settings › Organisation › General (admins): the organisation's data (E-7). Export everything as a zip, built in
  * the background and downloaded once through a short-lived link; delete the organisation, suspended at once and
- * deleted for good after a grace period that can be taken back. */
+ * deleted for good after a grace period that can be taken back. Legal holds (SEC-6a) keep data from retention,
+ * erasure and deletion while a legal matter is open. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { apiDownload, apiFetch } from "../api/client";
-import type { DeletionOut, ExportLinkOut, ExportOut } from "../api/generated";
-import { useCanOrg, useMe } from "../api/session";
+import type { DeletionOut, ExportLinkOut, ExportOut, LegalHoldOut, LegalHoldPage } from "../api/generated";
+import { useCanOrg, useMe, usePermission } from "../api/session";
 import { confirmDialog, promptDialog, toast } from "../ui/dialog";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "");
@@ -90,6 +92,92 @@ export function OrgData() {
             <p className="muted small">Suspended at once, deleted for good after a grace period (7 days unless your operator set another).</p>
             <button type="button" className="danger" disabled={remove.isPending} onClick={ask}>Delete the organisation…</button>
           </>}
+      {error && <p role="alert" className="error-text small">{error.message}</p>}
+    </section>
+  );
+}
+
+type Scope = LegalHoldOut["scope"];
+const SCOPES: { value: Scope; label: string; target: string }[] = [
+  { value: "org", label: "The whole organisation", target: "" },
+  { value: "project", label: "A project", target: "Project id (prj_…)" },
+  { value: "workflow", label: "A workflow", target: "Workflow id (wf_…)" },
+  { value: "deployment", label: "A deployment", target: "Deployment id (dep_…)" },
+  { value: "user", label: "A member", target: "User id (usr_…)" },
+  { value: "end_user", label: "A deployment's end user", target: "The user_id sent to the deployment API" },
+];
+const HOLDS = ["legal-holds"];
+
+export function holdLabel(h: LegalHoldOut): string {
+  const scope = SCOPES.find((s) => s.value === h.scope)?.label ?? h.scope;
+  return h.scope === "org" ? scope : `${scope}: ${h.target_id}`;
+}
+
+/** Settings › Organisation › General › Legal holds: what is kept, why, and since when; place and release holds. */
+export function LegalHolds() {
+  const allowed = usePermission("legal.hold");
+  const qc = useQueryClient();
+  const [scope, setScope] = useState<Scope>("org");
+  const [target, setTarget] = useState("");
+  const [reason, setReason] = useState("");
+  const holds = useQuery({ queryKey: HOLDS, enabled: allowed, queryFn: () => apiFetch<LegalHoldPage>("/org/legal-holds?limit=200") });
+  const place = useMutation({
+    mutationFn: (body: { scope: Scope; target_id: string | null; reason: string }) =>
+      apiFetch<LegalHoldOut>("/org/legal-holds", { method: "POST", json: body }),
+    onSuccess: (h) => {
+      toast(`Placed a legal hold on ${holdLabel(h).toLowerCase()}`);
+      setTarget(""); setReason("");
+      void qc.invalidateQueries({ queryKey: HOLDS });
+    },
+  });
+  const release = useMutation({
+    mutationFn: ({ id, why }: { id: string; why: string }) =>
+      apiFetch<LegalHoldOut>(`/org/legal-holds/${id}/release`, { method: "POST", json: { reason: why } }),
+    onSuccess: () => { toast("The hold was released"); void qc.invalidateQueries({ queryKey: HOLDS }); },
+  });
+  if (!allowed) return null;
+  const needs = SCOPES.find((s) => s.value === scope)?.target ?? "";
+  const ready = reason.trim() !== "" && (scope === "org" || target.trim() !== "");
+  const submit = () => place.mutate({ scope, target_id: scope === "org" ? null : target.trim(), reason: reason.trim() });
+  const free = async (h: LegalHoldOut) => {
+    const why = await promptDialog({
+      title: "Release the legal hold?",
+      body: `Retention, erasure and deletion apply again to what only this hold kept (${holdLabel(h).toLowerCase()}).`,
+      confirm: "Release", danger: true,
+      input: { label: "Why (kept in the audit log)", placeholder: "e.g. the matter closed", required: true },
+    });
+    if (why && why.trim()) release.mutate({ id: h.id, why: why.trim() });
+  };
+  const active = holds.data?.items ?? [];
+  const error = (place.error ?? release.error) as Error | null;
+  return (
+    <section className="settings-card" aria-label="Legal holds">
+      <h2>Legal holds</h2>
+      <p className="muted small">
+        While a hold is on, what it covers is not deleted: retention leaves it (and the audit log is kept whole),
+        data-subject erasure of a held person is refused, and held projects, workflows and conversations cannot be
+        deleted. Nor can the organisation, while any hold is on. Holds stop no runs; placing and releasing one is
+        recorded in the audit log.
+      </p>
+      {active.length > 0
+        ? <ul className="legal-holds" aria-label="legal holds in force" data-testid="legal-holds">
+            {active.map((h) => (
+              <li key={h.id} className="row gap">
+                <span><b>{holdLabel(h)}</b>: {h.reason} <span className="muted small">since {new Date(h.created_at).toLocaleDateString()}</span></span>
+                <span className="spacer" />
+                <button type="button" className="link small" disabled={release.isPending} onClick={() => void free(h)}>Release</button>
+              </li>
+            ))}
+          </ul>
+        : holds.isSuccess && <p className="small" data-testid="no-legal-holds">No legal hold is in force.</p>}
+      <div className="row gap wrap">
+        <select aria-label="What to hold" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+          {SCOPES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+        </select>
+        {scope !== "org" && <input aria-label={needs} placeholder={needs} value={target} onChange={(e) => setTarget(e.target.value)} />}
+        <input aria-label="Reason" placeholder="The matter, e.g. Case 2026-17" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <button type="button" disabled={!ready || place.isPending} onClick={submit}>Place a hold</button>
+      </div>
       {error && <p role="alert" className="error-text small">{error.message}</p>}
     </section>
   );

@@ -24,7 +24,7 @@ import { OrgRoles } from "./OrgRoles";
 import { OrgSecurity } from "./OrgSecurity";
 import { OrgSafety } from "./OrgSafety";
 import { OrgSettings } from "./OrgSettings";
-import { MyData, OrgData } from "./OrgData";
+import { LegalHolds, MyData, OrgData } from "./OrgData";
 import { StopRuns } from "./StopRuns";
 import { KnowledgeSettings } from "./KnowledgeSettings";
 import { ProjectMembers } from "./ProjectMembers";
@@ -62,7 +62,7 @@ export const SECTIONS: Section[] = [
   { id: "observability", group: "Project", label: "Observability", render: () => <TraceExportSettings /> },
   { id: "project-members", group: "Project", label: "Members", render: () => <ProjectMembers /> },
   { id: "project-spending", group: "Project", label: "Spending", read: "admin", render: () => <ProjectSpending /> },
-  { id: "organisation", group: "Organisation", label: "General", render: () => <><OrgSettings /><OrgLimits /><StopRuns /><OrgData /></> },
+  { id: "organisation", group: "Organisation", label: "General", render: () => <><OrgSettings /><OrgLimits /><StopRuns /><LegalHolds /><OrgData /></> },
   { id: "security", group: "Organisation", label: "Security", render: () => <OrgSecurity /> },
   { id: "safety", group: "Organisation", label: "Safety", render: () => <OrgSafety /> },
   { id: "members", group: "Organisation", label: "Members", render: () => <MembersPage /> },

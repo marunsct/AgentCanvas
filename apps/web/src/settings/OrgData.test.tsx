@@ -9,12 +9,12 @@ const apiDownload = vi.hoisted(() => vi.fn());
 const dialog = vi.hoisted(() => ({ promptDialog: vi.fn(), confirmDialog: vi.fn(), toast: vi.fn() }));
 vi.mock("../api/client", () => ({ ApiError: class extends Error {}, apiFetch, apiDownload }));
 vi.mock("../api/session", () => ({
-  useCan: () => admin.is, useCanOrg: () => admin.is,
+  useCan: () => admin.is, useCanOrg: () => admin.is, usePermission: () => admin.is,
   useMe: (pick: (s: unknown) => unknown) => pick({ me: { org_id: "org_a", org_names: { org_a: "Acme" } } }),
 }));
 vi.mock("../ui/dialog", () => dialog);
 
-const { MyData, OrgData } = await import("./OrgData");
+const { LegalHolds, MyData, OrgData } = await import("./OrgData");
 
 afterEach(() => {
   cleanup(); apiFetch.mockReset(); apiDownload.mockReset(); admin.is = true;
@@ -23,6 +23,7 @@ afterEach(() => {
 
 function answers(routes: Record<string, unknown>) {
   apiFetch.mockImplementation(async (path: string, init?: { method?: string }) => {
+    path = path.split("?")[0];
     const key = `${init?.method ?? "GET"} ${path}`;
     if (!(key in routes)) throw new Error(`unexpected ${key}`);
     return routes[key];
@@ -91,5 +92,42 @@ describe("Settings › You › Your data", () => {
     await renderIt(<MyData />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Download my data" })); });
     expect(apiDownload).toHaveBeenCalledWith("/me/export", "agentcanvas-my-data.json");
+  });
+});
+
+const held = { id: "lgh_1", scope: "workflow", target_id: "wf_1", reason: "Case 17", created_by: "usr_dev", created_at: "2026-12-30T10:00:00Z", released_at: null, released_by: null, release_reason: null };
+
+describe("Settings › Organisation › legal holds", () => {
+  it("lists the holds in force and releases one with a reason", async () => {
+    answers({ "GET /org/legal-holds": { items: [held], next_cursor: null }, "POST /org/legal-holds/lgh_1/release": { ...held, released_at: "x" } });
+    await renderIt(<LegalHolds />);
+    expect((await screen.findByTestId("legal-holds")).textContent).toContain("A workflow: wf_1");
+    dialog.promptDialog.mockResolvedValueOnce(" matter closed ");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Release" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/legal-holds/lgh_1/release", { method: "POST", json: { reason: "matter closed" } });
+  });
+
+  it("places a hold on the whole organisation, or on what is named", async () => {
+    answers({ "GET /org/legal-holds": { items: [], next_cursor: null }, "POST /org/legal-holds": { ...held, scope: "org", target_id: null } });
+    await renderIt(<LegalHolds />);
+    expect(await screen.findByTestId("no-legal-holds")).toBeTruthy();
+    const place = screen.getByRole("button", { name: "Place a hold" }) as HTMLButtonElement;
+    expect(place.disabled).toBe(true);  // a reason first
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Case 17" } });
+    await act(async () => { fireEvent.click(place); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/legal-holds", { method: "POST", json: { scope: "org", target_id: null, reason: "Case 17" } });
+    fireEvent.change(screen.getByLabelText("What to hold"), { target: { value: "user" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Case 18" } });
+    expect(place.disabled).toBe(true);  // and whom
+    fireEvent.change(screen.getByLabelText("User id (usr_…)"), { target: { value: " usr_ana " } });
+    await act(async () => { fireEvent.click(place); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/legal-holds", { method: "POST", json: { scope: "user", target_id: "usr_ana", reason: "Case 18" } });
+  });
+
+  it("is not shown without the permission", async () => {
+    admin.is = false;
+    await renderIt(<LegalHolds />);
+    expect(screen.queryByRole("button", { name: "Place a hold" })).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
   });
 });
