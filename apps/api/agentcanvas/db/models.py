@@ -442,7 +442,9 @@ class StoredFile(Base):
     media_type: Mapped[str] = mapped_column(Text)  # what the content is (sniffed), not what the uploader said
     size: Mapped[int] = mapped_column(Integer)
     sha256: Mapped[str] = mapped_column(Text)
-    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    # the bytes, or NULL when they are in the blob store under `blob_key` (OPS-5a, agentcanvas/storage/blob.py)
+    data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    blob_key: Mapped[str | None] = mapped_column(Text)
     source: Mapped[str] = mapped_column(Text, server_default=text("'upload'"), default="upload")  # upload|share|api
     # a share link's visitor (S23): only the visitor who uploaded it may use it, and only on that link
     deployment_id: Mapped[str | None] = mapped_column(ForeignKey("deployment.id", ondelete="CASCADE"))
@@ -1797,4 +1799,5 @@ class OrgExportPart(Base):
     __tablename__ = "org_export_part"
     export_id: Mapped[str] = mapped_column(ForeignKey("org_export.id", ondelete="CASCADE"), primary_key=True)
     seq: Mapped[int] = mapped_column(Integer, primary_key=True)
-    data: Mapped[bytes] = mapped_column(LargeBinary)
+    data: Mapped[bytes | None] = mapped_column(LargeBinary)  # NULL: in the blob store under `blob_key` (OPS-5a)
+    blob_key: Mapped[str | None] = mapped_column(Text)

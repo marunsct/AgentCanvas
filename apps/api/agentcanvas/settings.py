@@ -264,6 +264,25 @@ class Settings(BaseSettings):
     # the largest request body the web server accepts (infra/nginx.conf)
     max_upload_mb: float = Field(default=10, gt=0, le=20)
     max_project_files_mb: float = Field(default=1024, ge=0)  # all of a project's attached files; 0 = no limit
+    # where attached files and organisation export archives are kept (agentcanvas/storage/blob.py): db = in the
+    # database (as before), fs = files under AGENTCANVAS_BLOB_FS_DIR, s3 = an S3-compatible bucket (AWS S3, MinIO,
+    # Ceph, Google Cloud Storage with HMAC keys). Bytes kept before a change stay readable where they are; move them
+    # with python -m agentcanvas.storage.migrate
+    blob_store: Literal["db", "fs", "s3"] = "db"
+    blob_fs_dir: str = "./blobs"  # fs: the folder (every replica must see the same one)
+    # s3: the store's address (e.g. https://s3.eu-west-1.amazonaws.com, http://minio:9000), bucket, region, and a
+    # folder inside the bucket ("" = its root)
+    blob_s3_endpoint: str | None = None
+    blob_s3_bucket: str | None = None
+    blob_s3_region: str = "us-east-1"
+    blob_s3_prefix: str = ""
+    # s3: an access key; unset = AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or a web identity (AWS_ROLE_ARN and
+    # AWS_WEB_IDENTITY_TOKEN_FILE, as EKS sets them for a service account)
+    blob_s3_access_key_id: str | None = None
+    blob_s3_secret_access_key: str | None = None
+    # s3: address the bucket as <bucket>.<endpoint host> instead of <endpoint>/<bucket> (AWS buckets with dots in
+    # their names need path style; MinIO and Ceph usually want path style too)
+    blob_s3_virtual_hosted: bool = False
     # safe redeploys: from SIGTERM, how long running runs get to finish before they are handed over (keep
     # 5 + max(30, it) + 25 below the pod's terminationGracePeriodSeconds), and how often instances look for runs
     # to continue

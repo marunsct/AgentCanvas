@@ -45,6 +45,7 @@ from agentcanvas.db.models import (
 from agentcanvas.db.repositories import MemberRepo, ScopeRepo, delete_thread_rows
 from agentcanvas.db.retry import retrying
 from agentcanvas.errors import Conflict, NotFound
+from agentcanvas.services.files import delete_files, forget_deleted_blobs
 from agentcanvas.services.offboarding import erase_profile
 
 NAMESPACES = 100_000  # memory namespaces looked through per erasure
@@ -130,11 +131,11 @@ async def erase_member(
             ).all()
         )
         counts["conversations"] = await delete_conversations(session, runner, ids)
-        res = await session.execute(
-            delete(StoredFile).where(StoredFile.created_by == user_id, StoredFile.project_id.in_(org_projects(org_id)))
+        counts["files"] = await delete_files(
+            session, StoredFile.created_by == user_id, StoredFile.project_id.in_(org_projects(org_id))
         )
-        counts["files"] = res.rowcount or 0  # type: ignore[attr-defined]
     await session.commit()  # no write held while the run store (maybe the same SQLite file) is written
+    await forget_deleted_blobs(session)  # erased now, not at the next sweep
     counts["memories"] = await erase_memories(runner, org_id, user_id)
     for name, table, where in (
         ("copilot_conversations", CopilotConversation,
@@ -258,9 +259,9 @@ async def erase_end_user(
     threads = await end_user_threads(session, org_id, user_id, deployments)
     files = await end_user_files(session, org_id, threads)
     counts = {"conversations": await delete_conversations(session, runner, threads)}
-    res = await session.execute(delete(StoredFile).where(StoredFile.id.in_(files)))
-    counts["files"] = res.rowcount or 0  # type: ignore[attr-defined]
+    counts["files"] = await delete_files(session, StoredFile.id.in_(files))
     await session.commit()
+    await forget_deleted_blobs(session)
     namespaces = await end_user_namespaces(runner, org_id, user_id, deployments)
     counts["memories"] = sum([await cast(MemoryAbility, runner.adapter).memory_erase(ns) for ns in namespaces])
     return counts

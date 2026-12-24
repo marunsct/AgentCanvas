@@ -55,11 +55,11 @@ async def read_upload(upload: UploadFile, files: FileService) -> bytes:
     return data
 
 
-def serve(row: StoredFile) -> Response:
+def serve(row: StoredFile, data: bytes) -> Response:
     """A stored file as a download: never shown as a page, whatever it contains."""
     disposition = f"attachment; filename*=UTF-8''{quote(row.name, safe='')}"
     return Response(
-        content=bytes(row.data), media_type=row.media_type,
+        content=data, media_type=row.media_type,
         headers={**SERVE_HEADERS, "Content-Disposition": disposition},
     )  # fmt: skip
 
@@ -87,4 +87,5 @@ async def download_file(
 ) -> Response:
     """The file's bytes, as a download."""
     await ProjectRepo(session).require(project_id)
-    return serve(await files.get(project_id, file_id, with_data=True))
+    row = await files.get(project_id, file_id, with_data=True)
+    return serve(row, await files.read(row))

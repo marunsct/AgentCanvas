@@ -57,7 +57,7 @@ from agentcanvas.log import get_logger
 from agentcanvas.runtime.types import CLIENT_TOOL
 from agentcanvas.services import org_settings
 from agentcanvas.services.approvers import Approvers
-from agentcanvas.services.files import expire_files
+from agentcanvas.services.files import expire_files, forget_deleted_blobs
 from agentcanvas.services.notifier import escalate, smtp_ready
 from agentcanvas.settings import Settings
 
@@ -68,6 +68,7 @@ EVENTS_DELETED = Counter("agentcanvas_events_expired_total", "Event-log rows del
 APPROVALS_EXPIRED = Counter("agentcanvas_approvals_expired_total", "Inbox items nobody decided in time")
 BATCH = 500
 BUDGET_S = 300.0  # the most a tick spends deleting conversations; the rest is the next tick's
+BLOB_SWEEP_EVERY = timedelta(hours=24)  # how often each server deletes blobs no row names
 
 
 def _expired(cutoff: datetime) -> tuple[Any, ...]:
@@ -90,6 +91,7 @@ class RetentionJob:
         self.audit_days, self.memory_days = audit_days, memory_days
         self.server = server or Settings(audit_retention_days=audit_days, memory_retention_days=memory_days)
         self._task: asyncio.Task | None = None
+        self._swept_at: datetime | None = None
 
     def start(self) -> None:
         observability.job_started("retention")
@@ -178,6 +180,7 @@ class RetentionJob:
             async with self.db.sessionmaker() as s:  # G-5: files no run has used for as long go too
                 files = await expire_files(s, org_id, now - timedelta(days=days))
                 await s.commit()
+                await forget_deleted_blobs(s)
             if files:
                 log.info("retention.files_deleted", org_id=org_id, files=files, days=days)
         DELETED.inc(len(deleted))
@@ -186,7 +189,23 @@ class RetentionJob:
         await self.expire_memory(now, [org_id for org_id, _ in orgs])
         await self.expire_trigger_samples(now)
         await self.expire_sessions(now)
+        await self.sweep_blobs(now)
         return deleted
+
+    async def sweep_blobs(self, now: datetime) -> dict[str, int]:
+        """Once a day: delete the blob store's blobs no row names (files and export parts whose project, deployment
+        or organisation was deleted with them, `agentcanvas/storage/blob.py`)."""
+        from agentcanvas.storage import blob, rows
+
+        store = blob.current()
+        if store is None or (self._swept_at is not None and now - self._swept_at < BLOB_SWEEP_EVERY):
+            return {}
+        self._swept_at = now
+        try:
+            return await rows.sweep_orphans(self.db, store)
+        except Exception:
+            log.exception("retention.blob_sweep_failed")
+            return {}
 
     async def expire_sessions(self, now: datetime) -> int:
         """Delete web sessions (cookie sessions) that ended or expired a month ago: Settings > Sessions lists the
