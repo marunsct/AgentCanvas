@@ -9,6 +9,7 @@ import { originAllowed, parseCommand, postToParent } from "./embedApi";
 import type { FileRef } from "../ir/files";
 import { FilePicker } from "../ui/FilePicker";
 import { useFollowBottom } from "../ui/useFollowBottom";
+import { ShareForm } from "./ShareForm";
 import { useListening, useReadAloud } from "./voice";
 
 interface Message {
@@ -224,6 +225,7 @@ export function SharePage() {
     );
   }
   if (!info) return <main className={`share-page${embed ? " embed" : ""}`}><p className="share-loading" role="status">Loading…</p></main>;
+  if (info.mode === "form") return <ShareForm token={token} info={info} embed={embed} />; // a form app's link (HELP-6)
 
   const approval = waiting && (waiting.kind === "approval" || waiting.kind === "tool_approval");
   return (
