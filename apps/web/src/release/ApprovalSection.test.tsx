@@ -64,3 +64,28 @@ it("says why the requester cannot approve their own release, and lets them withd
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Withdraw" })); });
   expect(posts.map((p) => p.path)).toEqual(["/release-requests/rrq_1/withdraw"]);
 });
+
+it("a staged rollout's request says what approving it starts, not that the version goes live", async () => {
+  const { toast } = await import("../ui/dialog");
+  const rollout = {
+    ...REQ, action: "rollout", from_environment: null, override_reason: null,
+    evidence: { ...REQ.evidence, override_reason: null },
+    rollout: { id: "rol_1", mode: "canary", steps: [5, 25, 100], percent: 5, status: "pending",
+      rules: { min_runs: 20, max_error_rate_increase: 0.05, max_guard_block_rate_increase: null, max_score_drop: null,
+        abort_on_eval_alert: true, advance_after_minutes: null } },
+  } as unknown as ReleaseRequestOut;
+  const { apiFetch } = await import("../api/client");
+  vi.mocked(apiFetch).mockImplementationOnce(async (path: string, init?: { json?: unknown }) => {
+    posts.push({ path, json: init?.json });
+    return { request: { ...rollout, status: "approved" }, deployment: null };
+  });
+  show(rollout);
+  expect(screen.getByText("staged rollout: canary")).toBeTruthy();
+  const said = screen.getByTestId("release-rollout").textContent ?? "";
+  expect(said).toContain("Approving starts a canary rollout: 5 % of new conversations get v1.2.0 first, then 25, 100 %");
+  expect(said).toContain("v1.1.0 keeps serving the rest");
+  expect(said).toContain("after 20 finished runs, when its error rate is 5 % above live's, or an online evaluation alert opens");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Approve" })); });
+  expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.stringContaining("the staged rollout starts at once") }));
+  expect(toast).toHaveBeenLastCalledWith("Approved: the rollout of v1.2.0 to prod has started");
+});
