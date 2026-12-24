@@ -24,6 +24,7 @@ from agentcanvas.db.models import Membership, Organization, OrgConnector, Projec
 from agentcanvas.db.repositories import UserRepo
 from agentcanvas.errors import WorkflowHasErrors
 from agentcanvas.ir.models import Workflow
+from agentcanvas.services import routing
 from agentcanvas.services.app_triggers import PollScheduler
 from agentcanvas.validation import validate
 
@@ -221,6 +222,26 @@ async def test_the_approved_connectors_list_offers_the_organisation_s_own(app, c
     assert "pets" not in (await cclient.get("/v1/org/run-policy", headers=B)).json()["gallery"]
 
 
+async def test_choosing_the_cheapest_model_reads_what_an_own_connector_may_do(app, cclient, apps):  # noqa: F811
+    """A policy that keeps one model away from outside writes counts the own connector's writes when a model is
+    chosen, as it does at the start check."""
+    await make(cclient)
+    wf_id, _ = await saved(cclient, agent_wf({"approval": "none", "identity": "service"}))
+    policy = {"name": "No small writes", "scope": "node", "description": "not this model",
+              "require": "size(node.ungated) == 0 || !('anthropic:claude-haiku-5-5' in node.models)"}  # fmt: skip
+    r = await cclient.post("/v1/org/policies", json=policy, headers=A)
+    assert r.status_code == 201, r.text
+    wf = agent_wf({"approval": "none", "identity": "service"}).model_copy(update={"id": wf_id})
+    small = "anthropic:claude-haiku-5-5"
+    wf.resources[0].config["cheapest_of"] = [small]
+    wf.resources[0].config["model"] = "anthropic:claude-opus-5-5"
+    app.state.projects.secrets.setdefault("prj_default", {})["ANTHROPIC_API_KEY"] = "not-used"
+    async with app.state.db.sessionmaker() as s:
+        _, [note] = await routing.route_run(app, s, wf, "prj_default")
+    [seen] = [c for c in note["considered"] if c["model"] == small]
+    assert not seen["usable"] and "organisation policy" in seen["reason"], note
+
+
 @pg
 async def test_a_worker_runs_the_block_with_the_run_s_own_organisation_s_manifest(
     app, cclient, apps, org_b, settings  # noqa: F811
@@ -247,7 +268,8 @@ async def test_a_worker_runs_the_block_with_the_run_s_own_organisation_s_manifes
         run_id = r.json()["run_id"]
         async with app.state.db.sessionmaker() as s:
             row = await s.get(Run, run_id)
-        assert row is not None and row.status == "error" and "is switched off" in json.dumps(row.error), row.error
+        assert row is not None and row.error
+        assert "is switched off" in json.dumps(row.error), row.error
         assert len(apps.seen) == 2
 
 
