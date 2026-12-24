@@ -5796,9 +5796,9 @@ export interface SlackOut {
 }
 
 export interface SourceIn {
-  /** google_drive: {"folder_id"}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", "access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}} */
+  /** google_drive: {"folder_id"}; sharepoint: {"drive_id", "folder_id" (optional)}; s3: {"bucket", "region", "prefix", "endpoint", "path_style", "access_key_id": {"$secret": NAME}, "secret_access_key": {"$secret": NAME}} */
   config: { [key: string]: unknown };
-  /** google_drive (or another connector that is a knowledge source), or s3 for an S3-compatible bucket */
+  /** google_drive or sharepoint (or another connector that is a knowledge source), or s3 for an S3-compatible bucket */
   connector: string;
   /** sync this often; null: by hand only */
   every_hours?: number | null;

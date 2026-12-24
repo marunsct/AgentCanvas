@@ -29132,12 +29132,12 @@
         "properties": {
           "config": {
             "additionalProperties": true,
-            "description": "google_drive: {\"folder_id\"}; s3: {\"bucket\", \"region\", \"prefix\", \"endpoint\", \"path_style\", \"access_key_id\": {\"$secret\": NAME}, \"secret_access_key\": {\"$secret\": NAME}}",
+            "description": "google_drive: {\"folder_id\"}; sharepoint: {\"drive_id\", \"folder_id\" (optional)}; s3: {\"bucket\", \"region\", \"prefix\", \"endpoint\", \"path_style\", \"access_key_id\": {\"$secret\": NAME}, \"secret_access_key\": {\"$secret\": NAME}}",
             "title": "Config",
             "type": "object"
           },
           "connector": {
-            "description": "google_drive (or another connector that is a knowledge source), or s3 for an S3-compatible bucket",
+            "description": "google_drive or sharepoint (or another connector that is a knowledge source), or s3 for an S3-compatible bucket",
             "maxLength": 41,
             "minLength": 2,
             "pattern": "^[a-z][a-z0-9_]{1,40}$",

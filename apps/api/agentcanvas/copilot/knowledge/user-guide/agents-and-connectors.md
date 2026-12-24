@@ -352,6 +352,13 @@ Besides MCP servers, AgentCanvas ships its own connectors for common business ap
 | [Slack](connectors/slack.md) | post and read messages, react, list channels, find a person | new message |
 | [GitHub](connectors/github.md) | open, list and comment on issues | new issue |
 | [Airtable](connectors/airtable.md) | list and add records | |
+| [Outlook mail](connectors/outlook.md) | send, search, read and reply to e-mail, mark it read | new e-mail |
+| [Excel](connectors/excel.md) | read worksheets, ranges and tables, add table rows, update ranges | |
+| [Microsoft Teams](connectors/microsoft_teams.md) | post and reply in channels, read a channel, list teams and channels | |
+| [SharePoint and OneDrive](connectors/sharepoint.md) | find sites, libraries and files, upload, make folders; a knowledge source | |
+| [Salesforce](connectors/salesforce.md) | query (SOQL), read, create and update records, list an object's fields | new record |
+| [ServiceNow](connectors/servicenow.md) | find, read, open and update incidents, comment, add work notes, search articles | new incident |
+| [Zendesk](connectors/zendesk.md) | search, read, create and update tickets, reply or add notes | new ticket |
 
 Each one is a description of the app's API that AgentCanvas reads: it knows how to sign in, which hosts it may call,
 and what each action sends. Each app's page says how to make the OAuth app at the provider, which scopes it asks for
