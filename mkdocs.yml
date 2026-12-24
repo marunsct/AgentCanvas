@@ -64,6 +64,7 @@ nav:
       - Operate a server:
           - Deploy and operate: user-guide/deploy.md
           - Operations reference: user-guide/operations.md
+          - Running the service for many organisations: user-guide/operator.md
           - Server settings: user-guide/server-settings.md
           - Releases and verifying them: user-guide/releases.md
           - Upgrade notes: user-guide/upgrade-notes/index.md
