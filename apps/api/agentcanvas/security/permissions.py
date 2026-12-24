@@ -279,6 +279,7 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("PATCH", "/workflows/{wf_id}/copilot/threads/{conv_id}"): "workspace.read",
     ("DELETE", "/workflows/{wf_id}/copilot/threads/{conv_id}"): "workspace.read",
     ("POST", "/workflows/{wf_id}/presence"): "workspace.read",
+    ("POST", "/projects/{project_id}/manifest/plan"): "workspace.read",  # projects as code: a plan changes nothing
     ("DELETE", "/workflows/{wf_id}/presence/{session_id}"): "workspace.read",
     # each person's own app sign-ins (the endpoints check whose they are)
     ("POST", "/connections/authorize"): None,

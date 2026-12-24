@@ -32,6 +32,9 @@ written for the workflow. See [Export and deploy](export.md).
 A workflow connected to a Git branch (on GitHub, GitLab, Bitbucket or Azure DevOps) opens or updates a pull request
 with its export and the diff of what changed on every publish. See [Git round trip](export.md#git-round-trip-a-pull-request-for-every-change).
 
+To keep a whole project in Git (its workflows, tests, triggers, datasets, evaluators, gates and variables) and apply
+reviewed changes to it, see [Projects as code](projects-as-code.md).
+
 ## Publish
 
 **Publish** (or **Publish to prod**) creates a **deployment**: one per environment (`prod`, `staging`, `dev`, …),
