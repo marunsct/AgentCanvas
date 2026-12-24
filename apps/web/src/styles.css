@@ -203,10 +203,11 @@ table { color: inherit; }
 /* ---------- top bar & pages ---------- */
 .page { padding: 0 32px 40px; max-width: 1180px; margin: 0 auto; }
 .page > h2:first-of-type { margin-top: 28px; }
+/* no backdrop-filter, filter or transform here: any of them makes the bar the frame of its fixed menus, and the bar
+   cuts off what overflows it (More, the projects and the person's menu could not be seen or clicked) */
 .topbar {
   display: flex; align-items: center; gap: 6px; height: var(--topbar-h); padding: 0 14px;
-  border-bottom: 1px solid var(--border); background: var(--glass);
-  backdrop-filter: saturate(160%) blur(12px); -webkit-backdrop-filter: saturate(160%) blur(12px);
+  border-bottom: 1px solid var(--border); background: var(--panel);
   position: sticky; top: 0; z-index: 30; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
 }
 .topbar::-webkit-scrollbar { display: none; }

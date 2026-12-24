@@ -151,6 +151,39 @@ test("the editor's History tab lists this workflow's runs and opens one in the T
   expect(thread).toMatch(/^th_/);
 });
 
+test("every menu of the top bars can be clicked where it is drawn: nothing cuts it off", async ({ page }) => {
+  // asked of the page itself: a click by Playwright scrolls a cut-off menu into sight first, which nobody can do by hand
+  const reachable = async (what: string) => {
+    const lost = await page.evaluate(() => {
+      const items = [...document.querySelectorAll<HTMLElement>("[role=menu] [role^=menuitem]")].filter((el) => el.offsetParent !== null || getComputedStyle(el).display !== "none");
+      const list = document.querySelector<HTMLElement>("[role=menu]")!.getBoundingClientRect();
+      return { count: items.length, lost: items.filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.top + r.height / 2 > list.bottom) return false; // a long menu scrolls by itself
+        return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }).map((el) => el.textContent) };
+    });
+    expect(lost.count, what).toBeGreaterThan(0);
+    expect(lost.lost, what).toEqual([]);
+    await page.keyboard.press("Escape");
+  };
+  const wf = await (await page.request.post("/api/v1/projects/prj_default/workflows", { data: { name: `Menus ${Date.now()}` } })).json();
+  for (const width of [1400, 900, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    for (const id of ["nav-more", "project-switcher", "me"]) {
+      await page.getByTestId(id).click();
+      await reachable(`${id} at ${width}`);
+    }
+  }
+  await page.setViewportSize({ width: 1400, height: 844 });
+  await page.goto(`/workflows/${wf.id}`);
+  for (const id of ["more-menu", "me"]) {
+    await page.getByTestId(id).click();
+    await reachable(`${id} in the editor`);
+  }
+});
+
 test("on a 1024-px laptop the top bar keeps Settings and the person menu in sight, and every link its name", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
   await page.goto("/runs");
