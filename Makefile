@@ -128,9 +128,10 @@ demo:       ## record the README's demo, docs/assets/demo.gif and demo.mp4 (fake
 	  DEMO=1 E2E_PROD=1 npx playwright test e2e/demo.spec.ts --trace off --output "$$d/out" \
 	  && ../../scripts/demo-gif.sh "$$d/out/demo-demo/video.webm"; rc=$$?; rm -rf "$$d"; exit $$rc
 
-lint:       ## ruff, pyright, import contracts, tsc, oxlint (the API clients in packages/client-* too)
+lint:       ## ruff, pyright, import contracts, tsc, oxlint (the API clients in packages/client-* and the CLI too)
 	cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run lint-imports
 	cd apps/api && uv run ruff check ../../packages/client-python --config pyproject.toml && uv run pyright -p ../../packages/client-python
+	cd apps/api && uv run ruff check ../../packages/cli --config pyproject.toml && uv run ruff format --check ../../packages/cli && uv run pyright -p ../../packages/cli
 	cd apps/web && pnpm typecheck && pnpm lint && pnpm exec tsc -p ../../packages/client-ts
 
 fmt:        ## format Python
