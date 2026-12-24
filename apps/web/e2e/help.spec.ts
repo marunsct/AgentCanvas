@@ -14,8 +14,8 @@ test("a beginner builds a runnable workflow by clicking ports", async ({ page })
   await page.getByRole("button", { name: "Got it" }).click();
   await expect(page.getByTestId("help-drawer")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "+ Data field" }).click();
-  await page.getByRole("button", { name: "+ Data field" }).click();
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
   await page.getByLabel("data field name").nth(0).fill("question");
   await page.getByLabel("data field name").nth(0).blur();
   await page.getByLabel("data field name").nth(1).fill("answer");
@@ -45,8 +45,7 @@ test("a beginner builds a runnable workflow by clicking ports", async ({ page })
   await page.locator('[data-testid="node-ask_ai"] .react-flow__handle[data-handleid="model"]').click();
   await page.getByTestId("port-add-model.chat").click();
   await expect(page.getByTestId("node-ai_model")).toBeVisible();
-  await page.locator("input[id$='_model']").fill("anthropic:claude-haiku-4-5");
-  await page.locator("input[id$='_model']").blur();
+  await page.getByRole("combobox", { name: "model", exact: true }).selectOption("anthropic:claude-haiku-4-5");
   await expect(page.locator(".save-state")).toHaveText("Saved");
   await page.locator('[data-testid="node-ask_ai"] .react-flow__handle[data-handleid="next"]').click();
   await page.getByTestId("port-existing-END").click();

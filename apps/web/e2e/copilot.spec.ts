@@ -14,7 +14,7 @@ test("the Copilot builds a workflow the person accepts, and undo takes it back",
   await page.getByTestId("copilot-button").click();
   await expect(page.getByTestId("copilot-panel")).toContainText("Claude Haiku 4.5");
   await page.getByLabel("Message the Copilot").fill("Build a workflow that greets people");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   // the proposal is previewed on the canvas, nothing saved yet
   await expect(page.getByTestId("copilot-proposal")).toContainText("Add a Greet step");
@@ -50,7 +50,7 @@ test("Ask mode answers without changing anything", async ({ page }) => {
   await page.getByTestId("copilot-button").click();
   await page.getByRole("radio", { name: "Ask" }).click();
   await page.getByLabel("Message the Copilot").fill("What can you do?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("copilot-panel")).toContainText("demo Copilot");
   await expect(page.getByTestId("copilot-proposal")).toHaveCount(0);
   // each answer says what it used; claude-haiku-4-5 has a catalog price, so in dollars too
@@ -77,7 +77,7 @@ test("the person keeps part of a proposal: unticking a step drops its wires, and
   await page.goto(`/workflows/${wf.id}`);
   await page.getByTestId("copilot-button").click();
   await page.getByLabel("Message the Copilot").fill("Build a workflow that greets people");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   const card = page.getByTestId("copilot-proposal");
   await expect(card).toContainText("Add a Greet step");
   await expect(page.getByTestId("node-greet")).toBeVisible();
@@ -99,7 +99,7 @@ test("New chat keeps the conversation under History, and it can be reopened", as
   await page.getByTestId("copilot-button").click();
   const panel = page.getByTestId("copilot-panel");
   await page.getByLabel("Message the Copilot").fill("What can you do?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(panel).toContainText("demo Copilot");
   await panel.getByRole("button", { name: "New chat" }).click();
   await expect(panel).toContainText("What are we building?");
@@ -138,7 +138,7 @@ test("a conversation can switch its model, and New chat goes back to the project
   await page.getByRole("menuitemradio", { name: "Claude Opus 5.5 Anthropic", exact: true }).click();
   await expect(panel.getByTestId("copilot-model")).toContainText("Claude Opus 5.5 · this chat");
   await page.getByLabel("Message the Copilot").fill("What can you do?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(panel).toContainText("demo Copilot");
   await panel.getByRole("button", { name: "New chat" }).click();
   await expect(panel.getByTestId("copilot-model")).toContainText("Claude Haiku 4.5");
@@ -155,7 +155,7 @@ test("the Copilot can write workspace code, saved only when accepted and credite
   await page.getByTestId("copilot-button").click();
   const panel = page.getByTestId("copilot-panel");
   await page.getByLabel("Message the Copilot").fill("Write a script that trims the text");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   const files = panel.getByTestId("copilot-proposal-files");
   await expect(files).toContainText("scripts/demo_trim.py");
   await expect(files).toContainText("new");
@@ -178,7 +178,7 @@ test("a failed answer says why and offers Try again, and the next try works", as
   await page.goto(`/workflows/${wf.id}`);
   await page.getByTestId("copilot-button").click();
   await page.getByLabel("Message the Copilot").fill("Build a workflow that greets people");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   // the reload that follows an answer used to wipe its error: the person saw nothing, and no way to try again
   const error = page.getByTestId("copilot-error");
   await expect(error).toContainText("The model ran out of credit.");
@@ -202,7 +202,7 @@ test("a long brief and a proposal leave room for the conversation and the messag
   await page.goto(`/workflows/${wf.id}`);
   await page.getByTestId("copilot-button").click();
   await page.getByLabel("Message the Copilot").fill("Build a workflow that greets people");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("copilot-proposal")).toBeVisible();
   await page.reload(); // the brief is saved with the conversation, so it is there when the panel opens
   await page.getByTestId("copilot-button").click();

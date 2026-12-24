@@ -36,8 +36,8 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
   await createEmpty(page, `E2E build ${Date.now()}`);
 
   // state channels: question -> answer
-  await page.getByRole("button", { name: "+ Data field" }).click();
-  await page.getByRole("button", { name: "+ Data field" }).click();
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
+  await page.getByRole("button", { name: "+ Data field", exact: true }).click();
   const names = page.getByLabel("data field name");
   await names.nth(0).fill("question");
   await names.nth(0).blur();
@@ -54,7 +54,7 @@ test("build, validate, run and reload a workflow from an empty canvas", async ({
 
   await dropWidget(page, "model.chat", 150, 380);
   await expect(page.getByTestId("node-ai_model")).toBeVisible();
-  await page.locator("input[id$='_model']").fill("anthropic:claude-haiku-4-5");
+  await page.getByRole("combobox", { name: "model", exact: true }).selectOption("anthropic:claude-haiku-4-5");
 
   // a wrong wire is refused with an explanation: model -> nothing typed "Tool" here, so try START -> model port
   await connect(page, handle(page, "ai_model", "model"), page.getByTestId("node-END"));
@@ -121,8 +121,8 @@ test("concurrent edits in two tabs produce a conflict notice instead of a silent
   const url = a.url();
   const b = await ctx.newPage();
   await b.goto(url);
-  await expect(b.getByRole("button", { name: "+ Data field" })).toBeVisible();
-  await a.getByRole("button", { name: "+ Data field" }).click();
+  await expect(b.getByRole("button", { name: "+ Data field", exact: true })).toBeVisible();
+  await a.getByRole("button", { name: "+ Data field", exact: true }).click();
   await expect(a.locator(".save-state")).toHaveText("Saved");
   await b.getByRole("button", { name: "+ Chat preset" }).click();
   await expect(b.getByRole("status")).toContainText("Updated elsewhere");
