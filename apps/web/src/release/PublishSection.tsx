@@ -5,10 +5,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError, apiFetch } from "../api/client";
-import type { Check, DeploymentOut, OrgSettingsOut, PublishOut, ReleasePendingOut } from "../api/generated";
-import { can } from "../api/session";
+import type { Check, DeploymentOut, OrgSettingsOut, PublishOut, ReleasePendingOut, TriggerOut } from "../api/generated";
+import { can, useCan } from "../api/session";
 import { useEditor } from "../editor/store";
 import { useUi } from "../editor/ui";
+import { useT } from "../i18n";
 import type { WF } from "../ir/model";
 import { sampleInput } from "../run/inputForm";
 import { Link } from "react-router";
@@ -143,6 +144,7 @@ export function PublishSection({ wfId }: { wfId: string }) {
       {checks && <CheckList checks={checks} testId="publish-checklist" />}
       {waiting && <p className="callout small" role="status" data-testid="publish-waiting">{waiting} Approvers see it in their Inbox.</p>}
       {live && <Published {...live} />}
+      {live && <DraftRunners key={`${live.environment} ${live.semver}`} wfId={wfId} environment={live.environment} semver={live.semver} />}
       {key && (
         <div className="key-box" data-testid="api-key">
           <p className="small"><b>API key</b> (shown once — copy it now):</p>
@@ -182,6 +184,35 @@ export function PublishSection({ wfId }: { wfId: string }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** After a publish: the triggers and forms that still run the draft (P3), and one button to let them run what was just
+ * published instead. Without it a later edit of the draft would change what the public form does. */
+function DraftRunners({ wfId, environment, semver }: { wfId: string; environment: string; semver: string }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const canBuild = useCan("builder");
+  const triggers = useQuery({ queryKey: ["triggers", wfId], queryFn: () => apiFetch<TriggerOut[]>(`/workflows/${wfId}/triggers`) });
+  const drafts = (triggers.data ?? []).filter((x) => !x.deployment_id);
+  const bind = useMutation({
+    mutationFn: async () => {
+      for (const x of drafts) await apiFetch(`/triggers/${x.id}`, { method: "PATCH", json: { environment } });
+    },
+    onSettled: () => {
+      for (const key of [["triggers", wfId], goLiveKey(wfId), ["live"], ["draft-triggers"]]) void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+  if (bind.isSuccess) return <p className="ok-text small" role="status" data-testid="publish-bound">{t("publish.draft.bound", { environment, version: semver })}</p>;
+  if (!drafts.length) return null;
+  const kinds = [...new Set(drafts.map((x) => x.kind))].map((k) => t("publish.draft.kind", { kind: k })).join(", ");
+  return (
+    <div className="callout small" role="note" data-testid="publish-drafts">
+      <p>{t("publish.draft.note", { n: drafts.length, kinds })}</p>
+      {canBuild && <button type="button" className="primary small" disabled={bind.isPending} data-testid="publish-bind" onClick={() => bind.mutate()}>
+        {t("publish.draft.bind", { environment, version: semver })}</button>}
+      {bind.error && <p className="error-text" role="alert">{t("goLive.fixFailed", { why: (bind.error as Error).message })}</p>}
+    </div>
   );
 }
 
