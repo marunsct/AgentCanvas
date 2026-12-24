@@ -15,7 +15,7 @@ const KEPT = { id: "acn_1", name: "Tickets", kind: "http_auth", kind_label: "Web
 apiFetch.mockImplementation(async (path: string, init?: { method?: string }) =>
   init?.method === "POST" && path.endsWith("/test") ? { ok: true, error: null } : init?.method ? KEPT : [KEPT]);
 
-const { ActionConnections, toBody, EMPTY } = await import("./ActionConnections");
+const { ActionConnections, toBody, EMPTY, kindDefaults } = await import("./ActionConnections");
 
 afterEach(() => { cleanup(); apiFetch.mockClear(); builder.is = true; });
 
@@ -99,5 +99,14 @@ describe("Settings › Connections", () => {
     expect(toBody({ ...EMPTY, name: "Alerts", kind: "webhook", url: "https://hooks.example.com/x", environment: "prod" }))
       .toMatchObject({ name: "Alerts", kind: "webhook", environment: "prod" });
     expect(toBody({ ...EMPTY, name: "Alerts", kind: "webhook" })).not.toHaveProperty("environment");
+  });
+});
+
+describe("a mailbox connection (HELP-4)", () => {
+  it("reads over TLS on 993 by default and sends its address", () => {
+    const d = { ...EMPTY, ...kindDefaults("imap"), name: "Inbox", host: " imap.example.com ", username: "me", from: "help@example.com", secret: "pw" };
+    expect(toBody(d)).toEqual({ name: "Inbox", kind: "imap", config: { host: "imap.example.com", port: 993, security: "tls",
+      username: "me", address: "help@example.com" }, secret: { password: "pw" } });
+    expect(kindDefaults("smtp")).toEqual({ kind: "smtp", port: "587", security: "starttls" });
   });
 });
