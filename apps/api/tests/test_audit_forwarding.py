@@ -9,6 +9,7 @@ import httpx
 import pytest
 from fake_s3 import ACCESS_KEY, SECRET_KEY, FakeS3
 from fastapi.routing import iter_route_contexts
+from owner import owner_session
 from sqlalchemy import select, update
 
 from agentcanvas import audit as audit_cli
@@ -316,7 +317,7 @@ async def test_deleting_old_entries_deletes_what_still_waits_for_them(app, api_c
     assert (
         await api_client.put("/v1/projects/prj_default/secrets/OLD", json={"value": "s3cret-value"})
     ).status_code == 204
-    async with app.state.db.sessionmaker() as s:
+    async with owner_session(app.state.settings) as s:
         await s.execute(update(AuditLog).values(created_at=datetime.now(UTC) - timedelta(days=401)))
         await s.commit()
     await app.state.retention.expire_audit(datetime.now(UTC))

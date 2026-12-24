@@ -742,7 +742,7 @@ async def test_the_session_ends_when_the_provider_says(app):
             assert (await b.get("/v1/me")).status_code == 200
         async with app.state.db.sessionmaker() as s:
             row = (await s.scalars(select(AuthSession).order_by(AuthSession.created_at.desc()).limit(1))).one()
-        return row.expires_at.replace(tzinfo=UTC)
+        return row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
 
     now, minute = datetime.now(UTC), timedelta(minutes=1)
     assert abs(await expiry(session_ends=3600) - now - timedelta(hours=1)) < 2 * minute  # and the leeway
