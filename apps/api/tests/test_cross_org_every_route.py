@@ -30,6 +30,7 @@ PROJECT = "prj_default"
 # ships with the server, the same for every organisation; the streams stay open.
 SKIP = {
     "/v1/share/{token}",
+    "/v1/run-summaries/{token}",  # a run summary link for anyone: public by design, its token the capability
     "/v1/guide/{page}",
     "/v1/connectors/{connector_id}",  # the server's connector catalogue; its set-up shown is the caller's own
     "/v1/deployments/{dep_id}/a2a/.well-known/agent-card.json",

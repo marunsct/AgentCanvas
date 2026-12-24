@@ -320,6 +320,18 @@ def test_the_apps_prefix_holds_only_running_apps(app):
         ("GET", "/v1/apps/{app_id}/runs/{app_run_id}/files/{file_id}"),
         ("POST", "/v1/apps/{app_id}/threads/{app_thread_id}/resume"),
         ("POST", "/v1/apps/{app_id}/files"),
+        # bulk runs from a CSV file, each row one of the caller's own runs (HELP-7)
+        ("POST", "/v1/apps/{app_id}/batches/preview"),
+        ("POST", "/v1/apps/{app_id}/batches"),
+        ("GET", "/v1/apps/{app_id}/batches"),
+        ("GET", "/v1/apps/{app_id}/batches/{app_batch_id}"),
+        ("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/rows"),
+        ("POST", "/v1/apps/{app_id}/batches/{app_batch_id}/cancel"),
+        ("GET", "/v1/apps/{app_id}/batches/{app_batch_id}/results"),
+        # links to the summary of one of the caller's own runs, for the organisation only (HELP-7)
+        ("POST", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links"),
+        ("GET", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links"),
+        ("DELETE", "/v1/apps/{app_id}/runs/{app_run_id}/summary-links/{link_id}"),
     }
     assert {permissions.required(m, p) for m, p in found} == {"apps.use"}
     # the builders' settings are elsewhere, behind the deployment permissions
