@@ -1700,6 +1700,15 @@ CREATE TABLE public.run_search (
 ALTER TABLE ONLY public.run_search FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: saml_replay; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.saml_replay (
+    id text NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+--
 -- Name: scim_group; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2757,6 +2766,13 @@ ALTER TABLE ONLY public.run_search
     ADD CONSTRAINT run_search_run_id_key UNIQUE (run_id);
 
 --
+-- Name: saml_replay saml_replay_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.saml_replay
+    ADD CONSTRAINT saml_replay_pkey PRIMARY KEY (id);
+
+--
 -- Name: scim_group_member scim_group_member_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3547,6 +3563,12 @@ CREATE INDEX run_thread_idx ON public.run USING btree (thread_id, started_at);
 --
 
 CREATE INDEX run_version_idx ON public.run USING btree (workflow_version_id);
+
+--
+-- Name: saml_replay_expires_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX saml_replay_expires_idx ON public.saml_replay USING btree (expires_at);
 
 --
 -- Name: secret_name_default; Type: INDEX; Schema: public; Owner: -

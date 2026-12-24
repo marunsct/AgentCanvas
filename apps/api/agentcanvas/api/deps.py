@@ -20,7 +20,7 @@ from agentcanvas.db.session import Database
 from agentcanvas.errors import Conflict, Forbidden, InvalidInput, NotFound, PreconditionRequired, Unauthorized
 from agentcanvas.log import get_logger
 from agentcanvas.security import permissions
-from agentcanvas.security.auth import Authenticator, identity_of
+from agentcanvas.security.auth import Authenticator, identity_for
 from agentcanvas.services import (
     auth_cache,
     matura,
@@ -220,6 +220,8 @@ async def _caller(
         if settings.session_mode == "cookie":
             raise Unauthorized("sign in: open /api/v1/auth/login, or send Authorization: Bearer <token>")
         raise Unauthorized("sign in: send Authorization: Bearer <token>")
+    if settings.auth_mode == "saml":  # SAML signs in the web app only: no token of the identity provider is accepted
+        raise Unauthorized("this server signs people in with SAML: use the web app, or an API token (act_…)")
     identity = await _authenticator(request).verify(credentials.credentials)
     mfa.check_server(settings, identity.claims)  # before anyone is provisioned from a token that lacks it
     if settings.auth_mode == "matura":  # the token names the organisation and the permissions (TS9a)
@@ -253,7 +255,7 @@ async def _session_caller(request: Request, session: AsyncSession, raw: str, org
     if (known := cache.get("sign_in", key)) is not None:
         return replace(known, memberships=dict(known.memberships), claims=active.claims)
     read_at = cache.generation
-    user = await _provisioned(request, session, identity_of(settings, active.claims), org)
+    user = await _provisioned(request, session, identity_for(settings, active.method, active.claims), org)
     if user.id != active.user_id:  # the provider's subject now names someone else: never act as them
         raise Unauthorized("this session belongs to another account: sign in again")
     user.session_id = active.id
@@ -290,7 +292,8 @@ async def _provisioned(
     repo = UserRepo(session)
     # only a verified email is stored: invitations and the admin bootstrap match people by it
     email = identity.email if identity.email_verified else ""
-    user, first = await repo.provision(identity.subject, email, identity.name, identity.email_verified)
+    kind = getattr(identity, "kind", "oidc")  # oidc or saml: each keeps its own subjects
+    user, first = await repo.provision(identity.subject, email, identity.name, identity.email_verified, kind=kind)
     uid, user_email = user.id, user.email  # read before anything below commits or rolls back
     if bearer and user.sessions_valid_after is not None:
         issued = identity.claims.get("iat")
@@ -316,6 +319,13 @@ async def _provisioned(
         await repo.answer(uid, invited[0][0].id, accept=True)
         memberships = await repo.memberships(uid)
     if not memberships:
+        if not identity.email_verified and kind == "saml":
+            log.warning("saml.no_email", email_attr=settings.saml_email_attr)
+            raise Forbidden(
+                "you are not a member of any organisation, and your SAML sign-in carries no email to match an "
+                "invitation by: ask the operator to have the identity provider send an email attribute (or name it in "
+                "AGENTCANVAS_SAML_EMAIL_ATTR)"
+            )
         if not identity.email_verified:  # invitations and the admin bootstrap match people by a verified email
             log.warning("oidc.email_unverified", email_claim=settings.oidc_email_claim, has_email=bool(identity.email))
             raise Forbidden(

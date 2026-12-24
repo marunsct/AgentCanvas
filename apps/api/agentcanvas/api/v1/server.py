@@ -93,10 +93,19 @@ async def server_settings(request: Request) -> list[ServerSetting]:
         (
             "Sign-in",
             "Sign-in",
-            {"dev": "none (development)", "oidc": "OpenID Connect", "matura": "Matura"}[s.auth_mode],
+            {"dev": "none (development)", "oidc": "OpenID Connect", "matura": "Matura", "saml": "SAML 2.0"}[
+                s.auth_mode
+            ],
             "AGENTCANVAS_AUTH_MODE",
         ),
-        ("Sign-in", "Identity provider", s.oidc_issuer or "none", "AGENTCANVAS_OIDC_ISSUER"),
+        ("Sign-in", "Identity provider", s.oidc_issuer or "none", "AGENTCANVAS_OIDC_ISSUER")
+        if s.auth_mode != "saml"
+        else (
+            "Sign-in",
+            "Identity provider",
+            s.saml_idp_metadata_url or s.saml_idp_metadata_file or "none",
+            "AGENTCANVAS_SAML_IDP_METADATA_URL",
+        ),
         (
             "Sign-in",
             "Web sessions",

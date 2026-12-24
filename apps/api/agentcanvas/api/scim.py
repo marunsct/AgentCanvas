@@ -54,10 +54,10 @@ router = APIRouter(prefix="/scim/v2", tags=["scim"], route_class=ScimRoute)
 
 async def scim_service(request: Request, session: AsyncSession = Depends(get_session)) -> ScimService:
     """The service for the organisation whose SCIM token the request carries (401 otherwise)."""
-    if request.app.state.settings.auth_mode != "oidc":
+    if request.app.state.settings.auth_mode not in ("oidc", "saml"):
         raise ScimError(
             403,
-            "SCIM needs sign-in through OpenID Connect (Matura manages its own members)",
+            "SCIM needs sign-in through OpenID Connect or SAML (Matura manages its own members)",
         )
     scheme, _, token = (request.headers.get("authorization") or "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():

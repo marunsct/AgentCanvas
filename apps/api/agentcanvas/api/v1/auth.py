@@ -1,6 +1,7 @@
 """Sign-in configuration for the web app and the signed-in user (M7-T1), and the web app's own sign-in when the API
 keeps the session (`AGENTCANVAS_SESSION_MODE=cookie`): login, callback, logout, the identity provider's back-channel
-logout, and each person's sessions (`services/sessions.py`)."""
+logout, and each person's sessions (`services/sessions.py`). SAML sign-in has its own routes (`api/v1/saml.py`) and
+finishes here (`complete_sign_in`)."""
 
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from agentcanvas.db.repositories import AuditRepo, UserRepo
 from agentcanvas.errors import DomainError, NotFound, Unauthorized
 from agentcanvas.log import get_logger
 from agentcanvas.security import oidc_code
-from agentcanvas.security.auth import identity_of
+from agentcanvas.security.auth import identity_for
 from agentcanvas.services import matura as matura_svc
 from agentcanvas.services import mfa, sessions
 from agentcanvas.settings import Settings
@@ -42,7 +43,7 @@ router = APIRouter(tags=["auth"])
 
 
 class AuthConfig(BaseModel):
-    mode: Literal["dev", "oidc", "matura"]
+    mode: Literal["dev", "oidc", "matura", "saml"]
     # token: the web app signs in itself and sends bearer tokens; cookie: it opens /v1/auth/login and the API keeps the
     # session behind an HttpOnly cookie (writes send the CSRF cookie's value in X-CSRF-Token)
     session: Literal["token", "cookie"] = "token"
@@ -85,10 +86,13 @@ class MeOut(BaseModel):
 
 @public_router.get("/auth/config", response_model=AuthConfig)
 def auth_config(settings: Settings = Depends(get_settings_dep)) -> AuthConfig:
-    """How the web app signs in: `dev` (no sign-in), `oidc` with the public client details, or `matura` (the same,
-    plus the portal and the parameter that signs in to another organisation)."""
+    """How the web app signs in: `dev` (no sign-in), `oidc` with the public client details, `matura` (the same,
+    plus the portal and the parameter that signs in to another organisation), or `saml` (cookie sessions: the web app
+    opens `/v1/auth/login`)."""
     if settings.auth_mode == "dev":
         return AuthConfig(mode="dev")
+    if settings.auth_mode == "saml":
+        return AuthConfig(mode="saml", session="cookie")
     matura = settings.auth_mode == "matura"
     if settings.session_mode == "cookie":  # the browser needs no client details: the API signs it in
         return AuthConfig(mode=settings.auth_mode, session="cookie", issuer=settings.oidc_issuer)
@@ -199,6 +203,12 @@ def _cookie_mode(settings: Settings) -> None:
         raise NotFound("the API signs the web app in itself only with AGENTCANVAS_SESSION_MODE=cookie")
 
 
+def _oidc_mode(settings: Settings) -> None:
+    _cookie_mode(settings)
+    if settings.auth_mode != "oidc":
+        raise NotFound("this server signs people in with SAML: the OpenID Connect routes are off")
+
+
 def _oidc(request: Request) -> oidc_code.OidcCodeClient:
     client = getattr(request.app.state, "oidc_code", None)
     if client is None:
@@ -229,8 +239,15 @@ async def auth_login(
     settings: Settings = Depends(get_settings_dep),
 ) -> Response:
     """Sign in to the web app (cookie sessions): off to the identity provider (code flow with PKCE), back at
-    `/v1/auth/callback`. `prompt=login` and `acr_values` ask the provider for a fresh, stronger sign-in."""
+    `/v1/auth/callback`. `prompt=login` and `acr_values` ask the provider for a fresh, stronger sign-in. In SAML
+    mode: an AuthnRequest instead (`/v1/auth/saml/login`), back at `/v1/auth/saml/acs`."""
     _cookie_mode(settings)
+    if settings.auth_mode == "saml":
+        from agentcanvas.api.v1 import saml
+
+        return await saml.start(
+            request, settings, return_to=return_to, force=prompt == "login", acr_values=acr_values, step=step
+        )
     verifier, challenge = oidc_code.pkce_pair()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     url = await _oidc(request).authorize_url(
@@ -275,7 +292,7 @@ async def auth_callback(
 ) -> Response:
     """Where the identity provider sends the browser back (cookie sessions): the code is exchanged, the ID token
     checked, and a session started; then on to the page the sign-in started from."""
-    _cookie_mode(settings)
+    _oidc_mode(settings)
     try:
         started = sessions.open_login(settings, request.cookies.get(sessions.cookie_name(settings, sessions.LOGIN)))
         if not state or not secrets.compare_digest(state.encode(), str(started.get("state", "")).encode()):
@@ -302,9 +319,10 @@ async def complete_sign_in(
     request: Request, session: AsyncSession, claims: dict[str, Any], *, method: str, idp_sid: str | None,
     return_to: str, stepped_up: bool = False,
 ) -> Response:  # fmt: skip
-    """Finish a web sign-in whose `claims` were verified (OIDC here; SAML calls it too): the server's multi-factor
-    rule, the person provisioned as for a bearer token (groups, invitations, the admin bootstrap), a session started
-    (`sessions.issue`), the sign-in audited in their organisation, the cookies set, and back to `return_to`."""
+    """Finish a web sign-in whose `claims` were verified (OIDC here, SAML in `api/v1/saml.py`): the server's
+    multi-factor rule, the person provisioned as for a bearer token (groups, invitations, the admin bootstrap), a
+    session started (`sessions.issue`), the sign-in audited in their organisation, the cookies set, and back to
+    `return_to`."""
     settings: Settings = request.app.state.settings
     if not stepped_up and not mfa.meets(claims, settings.oidc_required_acr, settings.oidc_required_amr):
         # ask the provider once for a fresh, stronger sign-in; asked already, `check_server` says why instead of a loop
@@ -312,7 +330,7 @@ async def complete_sign_in(
         query = {"prompt": "login", "step": "true", "return_to": return_to, **({"acr_values": acr} if acr else {})}
         return _no_store(RedirectResponse(_login_url(settings, **query), status_code=302))
     mfa.check_server(settings, claims)
-    user = await web_sign_in(request, session, identity_of(settings, claims))
+    user = await web_sign_in(request, session, identity_for(settings, method, claims))
     issued = await sessions.issue(
         session, settings, user_id=user.id, method=method, claims=claims, idp_sid=idp_sid,
         ip=request.client.host if request.client else None, user_agent=request.headers.get("user-agent"),
@@ -352,15 +370,23 @@ async def auth_logout(
     request: Request, session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings_dep)
 ) -> Response:
     """Sign out of the web app (cookie sessions): this session ends and its cookies are cleared. The answer names the
-    identity provider's sign-out page, when it has one, so the browser signs out there too. Needs X-CSRF-Token."""
+    identity provider's sign-out page, when it has one, so the browser signs out there too (SAML: its single logout,
+    with a LogoutRequest). Needs X-CSRF-Token."""
     _cookie_mode(settings)
     raw = sessions.session_cookie(settings, request.cookies)
+    row = None
     if raw:
         sessions.check_csrf(settings, raw, request.method, request.headers.get(sessions.CSRF_HEADER))
+        row = await sessions.live(session, raw)
         if (user_id := await sessions.end_by_cookie(session, raw, "signed out")) is not None:
             await _audit_person(request, user_id, "auth_logout", {"method": "web"})
     home = sessions.web_base(settings) + "/"
-    redirect = await _oidc(request).end_session_url(home) or home
+    if settings.auth_mode == "saml":
+        from agentcanvas.api.v1 import saml
+
+        redirect = await saml.sign_out_url(request, row, home)
+    else:
+        redirect = await _oidc(request).end_session_url(home) or home
     response = JSONResponse(LogoutOut(redirect=redirect).model_dump())
     sessions.clear_cookies(response, settings)
     return _no_store(response)
@@ -376,7 +402,7 @@ async def backchannel_logout(
     """The identity provider says someone signed out there (OpenID Connect Back-Channel Logout 1.0): the sessions of
     that provider session (`sid`), or all of that person's (`sub`), end. Configure
     `<public URL>/api/v1/auth/backchannel-logout` as the client's back-channel logout URL. Cookie sessions only."""
-    _cookie_mode(settings)
+    _oidc_mode(settings)
     try:
         claims = await oidc_code.verify_logout_token(_authenticator(request), settings, logout_token)
     except Unauthorized as exc:

@@ -89,6 +89,7 @@ SECURITY_ACTIONS = frozenset({
     "create_service_account", "update_service_account", "delete_service_account", "create_service_account_token",
     "revoke_service_account_token", "token_exchange",
     "sign_in", "auth_logout", "backchannel_logout",  # web sign-ins and sign-outs (cookie sessions)
+    "saml_acs", "saml_slo_post",  # SAML sign-ins and the provider's sign-outs (their rows: sign_in, backchannel_logout)
     "sign_out_everywhere", "end_my_session", "sign_out_member",  # sessions ended by the person or an admin
     "create_scim_token", "delete_scim_token",  # who may provision members over SCIM
     "scim_create_user", "scim_set_active", "scim_delete_user", "scim_role_sync",  # the identity provider over SCIM

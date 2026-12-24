@@ -53,6 +53,7 @@ from agentcanvas.api.v1 import (
     roles,
     run_notify,
     runs,
+    saml,
     secrets,
     server,
     service_accounts,
@@ -130,6 +131,7 @@ signed_in.include_router(operator.router)  # the service's operators only (OPS-7
 router = APIRouter(prefix="/v1")
 router.include_router(signed_in)
 router.include_router(auth.public_router)
+router.include_router(saml.public_router)  # SAML sign-in (SEC-3): the provider's signed answer is the check
 router.include_router(service_accounts.public_router)  # POST /v1/auth/token-exchange: a workload's identity token
 router.include_router(operator.public_router)  # GET /v1/status
 router.include_router(connections.public_router)  # our OAuth client metadata document: fetched by servers

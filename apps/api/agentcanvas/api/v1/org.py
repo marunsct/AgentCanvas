@@ -31,6 +31,7 @@ from agentcanvas.db.repositories import AuditRepo, MemberRepo, PolicyRepo
 from agentcanvas.errors import Conflict, InvalidInput, NotFound
 from agentcanvas.expr import ExpressionError
 from agentcanvas.log import get_logger
+from agentcanvas.security.auth import PROVIDER_MODES
 from agentcanvas.services import (
     matura,
     mfa,
@@ -878,7 +879,7 @@ async def _settings_out(session: AsyncSession, request: Request, user: CurrentUs
             operator=org_settings.operator_ceilings(org.settings),
         ),
         sso_groups=GroupMapping.model_validate(org.sso_groups) if org.sso_groups else None,
-        sso_groups_editable=server.auth_mode == "oidc",
+        sso_groups_editable=server.auth_mode in PROVIDER_MODES,
         security=OrgSecurityOut(
             allowed_networks=networks.of(org.settings), your_address=str(ip) if (ip := networks.client_ip(request))
             else None, networks_ignored=server.ignore_org_networks, require_mfa=mfa.org_requires(org.settings),
@@ -972,8 +973,10 @@ async def put_org_settings(
         rest = {k: v for k, v in (org.settings or {}).items() if k != roles.SEPARATE_PUBLISH}
         org.settings = {**rest, roles.SEPARATE_PUBLISH: True} if on else rest or None
     if "sso_groups" in body.model_fields_set:
-        if request.app.state.settings.auth_mode != "oidc":
-            raise Conflict("groups map to roles only when people sign in with OpenID Connect (AUTH_MODE=oidc)")
+        if request.app.state.settings.auth_mode not in PROVIDER_MODES:
+            raise Conflict(
+                "groups map to roles only when people sign in with OpenID Connect or SAML (AUTH_MODE oidc or saml)"
+            )
         org.sso_groups = body.sso_groups.model_dump() if body.sso_groups else null()
     await session.commit()
     await session.refresh(org)  # an attribute set to SQL NULL is reloaded
@@ -982,7 +985,7 @@ async def put_org_settings(
 
 
 class ScimStatus(BaseModel):
-    available: bool = Field(description="true when people sign in with OpenID Connect (not dev or Matura mode)")
+    available: bool = Field(description="true when people sign in with OpenID Connect or SAML (not dev or Matura mode)")
     enabled: bool
     prefix: str | None = Field(description="the token's first characters, to tell it from another")
     created_at: datetime | None
@@ -995,7 +998,7 @@ class ScimCreated(ScimStatus):
 
 def _scim_status(org: Organization, settings) -> ScimStatus:
     return ScimStatus(
-        available=settings.auth_mode == "oidc", enabled=bool(org.scim_token_hash), prefix=org.scim_token_prefix,
+        available=settings.auth_mode in PROVIDER_MODES, enabled=bool(org.scim_token_hash), prefix=org.scim_token_prefix,
         created_at=org.scim_token_created_at,
     )  # fmt: skip
 
@@ -1021,8 +1024,8 @@ async def create_scim_token(
     settings = request.app.state.settings
     if settings.auth_mode == "matura":
         raise Conflict("members and roles are managed" + matura.portal_hint(matura.portal_base(settings)))
-    if settings.auth_mode != "oidc":
-        raise Conflict("SCIM provisions people who sign in with OpenID Connect (AUTH_MODE=oidc)")
+    if settings.auth_mode not in PROVIDER_MODES:
+        raise Conflict("SCIM provisions people who sign in with OpenID Connect or SAML (AUTH_MODE oidc or saml)")
     org = await session.get(Organization, user.org_id)
     if org is None:
         raise NotFound(f"organisation '{user.org_id}' not found")
