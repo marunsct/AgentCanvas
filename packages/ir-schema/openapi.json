@@ -2514,6 +2514,24 @@
         "title": "Check",
         "type": "object"
       },
+      "Choice": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
       "ChunkOut": {
         "properties": {
           "heading": {
@@ -8790,6 +8808,681 @@
         "title": "GroupMapping",
         "type": "object"
       },
+      "GuardConnectionIn": {
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "description": "presidio: endpoint, language, entities, score_threshold, strategy (redact|mask|hash), allow_private_network. bedrock: region, guardrail_id, guardrail_version. azure: endpoint, check (harm|prompt_shield), categories, severity (0-7). webhook: url, allow_private_network. All: timeout_s",
+            "title": "Config",
+            "type": "object"
+          },
+          "name": {
+            "description": "how guards and External safety check blocks name it, e.g. Presidio",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "description": "presidio: a Presidio analyzer; bedrock: an Amazon Bedrock guardrail; azure: an Azure AI Content Safety resource; webhook: your own checking service",
+            "enum": [
+              "presidio",
+              "bedrock",
+              "azure",
+              "webhook"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "secret": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "presidio, webhook: token (a bearer token, optional); bedrock: access_key_id and secret_access_key (and session_token), or api_key; azure: key",
+            "title": "Secret",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "provider"
+        ],
+        "title": "GuardConnectionIn",
+        "type": "object"
+      },
+      "GuardConnectionOut": {
+        "properties": {
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what it still needs before it can be used, in plain words",
+            "title": "Needs"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_label": {
+            "description": "the provider in plain words",
+            "title": "Provider Label",
+            "type": "string"
+          },
+          "secrets_set": {
+            "description": "which secrets are set (never their values)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Secrets Set",
+            "type": "array"
+          },
+          "status": {
+            "description": "untested, ok or failed: how its last test went",
+            "title": "Status",
+            "type": "string"
+          },
+          "status_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Detail"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "used_by": {
+            "description": "the organisation guards that use it",
+            "items": {
+              "type": "string"
+            },
+            "title": "Used By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "provider",
+          "provider_label",
+          "config",
+          "secrets_set",
+          "needs",
+          "status",
+          "status_detail",
+          "used_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "GuardConnectionOut",
+        "type": "object"
+      },
+      "GuardConnectionPatch": {
+        "properties": {
+          "config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the whole of its settings (replaces them)",
+            "title": "Config"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "secrets to set; one left out stays, an empty value removes it",
+            "title": "Secret"
+          }
+        },
+        "title": "GuardConnectionPatch",
+        "type": "object"
+      },
+      "GuardCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "guard": {
+            "title": "Guard",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "flagged",
+              "redacted",
+              "blocked",
+              "error"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "guard",
+          "source",
+          "stage",
+          "outcome",
+          "count"
+        ],
+        "title": "GuardCount",
+        "type": "object"
+      },
+      "GuardEventOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "categories": {
+            "description": "what kinds of problem it found (never the text)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Id"
+          },
+          "guard": {
+            "description": "the organisation guard's name, or the safety block's",
+            "title": "Guard",
+            "type": "string"
+          },
+          "guard_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guard Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "flagged",
+              "redacted",
+              "blocked",
+              "error"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "source": {
+            "description": "org: an organisation guard; block: a workflow's safety block",
+            "enum": [
+              "org",
+              "block"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "guard",
+          "guard_id",
+          "source",
+          "stage",
+          "provider",
+          "outcome",
+          "categories",
+          "latency_ms",
+          "project_id",
+          "workflow_id",
+          "deployment_id",
+          "run_id"
+        ],
+        "title": "GuardEventOut",
+        "type": "object"
+      },
+      "GuardEventsOut": {
+        "properties": {
+          "counts": {
+            "description": "decisions since `since`, by guard, stage and outcome",
+            "items": {
+              "$ref": "#/components/schemas/GuardCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "events": {
+            "description": "the newest decisions, newest first",
+            "items": {
+              "$ref": "#/components/schemas/GuardEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "counts",
+          "events"
+        ],
+        "title": "GuardEventsOut",
+        "type": "object"
+      },
+      "GuardOptionsOut": {
+        "description": "Everything the Safety page offers to pick from, in plain words.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "azure_categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Azure Categories",
+            "type": "array"
+          },
+          "can_redact": {
+            "description": "the providers that can hide what they find",
+            "items": {
+              "type": "string"
+            },
+            "title": "Can Redact",
+            "type": "array"
+          },
+          "draft": {
+            "description": "the environment name that means draft runs",
+            "title": "Draft",
+            "type": "string"
+          },
+          "moderation_categories": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Moderation Categories",
+            "type": "array"
+          },
+          "pii_defaults": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pii Defaults",
+            "type": "array"
+          },
+          "pii_types": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Pii Types",
+            "type": "array"
+          },
+          "presidio_entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Presidio Entities",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stages",
+          "providers",
+          "actions",
+          "pii_types",
+          "pii_defaults",
+          "moderation_categories",
+          "azure_categories",
+          "presidio_entities",
+          "draft",
+          "can_redact"
+        ],
+        "title": "GuardOptionsOut",
+        "type": "object"
+      },
+      "GuardSettings": {
+        "description": "What a built-in provider looks for; the others take their settings from their connection.",
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "violence",
+                    "hate",
+                    "harassment",
+                    "self_harm",
+                    "sexual",
+                    "illegal"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "moderation: the kinds of harmful content to look for (default: all)",
+            "title": "Categories"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "redact",
+                  "mask",
+                  "hash"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pii: how to hide what it finds",
+            "title": "Strategy"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "injection, moderation: how sure, 0 to 1 (0.5)",
+            "title": "Threshold"
+          },
+          "types": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "email",
+                    "phone",
+                    "credit_card",
+                    "iban",
+                    "ip_address",
+                    "us_ssn",
+                    "uk_nino",
+                    "in_aadhaar",
+                    "ca_sin",
+                    "es_dni",
+                    "passport",
+                    "date_of_birth",
+                    "person_name",
+                    "street_address"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pii: the kinds of personal data to look for (default: the six a Hide personal data block uses)",
+            "title": "Types"
+          }
+        },
+        "title": "GuardSettings",
+        "type": "object"
+      },
+      "GuardTestOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "error",
+          "latency_ms"
+        ],
+        "title": "GuardTestOut",
+        "type": "object"
+      },
+      "GuardTryIn": {
+        "properties": {
+          "text": {
+            "description": "a sample text to check (not kept)",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "GuardTryIn",
+        "type": "object"
+      },
+      "GuardTryOut": {
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "flagged",
+              "redacted",
+              "blocked",
+              "error"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "text": {
+            "description": "the text as it would go on (with what was found hidden, when it redacts)",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "blocked",
+          "categories",
+          "reasons",
+          "text",
+          "latency_ms"
+        ],
+        "title": "GuardTryOut",
+        "type": "object"
+      },
       "Guardrail": {
         "properties": {
           "detail": {
@@ -13132,6 +13825,258 @@
           }
         },
         "title": "OrgConnectorIn",
+        "type": "object"
+      },
+      "OrgGuardIn": {
+        "properties": {
+          "action": {
+            "description": "block: stop it; redact: hide what was found; flag: note it and go on",
+            "enum": [
+              "block",
+              "redact",
+              "flag"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an outside provider's guard connection",
+            "title": "Connection Id"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "environments": {
+            "description": "where it applies: deployment environments, and 'draft' for draft runs; []: everywhere",
+            "items": {
+              "pattern": "^[a-z][a-z0-9-]{0,30}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Environments",
+            "type": "array"
+          },
+          "fail_open": {
+            "default": false,
+            "description": "when its service cannot answer: true lets the text through, false (safer) stops it",
+            "title": "Fail Open",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "shown when it blocks something, e.g. No customer data in answers",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "projects": {
+            "description": "the projects it applies to; []: all",
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Projects",
+            "type": "array"
+          },
+          "provider": {
+            "description": "pii, injection or moderation (built in), or an outside service",
+            "enum": [
+              "pii",
+              "injection",
+              "moderation",
+              "presidio",
+              "bedrock",
+              "azure",
+              "webhook"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/GuardSettings",
+            "default": {},
+            "description": "what a built-in provider looks for"
+          },
+          "stage": {
+            "description": "input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find",
+            "enum": [
+              "input",
+              "output",
+              "tool_result",
+              "retrieval"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "stage",
+          "provider",
+          "action"
+        ],
+        "title": "OrgGuardIn",
+        "type": "object"
+      },
+      "OrgGuardOut": {
+        "properties": {
+          "action": {
+            "description": "block: stop it; redact: hide what was found; flag: note it and go on",
+            "enum": [
+              "block",
+              "redact",
+              "flag"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an outside provider's guard connection",
+            "title": "Connection Id"
+          },
+          "connection_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "environments": {
+            "description": "where it applies: deployment environments, and 'draft' for draft runs; []: everywhere",
+            "items": {
+              "pattern": "^[a-z][a-z0-9-]{0,30}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Environments",
+            "type": "array"
+          },
+          "fail_open": {
+            "default": false,
+            "description": "when its service cannot answer: true lets the text through, false (safer) stops it",
+            "title": "Fail Open",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "shown when it blocks something, e.g. No customer data in answers",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "projects": {
+            "description": "the projects it applies to; []: all",
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Projects",
+            "type": "array"
+          },
+          "provider": {
+            "description": "pii, injection or moderation (built in), or an outside service",
+            "enum": [
+              "pii",
+              "injection",
+              "moderation",
+              "presidio",
+              "bedrock",
+              "azure",
+              "webhook"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_label": {
+            "title": "Provider Label",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/GuardSettings",
+            "default": {},
+            "description": "what a built-in provider looks for"
+          },
+          "stage": {
+            "description": "input: what people send in; output: what the AI sends out (its answers, and what steps send); tool_result: what tools give an agent; retrieval: what knowledge searches find",
+            "enum": [
+              "input",
+              "output",
+              "tool_result",
+              "retrieval"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "stage",
+          "provider",
+          "action",
+          "id",
+          "provider_label",
+          "connection_name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "OrgGuardOut",
         "type": "object"
       },
       "OrgLimits": {
@@ -30289,7 +31234,7 @@
     },
     "/v1/deployments/{dep_id}/runs/stream": {
       "post": {
-        "description": "Run the published version, streaming canonical events (SSE); RUN_FINISHED carries `generated_by`.",
+        "description": "Run the published version, streaming canonical events (SSE); RUN_FINISHED carries `generated_by`. When a\nsafety block or an organisation output guard checks the answer, only the steps and the checked outcome stream\n(no text, state or tool calls written before the check).",
         "operationId": "api_run_stream_v1_deployments__dep_id__runs_stream_post",
         "parameters": [
           {
@@ -37009,6 +37954,966 @@
         "summary": "Create Org Export Link",
         "tags": [
           "organisation"
+        ]
+      }
+    },
+    "/v1/org/guard-connections": {
+      "get": {
+        "description": "The organisation's guard connections, by name (keys are never returned: only which are set).",
+        "operationId": "list_guard_connections_v1_org_guard_connections_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GuardConnectionOut"
+                  },
+                  "title": "Response List Guard Connections V1 Org Guard Connections Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Guard Connections",
+        "tags": [
+          "organisation guards"
+        ]
+      },
+      "post": {
+        "description": "Add a guard connection (admins). Its key is kept encrypted with the organisation's data key.",
+        "operationId": "create_guard_connection_v1_org_guard_connections_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardConnectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Guard Connection",
+        "tags": [
+          "organisation guards"
+        ]
+      }
+    },
+    "/v1/org/guard-connections/{conn_id}": {
+      "delete": {
+        "description": "Delete a guard connection no guard uses. External safety check blocks that name it stop their runs until\nanother has its name.",
+        "operationId": "delete_guard_connection_v1_org_guard_connections__conn_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conn_id",
+            "required": true,
+            "schema": {
+              "title": "Conn Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Guard Connection",
+        "tags": [
+          "organisation guards"
+        ]
+      },
+      "patch": {
+        "description": "Rename a guard connection, change its settings or set its keys (one left out stays). A change makes it\nuntested. Changing where it sends text needs its key again: a key must not follow it to another address.",
+        "operationId": "update_guard_connection_v1_org_guard_connections__conn_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conn_id",
+            "required": true,
+            "schema": {
+              "title": "Conn Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardConnectionPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Guard Connection",
+        "tags": [
+          "organisation guards"
+        ]
+      }
+    },
+    "/v1/org/guard-connections/{conn_id}/test": {
+      "post": {
+        "description": "Send the service a harmless test sentence and check that it answers (admins).",
+        "operationId": "test_guard_connection_v1_org_guard_connections__conn_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conn_id",
+            "required": true,
+            "schema": {
+              "title": "Conn Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test Guard Connection",
+        "tags": [
+          "organisation guards"
+        ]
+      }
+    },
+    "/v1/org/guards": {
+      "get": {
+        "description": "The organisation's guards: checked on every run they cover, whatever the workflow says.",
+        "operationId": "list_org_guards_v1_org_guards_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrgGuardOut"
+                  },
+                  "title": "Response List Org Guards V1 Org Guards Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Org Guards",
+        "tags": [
+          "organisation guards"
+        ]
+      },
+      "post": {
+        "description": "Add a guard (admins). The next run start on this server checks it.",
+        "operationId": "create_org_guard_v1_org_guards_post",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgGuardIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgGuardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Org Guard",
+        "tags": [
+          "organisation guards"
+        ]
+      }
+    },
+    "/v1/org/guards/events": {
+      "get": {
+        "description": "What the guards decided: counts by guard, stage and outcome, and the newest decisions (never a checked text).\nKept as long as the organisation keeps conversations.",
+        "operationId": "org_guard_events_v1_org_guards_events_get",
+        "parameters": [
+          {
+            "description": "how far back the counts go",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "description": "how far back the counts go",
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pass",
+                    "flagged",
+                    "redacted",
+                    "blocked",
+                    "error"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stage"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardEventsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Org Guard Events",
+        "tags": [
+          "organisation guards"
+        ]
+      }
+    },
+    "/v1/org/guards/options": {
+      "get": {
+        "description": "The stages, providers, actions and kinds a guard may be set to, for the Safety page's pickers.",
+        "operationId": "org_guard_options_v1_org_guards_options_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardOptionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Org Guard Options",
+        "tags": [
+          "organisation guards"
+        ]
+      }
+    },
+    "/v1/org/guards/{guard_id}": {
+      "delete": {
+        "description": "Delete a guard (admins); its past decisions stay on the Safety page.",
+        "operationId": "delete_org_guard_v1_org_guards__guard_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "guard_id",
+            "required": true,
+            "schema": {
+              "title": "Guard Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Org Guard",
+        "tags": [
+          "organisation guards"
+        ]
+      },
+      "put": {
+        "description": "Change a guard (admins): the whole of it.",
+        "operationId": "replace_org_guard_v1_org_guards__guard_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "guard_id",
+            "required": true,
+            "schema": {
+              "title": "Guard Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgGuardIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgGuardOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Org Guard",
+        "tags": [
+          "organisation guards"
+        ]
+      }
+    },
+    "/v1/org/guards/{guard_id}/try": {
+      "post": {
+        "description": "Check a sample text with a guard, as it would at its stage (admins): nothing is kept or counted.",
+        "operationId": "try_org_guard_v1_org_guards__guard_id__try_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "guard_id",
+            "required": true,
+            "schema": {
+              "title": "Guard Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardTryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardTryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Try Org Guard",
+        "tags": [
+          "organisation guards"
         ]
       }
     },

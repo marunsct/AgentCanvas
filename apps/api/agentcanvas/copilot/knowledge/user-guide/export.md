@@ -195,6 +195,13 @@ Secret values never leave AgentCanvas: the export names every secret the workflo
 **Settings › Secrets** into `.env`. The deploy scripts put them in the platform's secret store (Secret Manager,
 Secrets Manager, Container Apps secrets, or a Kubernetes secret).
 
+An **External safety check** block in an exported app reads its service from `AGENTCANVAS_GUARD_<NAME>`, the
+connection's name in capitals with `_` for anything else (`Presidio` → `AGENTCANVAS_GUARD_PRESIDIO`): JSON such as
+`{"provider": "presidio", "config": {"endpoint": "https://presidio.example.com"}, "secret": {"token": "…"}}`.
+Without it the block fails, and the run stops unless the block lets text through when its service cannot answer.
+Your organisation's guards (Settings › Safety) are checked by the AgentCanvas server: an exported app does not have
+them, so put safety blocks in the workflow for what it must check wherever it runs.
+
 ### Business apps in an export
 
 An exported project has no AgentCanvas server, so its [business app blocks](agents-and-connectors.md#business-apps-on-the-canvas)
