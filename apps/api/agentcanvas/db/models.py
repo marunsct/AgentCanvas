@@ -698,6 +698,19 @@ class Run(Base):
     ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
+class RunEvent(Base):
+    """One event of a run, kept for a moment so that any server can stream it (OPS-2b, runtime/event_stream.py): the
+    run's server writes its events here in small batches as they happen (masked, as every stream gets them), and a
+    server that does not run it follows them from here. The last row of a run marks the end of its stream. Rows go a
+    while after the run ended (AGENTCANVAS_RUN_EVENTS_KEEP_S); the run's own row keeps what lasts (`Run.events`)."""
+
+    __tablename__ = "run_event"
+    run_id: Mapped[str] = mapped_column(ForeignKey("run.id", ondelete="CASCADE"), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(Json)
+    created_at: Mapped[datetime] = _now()
+
+
 class RunCallback(Base):
     """A deployment run's completion callback (E-2): the caller's `callback_url`, sent the run's result once it ended,
     signed with the deployment's callback secret and tried again with growing pauses until it answers 2xx. Every
