@@ -7,6 +7,7 @@ import { can } from "../api/session";
 import { ReleaseRequestCard, usePendingReleases } from "../release/ApprovalSection";
 import { DecisionCard } from "./DecisionCard";
 import { WhoDecides } from "./WhoDecides";
+import { NoticeOffer } from "../settings/YourNotices";
 import { QueryStatus } from "../ui/QueryStatus";
 import { PageHeader } from "../ui/PageHeader";
 import { toast } from "../ui/dialog";
@@ -83,6 +84,7 @@ export function InboxPage() {
     <div className="page">
       <PageHeader title="Inbox" description="Runs waiting for a person, in every project: an approval, an edit or an answer. Deciding resumes the run. Runs at a Wait step show here too; they continue on their own." />
       <QueryStatus q={inbox} what="the inbox" />
+      <NoticeOffer />
       {gone && <p className="callout small" data-testid="inbox-gone">That item is no longer waiting: someone decided it, or it expired.</p>}
       {linkedWithdrawn && (
         <p className="callout small" data-testid="inbox-gone">That item was withdrawn: its conversation moved on past the question, so it can no longer be answered (below).</p>

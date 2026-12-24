@@ -9,6 +9,7 @@ import { apiFetch } from "../api/client";
 import { savePreference } from "../api/preferences";
 import { PROJECT_ID, PROJECT_NAME, switchProject, useInbox, WORKSPACE_ID, WORKSPACES, chooseWorkspace } from "../api/queries";
 import { useCan, useCanOrg, useMe, useRunOnly } from "../api/session";
+import { useNewItems } from "../inbox/useNewItems";
 import { type Locale, LOCALES, setLocale, useI18n, useT } from "../i18n";
 import { ThemeSwitcher } from "../theme/ThemeSwitcher";
 import { promptDialog } from "../ui/dialog";
@@ -65,7 +66,9 @@ function AppsBar() {
 function FullBar() {
   const t = useT();
   const canBuild = useCan("builder");
-  const pending = useInbox().data?.length ?? 0;
+  const inbox = useInbox().data;
+  const pending = inbox?.length ?? 0;
+  useNewItems(inbox);
   const link = navLink;
   return (
     <header className="topbar app-bar">

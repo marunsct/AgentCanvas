@@ -34,6 +34,7 @@ import { OrgRunQueue, ProjectRunLimit } from "./RunQueue";
 import { ProjectSpending } from "./ProjectSpending";
 import { SandboxSettings } from "./SandboxSettings";
 import { SecretsSettings } from "./SecretsSettings";
+import { YourNotices } from "./YourNotices";
 import { VariablesSettings } from "./VariablesSettings";
 import { PromptsSettings } from "./PromptsSettings";
 import { ActionConnections } from "./ActionConnections";
@@ -83,6 +84,7 @@ export const SECTIONS: Section[] = [
   { id: "server", group: "Organisation", label: "Server", read: "admin", render: () => <ServerSettings /> },
   { id: "appearance", group: "You", label: "Appearance", render: () => <Appearance /> },
   { id: "shortcuts", group: "You", label: "Keyboard shortcuts", render: () => <Shortcuts /> },
+  { id: "your-notices", group: "You", label: "My notices", render: () => <YourNotices /> },
   { id: "connections", group: "You", label: "Connections", render: () => <ConnectionsSettings /> },
   { id: "sessions", group: "You", label: "Sessions", render: () => <Sessions /> },
   { id: "tokens", group: "You", label: "API tokens", render: () => <ApiTokens /> },

@@ -38,6 +38,16 @@ describe("Settings › Organisation › Notifications", () => {
     expect((screen.getByLabelText("Slack webhook address") as HTMLInputElement).value).toBe(""); // never shown back
   });
 
+  it("saves a Teams address without showing it back", async () => {
+    renderIt();
+    const url = "https://prod-1.westeurope.logic.azure.com/workflows/x";
+    const box = await screen.findByLabelText<HTMLInputElement>("Teams webhook address");
+    fireEvent.change(box, { target: { value: url } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+    expect(apiFetch).toHaveBeenCalledWith("/org/notifications", { method: "PUT", json: { teams_url: url } });
+    expect(box.value).toBe("");
+  });
+
   it("opts in to weekly run digests (off until an admin ticks it)", async () => {
     renderIt();
     const box = await screen.findByLabelText("send weekly run digests") as HTMLInputElement;
