@@ -2930,6 +2930,7 @@ ALTER TABLE ONLY public.project_member
 
 ALTER TABLE ONLY public.project_member
     ADD CONSTRAINT project_member_pkey PRIMARY KEY (id);
+
 --
 -- Name: project_member project_member_user; Type: CONSTRAINT; Schema: public; Owner: -
 --
@@ -4569,7 +4570,6 @@ ALTER TABLE ONLY public.matura_membership
 
 ALTER TABLE ONLY public.matura_membership
     ADD CONSTRAINT matura_membership_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.matura_user(id);
-
 --
 -- Name: matura_role_grant matura_role_grant_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
@@ -5918,6 +5918,7 @@ ALTER TABLE public.copilot_conversation ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.cost_alert ENABLE ROW LEVEL SECURITY;
+
 --
 -- Name: data_row; Type: ROW SECURITY; Schema: public; Owner: -
 --
