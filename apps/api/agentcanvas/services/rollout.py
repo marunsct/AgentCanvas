@@ -18,7 +18,8 @@ candidate is released to the deployment like a promotion). A shadow rollout has 
 
 **Rules.** A controller (`RolloutJob`, on the servers that run runs, one at a time per rollout under a lease in the
 database) compares the candidate with the live version every `INTERVAL_S`: error rate, the share of runs an
-organisation guard or a safety block stopped, and the online evaluators' mean score; for a canary also each online
+organisation guard or a safety block stopped, the online evaluators' mean score and, when asked, what a successful
+run costs and how long it takes; for a canary also each online
 evaluator's own alert rules, on the candidate's scores alone (N6: a drift alert of the deployment mixes both versions,
 so one that live caused rolled the candidate back). Once the candidate has `min_runs` finished runs,
 breaking a rule **rolls the rollout back** on its own: no more traffic to the candidate, an audit entry, the
@@ -50,7 +51,7 @@ from typing import Any, Literal
 
 from prometheus_client import Counter
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy import and_, case, extract, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -114,6 +115,16 @@ class RolloutRules(BaseModel):
         le=1,
         description="roll back when the online evaluators' mean is this much below live's (null: off)",
     )
+    max_cost_increase: float | None = Field(
+        default=None, ge=0, le=100,
+        description="roll back when a successful run's mean cost is this share above live's (0.5: half as much "
+        "again), with `min_runs` of them on each side (null: off)",
+    )  # fmt: skip
+    max_latency_increase: float | None = Field(
+        default=None, ge=0, le=100,
+        description="roll back when a successful run takes this share longer than live's on average (1: twice as "
+        "long), with `min_runs` of them on each side (null: off)",
+    )  # fmt: skip
     min_scores: int = Field(
         default=10, ge=1, le=100_000, description="online scores each side needs before scores count"
     )
@@ -174,6 +185,11 @@ class ArmStats(BaseModel):
     guard_blocked: int = Field(description="runs a guard or safety block stopped")
     guard_block_rate: float | None
     guard_block_interval: list[float] | None = Field(default=None, description="the interval of `guard_block_rate`")
+    succeeded: int = Field(default=0, description="finished runs without an error: what cost and time are taken from")
+    mean_cost_usd: float | None = Field(default=None, description="mean cost of a successful run, in USD")
+    mean_seconds: float | None = Field(
+        default=None, description="mean time of a successful run from its start to its end, in seconds"
+    )
     scored: int = Field(description="online scores")
     mean_score: float | None
 
@@ -279,6 +295,13 @@ def _rate(n: int, of: int) -> float | None:
     return round(n / of, 4) if of else None
 
 
+def _seconds(s: AsyncSession) -> Any:
+    """How long a run took, in SQL."""
+    if s.bind is not None and s.bind.dialect.name == "postgresql":
+        return extract("epoch", Run.ended_at - Run.started_at)
+    return (func.julianday(Run.ended_at) - func.julianday(Run.started_at)) * 86_400
+
+
 def _interval(n: int, of: int) -> list[float] | None:
     found = intervals.wilson(n, of)
     return None if found is None else [round(found[0], 4), round(found[1], 4)]
@@ -311,6 +334,16 @@ async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None =
     for a, n, errors in (await s.execute(q)).all():
         if a in runs:
             runs[a] = (int(n or 0), int(errors or 0))
+    each: dict[str, tuple[float, float]] = {}  # what a successful run costs and how long it takes, on average
+    q = (
+        select(arm, func.avg(Run.cost_usd), func.avg(_seconds(s)))
+        .join(Thread, Thread.id == Run.thread_id)
+        .where(*of_dep, Run.status == "success", Run.ended_at.is_not(None))
+        .group_by(arm)
+    )
+    for a, cost, took in (await s.execute(q)).all():
+        if a in runs:
+            each[a] = (float(cost or 0), max(0.0, float(took or 0)))
     blocked: dict[str, int] = dict.fromkeys(arms, 0)
     q = (
         select(arm, func.count(func.distinct(GuardEvent.run_id)))
@@ -339,10 +372,13 @@ async def compare(s: AsyncSession, ro: DeploymentRollout, now: datetime | None =
         n, errors = runs[a]
         scored = sum(k for k, _ in scores[a].values())
         mean = sum(k * m for k, m in scores[a].values()) / scored if scored else None
+        cost, took = each.get(a, (None, None))
         return ArmStats(
             runs=n, errors=errors, error_rate=_rate(errors, n), error_interval=_interval(errors, n),
             guard_blocked=blocked[a], guard_block_rate=_rate(blocked[a], n),
-            guard_block_interval=_interval(blocked[a], n), scored=scored,
+            guard_block_interval=_interval(blocked[a], n), scored=scored, succeeded=n - errors,
+            mean_cost_usd=None if cost is None else round(cost, 6),
+            mean_seconds=None if took is None else round(took, 2),
             mean_score=None if mean is None else round(mean, 4),
         )  # fmt: skip
 
@@ -373,6 +409,10 @@ def _waiting(rules: RolloutRules, live: ArmStats, cand: ArmStats, by_score: bool
     missing = []
     if cand.runs < rules.min_runs:
         missing.append(f"{cand.runs} of {rules.min_runs} finished runs of the candidate")
+    if rules.max_cost_increase is not None or rules.max_latency_increase is not None:
+        for who, arm in (("the candidate", cand), ("the live version", live)):
+            if arm.succeeded < rules.min_runs and not (arm is cand and cand.runs < rules.min_runs):
+                missing.append(f"{arm.succeeded} of {rules.min_runs} successful runs of {who}")
     if by_score:
         for who, arm in (("the candidate", cand), ("the live version", live)):
             if arm.scored < rules.min_scores:
@@ -419,7 +459,20 @@ def _breach(rules: RolloutRules, live: ArmStats, cand: ArmStats) -> str | None:
     ):  # fmt: skip
         return (f"online score {cand.mean_score:.2f} against live's {live.mean_score:.2f} (allowed "
                 f"{rules.max_score_drop:g} lower)")  # fmt: skip
+    if min(cand.succeeded, live.succeeded) < rules.min_runs:
+        return None  # what a run costs and takes says little yet
+    if _above(cand.mean_cost_usd, live.mean_cost_usd, rules.max_cost_increase):
+        return (f"a run costs ${cand.mean_cost_usd:.4f} against live's ${live.mean_cost_usd:.4f} (allowed "
+                f"{rules.max_cost_increase:.0%} more)")  # fmt: skip
+    if _above(cand.mean_seconds, live.mean_seconds, rules.max_latency_increase):
+        return (f"a run takes {cand.mean_seconds:.1f} s against live's {live.mean_seconds:.1f} s (allowed "
+                f"{rules.max_latency_increase:.0%} more)")  # fmt: skip
     return None
+
+
+def _above(cand: float | None, live: float | None, allowed: float | None) -> bool:
+    """Whether the candidate's mean is more than `allowed` (a share of live's) above live's."""
+    return allowed is not None and cand is not None and live is not None and cand > live * (1 + allowed) + 1e-9
 
 
 # -------------------------------------------------------------------------------------------- the record ----

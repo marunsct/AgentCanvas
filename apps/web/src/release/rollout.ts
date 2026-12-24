@@ -1,6 +1,7 @@
 /** Staged rollouts (AIQ-03) in words and in the API's terms: shared by the Publish drawer's panel (RolloutSection) and
  * the Inbox's release requests (ApprovalSection). */
 import type { RolloutOut, RolloutRules } from "../api/generated";
+import { t } from "../i18n";
 
 /** "5, 25, 50, 100" as rising percentages, or why not. */
 export function parseSteps(text: string): number[] | string {
@@ -19,12 +20,12 @@ export function pct(rate: number | null | undefined): string {
 }
 
 export interface RulesForm {
-  min_runs: string; error_points: string; guard_points: string; score_drop: string; abort_on_eval_alert: boolean;
+  min_runs: string; error_points: string; guard_points: string; score_drop: string; cost_more: string; time_more: string; abort_on_eval_alert: boolean;
   advance_after_minutes: string;
 }
 
 export const DEFAULT_RULES: RulesForm = {
-  min_runs: "20", error_points: "5", guard_points: "5", score_drop: "0.1", abort_on_eval_alert: true, advance_after_minutes: "",
+  min_runs: "20", error_points: "5", guard_points: "5", score_drop: "0.1", cost_more: "", time_more: "", abort_on_eval_alert: true, advance_after_minutes: "",
 };
 
 /** The rules as the API takes them: points are percentage points (5 → 0.05); an empty box turns that rule off. */
@@ -37,6 +38,8 @@ export function rulesOf(f: RulesForm): RolloutRules {
     max_error_rate_increase: points(f.error_points),
     max_guard_block_rate_increase: points(f.guard_points),
     max_score_drop: num(f.score_drop),
+    max_cost_increase: points(f.cost_more),
+    max_latency_increase: points(f.time_more),
     abort_on_eval_alert: f.abort_on_eval_alert,
     advance_after_minutes: minutes === null || minutes < 1 ? null : Math.floor(minutes),
   };
@@ -54,6 +57,8 @@ export function rulesText(r: RolloutRules, mode: string): string {
     r.max_error_rate_increase != null && `its error rate is ${pct(r.max_error_rate_increase)} above live's`,
     r.max_guard_block_rate_increase != null && `guards stop ${pct(r.max_guard_block_rate_increase)} more of its runs`,
     r.max_score_drop != null && `its mean online score is ${r.max_score_drop} lower`,
+    r.max_cost_increase != null && t("rollout.costRule", { more: pct(r.max_cost_increase) }),
+    r.max_latency_increase != null && t("rollout.timeRule", { more: pct(r.max_latency_increase) }),
     mode === "canary" && r.abort_on_eval_alert !== false && "its own scores break an online evaluator's alert rules",
   ].filter(Boolean);
   const when = parts.length ? `Rolled back on its own, after ${r.min_runs ?? 20} finished runs, when ${parts.join(", or ")}.` : "No rule rolls it back.";

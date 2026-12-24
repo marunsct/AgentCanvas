@@ -16,7 +16,7 @@ const prompt = vi.hoisted(() => vi.fn(async () => "worse answers"));
 vi.mock("../ui/dialog", () => ({ confirmDialog: confirm, promptDialog: prompt, toast: vi.fn() }));
 
 const { RolloutSection } = await import("./RolloutSection");
-const { parseSteps, rulesOf, DEFAULT_RULES, describe: say, pct, planText } = await import("./rollout");
+const { parseSteps, rulesOf, DEFAULT_RULES, describe: say, pct, planText, rulesText } = await import("./rollout");
 
 afterEach(() => { cleanup(); apiFetch.mockReset(); confirm.mockClear(); prompt.mockClear(); });
 
@@ -70,7 +70,10 @@ describe("Publish › Staged rollout", () => {
     expect(parseSteps("0, 101")).toMatch(/1 to 100/);
     expect(parseSteps(" ")).toMatch(/at least one/);
     expect(rulesOf(DEFAULT_RULES)).toEqual({ min_runs: 20, max_error_rate_increase: 0.05, max_guard_block_rate_increase: 0.05,
-      max_score_drop: 0.1, abort_on_eval_alert: true, advance_after_minutes: null });
+      max_score_drop: 0.1, max_cost_increase: null, max_latency_increase: null, abort_on_eval_alert: true, advance_after_minutes: null });
+    const asked = rulesOf({ ...DEFAULT_RULES, cost_more: "50", time_more: "100" });
+    expect(asked).toMatchObject({ max_cost_increase: 0.5, max_latency_increase: 1 });
+    expect(rulesText(asked, "shadow")).toContain("a run costs 50 % more than live's, or a run takes 100 % longer than live's");
     expect(rulesOf({ ...DEFAULT_RULES, error_points: "", advance_after_minutes: "30" })).toMatchObject({
       max_error_rate_increase: null, advance_after_minutes: 30 }); // an empty box turns the rule off
     expect(pct(0.125)).toBe("12.5 %");
@@ -98,11 +101,12 @@ describe("Publish › Staged rollout", () => {
     fireEvent.change(within(form).getByLabelText("Steps (%)"), { target: { value: "10, 100" } });
     fireEvent.change(within(form).getByLabelText("After runs"), { target: { value: "50" } });
     fireEvent.change(within(form).getByLabelText("Score drop"), { target: { value: "" } });
+    fireEvent.change(within(form).getByLabelText("Cost up (%)"), { target: { value: "50" } });
     await act(async () => { fireEvent.click(within(form).getByRole("button", { name: "Start rollout" })); });
     const [path, init] = apiFetch.mock.calls.find(([, i]) => i?.method === "POST")!;
     expect(path).toBe("/deployments/dep_1/rollout");
     expect(init.json).toMatchObject({ version: "ver_2", mode: "canary", steps: [10, 100],
-      rules: { min_runs: 50, max_score_drop: null, max_error_rate_increase: 0.05 } });
+      rules: { min_runs: 50, max_score_drop: null, max_error_rate_increase: 0.05, max_cost_increase: 0.5, max_latency_increase: null } });
   });
 
   it("starts a shadow rollout with its share of runs, and refuses steps that do not rise", async () => {
