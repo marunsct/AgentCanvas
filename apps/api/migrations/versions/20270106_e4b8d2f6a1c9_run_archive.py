@@ -7,7 +7,7 @@ partial index finds the finished runs still to archive without reading the other
 tables: nothing existing changes (NULL = in the row, never pruned, as for every run and conversation today).
 
 Revision ID: e4b8d2f6a1c9
-Revises: c5e9a2f7d3b1
+Revises: d9f4b2a6c8e1
 Create Date: 2027-01-06 09:00:00
 """
 
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "e4b8d2f6a1c9"
-down_revision: str | None = "c5e9a2f7d3b1"
+down_revision: str | None = "d9f4b2a6c8e1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
