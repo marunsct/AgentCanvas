@@ -803,11 +803,15 @@ def ts_files(doc: dict[str, Any]) -> dict[str, str]:
         "name": "@agentcanvas/client",
         "version": version,
         "description": "TypeScript client for the AgentCanvas API, generated from its OpenAPI document",
-        "private": True,
+        "private": True,  # not published until the owner decides (packages/client-ts/README.md, "Publishing")
         "type": "module",
-        "exports": {".": "./src/index.ts"},
-        "files": ["src", "README.md"],
-        "engines": {"node": ">=22.18"},
+        "exports": {".": {"types": "./dist/index.d.ts", "default": "./dist/index.js"}},
+        "types": "./dist/index.d.ts",
+        "sideEffects": False,
+        "files": ["dist", "README.md"],
+        "engines": {"node": ">=22"},
+        "scripts": {"build": "tsc -p tsconfig.build.json", "prepack": "npm run build"},
+        "devDependencies": {"typescript": ">=5.7"},  # the build only: the client has no dependencies
     }
     return {
         "package.json": json.dumps(package, indent=2) + "\n",

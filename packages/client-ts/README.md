@@ -3,11 +3,15 @@
 A TypeScript client for the AgentCanvas API: one method per endpoint, with the types of every request and answer
 body. It is generated from `packages/ir-schema/openapi.json` by `apps/api/scripts/gen_clients.py` (`make clients`,
 which `make schema` runs), so each release's client matches that release's API. It has no dependencies: it needs
-`fetch`, `crypto.randomUUID` and web streams (Node.js 22.18+, Deno, Bun, browsers).
+`fetch`, `crypto.randomUUID` and web streams (Node.js 22+, Deno, Bun, browsers).
 
-Not on npm yet (the package is `private`): copy `packages/client-ts` from the release your server runs, or point
-your package manager at that folder. The sources are TypeScript that Node.js 22.18+ runs as is (type stripping);
-bundlers and `tsc` take them too (`allowImportingTsExtensions`).
+Not on npm yet: build the package from a checkout of the commit or release your server runs, and install the file.
+It holds JavaScript modules and their type declarations, so plain Node.js, bundlers and `tsc` all take it.
+
+```bash
+cd agentcanvas/packages/client-ts && npm install && npm pack      # writes agentcanvas-client-<version>.tgz
+cd your-project && npm install /path/to/agentcanvas-client-<version>.tgz
+```
 
 ## Use
 
@@ -56,9 +60,18 @@ for await (const version of api.iterListVersions(wf.id, { query: { limit: 50 } }
 ## Working on it
 
 `src/client.ts`, `src/schema.ts` and `package.json` are generated: change the API (or
-`apps/api/scripts/gen_clients.py`) and run `make clients`. `src/runtime.ts` and `src/index.ts` are written by hand.
+`apps/api/scripts/gen_clients.py`) and run `make clients`. `src/runtime.ts`, `src/identity.ts` and `src/index.ts` are
+written by hand. `npm run build` (`tsc -p tsconfig.build.json`) writes `dist/`, which `npm pack` runs first;
+`test/package.test.ts` packs it and installs it in a plain Node.js project.
 The checks use the web app's TypeScript and Vitest (`cd apps/web && pnpm install` first):
 
 ```bash
 cd apps/web && pnpm exec tsc -p ../../packages/client-ts && pnpm exec vitest run --root ../../packages/client-ts
 ```
+
+## Publishing
+
+The package is `private`, so `npm publish` refuses it until the owner decides to publish. Then: take the `private`
+line out of `ts_files` in `apps/api/scripts/gen_clients.py` and run `make clients`; from the release's checkout run
+`npm install && npm publish --access public` here, signed in to npm as the owner of the `@agentcanvas` scope. The
+package states no licence yet: that is the owner's to add first.

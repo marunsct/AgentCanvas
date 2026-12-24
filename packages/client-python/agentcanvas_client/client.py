@@ -60,8 +60,8 @@ class Client(SyncOperations):
 
     `base_url` and `token` default to `AGENTCANVAS_URL` and `AGENTCANVAS_TOKEN`; `token` can be a function, asked before
     each request for a token that is renewed. `timeout` is how long an answer is waited for, in seconds. `org_id` sends
-    `X-Org-Id` (the organisation to act in). `retry` says how requests that were not done are sent again; `http` (an httpx.Client) or
-    `transport` replaces the connection, for a proxy, certificates or tests.
+    `X-Org-Id` (the organisation to act in). `retry` says how requests that were not done are sent again; `http` (an
+    httpx.Client) or `transport` replaces the connection, for a proxy, certificates or tests.
     """
 
     @classmethod
