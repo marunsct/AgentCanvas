@@ -3661,6 +3661,10 @@ export type Email1 = string;
  */
 export type Environments = string[] | null;
 export type Id75 = string;
+/**
+ * an operator of this service (AGENTCANVAS_OPERATOR_EMAILS): the operator console is theirs
+ */
+export type Operator = boolean;
 export type OrgId1 = string;
 /**
  * what you may do in the organisation (a project may give you more)
@@ -14434,6 +14438,7 @@ export interface MeOut {
   environments?: Environments;
   id: Id75;
   memberships: Memberships;
+  operator?: Operator;
   org_id: OrgId1;
   org_names?: OrgNames;
   permissions?: Permissions;
@@ -15132,7 +15137,7 @@ export interface OrgLimits {
  */
 export interface OrgLimitsOut {
   effective: Effective;
-  operator?: Operator;
+  operator?: Operator1;
   own: OrgLimits1;
   server: Server;
 }
@@ -15145,7 +15150,7 @@ export interface Effective {
 /**
  * ceilings the service's operator set for this organisation, below the server's
  */
-export interface Operator {
+export interface Operator1 {
   [k: string]: number;
 }
 /**
@@ -15354,7 +15359,7 @@ export interface OrgSettingsOut {
  */
 export interface OrgLimitsOut1 {
   effective: Effective;
-  operator?: Operator;
+  operator?: Operator1;
   own: OrgLimits1;
   server: Server;
 }
