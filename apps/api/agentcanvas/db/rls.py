@@ -209,8 +209,10 @@ def connect_options(url: str, connect_args: dict[str, Any] | None = None) -> dic
 REQUEST_ORG: ContextVar[str | None] = ContextVar("agentcanvas_request_org", default=None)
 TENANT_ORG = "tenant_org"  # session.info: the organisation the session is narrowed to (`scope`)
 WIDENED = "all_tenants"  # session.info: inside `all_tenants`, how deep
-_NARROW = text(f"SELECT set_config('{TENANT}', :org, true), set_config('{ALL_TENANTS}', 'off', true)")
-_WIDEN = text(f"SELECT set_config('{ALL_TENANTS}', 'on', true)")
+_NARROW = text("SELECT set_config(:tenant, :org, true), set_config(:all_tenants, 'off', true)").bindparams(
+    tenant=TENANT, all_tenants=ALL_TENANTS
+)
+_WIDEN = text("SELECT set_config(:all_tenants, 'on', true)").bindparams(all_tenants=ALL_TENANTS)
 
 
 class TenantSession(Session):

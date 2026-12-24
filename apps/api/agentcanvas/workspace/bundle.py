@@ -24,8 +24,8 @@ IMPORT_PATH = re.compile(
     r"\b((?:scripts|tools|nodes|events|flows|org)(?:\.[A-Za-z_][A-Za-z0-9_]*)+):[A-Za-z_][A-Za-z0-9_]*"
 )
 REQUIREMENT = re.compile(
-    r"^[A-Za-z0-9][A-Za-z0-9._\-]*(\[[A-Za-z0-9_,\-]+\])?\s*([<>=!~]=?[^;#\s]+(,\s*[<>=!~]=?[^;#\s]+)*)?$"
-)
+    r"^[A-Za-z0-9][A-Za-z0-9._\-]*(\[[A-Za-z0-9_,\-]+\])?\s*([<>=!~][^;#\s,]+(,\s*[<>=!~][^;#\s,]+)*,?)?$"
+)  # a version holds no comma: otherwise `>1,>1,...` splits in 2^n ways before a line is refused
 
 
 @dataclass

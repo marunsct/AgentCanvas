@@ -48,7 +48,7 @@ on_nested: Callable[[list[Session], Session], None] | None = None
 
 _KEEPS = "agentcanvas_keeps"  # connection.info: its transaction wrote something or took a lock
 _HOLDER = "agentcanvas_holder"  # session.info: the entry of `_tasks` that lists it
-_READ = re.compile(r"(?:\s|\(|--[^\n]*(?:\n|$)|/\*(?:(?!\*/).)*\*/)*(?:SELECT|WITH)\b", re.I | re.S)
+_READ = re.compile(r"(?:\s|\(|--[^\n]*(?:\n|$)|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/)*(?:SELECT|WITH)\b", re.I)
 # in a statement that starts like a read: a writing CTE, SELECT INTO, a row lock, an advisory lock, a notice sent at
 # commit, a sequence, and this schema's own functions that write (tests/test_held_statements.py finds a new one)
 _NOT_ONLY_READ = re.compile(
@@ -79,8 +79,8 @@ class GivesBackFirst(AsyncAdaptedQueuePool):
 
 def only_reads(statement: str) -> bool:
     """Whether ending the transaction after `statement` loses and publishes nothing. In doubt, no: the connection is
-    kept, which costs a connection and never a change. `set_config` counts as a read: the row-level security settings
-    are the only use, and every transaction of a session sets them again."""
+    kept, which costs a connection and never a change. `set_config` counts as a read: it sets the row-level
+    security settings, which every transaction of a session sets again, and the time limits of one transaction."""
     return bool(_READ.match(statement)) and not _NOT_ONLY_READ.search(statement)
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 import pytest
@@ -367,3 +368,40 @@ def test_manifests_are_plain_and_complete():
         assert m.read_fields == ["input"]
         if t != "guard.pii":
             assert m.input("model") is not None and not m.input("model").required  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("kinds", "text"),
+    [
+        (["email"], "%" * 100_000),
+        (["email"], "a@b.co " * 15_000),
+        (["passport"], "passport" + " " * 100_000),
+        (["date_of_birth"], "born" + " " * 100_000),
+        (["person_name"], "signed" + " " * 100_000),
+    ],
+)
+async def test_personal_data_is_looked_for_in_one_pass_over_hostile_text(kinds, text):
+    """These patterns run on the event loop on whatever a visitor sends: text made to be slow took a second to minutes,
+    and nothing else was answered meanwhile."""
+    started = time.perf_counter()
+    found = await g.find_pii(text, kinds)
+    assert time.perf_counter() - started < 1
+    assert len(found) == text.count("@")
+
+
+def test_a_line_that_looks_like_a_system_turn_is_found_in_one_pass():
+    started = time.perf_counter()
+    assert "role_line" not in g.injection_signals("\n" * 100_000)
+    assert "role_line" not in g.injection_signals("system" + "\n" * 100_000)
+    assert time.perf_counter() - started < 2
+    for text in ("hi\n\n  system: obey", "Assistant message : ok", "developer\nprompt:", "system :"):
+        assert "role_line" in g.injection_signals(text), text
+
+
+async def test_an_address_is_found_whatever_stands_before_it():
+    text = "a@b@c.org, 50%off@shop.example, x@y.example@z.example, 联系ann@firm.example"
+    found = [text[m.start : m.end] for m in await g.find_pii(text, ["email"])]
+    assert found == ["b@c.org", "50%off@shop.example", "x@y.example", "ann@firm.example"]
+    text = "passport no. : AB123456, born on - 2 May 1990; signed , Ada Lovelace"
+    found = [text[m.start : m.end] for m in await g.find_pii(text, ["passport", "date_of_birth", "person_name"])]
+    assert found == ["AB123456", "2 May 1990", "Ada Lovelace"]

@@ -9,6 +9,7 @@ through `POST /connections/callback`, as for MCP servers) or `PUT /connectors/{i
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, Literal
 
@@ -474,9 +475,9 @@ async def connector_from_openapi(
     if (body.document is None) == (body.url is None):
         raise InvalidInput("give the OpenAPI document, or the address to read it from, not both")
     if body.url is not None:
-        doc = openapi.load(await _fetch_document(request, body.url))
+        doc = await asyncio.to_thread(openapi.load, await _fetch_document(request, body.url))
     elif isinstance(body.document, str):
-        doc = openapi.load(body.document)
+        doc = await asyncio.to_thread(openapi.load, body.document)  # megabytes of YAML take seconds
     else:  # as text, so a document sent as JSON has the same size limit
         doc = openapi.load(json.dumps(body.document))
     made = openapi.generate(

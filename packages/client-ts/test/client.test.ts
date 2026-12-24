@@ -52,6 +52,14 @@ describe("requests", () => {
     expect(await seen[1].json()).toEqual({ ir: {} });
   });
 
+  test("the address's trailing slashes go, in one pass however many there are", () => {
+    const slashes = "/".repeat(200_000);
+    const started = performance.now();
+    expect(new AgentCanvasClient({ baseUrl: `https://ac.example/api${slashes}` }).baseUrl).toBe("https://ac.example/api");
+    expect(new AgentCanvasClient({ baseUrl: `https://ac.example/${slashes}x` }).baseUrl).toBe(`https://ac.example/${slashes}x`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   test("a token can be a function, asked for each request", async () => {
     let n = 0;
     const { client, seen } = scripted([json(200, {}), json(200, {})], { token: () => `acs_${++n}` });

@@ -48,13 +48,12 @@ class Generated:
     skipped: list[str] = field(default_factory=list)  # operations left out, each with why
 
 
-class _NoAliases(yaml.SafeLoader):
-    """YAML without anchors and aliases: a small document cannot then stand for a huge one."""
-
-    def compose_node(self, parent: Any, index: Any) -> Any:
-        if self.check_event(yaml.AliasEvent):
-            raise yaml.YAMLError("the document uses YAML aliases (*name), which are not accepted")
-        return super().compose_node(parent, index)
+def _yaml(text: str) -> Any:
+    """YAML's plain values (`safe_load`: no Python objects), without aliases: a small document cannot then stand for a
+    huge one."""
+    if "*" in text and any(isinstance(e, yaml.AliasEvent) for e in yaml.parse(text, Loader=yaml.SafeLoader)):
+        raise yaml.YAMLError("the document uses YAML aliases (*name), which are not accepted")
+    return yaml.safe_load(text)
 
 
 def load(text: str | bytes) -> dict[str, Any]:
@@ -64,7 +63,7 @@ def load(text: str | bytes) -> dict[str, Any]:
     if isinstance(text, bytes):
         text = text.decode("utf-8", errors="replace")
     try:
-        doc = json.loads(text) if text.lstrip().startswith("{") else yaml.load(text, Loader=_NoAliases)
+        doc = json.loads(text) if text.lstrip().startswith("{") else _yaml(text)
     except (ValueError, yaml.YAMLError) as exc:
         raise InvalidInput(f"the OpenAPI document is neither JSON nor YAML: {str(exc)[:200]}") from None
     return check(doc)

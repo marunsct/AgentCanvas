@@ -130,7 +130,7 @@ export class ApiError extends Error {
 
   /** The last part of the problem's type: `not-found`, `idempotency-key-reused`, … */
   get code(): string {
-    return this.type.replace(/\/+$/, "").split("/").pop() ?? "";
+    return withoutTrailingSlashes(this.type).split("/").pop() ?? "";
   }
 
   static async from(response: Response): Promise<ApiError> {
@@ -286,6 +286,13 @@ const IN_USE_WAIT_MS = 660_000; // a request lost with its server frees its key 
 const IN_USE_POLL_MS = 5000;
 const DEFAULT_RETRY: RetryOptions = { attempts: 3, backoffMs: 500, maxBackoffMs: 8000, maxWaitMs: 60000 };
 
+/** One pass: `/\/+$/` would start again at every slash of a long run. */
+function withoutTrailingSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}
+
 export class BaseClient {
   readonly baseUrl: string;
   token: string | (() => string | Promise<string>) | undefined;
@@ -301,7 +308,7 @@ export class BaseClient {
   constructor(options: ClientOptions = {}) {
     const baseUrl = options.baseUrl ?? env("AGENTCANVAS_URL");
     if (!baseUrl) throw new Error("the API's address: pass baseUrl, or set AGENTCANVAS_URL");
-    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.baseUrl = withoutTrailingSlashes(baseUrl);
     this.token = options.token ?? env("AGENTCANVAS_TOKEN");
     this.orgId = options.orgId;
     this.retry = { ...DEFAULT_RETRY, ...options.retry };

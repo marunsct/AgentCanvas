@@ -51,6 +51,7 @@ from agentcanvas.settings import Settings
 
 SECTION_S = 60.0  # how long one part may take before the bundle goes on without it
 STATEMENT_MS = 10_000
+_STATEMENT_TIMEOUT = text("SELECT set_config('statement_timeout', :ms, true)").bindparams(ms=str(STATEMENT_MS))
 METRICS_URL = "http://127.0.0.1:8000/metrics"
 MAX_ERRORS = 5000  # runs whose error is classed
 MAX_EVENTS = 200  # different kinds of log lines kept
@@ -257,7 +258,7 @@ async def database_part(db: Any) -> dict[str, Any]:
     }
     async with db.engine.connect() as conn:
         if db.is_postgres:
-            await conn.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_MS}"))
+            await conn.execute(_STATEMENT_TIMEOUT)
             row = (
                 await conn.execute(
                     text(
@@ -291,7 +292,7 @@ async def state_part(db: Any) -> dict[str, Any]:
 
     async with db.sessionmaker() as s:
         if db.is_postgres:
-            await s.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_MS}"))
+            await s.execute(_STATEMENT_TIMEOUT)
         going = m.Run.status == "running"
 
         def count(where: Any) -> Any:
@@ -344,7 +345,7 @@ async def run_errors_part(db: Any) -> dict[str, Any]:
     since = datetime.now(UTC) - timedelta(days=7)
     async with db.sessionmaker() as s:
         if db.is_postgres:
-            await s.execute(text(f"SET LOCAL statement_timeout = {STATEMENT_MS}"))
+            await s.execute(_STATEMENT_TIMEOUT)
         rows = await s.execute(
             select(Run.started_at, func.substr(Run.error, 1, 200))
             .where(Run.status == "error", Run.started_at > since)
