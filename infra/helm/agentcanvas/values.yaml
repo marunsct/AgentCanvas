@@ -30,6 +30,14 @@ secrets:
   # get them too (they are not used there, but are readable by anyone who can exec into or read the pods' environment).
   migrateExistingSecret: ""
 
+# A streaming replica of the database for the reads that may lag a few seconds (the conversation list, the run search,
+# the spending reports): put its URL in secrets.existingSecret under `secretKey`, with the role DATABASE_URL has. While
+# it does not answer those reads go to the database; /readyz says `degraded: ["replica"]` and
+# agentcanvas_read_replica_down is 1. The chart creates no replica.
+readReplica:
+  enabled: false
+  secretKey: AGENTCANVAS_DATABASE_READ_URL
+
 config:
   env: prod                       # AGENTCANVAS_ENV; staging and prod refuse AUTH_MODE=dev
   # AGENTCANVAS_EDITION: dev = one company's own server, whose builders may reach its private network (a step with

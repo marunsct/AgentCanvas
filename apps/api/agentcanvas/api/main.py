@@ -140,7 +140,7 @@ def kms_hint(settings: Settings) -> str | None:
 
 
 # dependencies /readyz reports as `degraded`, not unready: only one part of the app needs them
-DEGRADED_ONLY = ("sandbox", "blobs")
+DEGRADED_ONLY = ("sandbox", "blobs", "replica")
 # the plans' work-item ids ("(S17)", "(M7-T3)", "(FR-X-13)", the hardening and enterprise plans' "(G-13)", "(SEC-4)")
 # keep the code traceable; the API's readers do not need them
 _REF = r"(?:S\d+|M\d+-T\d+|T\d+|FR-[A-Z]+-\d+|SP-\d+|TS\d+|[EFGNO]-\d+|(?:AIQ|COMP|DEV|FIX|HELP|OPS|SEC)-\d+)"
@@ -209,13 +209,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "hides every row: a connection pooler dropped the startup option. Run `python -m "
                 "agentcanvas.db.app_role` as the owner (it gives the API's role that default), or connect directly"
             )
+        if db.replica is not None:
+            db.replica.refuses_bypass = settings.auth_mode == "matura" and settings.env in ("staging", "prod")
+            await db.replica.check()  # one that does not answer does not stop the start: its reads go to the database
+            if db.replica.hides_rows:
+                raise RuntimeError(
+                    "the connections of AGENTCANVAS_DATABASE_READ_URL do not start with agentcanvas.all_tenants=on, so "
+                    "row-level security hides every row there and the lists would be empty: a pooler dropped the "
+                    "startup option. Use the role of DATABASE_URL, or connect to the replica directly"
+                )
+            db.replica.start()  # `db.dispose` stops it
         if settings.seed_dev_data:
             async with db.sessionmaker() as s:
                 await seed_dev(s)
         if settings.auth_mode in ("oidc", "matura", "saml"):
             async with db.sessionmaker() as s:
                 await retire_dev_user(s)
-        if await bypasses_policies(db.engine):
+        if await bypasses_policies(db.engine) or (db.replica is not None and db.replica.bypasses):
             # row-level security keeps organisations apart in every sign-in mode (db/rls.py); a superuser or BYPASSRLS
             # role skips it. Matura's contract makes it the tenant boundary: there a production server refuses
             hint = "connect the API as an ordinary role (NOSUPERUSER NOBYPASSRLS); keep the owner for migrations"
@@ -750,7 +760,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the
         workspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) and the blob store
         (AGENTCANVAS_BLOB_STORE fs or s3) are checked too but do not make the server unready: everything but
-        workspace code (or attached files and exports) still works, and taking every replica out of the load
+        workspace code (or attached files and exports) still works, and the lists read the database while its
+        read-only copy (AGENTCANVAS_DATABASE_READ_URL) does not answer; taking every replica out of the load
         balancer for it would stop all of that as well; they are listed in `degraded`. `?verbose=1` lists each
         check's result."""
 
@@ -761,12 +772,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async def store() -> None:
             await request.app.state.runner.adapter.store.alist_namespaces(limit=1)
 
+        async def replica() -> str:  # its own check keeps the answer (db/replica.py)
+            return request.app.state.db.replica.status()
+
         if request.app.state.runner.draining:  # shutting down: send no more traffic here (FR-X-10)
             return JSONResponse({"status": "draining"}, status_code=503)
         results: dict[str, str] = {}
         more = request.app.state.ready_checks
-        for name, check in (("database", database), ("store", store), ("workspaces", more.workspaces),
-                            ("sandbox", more.sandbox), ("blobs", more.blobs)):  # fmt: skip
+        checks = [("database", database), ("store", store), ("workspaces", more.workspaces),
+                  ("sandbox", more.sandbox), ("blobs", more.blobs)]  # fmt: skip
+        if request.app.state.db.replica is not None:
+            checks.append(("replica", replica))
+        for name, check in checks:
             try:
                 results[name] = await asyncio.wait_for(check(), 2) or "ok"
             except Exception as exc:  # noqa: BLE001 - any failure means not ready

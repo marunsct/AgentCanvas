@@ -103,6 +103,15 @@ COST_ALERTS = Counter("agentcanvas_cost_alerts_total", "Workflow cost alerts rai
 SPEND_CAP_ALERTS = Counter(
     "agentcanvas_spend_cap_alerts_total", "Spending cap alerts raised (organisation or project)", ["scope", "share"]
 )
+# the read-only copy of the database (db/replica.py); both 0 without one
+READ_REPLICA_DOWN = Gauge(
+    "agentcanvas_read_replica_down",
+    "1 while AGENTCANVAS_DATABASE_READ_URL is set and not read: its reads go to the database",
+)
+READ_REPLICA_LAG = Gauge("agentcanvas_read_replica_lag_seconds", "How far the read replica is behind (NaN: not known)")
+READ_FALLBACKS = Counter(
+    "agentcanvas_read_replica_fallbacks_total", "Reads for the read replica that the database answered instead"
+)
 SSE_CLIENTS = Gauge("agentcanvas_sse_clients", "Open run event streams")
 HTTP_REQUESTS = Counter("agentcanvas_http_requests_total", "HTTP requests", ["method", "route", "status"])
 HTTP_DURATION = Histogram(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from agentcanvas.db import held
+from agentcanvas.db.replica import Replica
 from agentcanvas.db.rls import TenantSession, connect_options
 from agentcanvas.log import get_logger
 
@@ -54,6 +56,7 @@ class Database:
         # its sessions are narrowed to the request's organisation like every other (TenantSession). None: the database
         self.read_engine: AsyncEngine | None = None
         self.read_sessionmaker = self.sessionmaker
+        self.replica: Replica | None = None
         if read_url:
             read = async_url(read_url)
             self.read_engine = create_async_engine(
@@ -65,6 +68,12 @@ class Database:
             self.read_sessionmaker = async_sessionmaker(
                 self.read_engine, expire_on_commit=False, sync_session_class=TenantSession
             )
+            self.replica = Replica(self.read_engine, self.read_sessionmaker, self.engine, self.sessionmaker)
+
+    def read_session(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """A session for reads that may lag a little: the read-only copy's while there is one and it answers, else the
+        database's (db/replica.py). Never write with it."""
+        return self.sessionmaker() if self.replica is None else self.replica.session()
 
     @property
     def is_postgres(self) -> bool:
@@ -114,6 +123,8 @@ class Database:
         )
 
     async def dispose(self) -> None:
+        if self.replica is not None:
+            await self.replica.stop()
         await self.engine.dispose()
         if self.read_engine is not None:
             await self.read_engine.dispose()

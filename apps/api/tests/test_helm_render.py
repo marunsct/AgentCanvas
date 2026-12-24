@@ -541,3 +541,24 @@ def test_the_charts_seccomp_profile_is_the_one_the_docker_sandbox_uses():
     from agentcanvas.sandbox.runners import SECCOMP_PROFILE
 
     assert (CHART / "files" / "sandbox-seccomp.json").read_text() == SECCOMP_PROFILE.read_text()
+
+
+@needs_helm
+def test_the_read_replicas_url_comes_from_the_secret_and_is_off_by_default():
+    """It holds a password: as a plain value (config.extraEnv) it would be in the release and the pod's spec."""
+    values = CHART / "ci" / "test-values.yaml"
+    name = "AGENTCANVAS_DATABASE_READ_URL"
+
+    def refs(*sets: str) -> dict[str, Any]:
+        found = {}
+        for kind, spec in pods(docs_of(values, sets=("worker.enabled=true", *sets))):
+            for container in spec["containers"]:
+                for env in container.get("env", []):
+                    if env["name"] == name:
+                        found[kind] = env["valueFrom"]["secretKeyRef"]
+        return found
+
+    assert refs() == {}
+    on = refs("readReplica.enabled=true", "readReplica.secretKey=REPLICA_URL")
+    assert {"Deployment/agentcanvas-api", "Deployment/agentcanvas-worker"} <= set(on)
+    assert all(ref == {"name": "agentcanvas-secrets", "key": "REPLICA_URL"} for ref in on.values())

@@ -12,7 +12,7 @@ Lists are JSON (`["a", "b"]`), booleans `true` or `false`. Settings whose names 
 | `AGENTCANVAS_EDITION` | `"dev"` | hosted = a multi-tenant service: blocks that reach the server or private networks are refused |
 | `AGENTCANVAS_LICENCE_CONTACT_URL` | `""` | where Settings > About's "Get a licence" link goes: the page of whoever sells this server's licences (editions, prices, support, evaluation help); empty: the user guide's Editions page |
 | `DATABASE_URL` | `"sqlite+aiosqlite:///./agentcanvas.db"` | SQLAlchemy URL of the control DB. postgresql://… (production) or sqlite+aiosqlite:///… (local edition). |
-| `AGENTCANVAS_DATABASE_READ_URL` | `""` | a read-only copy of the database (a streaming replica's Postgres URL) for reads that may lag a little behind: the run and conversation lists, the run search, the spending report and the operator's usage. "" (default) = the database itself. Writes and everything else always use DATABASE_URL |
+| `AGENTCANVAS_DATABASE_READ_URL` | `""` | a read-only copy of the database (a streaming replica's Postgres URL) for reads that may lag a little behind: the run and conversation lists, the run search, the spending report and the operator's usage. "" (default) = the database itself. Writes and everything else always use DATABASE_URL. While it does not answer, those reads go to the database |
 | `AGENTCANVAS_PERSISTENCE_URL` |  | LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only) |
 | `AGENTCANVAS_AUTO_MIGRATE` | `True` | run Alembic `upgrade head` at startup; off: refuse a database not at head |
 | `AGENTCANVAS_SEED_DEV_DATA` | `True` | create the default organisation/project/user when missing |

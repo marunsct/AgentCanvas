@@ -153,6 +153,23 @@ groups:
         annotations:
           summary: "Audit entries for {{ $labels.destination }} were given up on, or pile up undelivered"
           runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasReadReplicaDown
+        # AGENTCANVAS_DATABASE_READ_URL is set and not read: the lists and reports read the database instead, which
+        # carries their load again. The log says why (replica.down)
+        expr: max by (instance) (agentcanvas_read_replica_down) > 0
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.instance }} does not read the read replica; its reads go to the database"
+          runbook: docs/user-guide/operations.md#runbooks
+      - alert: AgentCanvasReadReplicaBehind
+        # the lists and reports are minutes old: replication is slow or stopped (a slot, the network, a long query)
+        expr: max(agentcanvas_read_replica_lag_seconds) > 300
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The read replica is {{ $value | humanizeDuration }} behind the database"
+          runbook: docs/user-guide/operations.md#runbooks
       - alert: AgentCanvasBackupStale
         # the Helm chart's nightly backup (backup.enabled) has not succeeded for more than a day and a bit: from
         # kube-state-metrics, which most clusters run (the backup is a Job, not a pod Prometheus scrapes). Compose:
