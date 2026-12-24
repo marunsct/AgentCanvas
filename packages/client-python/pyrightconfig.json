@@ -1,0 +1,5 @@
+{
+  "include": ["agentcanvas_client"],
+  "typeCheckingMode": "strict",
+  "pythonVersion": "3.11"
+}
