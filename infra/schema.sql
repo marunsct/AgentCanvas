@@ -904,10 +904,37 @@ CREATE TABLE public.knowledge_document (
     error text,
     chunks integer DEFAULT 0 NOT NULL,
     created_by character varying,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    source_id character varying,
+    external_id text,
+    external_rev text,
+    acl jsonb
 );
 
 ALTER TABLE ONLY public.knowledge_document FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: knowledge_source; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.knowledge_source (
+    id character varying NOT NULL,
+    kb_id character varying NOT NULL,
+    connector text NOT NULL,
+    name text DEFAULT ''::text NOT NULL,
+    config jsonb DEFAULT '{}'::jsonb NOT NULL,
+    every_hours integer,
+    cursor jsonb,
+    mirror_permissions boolean DEFAULT false NOT NULL,
+    last jsonb,
+    claimed_at timestamp with time zone,
+    synced_at timestamp with time zone,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.knowledge_source FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: matura_app_role; Type: TABLE; Schema: public; Owner: -
@@ -2332,6 +2359,13 @@ ALTER TABLE ONLY public.knowledge_document
     ADD CONSTRAINT knowledge_document_pkey PRIMARY KEY (id);
 
 --
+-- Name: knowledge_source knowledge_source_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.knowledge_source
+    ADD CONSTRAINT knowledge_source_pkey PRIMARY KEY (id);
+
+--
 -- Name: matura_app_role matura_app_role_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3297,6 +3331,18 @@ CREATE INDEX knowledge_chunk_kb ON public.knowledge_chunk USING btree (kb_id, do
 CREATE INDEX knowledge_chunk_tsv ON public.knowledge_chunk USING gin (tsv);
 
 --
+-- Name: knowledge_document_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX knowledge_document_source ON public.knowledge_document USING btree (source_id, external_id);
+
+--
+-- Name: knowledge_source_kb; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX knowledge_source_kb ON public.knowledge_source USING btree (kb_id);
+
+--
 -- Name: matura_role_grant_subject; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4019,6 +4065,27 @@ ALTER TABLE ONLY public.knowledge_document
 
 ALTER TABLE ONLY public.knowledge_document
     ADD CONSTRAINT knowledge_document_kb_id_fkey FOREIGN KEY (kb_id) REFERENCES public.knowledge_base(id) ON DELETE CASCADE;
+
+--
+-- Name: knowledge_document knowledge_document_source_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.knowledge_document
+    ADD CONSTRAINT knowledge_document_source_fk FOREIGN KEY (source_id) REFERENCES public.knowledge_source(id) ON DELETE CASCADE;
+
+--
+-- Name: knowledge_source knowledge_source_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.knowledge_source
+    ADD CONSTRAINT knowledge_source_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: knowledge_source knowledge_source_kb_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.knowledge_source
+    ADD CONSTRAINT knowledge_source_kb_id_fkey FOREIGN KEY (kb_id) REFERENCES public.knowledge_base(id) ON DELETE CASCADE;
 
 --
 -- Name: matura_membership matura_membership_tenant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4877,6 +4944,14 @@ CREATE POLICY agentcanvas_tenant ON public.knowledge_document USING (((current_s
   WHERE ((p.id)::text = (knowledge_document.kb_id)::text)))));
 
 --
+-- Name: knowledge_source agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.knowledge_source USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.knowledge_base p
+  WHERE ((p.id)::text = (knowledge_source.kb_id)::text)))));
+
+--
 -- Name: model_spend agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5379,6 +5454,12 @@ ALTER TABLE public.knowledge_chunk ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.knowledge_document ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: knowledge_source; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.knowledge_source ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: model_spend; Type: ROW SECURITY; Schema: public; Owner: -
