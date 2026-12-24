@@ -231,6 +231,24 @@ class Settings(BaseSettings):
     sandbox_mcp_image: str | None = None
     sandbox_mcp_url: str | None = None  # "remote": a sandbox service for connectors (unset: AGENTCANVAS_SANDBOX_URL)
     sandbox_mcp_sessions: int = Field(default=8, ge=1, le=1000)  # connector sandboxes one API server runs at once
+    # "docker": the image JavaScript code steps run in, which needs Node.js 22.13 or later (unset:
+    # AGENTCANVAS_SANDBOX_IMAGE), e.g. node:22-slim or the API image built with WITH_MASTRA=true
+    sandbox_js_image: str | None = None
+    # Python packages a project lists in requirements.txt, installed into the sandbox (script execution docker or
+    # remote): off = not installed (requirements.txt only goes into exports), allowlist = only packages on the
+    # organisation's list (Settings > Policies), any = every package. Each line pins one version (name==1.2.3,
+    # optionally with --hash=sha256:...); only wheels from AGENTCANVAS_SANDBOX_PACKAGE_INDEX, no dependencies
+    # resolved: list every package the code needs
+    sandbox_dependencies: Literal["off", "allowlist", "any"] = "off"
+    # where packages come from: a PEP 503 simple index or mirror over https (https://pypi.org/simple, or your own),
+    # or file:///path for a folder of wheels the sandbox can read. Installs reach it through the egress proxy, and
+    # no other host
+    sandbox_package_index: str = ""
+    # hosts the index sends downloads to besides its own, e.g. files.pythonhosted.org for PyPI
+    sandbox_package_hosts: list[str] = []
+    sandbox_deps_max_mb: int = Field(default=200, ge=1, le=4096)  # the most one project's packages may take, installed
+    # every line of requirements.txt must carry its --hash=sha256:... (uv pip compile --generate-hashes writes them)
+    sandbox_deps_require_hashes: bool = False
     # sandbox.json egress allow-lists (docker, remote): sandboxed code reaches the network only through this proxy
     # (`agentcanvas.sandbox.egress`), which admits the hosts of the call's signed list. "remote": its address as the
     # sandbox sees it (e.g. egress:3128); "docker": unset starts and uses the `agentcanvas-egress` container
@@ -498,6 +516,15 @@ class Settings(BaseSettings):
             return True
         return self.env in ("staging", "prod") and not self.allow_unisolated_scripts
 
+    @field_validator("sandbox_package_index")
+    @classmethod
+    def _index(cls, value: str) -> str:
+        if value:
+            from agentcanvas.sandbox.deps import check_index
+
+            check_index(value)  # a typo stops the start, not every run
+        return value
+
     @field_validator("refuse_clients")
     @classmethod
     def _networks(cls, value: list[str]) -> list[str]:
@@ -552,6 +579,18 @@ def setting_warnings(settings: Settings, environ: Mapping[str, str]) -> list[tup
     if settings.smtp_host and not settings.smtp_from:
         hint = "AGENTCANVAS_SMTP_HOST is set but AGENTCANVAS_SMTP_FROM is not: e-mail is not offered until it is"
         out.append(("settings.smtp_without_sender", hint))
+    if settings.sandbox_dependencies != "off":
+        if settings.script_execution not in ("docker", "remote"):
+            hint = (f"AGENTCANVAS_SANDBOX_DEPENDENCIES={settings.sandbox_dependencies} installs packages only with "
+                    f"script execution docker or remote, not '{settings.script_execution}': code of projects that "
+                    "list packages is refused")  # fmt: skip
+            out.append(("settings.dependencies_not_installed", hint))
+        elif not settings.sandbox_package_index:
+            hint = (
+                "AGENTCANVAS_SANDBOX_DEPENDENCIES is on but AGENTCANVAS_SANDBOX_PACKAGE_INDEX is not set: code of "
+                "projects that list packages is refused until it names the index or mirror to install from"
+            )
+            out.append(("settings.dependencies_without_index", hint))
     return out
 
 

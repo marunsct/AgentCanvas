@@ -215,12 +215,23 @@ def _proxy_from(payload: dict) -> str:
     return proxy.rpartition("@")[2] if proxy else ""
 
 
+def _site_first(site: str) -> None:
+    """The project's installed packages (`sandbox.deps`) on the path after the standard library and before the
+    interpreter's own packages: a pinned version wins over the image's, and nothing shadows the standard library.
+    The folder is shared with later calls, so this call writes no bytecode into it."""
+    sys.dont_write_bytecode = True
+    at = next((i for i, p in enumerate(sys.path) if "site-packages" in p or "dist-packages" in p), len(sys.path))
+    sys.path.insert(at, site)
+
+
 def main() -> int:
     _not_dumpable()
     out = sys.stdout
     try:
         payload = json.loads(sys.stdin.read() or "{}")
         proxy = _proxy_from(payload)
+        if site := str(payload.pop("site", None) or ""):
+            _site_first(site)
         if os.environ.get("AC_BLOCK_NETWORK") == "1":
             _block_network(proxy)
         _sdk_shim()

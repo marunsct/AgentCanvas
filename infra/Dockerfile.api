@@ -135,6 +135,9 @@ COPY --from=frameworks --chown=app:app /app /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app . /app
 COPY --from=mastra --chown=app:app /opt/mastra /opt/mastra
+# uv, for the sandbox service to install a project's Python packages (AGENTCANVAS_SANDBOX_DEPENDENCIES): wheels only,
+# from the index the server names, into the sandbox's temporary folder; the API itself never runs it
+COPY --from=uv /uv /usr/local/bin/uv
 # the connectors and their browser belong to root: a connector's program cannot change them (step 9)
 COPY --from=browser /opt/mcp-servers /opt/mcp-servers
 ARG WITH_BROWSER=false

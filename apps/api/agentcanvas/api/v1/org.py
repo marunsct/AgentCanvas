@@ -1158,6 +1158,14 @@ class RunPolicyIn(BaseModel):
     mode: Literal["warn", "block"] | None = Field(
         None, description="block: a run using something not on a list is refused; warn: it goes on and notes it"
     )
+    python_packages: (
+        list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200,
+                                              pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*(==[A-Za-z0-9.+!_-]+)?$")]] | None
+    ) = Field(
+        None, max_length=allow_lists.MAX_ENTRIES,
+        description="Python packages projects may install into the sandbox when the server allows only approved "
+        "ones (AGENTCANVAS_SANDBOX_DEPENDENCIES=allowlist): a name (any version) or name==version; []: none",
+    )  # fmt: skip
 
 
 class RunPolicyOut(BaseModel):
@@ -1166,26 +1174,33 @@ class RunPolicyOut(BaseModel):
     blocked: list[str] = Field(default_factory=list, description="models refused whatever the approved list says")
     mode: Literal["warn", "block"]
     gallery: list[str] = Field(description="the connector gallery's and the business connectors' ids, to pick from")
+    python_packages: list[str] = Field(
+        default_factory=list, description="approved Python packages for the sandbox (name, or name==version)"
+    )
+    packages_mode: Literal["off", "allowlist", "any"] = Field(
+        "off", description="what the server installs of a project's requirements.txt (AGENTCANVAS_SANDBOX_DEPENDENCIES)"
+    )
 
 
-def _run_policy_out(lists: allow_lists.AllowLists) -> RunPolicyOut:
+def _run_policy_out(lists: allow_lists.AllowLists, request: Request) -> RunPolicyOut:
     from agentcanvas.registry import load_connector_manifests, load_gallery
 
     ids = [str(c["id"]) for c in load_gallery()["connectors"]] + list(load_connector_manifests())
     return RunPolicyOut(models=lists.models, connectors=lists.connectors, blocked=lists.blocked, mode=lists.mode,
-                        gallery=sorted(set(ids)))  # fmt: skip
+                        gallery=sorted(set(ids)), python_packages=lists.python_packages,
+                        packages_mode=request.app.state.settings.sandbox_dependencies)  # fmt: skip
 
 
 @router.get("/run-policy", response_model=RunPolicyOut)
 async def get_run_policy(
-    session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
 ) -> RunPolicyOut:
     """The models and connectors the organisation approves: the editor flags others, publishing refuses them and a
     run that uses one is refused (or, in warn mode, notes it) when it starts."""
     org = await session.get(Organization, user.org_id)
     if org is None:
         raise NotFound(f"organisation '{user.org_id}' not found")
-    return _run_policy_out(allow_lists.of(org.settings))
+    return _run_policy_out(allow_lists.of(org.settings), request)
 
 
 @router.put("/run-policy", response_model=RunPolicyOut)
@@ -1208,6 +1223,8 @@ async def put_run_policy(
         changes["connectors"] = list(dict.fromkeys(c.lower() for c in changes["connectors"]))
     if "blocked" in changes:
         changes["blocked"] = list(dict.fromkeys(m.lower() for m in changes["blocked"]))
+    if "python_packages" in changes:
+        changes["python_packages"] = list(dict.fromkeys(p.lower() for p in changes["python_packages"]))
     lists = lists.model_copy(update=changes)
     rest = {k: v for k, v in (org.settings or {}).items() if k != allow_lists.KEY}
     org.settings = {**rest, allow_lists.KEY: lists.model_dump()} if not lists.empty or lists.mode != "block" else (
@@ -1215,8 +1232,8 @@ async def put_run_policy(
     await session.commit()
     _rules_changed(request, user.org_id)
     note(request, target=f"org_id={user.org_id}", models=lists.models, connectors=lists.connectors,
-         blocked=lists.blocked, mode=lists.mode)  # fmt: skip
-    return _run_policy_out(lists)
+         blocked=lists.blocked, mode=lists.mode, python_packages=lists.python_packages)  # fmt: skip
+    return _run_policy_out(lists, request)
 
 
 class SpendTotal(BaseModel):

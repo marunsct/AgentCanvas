@@ -7,6 +7,7 @@ the IR — can resolve `scripts.`/`tools.`/`nodes.` imports from the right works
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from agentcanvas.workspace.catalog import Catalog, scan
 PROJECT_OF: dict[str, str] = {}  # workflow id -> project id (filled by WorkflowService)
 CURRENT: ProjectRegistry | None = None  # the running app's registry (set at startup; one app per process)
 DEFAULT_PROJECT = "prj_default"
+PACKAGES_TTL_S = 10.0  # how long the organisation's approved Python packages are kept before they are read again
 _SAFE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -51,6 +53,7 @@ class ProjectRegistry:
         self.actions: Any = None  # services.actions.ActionService (HELP-1a), set at startup
         self.guards: Any = None  # services.org_guards.OrgGuards (AIQ-02), set at startup
         self.db: Any = None  # the server's Database, set at startup (workspace changes lock through it)
+        self._packages: dict[str, tuple[float, list[str]]] = {}  # project id -> (read at, approved Python packages)
 
     def workspace(self, project_id: str) -> Workspace:
         if not _SAFE.match(project_id):
@@ -111,6 +114,8 @@ class ProjectRegistry:
             from agentcanvas.sandbox import script_runner
 
             runner = script_runner(self.settings, ws.root, secrets)
+            if runner is not None and hasattr(runner, "allowed_packages"):
+                runner.allowed_packages = lambda: self.python_packages(project_id)
             res = self.adapter.new_resources(
                 workspace=ws.root,
                 secrets=secrets,
@@ -137,6 +142,29 @@ class ProjectRegistry:
                 res.guards = self.guards.for_project(project_id)
             self._resources[key] = res
         return self._resources[key]
+
+    async def python_packages(self, project_id: str) -> list[str]:
+        """The Python packages the project's organisation approves for the sandbox (Settings > Policies), read again
+        after PACKAGES_TTL_S: a change reaches every server within seconds. None kept: none approved."""
+        now = time.monotonic()
+        hit = self._packages.get(project_id)
+        if hit is not None and now - hit[0] < PACKAGES_TTL_S:
+            return hit[1]
+        if self.db is None:
+            return []
+        from sqlalchemy import select
+
+        from agentcanvas.db.models import Organization, Project
+        from agentcanvas.validation import allow_lists
+
+        async with self.db.sessionmaker() as s:
+            own = await s.scalar(
+                select(Organization.settings).join(Project, Project.org_id == Organization.id)
+                .where(Project.id == project_id)
+            )  # fmt: skip
+        packages = allow_lists.of(own).python_packages
+        self._packages[project_id] = (now, packages)
+        return packages
 
     async def aclose(self) -> None:
         """Release per-project sandboxes (a LangSmith Sandbox stays up until its idle timeout otherwise), and the
