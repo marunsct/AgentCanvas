@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from agentcanvas.db.models import AppUser, AuthSession
-from agentcanvas.db.repositories import oidc_subject
+from agentcanvas.db.repositories import provider_subject
 from agentcanvas.errors import Forbidden, Unauthorized
 from agentcanvas.security import token_hash
 from agentcanvas.settings import Settings
@@ -234,6 +234,11 @@ async def end_by_cookie(s: AsyncSession, raw: str, reason: str) -> str | None:
     return user_id
 
 
+async def live(s: AsyncSession, raw: str) -> AuthSession | None:
+    """The session of a cookie while it has not been ended (to sign out at the identity provider too)."""
+    return await s.scalar(select(AuthSession).where(AuthSession.token_hash == hash_token(raw), _live()))
+
+
 async def end_everywhere(s: AsyncSession, user_id: str, reason: str, keep: str | None = None) -> int:
     """End every session of a person (but `keep`, the one asking, when given) and refuse the identity provider's
     tokens issued until now. Committed. Returns how many sessions ended."""
@@ -253,14 +258,15 @@ async def end_everywhere(s: AsyncSession, user_id: str, reason: str, keep: str |
 async def end_for_provider(s: AsyncSession, method: str, sid: str | None, subject: str | None) -> list[str]:
     """The identity provider says someone signed out there (back-channel logout): end the sessions of that provider
     session (`sid`, of that person when `subject` is given too) or, without one, all of that person's sessions from
-    that provider. Committed. Returns whose sessions ended (a person once per session)."""
+    that provider. `method` oidc or saml also says whose `subject` it is (an OIDC `sub`, a SAML NameID). Committed.
+    Returns whose sessions ended (a person once per session)."""
     if not sid and not subject:
         return []
     q = select(AuthSession.id, AuthSession.user_id).where(AuthSession.method == method, _live())
     if sid:
         q = q.where(AuthSession.idp_sid == sid)
     if subject:
-        person = select(AppUser.id).where(AppUser.oidc_subject == oidc_subject(subject))
+        person = select(AppUser.id).where(AppUser.oidc_subject == provider_subject(method, subject))
         q = q.where(AuthSession.user_id.in_(person))
     found = (await s.execute(q)).all()
     if not found:
