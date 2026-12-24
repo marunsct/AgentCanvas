@@ -544,7 +544,7 @@ export class AgentCanvasClient extends BaseClient {
    * service connection sees them: to pick the folder a knowledge source follows. Admins only, as it is their
    * connection.
    */
-  browseConnector(connectorId: string, options: CallOptions & { query?: { path?: string | null } } = {}): Promise<S.FolderOut[]> {
+  browseConnector(connectorId: string, options: CallOptions & { query?: { path?: string | null; project_id?: string | null } } = {}): Promise<S.FolderOut[]> {
     return this.request("GET", "/v1/connectors/{connector_id}/browse", { ...options, path: { connector_id: connectorId } });
   }
 
@@ -1368,6 +1368,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   deleteServiceAccount(saId: string, options: CallOptions = {}): Promise<null> {
     return this.request("DELETE", "/v1/org/service-accounts/{sa_id}", { ...options, path: { sa_id: saId } });
+  }
+
+  /**
+   * Delete Service Connection (`DELETE /v1/org/connectors/{connector_id}/connections/{connection_id}`).
+   *
+   * Remove a service connection (admins): the app is asked to revoke its tokens, which are deleted. What names it
+   * is refused at its next run; what named none uses another connection when only one is left.
+   */
+  deleteServiceConnection(connectorId: string, connectionId: string, options: CallOptions = {}): Promise<null> {
+    return this.request("DELETE", "/v1/org/connectors/{connector_id}/connections/{connection_id}", { ...options, path: { connector_id: connectorId, connection_id: connectionId } });
   }
 
   /**
@@ -3209,6 +3219,16 @@ export class AgentCanvasClient extends BaseClient {
   /** Every item of `listServiceAccounts`, a page (`limit` items) at a time. */
   iterListServiceAccounts(options: CallOptions & { query?: { limit?: number | null } } = {}): AsyncGenerator<S.ServiceAccountOut> {
     return this.paginate("GET", "/v1/org/service-accounts", { ...options }, false);
+  }
+
+  /**
+   * List Service Connections (`GET /v1/org/connectors/{connector_id}/connections`).
+   *
+   * The organisation's service connections to an app (admins): which projects and environment each is for, and the
+   * workflows and app triggers that use each now. The default one comes first.
+   */
+  listServiceConnections(connectorId: string, options: CallOptions = {}): Promise<S.ServiceConnectionOut[]> {
+    return this.request("GET", "/v1/org/connectors/{connector_id}/connections", { ...options, path: { connector_id: connectorId } });
   }
 
   /**
@@ -5455,6 +5475,17 @@ export class AgentCanvasClient extends BaseClient {
   }
 
   /**
+   * Update Service Connection (`PATCH /v1/org/connectors/{connector_id}/connections/{connection_id}`).
+   *
+   * Rename a service connection, choose which projects or environment may use it, or make it the default (admins).
+   * 409 when the name is taken, or something chooses the connection by its name. A workflow that names it and may no
+   * longer use it is refused at its next run.
+   */
+  updateServiceConnection(connectorId: string, connectionId: string, body: S.ServiceConnectionPatch, options: CallOptions = {}): Promise<S.ServiceConnectionOut> {
+    return this.request("PATCH", "/v1/org/connectors/{connector_id}/connections/{connection_id}", { ...options, path: { connector_id: connectorId, connection_id: connectionId }, body, bodyKind: "json" });
+  }
+
+  /**
    * Update Share (`PUT /v1/deployments/{dep_id}/share`).
    *
    * Switch the share link on or off and set the chat page's title, greeting, suggested prompts, the input
@@ -5513,6 +5544,16 @@ export class AgentCanvasClient extends BaseClient {
     return this.request("POST", "/v1/projects/{project_id}/uploads", { ...options, path: { project_id: projectId }, body, bodyKind: "multipart" });
   }
 
+  /**
+   * Usable Connections (`GET /v1/projects/{project_id}/connector-connections`).
+   *
+   * The organisation's service connections this project may use, by app and name: what a step, an agent's app block
+   * and an app trigger choose from.
+   */
+  usableConnections(projectId: string, options: CallOptions = {}): Promise<S.UsableConnectionOut[]> {
+    return this.request("GET", "/v1/projects/{project_id}/connector-connections", { ...options, path: { project_id: projectId } });
+  }
+
   /** Validate Workflow (`POST /v1/workflows/{wf_id}/validate`). */
   validateWorkflow(wfId: string, options: CallOptions = {}): Promise<S.Diagnostic[]> {
     return this.request("POST", "/v1/workflows/{wf_id}/validate", { ...options, path: { wf_id: wfId } });
@@ -5554,6 +5595,16 @@ export class AgentCanvasClient extends BaseClient {
    */
   webhookPresets(options: CallOptions = {}): Promise<S.PresetOut[]> {
     return this.request("GET", "/v1/webhook-presets", { ...options });
+  }
+
+  /**
+   * Webhook Push Triggers (`GET /v1/webhook-push-triggers`).
+   *
+   * The app triggers that can be instant: the app calls a webhook (`config.source`) instead of being read about
+   * once a minute. Whoever sets it up pastes the address at the app; nothing is registered there for you.
+   */
+  webhookPushTriggers(options: CallOptions = {}): Promise<S.PushTriggerOut[]> {
+    return this.request("GET", "/v1/webhook-push-triggers", { ...options });
   }
 
   /**

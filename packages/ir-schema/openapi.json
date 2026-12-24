@@ -4783,6 +4783,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the only environment it is for; null: every one",
+            "title": "Environment"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -4801,6 +4813,11 @@
           },
           "id": {
             "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "which one it is, when the organisation has several to a business app",
+            "title": "Name",
             "type": "string"
           },
           "owner": {
@@ -4841,12 +4858,89 @@
           "host",
           "owner",
           "status",
+          "name",
+          "environment",
           "scope",
           "expires_at",
           "created_at",
           "updated_at"
         ],
         "title": "ConnectionOut",
+        "type": "object"
+      },
+      "ConnectionProjectOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ConnectionProjectOut",
+        "type": "object"
+      },
+      "ConnectionUseOut": {
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "kind": {
+            "description": "the workflow's draft, a published version of it, or one of its app triggers",
+            "enum": [
+              "draft",
+              "deployment",
+              "trigger"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "named": {
+            "description": "it names this connection; false: it names none and gets this one, the default",
+            "title": "Named",
+            "type": "boolean"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "project_id",
+          "project",
+          "workflow_id",
+          "workflow",
+          "environment",
+          "named"
+        ],
+        "title": "ConnectionUseOut",
         "type": "object"
       },
       "ConnectorCatalogueOut": {
@@ -4873,6 +4967,61 @@
       },
       "ConnectorConnectIn": {
         "properties": {
+          "connection_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "reconnect this one, keeping its name and scope",
+            "title": "Connection Id"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a new one: for this environment only",
+            "title": "Environment"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a new one of this name; left out (and no `connection_id`): the default one",
+            "title": "Name"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a new one: for these projects only; left out: for every project",
+            "title": "Project Ids"
+          },
           "return_to": {
             "default": "/",
             "description": "the page of this app to come back to",
@@ -4935,6 +5084,45 @@
             "description": "for a connector that takes a key",
             "title": "Api Key"
           },
+          "connection_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "reconnect this one, keeping its name and scope",
+            "title": "Connection Id"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a new one: for this environment only",
+            "title": "Environment"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a new one of this name; left out (and no `connection_id`): the default one",
+            "title": "Name"
+          },
           "password": {
             "anyOf": [
               {
@@ -4946,6 +5134,22 @@
               }
             ],
             "title": "Password"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a new one: for these projects only; left out: for every project",
+            "title": "Project Ids"
           },
           "service": {
             "default": false,
@@ -5308,6 +5512,19 @@
       },
       "ConnectorTestIn": {
         "properties": {
+          "connection_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with `service`: which service connection; left out: the default one",
+            "title": "Connection Id"
+          },
           "service": {
             "default": false,
             "title": "Service",
@@ -5341,6 +5558,19 @@
             "additionalProperties": true,
             "title": "Args",
             "type": "object"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with `service`: which service connection; left out: the default one",
+            "title": "Connection Id"
           },
           "send": {
             "default": false,
@@ -23383,6 +23613,39 @@
         "title": "PushOut",
         "type": "object"
       },
+      "PushTriggerOut": {
+        "properties": {
+          "connector": {
+            "title": "Connector",
+            "type": "string"
+          },
+          "events": {
+            "description": "the events to send to the address, as the app names them",
+            "items": {
+              "type": "string"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "preset": {
+            "description": "how the app signs its calls: the webhook trigger's `preset`",
+            "title": "Preset",
+            "type": "string"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector",
+          "trigger",
+          "preset",
+          "events"
+        ],
+        "title": "PushTriggerOut",
+        "type": "object"
+      },
       "QueueIn": {
         "properties": {
           "instructions": {
@@ -30269,6 +30532,157 @@
         "title": "ServiceAccountTokenOut",
         "type": "object"
       },
+      "ServiceConnectionOut": {
+        "properties": {
+          "all_projects": {
+            "title": "All Projects",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the only environment it is for; null: every one",
+            "title": "Environment"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "description": "used where a step, an agent's app or a trigger names no connection",
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "projects": {
+            "description": "the projects that may use it, when not all of them",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionProjectOut"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "status": {
+            "description": "'active', or 'reconnect' when the app no longer accepts it",
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "used_by": {
+            "description": "what uses it now, across the organisation's projects",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionUseOut"
+            },
+            "title": "Used By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "environment",
+          "is_default",
+          "status",
+          "all_projects",
+          "projects",
+          "created_at",
+          "updated_at",
+          "used_by"
+        ],
+        "title": "ServiceConnectionOut",
+        "type": "object"
+      },
+      "ServiceConnectionPatch": {
+        "properties": {
+          "all_projects": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: every project may use it",
+            "title": "All Projects"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: every environment",
+            "title": "Environment"
+          },
+          "is_default": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: use it where none is named",
+            "title": "Is Default"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only these projects may use it",
+            "title": "Project Ids"
+          }
+        },
+        "title": "ServiceConnectionPatch",
+        "type": "object"
+      },
       "SessionOut": {
         "properties": {
           "created_at": {
@@ -36488,6 +36902,50 @@
           "value"
         ],
         "title": "UrlSource",
+        "type": "object"
+      },
+      "UsableConnectionOut": {
+        "properties": {
+          "connector": {
+            "title": "Connector",
+            "type": "string"
+          },
+          "environments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the environments it is for; null: every one",
+            "title": "Environments"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector",
+          "name",
+          "environments",
+          "is_default",
+          "status"
+        ],
+        "title": "UsableConnectionOut",
         "type": "object"
       },
       "UsageOut": {
@@ -43515,6 +43973,24 @@
                 }
               ],
               "title": "Path"
+            }
+          },
+          {
+            "description": "the knowledge base's project: with the connection it may use",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the knowledge base's project: with the connection it may use",
+              "title": "Project Id"
             }
           },
           {
@@ -58583,6 +59059,257 @@
         ]
       }
     },
+    "/v1/org/connectors/{connector_id}/connections": {
+      "get": {
+        "description": "The organisation's service connections to an app (admins): which projects and environment each is for, and the\nworkflows and app triggers that use each now. The default one comes first.",
+        "operationId": "list_service_connections_v1_org_connectors__connector_id__connections_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceConnectionOut"
+                  },
+                  "title": "Response List Service Connections V1 Org Connectors  Connector Id  Connections Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Service Connections",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/org/connectors/{connector_id}/connections/{connection_id}": {
+      "delete": {
+        "description": "Remove a service connection (admins): the app is asked to revoke its tokens, which are deleted. What names it\nis refused at its next run; what named none uses another connection when only one is left.",
+        "operationId": "delete_service_connection_v1_org_connectors__connector_id__connections__connection_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Service Connection",
+        "tags": [
+          "connectors"
+        ]
+      },
+      "patch": {
+        "description": "Rename a service connection, choose which projects or environment may use it, or make it the default (admins).\n409 when the name is taken, or something chooses the connection by its name. A workflow that names it and may no\nlonger use it is refused at its next run.",
+        "operationId": "update_service_connection_v1_org_connectors__connector_id__connections__connection_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceConnectionPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Service Connection",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
     "/v1/org/deletion": {
       "delete": {
         "description": "Take the deletion back during its grace period: the organisation opens again as it was. Runs the deletion\nstopped stay stopped.",
@@ -67789,6 +68516,86 @@
         "summary": "Chat Models",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/connector-connections": {
+      "get": {
+        "description": "The organisation's service connections this project may use, by app and name: what a step, an agent's app block\nand an app trigger choose from.",
+        "operationId": "usable_connections_v1_projects__project_id__connector_connections_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UsableConnectionOut"
+                  },
+                  "title": "Response Usable Connections V1 Projects  Project Id  Connector Connections Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Usable Connections",
+        "tags": [
+          "connectors"
         ]
       }
     },
@@ -80619,6 +81426,77 @@
           }
         ],
         "summary": "Webhook Presets",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/webhook-push-triggers": {
+      "get": {
+        "description": "The app triggers that can be instant: the app calls a webhook (`config.source`) instead of being read about\nonce a minute. Whoever sets it up pastes the address at the app; nothing is registered there for you.",
+        "operationId": "webhook_push_triggers_v1_webhook_push_triggers_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PushTriggerOut"
+                  },
+                  "title": "Response Webhook Push Triggers V1 Webhook Push Triggers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Webhook Push Triggers",
         "tags": [
           "triggers"
         ]

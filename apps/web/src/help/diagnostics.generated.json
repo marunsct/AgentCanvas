@@ -24,6 +24,14 @@
       "what": "The business app is not switched on in your organisation, or the block acts as the organisation’s service connection and nobody connected it. Its runs fail until then.",
       "fix": "Ask an admin to switch the app on (and connect the service account) in Settings › Connectors. To act as yourself, connect your own account there."
     },
+    "E063": {
+      "what": "A Business app block or step acts as one of the organisation’s service connections that this project may not use in the environment you publish to, that does not exist, or it names none although there are several and no default.",
+      "fix": "Select the block and pick one of the connections it lists under “Which connection”. An admin adds connections, and says which projects and which environment may use each, in Settings › Connectors."
+    },
+    "W063": {
+      "what": "A Business app block or step names a service connection this project may not use, or names none although there are several and no default. Publishing is refused until it is put right.",
+      "fix": "Select the block and pick one of the connections it lists under “Which connection”. An admin adds connections, and says which projects may use each, in Settings › Connectors."
+    },
     "E000": {
       "what": "Two things have the same name (or a name is reserved).",
       "fix": "Rename one of them: select it and change its name in the Inspector."

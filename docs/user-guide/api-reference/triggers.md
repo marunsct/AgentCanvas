@@ -2,7 +2,7 @@
 
 # API reference: triggers
 
-The 10 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
+The 11 endpoints of this area, as the server of this release describes them. What every call has in common (addresses, sign-in, errors, pages, retries, rate limits) is in [API conventions](../api.md); the [index](index.md) lists the other areas.
 
 | Endpoint | Python client |
 |---|---|
@@ -14,6 +14,7 @@ The 10 endpoints of this area, as the server of this release describes them. Wha
 | [`POST /v1/triggers/{trigger_id}/poll-now`](#poll_trigger_now) | `poll_trigger_now` |
 | [`GET /v1/triggers/{trigger_id}/sample`](#trigger_sample) | `trigger_sample` |
 | [`GET /v1/webhook-presets`](#webhook_presets) | `webhook_presets` |
+| [`GET /v1/webhook-push-triggers`](#webhook_push_triggers) | `webhook_push_triggers` |
 | [`GET /v1/workflows/{wf_id}/triggers`](#list_triggers) | `list_triggers` |
 | [`POST /v1/workflows/{wf_id}/triggers`](#create_trigger) | `create_trigger` |
 
@@ -168,6 +169,19 @@ The apps whose own webhook signatures a webhook trigger can check (auth=preset),
 | Answer | Meaning | Body |
 |---|---|---|
 | `200` | Successful Response | array of [`PresetOut`](schemas.md#presetout) |
+| `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
+
+## `GET /v1/webhook-push-triggers` { #webhook_push_triggers }
+
+The app triggers that can be instant: the app calls a webhook (`config.source`) instead of being read about
+once a minute. Whoever sets it up pastes the address at the app; nothing is registered there for you.
+
+- **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
+- **Clients:** Python `webhook_push_triggers`, TypeScript `webhookPushTriggers`
+
+| Answer | Meaning | Body |
+|---|---|---|
+| `200` | Successful Response | array of [`PushTriggerOut`](schemas.md#pushtriggerout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/workflows/{wf_id}/triggers` { #list_triggers }
