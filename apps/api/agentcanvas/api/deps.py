@@ -51,6 +51,15 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield s
 
 
+async def get_read_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """A session on the database's read-only copy (AGENTCANVAS_DATABASE_READ_URL; the database itself when unset),
+    for the lists and reports that may lag a little behind (OPS-12): never write with it."""
+    db: Database = request.app.state.db
+    async with db.read_sessionmaker() as s:
+        request.state.sessions = [*getattr(request.state, "sessions", []), s]
+        yield s
+
+
 async def release_sessions(request: Request) -> None:
     """Give the request's database connections back to the pool once the response starts: a stream can stay open
     for minutes and must not hold a connection meanwhile (M8-T5). A session used again simply reconnects."""

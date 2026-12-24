@@ -32,7 +32,9 @@ def langgraph_url(url: str) -> str:
 
 
 class Database:
-    def __init__(self, url: str, pool_size: int | None = None, max_overflow: int | None = None):
+    def __init__(
+        self, url: str, pool_size: int | None = None, max_overflow: int | None = None, read_url: str | None = None
+    ):
         self.url = async_url(url)
         pool: dict[str, int] = {}
         if self.url.startswith("postgresql") and pool_size is not None:  # connections per API process
@@ -45,6 +47,18 @@ class Database:
             hook = _sqlite_foreign_keys if _sqlite_in_memory(self.url) else _sqlite_file_connection
             event.listen(self.engine.sync_engine, "connect", hook)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False, sync_session_class=TenantSession)
+        # OPS-12: a read-only copy (AGENTCANVAS_DATABASE_READ_URL) for the reads that may lag behind (`read_session`);
+        # its sessions are narrowed to the request's organisation like every other (TenantSession). None: the database
+        self.read_engine: AsyncEngine | None = None
+        self.read_sessionmaker = self.sessionmaker
+        if read_url:
+            read = async_url(read_url)
+            self.read_engine = create_async_engine(read, pool_pre_ping=True, connect_args=connect_options(read), **pool)
+            if self.read_engine.dialect.name == "sqlite":
+                event.listen(self.read_engine.sync_engine, "connect", _sqlite_file_connection)
+            self.read_sessionmaker = async_sessionmaker(
+                self.read_engine, expire_on_commit=False, sync_session_class=TenantSession
+            )
 
     @property
     def is_postgres(self) -> bool:
@@ -95,6 +109,8 @@ class Database:
 
     async def dispose(self) -> None:
         await self.engine.dispose()
+        if self.read_engine is not None:
+            await self.read_engine.dispose()
 
 
 def _newer_than_code(current: set[str], heads: set[str]) -> bool:

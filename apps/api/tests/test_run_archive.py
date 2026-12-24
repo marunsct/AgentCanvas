@@ -1,10 +1,11 @@
 """Data growth (OPS-12): old runs' events and recording move to the blob store and read back where people open them;
-old finished conversations keep only their latest checkpoint."""
+old finished conversations keep only their latest checkpoint; lists and reports can read a replica."""
 
 from __future__ import annotations
 
 import gzip
 import json
+import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -281,3 +282,45 @@ def test_settings_say_what_will_not_happen():
     pg = "postgresql://u:p@db/agentcanvas"
     assert "settings.checkpoint_prune_needs_postgres" not in codes(checkpoint_prune_days=30, database_url=pg)
     assert not {"settings.run_archive_without_store", "settings.checkpoint_prune_needs_postgres"} & codes()
+
+
+# --------------------------------------------------------------------------------------- a read replica ----
+@pytest.fixture
+async def replica(settings, tmp_path):
+    """A second SQLite file standing in for a streaming replica (a copy taken now: later writes never reach it)."""
+    if not settings.database_url.startswith("sqlite"):
+        pytest.skip("a file copy plays the replica on SQLite only")
+    return tmp_path / "replica.db"
+
+
+async def test_lists_and_reports_read_the_replica_and_everything_else_the_database(settings, replica, api_client):
+    from agentcanvas.api.main import create_app
+
+    wf = await make_greeter(api_client)
+    await converse(api_client, wf, "th_before")
+    source = Path(settings.database_url.split("///", 1)[1])
+    shutil.copy(source, replica)
+    for suffix in ("-wal", "-shm"):
+        if Path(f"{source}{suffix}").exists():
+            shutil.copy(f"{source}{suffix}", f"{replica}{suffix}")
+    import httpx
+
+    second = create_app(settings.model_copy(update={"database_read_url": f"sqlite+aiosqlite:///{replica}"}))
+    async with (
+        second.router.lifespan_context(second),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=second), base_url="http://test") as api,
+    ):
+        assert second.state.db.read_engine is not None
+        await converse(api, wf, "th_after")  # written to the database, never to the copy
+        assert (await api.get("/v1/threads/th_after")).status_code == 200  # a single conversation: the database
+        listed = [t["id"] for t in (await api.get("/v1/threads")).json()["items"]]
+        assert listed == ["th_before"]  # the list: the replica, as it was when copied
+        spent = (await api.get("/v1/org/spending")).json()
+        assert spent["total"]["runs"] == 1  # the report too
+
+
+async def test_without_a_replica_the_lists_read_the_database(app, api_client):
+    assert app.state.db.read_engine is None and app.state.db.read_sessionmaker is app.state.db.sessionmaker
+    wf = await make_greeter(api_client)
+    await converse(api_client, wf, "th_a")
+    assert [t["id"] for t in (await api_client.get("/v1/threads")).json()["items"]] == ["th_a"]

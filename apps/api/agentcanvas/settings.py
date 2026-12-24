@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     licence_contact_url: str = ""
     # SQLAlchemy URL of the control DB. postgresql://… (production) or sqlite+aiosqlite:///… (local edition).
     database_url: str = Field(default="sqlite+aiosqlite:///./agentcanvas.db", validation_alias="DATABASE_URL")
+    # a read-only copy of the database (a streaming replica's Postgres URL) for reads that may lag a little behind:
+    # the run and conversation lists, the run search, the spending report and the operator's usage. "" (default) =
+    # the database itself. Writes and everything else always use DATABASE_URL
+    database_read_url: str = ""
     # LangGraph checkpointer/store location; defaults to the control DB ("memory" = ephemeral, tests only)
     persistence_url: str | None = None
     auto_migrate: bool = True  # run Alembic `upgrade head` at startup; off: refuse a database not at head

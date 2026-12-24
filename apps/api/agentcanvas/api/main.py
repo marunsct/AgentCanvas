@@ -195,7 +195,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        db = Database(settings.database_url, settings.db_pool_size, settings.db_max_overflow)
+        db = Database(
+            settings.database_url, settings.db_pool_size, settings.db_max_overflow, settings.database_read_url or None
+        )
         if settings.auto_migrate:
             await db.migrate()
         else:

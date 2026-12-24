@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.api import paging
 from agentcanvas.api.audit import note
-from agentcanvas.api.deps import CurrentUser, current_user, get_session, refuse_token
+from agentcanvas.api.deps import CurrentUser, current_user, get_read_session, get_session, refuse_token
 from agentcanvas.db import rls
 from agentcanvas.errors import Conflict, InvalidInput
 from agentcanvas.services import operator, org_settings
@@ -319,11 +319,12 @@ async def operator_usage(
     group_by: Literal["org", "project", "day"] = Query("org"),
     org_id: str | None = Query(None, description="one organisation only"),
     format: Literal["json", "csv"] = Query("json"),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_read_session),
     user: CurrentUser = Depends(operator_only),
 ) -> Any:
     """What every organisation's runs and other model calls cost, for chargeback: per organisation, project or UTC
-    day, counted as each organisation's spending report counts (`GET /v1/org/spending`)."""
+    day, counted as each organisation's spending report counts (`GET /v1/org/spending`). Read from the database's
+    read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL)."""
     end = _utc(until) if until else datetime.now(UTC)
     start = _utc(since) if since else end.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     if start >= end:

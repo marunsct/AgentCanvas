@@ -20,6 +20,7 @@ from agentcanvas.api.deps import (
     CurrentUser,
     attachment,
     current_user,
+    get_read_session,
     get_session,
     members_here,
     org_roles,
@@ -1295,11 +1296,12 @@ async def org_spending(
     since: datetime | None = Query(None, description="runs started at or after this time (default: 30 days ago)"),
     until: datetime | None = Query(None, description="runs started before this time (default: now)"),
     limit: int = Query(100, ge=1, le=500, description="entries in each list, biggest spenders first"),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_read_session),
     user: CurrentUser = Depends(current_user),
 ) -> dict[str, Any]:
     """What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per
-    project, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8)."""
+    project, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8). Read
+    from the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL)."""
     until = _utc(until) if until else datetime.now(UTC)
     since = _utc(since) if since else until - timedelta(days=30)
     if since >= until:
