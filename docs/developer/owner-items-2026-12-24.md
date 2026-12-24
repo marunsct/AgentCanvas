@@ -41,6 +41,8 @@ current.
 
 ## Trust and compliance
 
+- [ ] Have a native German speaker review `apps/web/src/i18n/de.json` and the server's German catalogue, and approve
+  the wording of the AI notice in each language. [Languages](i18n.md)
 - [ ] Decide which assurances to obtain and update the trust pack's "What the project does not have" as each arrives.
   [Trust pack](../trust/index.md#what-the-project-does-not-have)
 - [ ] Commission an independent penetration test and fill its summary. [Penetration test readiness](../trust/pen-test.md#summary-template)
@@ -187,7 +189,6 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   is degraded, `helm test` fails and drains wait; no seccomp installer and no Grafana panel; children cannot change
   uid without `CAP_SETUID`; with concurrency above 1 the after-call cache check is weaker; Docker mode does not
   clean up install sets.
-- `help.json` has W028 twice (older than this work).
 
 ### Evaluation and AI quality
 - Guards: no guard before the model call; frameworks other than LangGraph get start and finish checks only; the
@@ -221,7 +222,7 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
   SharePoint site groups are not expanded; one permission call per file per sync (rate limits can hide files);
   people who can open the knowledge base in the app still see every document there.
 - Exports put an API key in a query parameter when the provider wants it there (listed in `GAPS.md`).
-- Packs: the screenshot is not shown. `pyyaml` should be an explicit dependency.
+- Packs: the screenshot is not shown.
 
 ### Developer platform
 - Environments: connector OAuth connections are not per environment; no page to run the draft as an environment;
@@ -239,9 +240,9 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
 - The Git round trip with the GitHub App lets any builder in an allowed organisation connect any repository the App
   is installed on; concurrent branches can conflict on a shared CI root file.
 - The organisation library: pinning has no review step; a library version's `requirements.txt` is not installed
-  automatically; no manifest field or CLI command for the pin.
-- Exported services: CI time grows by two image builds; check that the Mastra knowledge sidecar reads the folder the
-  bundle writes (`./knowledge` against `src/knowledge`). The API reference's search index is about 3.2 MB.
+  automatically. The canvas's blocks list only built-in connectors, not the organisation's own (it needs a
+  per-organisation manifest cache).
+- Exported services: CI time grows by two image builds. The API reference's search index is about 3.2 MB.
 - Webhook triggers: test vectors from vendors' documents exist only for Stripe, Shopify, Zendesk, Typeform and
   Mailgun; nginx's error log shows a secret webhook path.
 
@@ -251,9 +252,11 @@ Left open by the work packages and not fixed by a later one. Each is a candidate
 - Apps: a run-only user has no Inbox (approvals are a note only); the gallery shows no project name; share-link
   visitors cannot download files; the top bar is crowded at 1280 px.
 - Bulk runs: repeated policy refusals do not stop a batch; the results CSV of a large batch is built in one request;
-  no Runs-page control for builders' summary links; bulk runs are not in a member's data export (Art. 15).
+  no Runs-page control for builders' summary links.
 - Wizards: alerts by e-mail only; the morning report keeps its sample-data script; a slow model server delays the
   Go-live checklist; turning on triggers points deployment-less triggers at production.
 - Not done from HELP-9/10: an FAQ bot template; the ticket triage, onboarding buddy and résumé screening templates are
   unchanged; no inline rich prompt editor.
 - Exported apps keep send-once claims in memory; SMTP partial refusals count as sent.
+- Languages: only the top bar, Home, Apps and the public pages use the message catalogue; the canvas, run views,
+  Settings, the Copilot, role names and server error messages are still English only. Server plurals know one/other.

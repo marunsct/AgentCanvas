@@ -444,6 +444,11 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   alerts, share, Live); the curl example sends the sample input. Runs' From column names the channel (trigger, share
   link, AG-UI, MCP, A2A, event, test, API, editor). Evaluation is in the top bar and the command palette; "Make it do
   real work" next steps on Home, in Help and after the guided build.
+- Languages: the top bar, Home and Apps, and the public pages (share links, forms, run summaries, approval links) come
+  in English or German. People choose in their menu; organisations choose under Limits and policies, including "the
+  reader's browser"; the server default is `AGENTCANVAS_DEFAULT_LOCALE`. Approval notices and result messages go out in
+  the organisation's language. For developers, `pnpm lint` fails on text written into the code of the screens that use
+  the message catalogue (docs/developer/i18n.md).
 
 #### Fixed
 - A deployment's `runs/stream` no longer streams text written before a safety block checked it.
@@ -463,11 +468,20 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
 - Saving a release gate from the Release gates tab no longer clears its red-team condition.
 - Projects as code carries app triggers (download, plan, apply, prune).
 - CI's "sandbox has no route out" check could never fail (`! cmd` under `set -e`).
+- A Mastra export searches the knowledge bases it ships: its Python helper looked in `knowledge/` instead of
+  `src/knowledge/`.
+- A member's data export (`/v1/me/export`, `/v1/org/members/{id}/export`) lists the bulk runs they started, with each
+  row's input.
+- The browser-agent warning (W028) showed the help of the cloud-credentials warning, which had the same code; that
+  warning is now W030.
 
 #### Upgrading
 - The new migrations run at start-up, in one chain ending at `d9f4b2a6c8e1` (the organisation library); take a backup
   first (`python -m agentcanvas.ops.backup`, or `migrations.preDump` in Helm).
 - New Python dependency `signxml` 5.4.0 (SAML); the API image gains the `uv` binary (sandbox packages).
+- `pyyaml` is now a declared API dependency (it was installed already). A project's manifest names its organisation
+  library pin (`library:` in `agentcanvas.yaml`), which push applies and `agentcanvas pull`/`push` carry.
+- The cloud-credentials warning moved from W028 to W030: update anything that matches on the code.
 - New settings are off by default, or change nothing until the feature is used, except `AGENTCANVAS_MAX_RUN_SECONDS` (6
   hours) and the behaviour changes listed above. The MCP registry browser is open by default
   (`AGENTCANVAS_MCP_REGISTRY=open`).

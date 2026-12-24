@@ -100,6 +100,21 @@ is no row-bound AAD. Exempt, with reasons in `security/run_content.py`: datasets
 files, exports, the memory store and the Copilot. `run_event.payload` (OPS-2b) is sealed too. Reverse:
 `AGENTCANVAS_ENCRYPT_RUN_CONTENT=false`.
 
+### HELP-12: our own small message format, and English stays byte-identical
+No i18n library: each side owns a small ICU-subset formatter (values, plurals, selects) and uses `Intl` for dates,
+numbers and currency. In English no locale is passed to `Intl`, so what people see is unchanged. With the organisation
+set to "the reader's browser", e-mail, Slack and Teams messages go out in English, because no browser takes part. Form
+labels and AI notices are translated only while the builder kept the default text; a builder's own words never are.
+Reverse: swap in FormatJS or i18next (the catalogues already use ICU syntax).
+
+### FIX-2 and integration: shared knowledge layout, declared imports, one help entry per code
+The Mastra helper reads `src/knowledge/`, the layout every framework's export already ships, rather than the bundle
+moving files per framework. A test requires every module-level import to be a declared dependency, with a short list of
+packages that are part of a declared package's interface (each with its reason). A project's manifest carries only the
+library pin's tag (applied before workflows; unpinning needs prune). The cloud-credentials warning took W030 because the
+spec gives W028 to the browser warning. Reverse: move the files in the Mastra packager; edit the lists in
+`test_dependencies.py`.
+
 ### SEC-12: the trust pack lives in docs/trust; doctor --security only warns
 The trust pack is in `docs/trust`, outside the Copilot's copy of the user guide, and `test_trust_pack` keeps its code
 references real. `doctor --security` reads the settings and the database role only, and every gap is a warning, never an
