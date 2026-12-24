@@ -994,9 +994,15 @@ class Secret(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("project.id", ondelete="CASCADE"))
     environment: Mapped[str | None] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
-    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    # the value, encrypted; NULL for a reference (the value is read from a secret manager, never stored)
+    ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     # encrypted with the organisation's data key; false = written before envelope encryption (S10 and earlier)
     org_key: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    # where the value is read from (SEC-7b, services/secret_refs.py): vault://, azurekv://, awssm:// or gcpsm://
+    reference: Mapped[str | None] = mapped_column(Text)
+    # remind to rotate it this many days after `last_rotated_at` (NULL: the organisation's rotation_reminder_days)
+    rotate_after_days: Mapped[int | None] = mapped_column(Integer)
+    last_rotated_at: Mapped[datetime | None] = mapped_column(UtcDateTime())  # the value last set (NULL: created_at)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = _now()
 

@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     # the kinds of key an organisation admin may name as their own (BYOK, Settings > Organisation > Security):
     # any of aws, gcp, azure, vault, reached with this server's credentials; [] turns it off
     kms_org_keys: list[Literal["aws", "gcp", "azure", "vault"]] = ["aws", "gcp", "azure", "vault"]
+    # the secret-manager references a project secret may name instead of a value (vault://, azurekv://, awssm://,
+    # gcpsm://), read with this server's credentials: a JSON list of prefixes such as
+    # ["vault://secret/agentcanvas/{org}/"], where {org} is the organisation's id; empty = references are off
+    secret_refs: list[str] = []
+    # seconds a value read from a secret manager is kept in memory before it is read again (a rotated value is used
+    # from then on)
+    secret_ref_ttl_s: int = Field(default=300, ge=10, le=86400)
     # Authentication. dev = every request is the seeded development admin (refused in staging/prod);
     # oidc = bearer JWTs from the identity provider, checked against its JWKS.
     # matura = bearer JWTs from Matura (oidc_issuer = its realm, oidc_audience = this app's client id): the token
@@ -278,6 +285,10 @@ class Settings(BaseSettings):
     # the longest an API token may live, in days; 0 = no limit (a token may also never expire). An organisation may set
     # a shorter one.
     max_token_days: int = Field(default=0, ge=0, le=3650)
+    # a reminder to rotate a project secret, an API token or a deployment key this many days after it was set or made
+    # (Settings > Secrets, the weekly run digest, Settings > Organisation > Security); 0 = no reminders. A secret may
+    # have its own period. An organisation may choose its own.
+    rotation_reminder_days: int = Field(default=0, ge=0, le=3650)
     # false: nobody may approve or answer an Inbox item raised by a run they started (four-eyes approvals). An
     # organisation may switch it off for itself, never on when the server has it off.
     approve_own_runs: bool = True

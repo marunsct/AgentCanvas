@@ -25,6 +25,7 @@ const ROWS: { key: string; label: string; env: string; unit?: string; kind: "swi
   { key: "session_max_hours", label: "Longest sign-in", env: "AGENTCANVAS_SESSION_MAX_HOURS", unit: "hours after signing in (cookie sessions)", kind: "lower" },
   { key: "audit_retention_days", label: "Audit log kept", env: "AGENTCANVAS_AUDIT_RETENTION_DAYS", unit: "days (0: forever)", kind: "longer" },
   { key: "memory_retention_days", label: "Long-term memories kept", env: "AGENTCANVAS_MEMORY_RETENTION_DAYS", unit: "days (0: forever)", kind: "any" },
+  { key: "rotation_reminder_days", label: "Rotation reminder", env: "AGENTCANVAS_ROTATION_REMINDER_DAYS", unit: "days after a secret, API token or deployment key was set (0: none)", kind: "any" },
   { key: "max_actions_per_run", label: "Actions per run", env: "AGENTCANVAS_MAX_ACTIONS_PER_RUN", unit: "e-mails or requests a run may send (0: no limit)", kind: "lower" },
   { key: "action_email_domains", label: "Send email only to", env: "AGENTCANVAS_ACTION_EMAIL_DOMAINS", unit: "domains, e.g. example.com (empty: any)", kind: "within" },
   { key: "mcp_registry", label: "MCP registry browser", env: "AGENTCANVAS_MCP_REGISTRY", kind: "level" },
@@ -43,7 +44,7 @@ const shown = (key: string, v: Value | undefined) =>
   typeof v === "string" ? (LEVELS[key]?.find((l) => l.value === v)?.label ?? v)
     : Array.isArray(v) ? (v.length ? v.join(", ") : "any domain")
     : typeof v === "boolean" ? (v ? "allowed" : "not allowed")
-    : key.endsWith("_days") ? (v === 0 ? (key === "max_token_days" ? "no limit" : "forever") : `${v} days`)
+    : key.endsWith("_days") ? (v === 0 ? (key === "max_token_days" ? "no limit" : key === "rotation_reminder_days" ? "no reminders" : "forever") : `${v} days`)
     : v === 0 ? "no limit" : key === "max_concurrent_runs" ? `${v} at once`
     : key === "max_run_seconds" ? `${v} seconds a run` : key === "max_actions_per_run" ? `${v} a run`
     : key === "session_idle_minutes" ? `${v} minutes` : key === "session_max_hours" ? `${v} hours` : `${v} a minute`;

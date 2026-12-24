@@ -15,6 +15,9 @@ An organisation can opt in (Settings > Organisation > Notifications) to have eac
 for approval notifications. The notifications are queued in the transaction that claims the digest (one row per
 channel in `digest_notice`), and sent by a round of the notifier's loop, claimed, retried and given up like approval
 notifications. They carry counts and workflow names, not the errors' text (see `DigestMessage`).
+
+A digest also names the project's secrets and deployment keys due for rotation when it is made (SEC-7b,
+services/rotation.py): names and environments, never a value.
 """
 
 from __future__ import annotations
@@ -49,7 +52,7 @@ from agentcanvas.db.models import (
 )
 from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
-from agentcanvas.services import notifier
+from agentcanvas.services import notifier, rotation
 from agentcanvas.services.experiments import failure_reason
 from agentcanvas.services.notifier import NotifierJob
 from agentcanvas.services.run_search import PEOPLES
@@ -71,6 +74,7 @@ FAILURES_READ = 5000  # newest failed runs of a week grouped by their error
 GROUPS = 5
 FLAGGED = 5
 WORKFLOWS = 5
+ROTATION_NAMED = 20  # credentials due for rotation one digest names
 DURATIONS_READ = 50_000  # finished runs whose duration a SQLite database reads (Postgres computes it in SQL)
 
 
@@ -237,6 +241,8 @@ class DigestMessage:
         if flagged := d.get("flagged") or []:
             most = "; ".join(f"{f['workflow_name']} ({f['flags']})" for f in flagged[:3])
             lines.append(f"Flagged most: {most}.")
+        if due := d.get("rotation_due") or []:
+            lines.append(f"Due for rotation: {rotation_line(due)}.")
         return lines
 
     @property
@@ -254,7 +260,7 @@ class DigestMessage:
             "failure_groups": [{"runs": g["runs"], "workflows": g["workflows"]} for g in d.get("failure_groups") or []],
             "flagged": [{k: f[k] for k in ("run_id", "thread_id", "workflow_id", "workflow_name", "flags")}
                         for f in d.get("flagged") or []],
-            "workflows": d.get("workflows") or [], "url": self.link,
+            "workflows": d.get("workflows") or [], "rotation_due": d.get("rotation_due") or [], "url": self.link,
         }  # fmt: skip
 
     def slack(self) -> dict[str, Any]:
@@ -263,6 +269,17 @@ class DigestMessage:
             {"type": "section", "text": {"type": "mrkdwn", "text": text}},
             {"type": "section", "text": {"type": "mrkdwn", "text": f"<{self.link}|Open the Runs page>"}},
         ]}  # fmt: skip
+
+
+def rotation_line(due: list[dict[str, Any]]) -> str:
+    """`2 secrets (API_KEY, DB_PASSWORD in prod), 1 deployment key (ci)`."""
+    parts = []
+    for kind, one, many in (("secret", "secret", "secrets"), ("deployment_key", "deployment key", "deployment keys")):
+        items = [d for d in due if d.get("kind") == kind]
+        if items:
+            names = ", ".join(d["name"] + (f" in {d['environment']}" if d.get("environment") else "") for d in items)
+            parts.append(f"{len(items)} {one if len(items) == 1 else many} ({names})")
+    return ", ".join(parts)
 
 
 def _took(ms: int | None) -> str:
@@ -282,8 +299,11 @@ class DigestJob:
         interval_s: float,
         secrets: Callable[[str], dict[str, str]] = lambda _: {},
         notifier: NotifierJob | None = None,
+        settings: Any = None,
     ):
         self.db, self.interval_s, self.secrets, self.notifier = db, interval_s, secrets, notifier
+        # the server's settings, for rotation reminders (the notifier's when not given; neither: none named)
+        self.settings = settings if settings is not None else getattr(notifier, "settings", None)
         self._task: asyncio.Task | None = None
         self._all_made: datetime | None = None  # the week this server found every digest made for
 
@@ -343,6 +363,7 @@ class DigestJob:
         server inserted it first (its notifications too: they are queued in the same transaction)."""
         async with self.db.sessionmaker() as s:
             summary = await compute(s, project_id, start, start + WEEK, self.secrets(project_id))
+            summary["rotation_due"] = await self._rotation_due(s, project_id, now or datetime.now(UTC))
         async with self.db.sessionmaker() as s:
             row = RunDigest(id=new_id("rdg"), project_id=project_id, week_start=start, summary=summary)
             s.add(row)
@@ -356,6 +377,20 @@ class DigestJob:
         log.info("run_digest.made", project_id=project_id, week=start.date().isoformat(), runs=summary["runs"],
                  notices=queued)  # fmt: skip
         return True
+
+    async def _rotation_due(self, s: Any, project_id: str, now: datetime) -> list[dict[str, Any]]:
+        """The project's secrets and deployment keys due for rotation (names, environments, due dates)."""
+        if self.settings is None:
+            return []
+        org_id = await s.scalar(select(Project.org_id).where(Project.id == project_id))
+        if org_id is None:
+            return []
+        due = await rotation.due(s, self.settings, org_id, now, project_id=project_id)
+        return [
+            {"kind": d["kind"], "name": d["name"], "environment": d.get("environment"),
+             "due_at": d["due_at"].isoformat()}
+            for d in due[:ROTATION_NAMED]
+        ]  # fmt: skip
 
     async def _queue(self, s: Any, row: RunDigest, now: datetime) -> int:
         if self.notifier is None:

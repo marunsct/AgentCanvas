@@ -120,6 +120,42 @@ versions only by promotion, keeps its values for its deployments.
 Every value of every environment is masked in run events, conversations, traces and logs, whichever environment a
 run used.
 
+### A secret kept in a secret manager
+
+Instead of a value, a secret can name where its value lives: pick **Reference** beside the value and type one of
+
+| reference | where it is read |
+|---|---|
+| `vault://secret/app/db#password` | HashiCorp Vault, a KV version 2 engine (the mount, the path, `#` the field; with one field the `#` part may be left out) |
+| `azurekv://myvault/db-password` | Azure Key Vault (`myvault.vault.azure.net`); add `/<version>` for one version |
+| `awssm://eu-west-1/prod/db#password` | AWS Secrets Manager (the region, the secret's name; `#` picks a key of a JSON value) |
+| `gcpsm://my-project/db-password` | Google Secret Manager (the latest version; add `/3` for version 3; `#` as for AWS) |
+
+The server reads it with its own credentials when you save it (a mistake shows straight away), and again every few
+minutes (`AGENTCANVAS_SECRET_REF_TTL_S`, 5 by default), so a value rotated in the secret manager is used from then on
+without touching AgentCanvas. The value is never stored in AgentCanvas, only kept in the server's memory, and it is
+masked in runs, traces and logs like any other secret. The table shows the reference, and why the last read failed if
+it did. If the secret manager refuses (no access, no such secret), runs that need the secret fail as if it were not
+set; if it is down, the last value read is used for up to an hour.
+
+References work only where the server's operator allows them: `AGENTCANVAS_SECRET_REFS` lists the beginnings a
+reference may have, such as `["vault://secret/agentcanvas/{org}/"]`, where `{org}` is your organisation's id. With the
+list empty (the default) only stored values can be used. Credentials come from the server's environment, as for
+master keys: `VAULT_ADDR` with `VAULT_TOKEN` or Kubernetes auth (`VAULT_K8S_ROLE`), the Azure, AWS and Google
+credentials their own tools use. Every read goes through the same checked HTTP client as other outbound calls: never a
+link-local or cloud metadata address, and Vault only at the server's own `VAULT_ADDR`.
+
+### Rotation reminders
+
+An admin can ask to be reminded to rotate credentials: **Rotation reminder** in Settings › Organisation › General ›
+Limits (`AGENTCANVAS_ROTATION_REMINDER_DAYS` is the server's default; 0, no reminders). A secret whose value was set
+longer ago than that is marked **rotate** in Settings › Secrets, and a secret may have its own period (**Remind after**
+when you save it, or `rotate_after_days` in `PUT /v1/projects/{id}/secrets/{name}`; sending only that changes the
+reminder and keeps the value). API tokens and deployment keys older than the organisation's period are listed too:
+Settings › Organisation › Security › **Due for rotation** (`GET /v1/org/rotation`, admins) shows everything due, and each
+project's weekly run digest names its secrets and deployment keys due. A secret read from a secret manager is rotated
+there and gets no reminder. A reminder only says so: nothing is rotated or revoked for you.
+
 ## Variables
 
 **Settings › Project › Variables** keeps plain settings that differ between environments, such as the address of

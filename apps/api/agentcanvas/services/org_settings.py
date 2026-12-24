@@ -10,6 +10,8 @@ server later tightens every organisation too):
   two spending caps and the two web session timeouts: an organisation may lower them, never raise them above the
   server's (when the server's is 0, unlimited, any limit is lower);
 - `cost_warn_percent`: where a spending cap's alert is raised, any share the organisation likes;
+- `rotation_reminder_days`: when secrets, API tokens and deployment keys are due for rotation, any number of days
+  (0: no reminders);
 - `audit_retention_days`: an organisation may keep its audit log longer than the server does (0, forever, included),
   never shorter: the log is how the operator and the organisation answer for changes;
 - `memory_retention_days`: any number of days (0, forever, included): deleting sooner is the privacy-friendly way;
@@ -53,7 +55,7 @@ CEILINGS = (
 )  # fmt: skip
 RETENTIONS = ("audit_retention_days", "memory_retention_days")
 SWITCHES = ("allow_local_mcp", "approve_own_runs")  # the organisation may switch them off, never on
-CHOICES = ("cost_warn_percent",)  # any value: the server's is only the default
+CHOICES = ("cost_warn_percent", "rotation_reminder_days")  # any value: the server's is only the default
 NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of the server's, never add
 # choices in order, from the narrowest: the organisation may pick one up to the server's, never past it
 LEVELS: dict[str, tuple[str, ...]] = {"mcp_registry": ("off", "approved", "open")}
@@ -104,6 +106,11 @@ class OrgLimits(BaseModel):
     max_actions_per_run: int | None = Field(
         None, ge=1, le=1_000_000, description="the most actions (e-mails sent, web requests) one run may make"
     )
+    rotation_reminder_days: int | None = Field(
+        None, ge=0, le=3650,
+        description="remind to rotate secrets, API tokens and deployment keys this many days after they were set "
+        "(0: no reminders)",
+    )  # fmt: skip
     action_email_domains: list[Annotated[str, StringConstraints(min_length=1, max_length=253)]] | None = Field(
         None, max_length=100, description="the e-mail domains a Send email step may send to (with their subdomains)"
     )

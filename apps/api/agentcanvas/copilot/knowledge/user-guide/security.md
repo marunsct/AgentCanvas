@@ -58,6 +58,18 @@ providers use TLS as you configure them (`sslmode` in `DATABASE_URL`; providers'
   needs them answers 503 and runs that need a secret fail, until access is restored. After rotating the key, **Wrap
   again** (`POST /v1/org/encryption-key/rewrap`) moves the data key to its newest version. The operator chooses which
   kinds are allowed (`AGENTCANVAS_KMS_ORG_KEYS`); a key file on the server never is.
+- **Secrets kept in your secret manager.** A project secret can name where its value lives instead of holding it:
+  HashiCorp Vault (KV version 2), Azure Key Vault, AWS Secrets Manager or Google Secret Manager
+  ([A secret kept in a secret manager](workspace.md#a-secret-kept-in-a-secret-manager)). The value is read with the
+  server's credentials, kept only in memory for `AGENTCANVAS_SECRET_REF_TTL_S` and masked like any secret; it is
+  never written to the database. Because the server's credentials may reach more than one organisation's secrets,
+  the operator lists the references allowed (`AGENTCANVAS_SECRET_REFS`, with `{org}` for each organisation's own
+  path); none are by default. Reads go through the checked outbound client (never a cloud metadata address) and only
+  to the server's `VAULT_ADDR` or the providers' own hosts.
+- **Rotation reminders.** `AGENTCANVAS_ROTATION_REMINDER_DAYS` (an organisation may choose its own) marks stored
+  secrets, API tokens and deployment keys older than that as due for rotation, in the Secrets settings, in
+  Settings › Organisation › Security and in each project's weekly run digest
+  ([Rotation reminders](workspace.md#rotation-reminders)).
 - **Cryptography and FIPS 140.** Encryption uses the Python `cryptography` package (OpenSSL): AES-256-GCM with a
   random 96-bit nonce per value, under a key derived from the data key with HKDF-SHA256; tokens are hashed with
   SHA-256. These are FIPS-approved algorithms, but the AgentCanvas images do not ship a FIPS 140-validated OpenSSL

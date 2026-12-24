@@ -2,8 +2,8 @@
  * members must sign in with multi-factor authentication. The list covers every credential acting in the organisation
  * (sign-ins, API tokens, deployment keys, share links, SCIM); the server refuses a list that leaves out the admin
  * saving it, and requiring MFA from an admin whose own sign-in is not; whether projects are private (E-10); whether
- * those who build may also publish (separation of duties, SEC-4); and the organisation's encryption key (SEC-7a,
- * `OrgEncryptionKey`). Admins change them. */
+ * those who build may also publish (separation of duties, SEC-4); the organisation's encryption key (SEC-7a,
+ * `OrgEncryptionKey`); and what is due for rotation (SEC-7b, `RotationDue`). Admins change them. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
@@ -12,6 +12,7 @@ import { useCanOrg } from "../api/session";
 import { toast } from "../ui/dialog";
 import { QueryStatus } from "../ui/QueryStatus";
 import { OrgEncryptionKey } from "./OrgEncryptionKey";
+import { RotationDue } from "./RotationDue";
 
 /** The lines of the text box as list entries: trimmed, blank lines dropped. */
 export function networkLines(text: string): string[] {
@@ -104,6 +105,7 @@ export function OrgSecurity() {
         : <p className="muted small">Only an admin can change the organisation's security settings.</p>}
       {save.error && <p className="error-text small" role="alert">Could not save: {(save.error as Error).message}</p>}
       <OrgEncryptionKey />
+      <RotationDue />
     </section>
   );
 }

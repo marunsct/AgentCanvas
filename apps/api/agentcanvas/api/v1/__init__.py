@@ -59,6 +59,7 @@ from agentcanvas.api.v1 import (
     red_team,
     releases,
     roles,
+    rotation,
     run_notify,
     runs,
     saml,
@@ -112,6 +113,7 @@ signed_in.include_router(knowledge.router)
 signed_in.include_router(files.router)
 signed_in.include_router(workspace.router)
 signed_in.include_router(secrets.router)
+signed_in.include_router(rotation.router)
 signed_in.include_router(variables.router)
 signed_in.include_router(action_connections.router)
 signed_in.include_router(tables.router)

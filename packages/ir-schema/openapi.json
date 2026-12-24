@@ -6329,6 +6329,14 @@
             ],
             "title": "Latency P95 Ms"
           },
+          "rotation_due": {
+            "description": "the project's secrets and deployment keys due for rotation (SEC-7b)",
+            "items": {
+              "$ref": "#/components/schemas/RotationDue"
+            },
+            "title": "Rotation Due",
+            "type": "array"
+          },
           "runs": {
             "title": "Runs",
             "type": "integer"
@@ -17377,6 +17385,20 @@
             "description": "calls a minute per webhook",
             "title": "Rate Limit Per Webhook"
           },
+          "rotation_reminder_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "remind to rotate secrets, API tokens and deployment keys this many days after they were set (0: no reminders)",
+            "title": "Rotation Reminder Days"
+          },
           "session_idle_minutes": {
             "anyOf": [
               {
@@ -22213,6 +22235,207 @@
         "title": "RotateIn",
         "type": "object"
       },
+      "RotationDue": {
+        "properties": {
+          "due_at": {
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
+          "kind": {
+            "description": "secret | deployment_key",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "due_at"
+        ],
+        "title": "RotationDue",
+        "type": "object"
+      },
+      "RotationItem": {
+        "properties": {
+          "deployment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Id"
+          },
+          "due_at": {
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "whose token it is",
+            "title": "Email"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a secret's environment (null: every one), a key's deployment's",
+            "title": "Environment"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "secret",
+              "token",
+              "deployment_key"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a token's first characters",
+            "title": "Prefix"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "service_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Account Id"
+          },
+          "since": {
+            "description": "when it was set (a secret) or made (a token, a key)",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "workflow_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Name"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "since",
+          "due_at"
+        ],
+        "title": "RotationItem",
+        "type": "object"
+      },
+      "RotationOut": {
+        "properties": {
+          "days": {
+            "description": "the organisation's rotation_reminder_days (0: no reminders but secrets' own)",
+            "title": "Days",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RotationItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "items"
+        ],
+        "title": "RotationOut",
+        "type": "object"
+      },
       "RowOut": {
         "properties": {
           "created_at": {
@@ -24340,17 +24563,49 @@
         "type": "object"
       },
       "SecretIn": {
+        "description": "A value, or a reference to read it from; or neither, to change only the rotation reminder of a secret that is\nset.",
         "properties": {
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "read the value from a secret manager instead: vault://<mount>/<path>#<field>, azurekv://<vault>/<name>, awssm://<region>/<name>[#<key>] or gcpsm://<project>/<secret>[#<key>], as far as the server allows (AGENTCANVAS_SECRET_REFS); it is read once when saved",
+            "title": "Reference"
+          },
+          "rotate_after_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "remind to rotate it this many days after it is set; null: the organisation's",
+            "title": "Rotate After Days"
+          },
           "value": {
+            "anyOf": [
+              {
+                "maxLength": 65536,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "at most 64 KB (a key, a token, a certificate or a JSON key file)",
-            "maxLength": 65536,
-            "title": "Value",
-            "type": "string"
+            "title": "Value"
           }
         },
-        "required": [
-          "value"
-        ],
         "title": "SecretIn",
         "type": "object"
       },
@@ -24373,9 +24628,77 @@
             "description": "null: every environment's value; else that environment's own",
             "title": "Environment"
           },
+          "last_rotated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the value (or reference) was last set",
+            "title": "Last Rotated At"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where the value is read from (vault://, azurekv://, awssm://, gcpsm://); null: stored here",
+            "title": "Reference"
+          },
+          "reference_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why this server could not read the reference last time",
+            "title": "Reference Error"
+          },
+          "rotate_after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its own rotation reminder; null: the organisation's",
+            "title": "Rotate After Days"
+          },
+          "rotation_due": {
+            "default": false,
+            "description": "it is due for rotation now",
+            "title": "Rotation Due",
+            "type": "boolean"
+          },
+          "rotation_due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when it is due for rotation; null: no reminder (a reference is rotated at its provider)",
+            "title": "Rotation Due At"
           }
         },
         "required": [
@@ -53771,6 +54094,72 @@
           }
         ],
         "summary": "Update Role",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/v1/org/rotation": {
+      "get": {
+        "operationId": "rotation_due_v1_org_rotation_get",
+        "parameters": [
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rotation Due",
         "tags": [
           "organisation"
         ]
