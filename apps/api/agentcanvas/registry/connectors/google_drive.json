@@ -294,10 +294,10 @@
         "method": "GET",
         "path": "/files",
         "query": {
-          "q": "'{{ args.folder_id }}' in parents and trashed = false{% if cursor %} and createdTime > '{{ cursor|replace(\"'\", \"\") }}'{% endif %}",
+          "q": "'{{ args.folder_id }}' in parents and trashed = false{% if cursor %} and createdTime >= '{{ cursor|replace(\"'\", \"\") }}'{% endif %}",
           "orderBy": "{{ 'createdTime' if cursor else 'createdTime desc' }}",
           "pageSize": 100,
-          "fields": "files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
+          "fields": "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
           "supportsAllDrives": "true",
           "includeItemsFromAllDrives": "true"
         }
@@ -308,6 +308,13 @@
         "field": "createdTime",
         "param": "createdTime"
       },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "nextPageToken",
+        "cursor_param": "pageToken",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
       "sample": {
         "id": "1x2y3z",
         "name": "Q4 report.pdf",

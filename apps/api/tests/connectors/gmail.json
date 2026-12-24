@@ -507,7 +507,7 @@
    ]
   },
   {
-   "name": "another label; a page with more after it keeps the cursor at its last message",
+   "name": "another label; the pages after the first are read, and the next check starts after all of them",
    "trigger": "new_email",
    "inputs": {
     "label": "Label_7"
@@ -566,12 +566,44 @@
          "historyId": "900"
         }
        }
+      },
+      {
+       "request": {
+        "method": "GET",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/history",
+        "query": {
+         "startHistoryId": 100,
+         "historyTypes": "messageAdded",
+         "labelId": "Label_7",
+         "maxResults": 500,
+         "pageToken": "more"
+        }
+       },
+       "response": {
+        "json": {
+         "history": [
+          {
+           "id": "108",
+           "messagesAdded": [
+            {
+             "message": {
+              "id": "m10",
+              "threadId": "t10"
+             }
+            }
+           ]
+          }
+         ],
+         "historyId": "900"
+        }
+       }
       }
      ],
      "ids": [
-      "m9"
+      "m9",
+      "m10"
      ],
-     "next_cursor": 104
+     "next_cursor": 900
     }
    ]
   }

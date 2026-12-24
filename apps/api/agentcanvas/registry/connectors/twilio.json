@@ -88,7 +88,9 @@
         "additionalProperties": false
       },
       "request": {"method": "GET", "path": "/Messages.json", "query": {"To": "{{ args.to }}", "From": "{{ args.from }}", "PageSize": "{{ args.limit }}"}},
-      "output": {"path": "messages", "fields": ["sid", "direction", "status", "to", "from", "body", "date_sent", "error_code"]}
+      "items_path": "messages",
+      "paginate": {"style": "next_url", "cursor_path": "next_page_uri", "max_pages": 5, "limit_arg": "limit"},
+      "output": {"fields": ["sid", "direction", "status", "to", "from", "body", "date_sent", "error_code"]}
     },
     {
       "name": "get_message",

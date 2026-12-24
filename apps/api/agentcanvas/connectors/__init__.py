@@ -17,7 +17,7 @@ import asyncio
 import contextlib
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -29,6 +29,7 @@ from agentcanvas.connectors.executor import (
     Calls,
     ConnectorError,
     Credential,
+    Polled,
     RateLimited,
     Spec,
     check_args,
@@ -45,8 +46,9 @@ from agentcanvas.settings import Settings
 from agentcanvas.validation import allow_lists
 
 __all__ = [
-    "ConnectorError", "ConnectorOff", "RateLimited", "Runtime", "acting_as", "browse", "check_config", "execute",
-    "fetch_item", "install", "item_permissions", "knowledge_list", "manifest_for", "poll", "preview", "test_connection",
+    "ConnectorError", "ConnectorOff", "Polled", "RateLimited", "Runtime", "acting_as", "browse", "check_config",
+    "execute", "fetch_item", "install", "item_permissions", "knowledge_list", "manifest_for", "poll", "preview",
+    "test_connection",
 ]  # fmt: skip
 
 
@@ -214,18 +216,13 @@ async def test_connection(connector_id: str, identity: str = "starter") -> dict[
     return {"ok": True, "detail": f"{manifest.title} answered"}
 
 
-@dataclass
-class Polled:
-    items: list[dict[str, Any]] = field(default_factory=list)  # {"id", "cursor", "data"}, oldest first
-    cursor: Any = None  # keep it for the next poll
-
-
 async def poll(
     connector_id: str, trigger: str, cursor: Any = None, *, inputs: dict[str, Any] | None = None,
-    identity: str = "service", max_items: int = 100,
+    identity: str = "service", max_items: int = 100, seen: list[str] | None = None, primed: bool = False,
 ) -> Polled:  # fmt: skip
-    """What is new for a polled trigger since `cursor`. The first poll (no cursor) only finds where to start: the
-    caller keeps the cursor and starts nothing (the app's old items are not events)."""
+    """What is new for a polled trigger since `cursor` (and `seen`, the ids already taken at it). The first poll (no
+    cursor, not `primed`) only finds where to start: the caller keeps the place and starts nothing (the app's old
+    items are not events)."""
     org_id, _ = oauth.whom()
     manifest, params = await setup(org_id, connector_id)
     trig = manifest.trigger(trigger)
@@ -235,8 +232,7 @@ async def poll(
     cred = await credential(manifest, identity)
     rt = _runtime()
     async with opened(manifest, params, cred, public_only=rt.public_only, timeout=rt.timeout) as calls:
-        items, new_cursor = await calls.poll(trig, inputs, cursor, max_items)
-    return Polled(items, new_cursor)
+        return await calls.poll(trig, inputs, cursor, max_items, seen=seen, primed=primed)
 
 
 def _knowledge(manifest: Manifest) -> Any:

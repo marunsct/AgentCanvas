@@ -748,6 +748,8 @@ Under **Publish › Triggers & schedules**:
     runs. Switching the trigger off and on again, or changing its settings, starts afresh the same way.
   - Each new item starts one run, oldest first, at most 25 each read (`AGENTCANVAS_APP_TRIGGER_MAX_ITEMS`; the rest
     come in the next reads), and never twice: its id is remembered for 30 days, however many servers read the app.
+    Two items made in the same second both start their run. A read goes through up to ten pages of the app's list; if
+    more than that arrived since the last read, the trigger says that the oldest were not read.
   - **Read now** reads the app at once (and keeps the newest item, encrypted, for a day, so its real fields can be
     picked). On a trigger that is switched off it only fetches that sample and starts nothing (**Fetch a sample**).
   - A run that cannot start is not lost: the item is tried again at the next read, and the trigger shows why (a

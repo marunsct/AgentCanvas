@@ -286,8 +286,15 @@
           "$top": "{{ args.top | default(20) }}"
         }
       },
+      "items_path": "value",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "@odata.nextLink",
+        "max_pages": 5,
+        "limit_arg": "top",
+        "limit_default": 20
+      },
       "output": {
-        "path": "value",
         "fields": [
           "id",
           "createdDateTime",

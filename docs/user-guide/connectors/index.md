@@ -44,6 +44,10 @@ A connector's triggers ("react to new issues…") start workflows: add one under
 When something happens in an app** ([Triggers](../publish.md#triggers)). They read the app with the organisation's
 service connection, so an admin connects it for the organisation first.
 
+An action that lists things reads further pages of the app's answer, up to five in one call (for most apps, a few
+hundred items), or as many items as its own limit field asks for. When the app has more, the result says `more: true`,
+and a `note` when it stopped at the cap: narrow the search, or ask for the rest with the action's own fields.
+
 Every connector reaches only the hosts it lists, keeps tokens encrypted with the organisation's key, and renews an
 expired token once when the app refuses it. Each is checked against a scripted copy of the app's API in AgentCanvas's
 tests; check it with your own account (**Test**) before relying on it.

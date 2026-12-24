@@ -176,6 +176,12 @@
           "description": "the first poll keeps the time it was made (`now`) as the cursor when the app answers nothing newer: for an app whose list cannot be asked for its newest items, so the first poll asks only for what changed from now on (Asana's modified_since)",
           "title": "Start Now",
           "type": "boolean"
+        },
+        "exclusive": {
+          "default": false,
+          "description": "the app answers only what comes after the cursor, never items at it, though several can share it (Gmail's history): a poll cut among those goes back to the value before",
+          "title": "Exclusive",
+          "type": "boolean"
         }
       },
       "required": [
@@ -653,11 +659,12 @@
     },
     "Paginate": {
       "additionalProperties": false,
-      "description": "How to get the next page: a cursor from the answer (`cursor`), the `Link: rel=\"next\"` header (`link`), a page\nnumber (`page`) or an offset (`offset`). At most `max_pages` pages are read in one call.",
+      "description": "How to get the next page: a cursor from the answer (`cursor`), the whole address of the next page in the answer\n(`next_url`), the `Link: rel=\"next\"` header (`link`), a page number (`page`) or an offset (`offset`). At most\n`max_pages` pages are read in one call; the result says when that stopped it.",
       "properties": {
         "style": {
           "enum": [
             "cursor",
+            "next_url",
             "link",
             "page",
             "offset"
@@ -668,7 +675,7 @@
         "cursor_path": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "pattern": "^[A-Za-z0-9_\\-@]+(\\.[A-Za-z0-9_\\-]+)*$",
               "type": "string"
             },
             {
@@ -676,6 +683,7 @@
             }
           ],
           "default": null,
+          "description": "the answer's cursor (or, with next_url, the next page's address)",
           "title": "Cursor Path"
         },
         "cursor_param": {
@@ -690,6 +698,58 @@
           "default": null,
           "title": "Cursor Param"
         },
+        "cursor_in": {
+          "default": "query",
+          "description": "where the cursor is sent: the address, the JSON body, or the GraphQL variables",
+          "enum": [
+            "query",
+            "body",
+            "variables"
+          ],
+          "title": "Cursor In",
+          "type": "string"
+        },
+        "cursor_query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the value at cursor_path is an address: the cursor is this query parameter of it",
+          "title": "Cursor Query"
+        },
+        "last_item_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "the cursor is this field of the page's last item (Stripe's starting_after)",
+          "title": "Last Item Path"
+        },
+        "more_path": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_\\-]+(\\.[A-Za-z0-9_\\-]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "false here means this was the last page",
+          "title": "More Path"
+        },
         "page_param": {
           "anyOf": [
             {
@@ -700,7 +760,22 @@
             }
           ],
           "default": null,
+          "description": "page and offset: the query parameter; without one, the request's templates use `page`",
           "title": "Page Param"
+        },
+        "page_size": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "page and offset: a page with fewer items is the last",
+          "title": "Page Size"
         },
         "start": {
           "default": 1,
@@ -713,6 +788,40 @@
           "minimum": 1,
           "title": "Max Pages",
           "type": "integer"
+        },
+        "limit_arg": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "actions: the argument that says how many items to return at most",
+          "title": "Limit Arg"
+        },
+        "limit_default": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how many when that argument is left out (no limit)",
+          "title": "Limit Default"
+        },
+        "keep_body": {
+          "default": false,
+          "description": "actions: return the last page's whole answer with every page's items in it, instead of `{items, more}` (an answer whose other fields people read)",
+          "title": "Keep Body",
+          "type": "boolean"
         }
       },
       "required": [
@@ -846,7 +955,7 @@
     },
     "Trigger": {
       "additionalProperties": false,
-      "description": "Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far). A provider\nthat says where to start next time (Gmail's `historyId`) names it with `next_cursor_path`: it is kept when every\nnew item was returned, so the cursor moves on even when nothing happened.",
+      "description": "Polled: each poll asks for what changed after `cursor` (the largest `cursor.field` seen so far). A provider\nthat says where to start next time (Gmail's `historyId`) names it with `next_cursor_path`: it is kept when every\nnew item was returned, so the cursor moves on even when nothing happened.\n\nItems may share a cursor value (a timestamp): the ids already seen at it are kept beside it, so the request should\nask for items at the cursor and after (`>=`), or the ones that appear there later are missed.",
       "properties": {
         "name": {
           "pattern": "^[a-z][a-z0-9_]{0,63}$",
@@ -909,6 +1018,35 @@
           "description": "one item as the provider sends it, for mapping fields",
           "title": "Sample",
           "type": "object"
+        },
+        "paginate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Paginate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how to read further pages of one poll"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "enum": [
+                "newest_first",
+                "oldest_first"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how the app sorts its answer to a poll after the first (by the cursor's field): pages are read only as far as needed; without it, every page up to the cap",
+          "title": "Order"
         },
         "exclude": {
           "additionalProperties": true,

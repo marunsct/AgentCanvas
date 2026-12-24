@@ -126,6 +126,15 @@
           "limit": 100
         }
       },
+      "items_path": "results",
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "paging.next.after",
+        "cursor_param": "after",
+        "cursor_in": "body",
+        "max_pages": 5,
+        "keep_body": true
+      },
       "output": {
         "fields": [
           "total",
@@ -302,6 +311,15 @@
           ],
           "limit": 100
         }
+      },
+      "items_path": "results",
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "paging.next.after",
+        "cursor_param": "after",
+        "cursor_in": "body",
+        "max_pages": 5,
+        "keep_body": true
       },
       "output": {
         "fields": [
@@ -668,6 +686,14 @@
         "field": "id",
         "param": "hs_object_id"
       },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "paging.next.after",
+        "cursor_param": "after",
+        "cursor_in": "body",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
       "sample": {
         "id": "51",
         "properties": {
@@ -728,6 +754,14 @@
         "field": "id",
         "param": "hs_object_id"
       },
+      "paginate": {
+        "style": "cursor",
+        "cursor_path": "paging.next.after",
+        "cursor_param": "after",
+        "cursor_in": "body",
+        "max_pages": 10
+      },
+      "order": "oldest_first",
       "sample": {
         "id": "9001",
         "properties": {

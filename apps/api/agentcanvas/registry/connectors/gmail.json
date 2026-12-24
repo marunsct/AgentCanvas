@@ -116,8 +116,10 @@
       },
       "items_path": "messages",
       "id_path": "id",
-      "cursor": {"field": "history_id", "param": "startHistoryId"},
+      "cursor": {"field": "history_id", "param": "startHistoryId", "exclusive": true},
       "next_cursor_path": "history_id",
+      "paginate": {"style": "cursor", "cursor_path": "nextPageToken", "cursor_param": "pageToken", "max_pages": 10},
+      "order": "oldest_first",
       "sample": {"id": "18d2c4f5a6b7c8d9", "thread_id": "18d2c4f5a6b7c8d9", "label_ids": ["INBOX", "UNREAD"], "history_id": 987654}
     }
   ]

@@ -33,7 +33,9 @@
       "effect": "read",
       "scopes": ["workspaces:read"],
       "request": {"method": "GET", "path": "/workspaces", "query": {"limit": 100}},
-      "output": {"path": "data", "fields": ["gid", "name"]}
+      "items_path": "data",
+      "paginate": {"style": "cursor", "cursor_path": "next_page.offset", "cursor_param": "offset", "max_pages": 5},
+      "output": {"fields": ["gid", "name"]}
     },
     {
       "name": "list_projects",
@@ -166,6 +168,7 @@
       "items_path": "data",
       "id_path": "gid",
       "cursor": {"field": "created_at", "param": "modified_since", "start_now": true},
+      "paginate": {"style": "cursor", "cursor_path": "next_page.offset", "cursor_param": "offset", "max_pages": 10},
       "sample": {"gid": "1204567890123456", "name": "Prepare the quarterly report", "notes": "Numbers from finance", "completed": false, "assignee": {"gid": "120000000001", "name": "Ana"}, "due_on": "2026-12-31", "permalink_url": "https://app.asana.com/0/1200000000000/1204567890123456", "created_at": "2026-12-24T09:00:00.000Z"}
     }
   ]

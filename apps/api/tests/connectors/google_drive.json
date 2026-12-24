@@ -389,7 +389,7 @@
          "q": "'0BxFolder' in parents and trashed = false",
          "orderBy": "createdTime desc",
          "pageSize": 100,
-         "fields": "files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
+         "fields": "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
          "supportsAllDrives": "true",
          "includeItemsFromAllDrives": "true"
         }
@@ -426,10 +426,10 @@
         "method": "GET",
         "url": "https://www.googleapis.com/drive/v3/files",
         "query": {
-         "q": "'0BxFolder' in parents and trashed = false and createdTime > '2026-12-02T00:00:00.000Z'",
+         "q": "'0BxFolder' in parents and trashed = false and createdTime >= '2026-12-02T00:00:00.000Z'",
          "orderBy": "createdTime",
          "pageSize": 100,
-         "fields": "files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
+         "fields": "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
          "supportsAllDrives": "true",
          "includeItemsFromAllDrives": "true"
         }

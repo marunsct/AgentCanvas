@@ -270,7 +270,7 @@
    }
   },
   {
-   "name": "search deals",
+   "name": "search deals, over two pages",
    "action": "search_deals",
    "args": {
     "query": "renewal"
@@ -295,7 +295,7 @@
      },
      "response": {
       "json": {
-       "total": 1,
+       "total": 2,
        "results": [
         {
          "id": "9001",
@@ -311,15 +311,49 @@
        }
       }
      }
+    },
+    {
+     "request": {
+      "method": "POST",
+      "url": "https://api.hubapi.com/crm/v3/objects/deals/search",
+      "json": {
+       "query": "renewal",
+       "properties": [
+        "dealname",
+        "amount",
+        "dealstage",
+        "pipeline",
+        "closedate",
+        "createdate"
+       ],
+       "limit": 100,
+       "after": "1"
+      }
+     },
+     "response": {
+      "json": {
+       "total": 2,
+       "results": [
+        {
+         "id": "9002",
+         "properties": {
+          "dealname": "Beta renewal"
+         }
+        }
+       ]
+      }
+     }
     }
    ],
    "expect": {
-    "total": 1,
-    "paging": {
-     "next": {
-      "after": "1"
+    "results": [
+     {
+      "id": "9001"
+     },
+     {
+      "id": "9002"
      }
-    }
+    ]
    }
   },
   {

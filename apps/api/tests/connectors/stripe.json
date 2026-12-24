@@ -399,7 +399,7 @@
         "method": "GET",
         "url": "https://api.stripe.com/v1/customers",
         "query": {
-         "created[gt]": 1766566900,
+         "created[gte]": 1766566900,
          "limit": 100
         }
        },
@@ -471,7 +471,7 @@
         "url": "https://api.stripe.com/v1/events",
         "query": {
          "type": "payment_intent.succeeded",
-         "created[gt]": 1766566800,
+         "created[gte]": 1766566800,
          "limit": 100
         }
        },

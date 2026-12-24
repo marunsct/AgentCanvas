@@ -20,7 +20,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 import httpx
 from jsonschema import Draft202012Validator
@@ -82,6 +82,8 @@ def pick(value: Any, path: str | None) -> Any:
     """`value` at a dotted path (`a.b.0.c`); None where it is missing."""
     if not path:
         return value
+    if isinstance(value, dict) and path in value:  # a key with a dot in it: `@odata.nextLink`
+        return value[path]
     for part in path.split("."):
         if isinstance(value, dict):
             value = value.get(part)
@@ -169,6 +171,14 @@ def _shape(value: Any, output: Output) -> Any:
     return value
 
 
+def _with(body: Any, path: str, items: list[Any]) -> Any:
+    """`body` with the list at `path` replaced by `items`."""
+    if not path or not isinstance(body, dict):
+        return items
+    head, _, rest = path.partition(".")
+    return {**body, head: _with(body.get(head) or {}, rest, items) if rest else items}
+
+
 def as_result(value: Any) -> dict[str, Any]:
     """An action's result is always an object: a list comes back as `items`, anything else as `value`."""
     if isinstance(value, dict):
@@ -245,6 +255,45 @@ class Answer:
 
 
 @dataclass
+class Page:
+    """One page of a list: its items, the whole answer (as the `shape` hook gives it), whether it was the last."""
+
+    items: list[Any]
+    body: Any
+    last: bool
+
+
+@dataclass
+class Polled:
+    """What a poll found: `items` ({"id", "cursor", "data"} each, oldest first), and the place to go on from next time
+    (`cursor`, and the ids already taken at it, `seen`)."""
+
+    items: list[dict[str, Any]] = field(default_factory=list)
+    cursor: Any = None
+    seen: list[str] = field(default_factory=list)
+    note: str | None = None  # items that could not be read, in words (more pages than one poll reads)
+    start: Any = None  # where the poll started from, and the ids taken there before it
+    before: list[str] = field(default_factory=list)
+    rows: list[dict[str, Any]] = field(default_factory=list, repr=False)  # every new item, those left for later too
+    exclusive: bool = False
+
+    def place(self, n: int) -> tuple[Any, list[str]]:
+        """(cursor, seen) to go on from when only the first `n` items were dealt with."""
+        done = self.rows[:n]
+        if not done:
+            return self.start, self.before
+        at = done[-1]["cursor"]
+        if self.exclusive and n < len(self.rows) and _order(self.rows[n]["cursor"]) == _order(at):
+            # the app never answers items at the cursor again: go on from the value before, remembering what was taken
+            earlier = [r["cursor"] for r in done if _order(r["cursor"]) < _order(at)]
+            at = earlier[-1] if earlier else self.start
+        if at is None:
+            return None, [*self.before, *(r["id"] for r in done)]
+        kept = self.before if self.start is not None and _order(self.start) == _order(at) else []
+        return at, [*kept, *(r["id"] for r in done if _order(r["cursor"]) >= _order(at))]
+
+
+@dataclass
 class Calls:
     """Requests for one connector and one connection, through one HTTP client."""
 
@@ -256,7 +305,8 @@ class Calls:
     def names(self, **extra: Any) -> dict[str, Any]:
         values = self.credential.values if self.credential else {}
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        names = {"params": self.params, "connection": values, "args": {}, "cursor": None, "item": {}, "now": now}
+        names = {"params": self.params, "connection": values, "args": {}, "cursor": None, "item": {}, "now": now,
+                 "page": 0}  # fmt: skip
         return {**names, **extra}
 
     def check_url(self, url: str) -> str:
@@ -409,81 +459,185 @@ class Calls:
             spec = self.build(act.request, names, action=act.name)
             body = self.parse(await self.send(spec, retry_503=act.effect == "read"))
             return as_result(_shape(self.shaped("action", act.name, body), act.output))
-        items, more = await self._pages(act, act.paginate, names, max_items)
-        return {"items": _shape(items, Output(path=None, fields=act.output.fields)), "more": more}
+        return await self._list(act, act.paginate, names, max_items)
+
+    async def _list(
+        self, act: Action, pg: Paginate, names: dict[str, Any], max_items: int | None
+    ) -> dict[str, Any]:  # fmt: skip
+        """A list action's items, page after page: up to the number asked for, and at most `max_pages` pages. `more`
+        says that items were left, and `note` that the page cap is why."""
+        asked = names["args"].get(pg.limit_arg) if pg.limit_arg else None
+        if not isinstance(asked, int):
+            asked = pg.limit_default
+        limits = [n for n in (asked, max_items) if n is not None]
+        limit = min(limits) if limits else None
+        names = {**names, "args": dict(names["args"])}
+        items: list[Any] = []
+        page: Page | None = None
+        pages = 0
+        async for page in self._pages(act.request, pg, names, act.items_path, action=act.name):
+            items += page.items
+            pages += 1
+            if limit is not None and len(items) >= limit:
+                break
+            if pg.style == "cursor" and pg.limit_arg and isinstance(names["args"].get(pg.limit_arg), int) and limit:
+                # the next page only brings what is missing: a cursor handed back then goes on after the last item
+                names["args"][pg.limit_arg] = limit - len(items)
+        assert page is not None
+        cut = limit is not None and len(items) > limit
+        more = cut or not page.last
+        capped = more and not cut and (limit is None or len(items) < limit)
+        found = _shape(
+            items[:limit] if cut else items, Output(path=None, fields=None if pg.keep_body else act.output.fields)
+        )
+        if pg.keep_body:
+            result = as_result(_shape(_with(page.body, act.items_path or "", found), act.output))
+            if more:
+                result.setdefault("more", True)
+        else:
+            result = {"items": found, "more": more}
+        if capped:
+            result["note"] = (
+                f"stopped after {pages} pages ({len(items)} items), the most one call reads: there are more"
+            )
+        return result
 
     async def _pages(
-        self, act: Action, pg: Paginate, names: dict[str, Any], max_items: int | None
-    ) -> tuple[list[Any], bool]:
-        items: list[Any] = []
+        self, request: Request, pg: Paginate, names: dict[str, Any], items_path: str | None, *, kind: str = "action",
+        action: str | None = None, name: str | None = None,
+    ) -> AsyncIterator[Page]:  # fmt: skip
+        """Each page of a list, at most `max_pages`; the caller stops when it has enough. The page after the first is
+        asked for with what the answer gave (its cursor, an address, a count), on the connector's hosts only."""
         cursor: Any = None
         url: str | None = None
-        page = pg.start
+        count = pg.start
         for n in range(pg.max_pages):
-            extra: dict[str, Any] = {}
-            if pg.style == "cursor" and cursor:
-                extra[pg.cursor_param or ""] = cursor
-            elif pg.style in ("page", "offset"):
-                extra[pg.page_param or ""] = page
-            spec = self.build(act.request, {**names, "cursor": cursor}, url=url, query=extra, action=act.name)
+            query: dict[str, Any] = {}
+            if pg.style in ("page", "offset") and pg.page_param:
+                query[pg.page_param] = count
+            elif pg.style == "cursor" and cursor and pg.cursor_in == "query":
+                query[pg.cursor_param or ""] = cursor
+            page_names = {**names, "page": count if pg.style in ("page", "offset") else n}
+            spec = self.build(request, page_names, url=url, query=query, action=action)
+            if pg.style == "cursor" and cursor and pg.cursor_in != "query":
+                body = dict(spec.body or {})
+                if pg.cursor_in == "variables":
+                    body["variables"] = {**(body.get("variables") or {}), pg.cursor_param or "": cursor}
+                else:
+                    body[pg.cursor_param or ""] = cursor
+                spec.body = body
             ans = await self.send(spec, retry_503=True)
-            body = self.shaped("action", act.name, self.parse(ans))
-            got = pick(body, act.items_path)
+            raw = self.parse(ans)
+            following = pick(raw, pg.cursor_path) if pg.cursor_path else None  # before a shape hook drops it
+            body = self.shaped(kind, action or name or "", raw)
+            got = pick(body, items_path)
             if not isinstance(got, list):
                 raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
-            items += got
-            if max_items is not None and len(items) >= max_items:
-                return items[:max_items], True
-            if pg.style == "cursor":
-                cursor = pick(body, pg.cursor_path)
-                done = not cursor
-            elif pg.style == "link":
+            if pg.style == "link":
                 url = _next_link(ans.headers.get("link"))
-                done = url is None
+                last = url is None
+            elif pg.style == "next_url":
+                url = urljoin(spec.url, str(following)) if following else None
+                last = url is None
+            elif pg.style == "cursor":
+                if pg.last_item_path:
+                    following = pick(got[-1], pg.last_item_path) if got else None
+                elif pg.cursor_query and following:
+                    following = (parse_qs(urlsplit(str(following)).query).get(pg.cursor_query) or [None])[0]
+                last = not following or following == cursor
+                cursor = following
             else:
-                page = page + 1 if pg.style == "page" else page + len(got)
-                done = not got
-            if done:
-                return items, False
-            if n == pg.max_pages - 1:
-                return items, True
-        return items, False
+                count = count + 1 if pg.style == "page" else count + len(got)
+                last = not got or (pg.page_size is not None and len(got) < pg.page_size)
+            if pg.more_path and not pick(raw, pg.more_path):
+                last = True
+            yield Page(got, body, last)
+            if last:
+                return
 
     async def poll(
-        self, trigger: Trigger, inputs: dict[str, Any], cursor: Any, max_items: int
-    ) -> tuple[list[dict[str, Any]], Any]:
-        """New items since `cursor`, oldest first, at most `max_items` (the rest come next time), and the cursor to
-        keep. The first poll (no cursor) returns what is there now, and the cursor past all of it (not only past the
-        first `max_items`): the caller notes the cursor and fires nothing, so what was there is never an event."""
+        self, trigger: Trigger, inputs: dict[str, Any], cursor: Any, max_items: int, *,
+        seen: list[str] | None = None, primed: bool = False,
+    ) -> Polled:  # fmt: skip
+        """New items since `cursor`, oldest first, at most `max_items` (the rest come next time), and the place to go
+        on from. The first poll (no cursor, not `primed`) returns what is there now, and the cursor past all of it
+        (not only past the first `max_items`): the caller notes the place and fires nothing, so what was there is
+        never an event. `primed` without a cursor: the app had nothing before, so everything there is new.
+
+        Several items can have the cursor's own value (a timestamp): `seen` holds the ids already taken there, so one
+        that appears at it later is new and none comes twice. None (a place kept before ids were): whatever is at the
+        cursor now counts as seen, once."""
         names = self.names(args=inputs, cursor=cursor)
-        spec = self.build(trigger.request, names)
-        body = self.shaped("trigger", trigger.name, self.parse(await self.send(spec, retry_503=True)))
-        found = pick(body, trigger.items_path)
-        if not isinstance(found, list):
-            raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
-        rows = []
-        for item in found:
-            key = pick(item, trigger.cursor.field)
-            ident = pick(item, trigger.id_path)
-            if ident is None or key is None:
-                continue
-            if any(pick(item, path) == value for path, value in trigger.exclude.items()):
-                continue
-            if cursor is not None and _order(key) <= _order(cursor):
-                continue  # seen already (providers' "since" is often inclusive)
-            rows.append({"id": str(ident), "cursor": key, "data": item})
-        rows.sort(key=lambda r: _order(r["cursor"]))
-        complete = len(rows) <= max_items
-        given = pick(body, trigger.next_cursor_path) if trigger.next_cursor_path else None
-        if cursor is None:  # the first poll: start after everything there is now
-            ends = [r["cursor"] for r in rows] + ([given] if given not in (None, "") else [])
+        first = cursor is None and not primed
+        rows: dict[str, dict[str, Any]] = {}
+        known = set(seen or [])
+        at_cursor: list[str] = []  # what is at the cursor now, for a place kept without ids
+        given: Any = None
+        last, pages = True, 0
+
+        def take(page: Page) -> bool:
+            """Keep a page's new items; whether an item from before the cursor was among them."""
+            older = False
+            for item in page.items:
+                key, ident = pick(item, trigger.cursor.field), pick(item, trigger.id_path)
+                if ident is None or key is None:
+                    continue
+                ident = str(ident)
+                if cursor is not None and _order(key) < _order(cursor):
+                    older = True
+                    continue
+                if cursor is not None and seen is None and _order(key) == _order(cursor):
+                    at_cursor.append(ident)
+                    continue
+                if ident in known or ident in rows:
+                    continue
+                if any(pick(item, path) == value for path, value in trigger.exclude.items()):
+                    continue
+                rows[ident] = {"id": ident, "cursor": key, "data": item}
+            return older
+
+        if trigger.paginate is None or first:  # the first poll only looks for the newest: one page
+            spec = self.build(trigger.request, names)
+            body = self.shaped("trigger", trigger.name, self.parse(await self.send(spec, retry_503=True)))
+            found = pick(body, trigger.items_path)
+            if not isinstance(found, list):
+                raise ConnectorError(f"{self.manifest.title}'s answer has no list of items where expected")
+            take(Page(found, body, True))
+            given = pick(body, trigger.next_cursor_path) if trigger.next_cursor_path else None
+        else:
+            order = trigger.order if cursor is not None else None
+            async for page in self._pages(trigger.request, trigger.paginate, names, trigger.items_path,
+                                          kind="trigger", name=trigger.name):  # fmt: skip
+                older = take(page)
+                last, pages = page.last, pages + 1
+                given = pick(page.body, trigger.next_cursor_path) if trigger.next_cursor_path else None
+                if order == "newest_first" and older:
+                    last = True  # the rest was there before
+                    break
+                if order == "oldest_first" and len(rows) > max_items:
+                    break  # enough for this poll: the next one goes on from here
+        new = sorted(rows.values(), key=lambda r: _order(r["cursor"]))
+        if first:  # start after everything there is now
+            ends = [r["cursor"] for r in new] + ([given] if given not in (None, "") else [])
             if not ends and trigger.cursor.start_now:  # nothing yet: from the time of this first poll
                 ends = [names["now"]]
-            return rows[:max_items], (max(ends, key=_order) if ends else None)
-        rows = rows[:max_items]
-        if complete and given not in (None, "") and _order(given) >= _order(rows[-1]["cursor"] if rows else cursor):
-            return rows, given  # the provider's own "start here next time", past what it returned
-        return rows, (rows[-1]["cursor"] if rows else cursor)
+            end = max(ends, key=_order) if ends else None
+            there = [r["id"] for r in new if _order(r["cursor"]) == _order(end)]
+            return Polled(new[:max_items], end, there)
+        out = Polled(new[:max_items], cursor, list(dict.fromkeys([*(seen or []), *at_cursor])), start=cursor,
+                     before=list(dict.fromkeys([*(seen or []), *at_cursor])), rows=new,
+                     exclusive=trigger.cursor.exclusive)  # fmt: skip
+        out.cursor, out.seen = out.place(len(out.items))
+        complete = last and len(new) <= max_items
+        if complete and given not in (None, "") and (out.cursor is None or _order(given) >= _order(out.cursor)):
+            if out.cursor is None or _order(given) > _order(out.cursor):  # the app's own "start here next time"
+                out.seen = [r["id"] for r in new if _order(r["cursor"]) == _order(given)]
+            out.cursor = given
+        if not last and not (trigger.order == "oldest_first" and cursor is not None and new):
+            out.note = f"{self.manifest.title} had more new items than one check reads ({pages} pages): " + (
+                "nothing new was found in them" if not new else "the oldest of them were not read"
+            )
+        return out
 
     async def fetch(
         self, fetch: KnowledgeFetch, config: dict[str, Any], item: dict[str, Any], max_bytes: int | None = None

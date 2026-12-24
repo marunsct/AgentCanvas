@@ -84,8 +84,13 @@
           "per_page": 25
         }
       },
+      "items_path": "results",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "next_page",
+        "max_pages": 5
+      },
       "output": {
-        "path": "results",
         "fields": [
           "id",
           "subject",
@@ -177,8 +182,13 @@
           "per_page": 100
         }
       },
+      "items_path": "comments",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "next_page",
+        "max_pages": 5
+      },
       "output": {
-        "path": "comments",
         "fields": [
           "id",
           "author_id",
@@ -473,6 +483,12 @@
         "field": "id",
         "param": "id"
       },
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "next_page",
+        "max_pages": 10
+      },
+      "order": "newest_first",
       "sample": {
         "id": 4211,
         "subject": "Refund for order 1042",

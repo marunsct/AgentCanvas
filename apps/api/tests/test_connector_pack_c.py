@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from connector_kit import ALICE, as_service, cclient, connect, enable, provider_for, settings  # noqa: F401 - fixtures
+from connector_kit import ALICE, as_service, cclient, connect, enable, place, provider_for, settings  # noqa: F401 - fixtures
 from fake_provider import FakeProvider
 from test_knowledge_sync import counts, docs, found, sync
 
@@ -68,7 +68,7 @@ async def test_asana_s_first_poll_asks_from_now_and_keeps_now_when_nothing_chang
     trig = builtin()["asana"].trigger("new_task")
     answers.append(httpx.Response(200, json={"data": []}))
     before = datetime.now(UTC)
-    items, cursor = await calls.poll(trig, {"project": "1400"}, None, 25)
+    items, cursor = place(await calls.poll(trig, {"project": "1400"}, None, 25))
     assert items == [] and isinstance(cursor, str)
     asked = sent[0].url.params["modified_since"]
     assert asked == cursor  # what was asked is where the next poll starts: nothing in between is missed
@@ -76,7 +76,7 @@ async def test_asana_s_first_poll_asks_from_now_and_keeps_now_when_nothing_chang
     assert before - timedelta(seconds=1) <= when <= datetime.now(UTC) + timedelta(seconds=1)
     # the next poll asks from there, and a task made since is an event
     answers.append(httpx.Response(200, json={"data": [{"gid": "9", "created_at": "2999-01-01T00:00:00.000Z"}]}))
-    items, cursor2 = await calls.poll(trig, {"project": "1400"}, cursor, 25)
+    items, cursor2 = place(await calls.poll(trig, {"project": "1400"}, cursor, 25))
     assert sent[1].url.params["modified_since"] == cursor
     assert [i["id"] for i in items] == ["9"] and cursor2 == "2999-01-01T00:00:00.000Z"
 
@@ -84,7 +84,7 @@ async def test_asana_s_first_poll_asks_from_now_and_keeps_now_when_nothing_chang
 async def test_a_trigger_without_start_now_keeps_no_cursor_when_the_app_had_nothing():
     calls, _, answers = _calls("stripe")
     answers.append(httpx.Response(200, json={"data": []}))
-    assert await calls.poll(builtin()["stripe"].trigger("new_customer"), {}, None, 25) == ([], None)
+    assert place(await calls.poll(builtin()["stripe"].trigger("new_customer"), {}, None, 25)) == ([], None)
 
 
 async def test_cancelled_calendar_events_are_left_out_but_the_cursor_moves_past_them():
@@ -92,7 +92,7 @@ async def test_cancelled_calendar_events_are_left_out_but_the_cursor_moves_past_
     trig = builtin()["google_calendar"].trigger("new_event")
     answers.append(httpx.Response(200, json={"updated": "2026-12-24T11:00:00.000Z", "items": [
         {"id": "gone", "status": "cancelled", "updated": "2026-12-24T11:00:00.000Z"}]}))  # fmt: skip
-    items, cursor = await calls.poll(trig, {"calendar": "primary"}, "2026-12-24T10:00:00.000Z", 25)
+    items, cursor = place(await calls.poll(trig, {"calendar": "primary"}, "2026-12-24T10:00:00.000Z", 25))
     assert items == [] and cursor == "2026-12-24T11:00:00.000Z"
 
 

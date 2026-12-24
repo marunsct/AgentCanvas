@@ -27,8 +27,8 @@ def issue(n: int, title: str | None = None) -> dict:
 
 
 def page(cursor: str | None, items: list[dict]) -> dict:
-    """One poll's exchange: GitHub's issues, newest first on the first poll, oldest first after the cursor."""
-    query = {"state": "all", "sort": "created", "direction": "asc" if cursor else "desc", "per_page": 100}
+    """One poll's exchange: GitHub's issues, newest first."""
+    query = {"state": "all", "sort": "created", "direction": "desc", "per_page": 100}
     if cursor:
         query["since"] = cursor
     return {"request": {"method": "GET", "url": ISSUES, "query": query}, "response": {"json": items}}
@@ -85,7 +85,7 @@ async def test_the_first_poll_starts_nothing_and_keeps_the_newest_item_to_map_fr
     assert await app.state.app_triggers.tick(T0) == []  # the app's old issues are not events
     assert fake.script == []
     t = await row(app, trig["id"])
-    assert t.state == {"cursor": issue(2)["created_at"], "primed": True} and t.polled_at is not None
+    assert t.state == {"cursor": issue(2)["created_at"], "seen": ["2"], "primed": True} and t.polled_at is not None
     sample = (await cclient.get(f"/v1/triggers/{trig['id']}/sample")).json()
     assert sample["body"]["title"] == "Newest" and sample["content_type"] == "application/json"
     listed = (await cclient.get(f"/v1/workflows/{wf}/triggers")).json()[0]
@@ -106,7 +106,7 @@ async def test_each_new_item_starts_one_run_oldest_first_mapped_into_the_input(a
     started = await app.state.app_triggers.tick(T0 + timedelta(minutes=2))
     assert await finished(app, api=cclient, run_ids=started) == ["Hello First", "Hello Second"]
     t = await row(app, trig["id"])
-    assert t.state == {"cursor": issue(4)["created_at"], "primed": True}
+    assert t.state == {"cursor": issue(4)["created_at"], "seen": ["4"], "primed": True}
     assert t.last_run_id == started[-1] and t.last_error is None and t.failures == 0
     for rid in started:
         assert (
@@ -117,12 +117,46 @@ async def test_each_new_item_starts_one_run_oldest_first_mapped_into_the_input(a
     assert await app.state.app_triggers.tick(T0 + timedelta(minutes=4)) == []
 
 
+async def test_items_made_in_the_same_second_run_once_each_and_none_is_missed(app, cclient, gh):  # noqa: F811
+    fake, wf = gh
+    trig = await make(cclient, wf)
+
+    def at_two(n: int) -> dict:
+        return issue(n) | {"created_at": issue(2)["created_at"]}
+
+    cursor = issue(2)["created_at"]
+    fake.script = [page(None, [issue(2)])]
+    await app.state.app_triggers.tick(T0)
+    # another issue of the same second shows up after the first check read that second
+    fake.script = [page(cursor, [at_two(3), issue(2)])]
+    started = await app.state.app_triggers.tick(T0 + timedelta(minutes=2))
+    assert await finished(app, api=cclient, run_ids=started) == ["Hello Issue 3"]
+    assert (await row(app, trig["id"])).state == {"cursor": cursor, "seen": ["2", "3"], "primed": True}
+    fake.script = [page(cursor, [at_two(4), at_two(3), issue(2)])]
+    started = await app.state.app_triggers.tick(T0 + timedelta(minutes=4))
+    assert await finished(app, api=cclient, run_ids=started) == ["Hello Issue 4"]
+
+
+async def test_a_place_kept_before_ids_were_runs_nothing_twice_and_misses_nothing_after(app, cclient, gh):  # noqa: F811
+    fake, wf = gh
+    trig = await make(cclient, wf)
+    cursor = issue(2)["created_at"]
+    async with app.state.db.sessionmaker() as s:
+        t = await s.get(Trigger, trig["id"])
+        t.state = {"cursor": cursor, "primed": True}  # as an older version kept it
+        await s.commit()
+    fake.script = [page(cursor, [issue(3), issue(2)])]
+    started = await app.state.app_triggers.tick(T0)
+    assert await finished(app, api=cclient, run_ids=started) == ["Hello Issue 3"]
+    assert (await row(app, trig["id"])).state == {"cursor": issue(3)["created_at"], "seen": ["3"], "primed": True}
+
+
 async def test_an_app_that_had_nothing_yet_starts_from_its_first_items(app, cclient, gh):  # noqa: F811
     fake, wf = gh
     trig = await make(cclient, wf)
     fake.script = [page(None, [])]
     await app.state.app_triggers.tick(T0)
-    assert (await row(app, trig["id"])).state == {"cursor": None, "primed": True}
+    assert (await row(app, trig["id"])).state == {"cursor": None, "seen": [], "primed": True}
     fake.script = [page(None, [issue(2), issue(1)])]  # no cursor yet: GitHub is asked for the newest
     started = await app.state.app_triggers.tick(T0 + timedelta(minutes=2))
     assert await finished(app, api=cclient, run_ids=started) == ["Hello Issue 1", "Hello Issue 2"]
@@ -226,7 +260,7 @@ async def test_a_refused_start_is_tried_again_then_skipped_so_others_run(app, cc
     fake.script = [page(cursor, [issue(2), issue(3)])]  # the second refusal of the same item: it is skipped
     started = await app.state.app_triggers.tick(T0 + timedelta(minutes=4))
     assert await finished(app, api=cclient, run_ids=started) == ["Hello Issue 3"]
-    assert (await row(app, trig["id"])).state == {"cursor": issue(3)["created_at"], "primed": True}
+    assert (await row(app, trig["id"])).state == {"cursor": issue(3)["created_at"], "seen": ["3"], "primed": True}
 
 
 async def test_an_item_the_mapping_cannot_read_is_skipped_and_said(app, cclient, gh):  # noqa: F811
@@ -291,7 +325,7 @@ async def test_a_reconnect_switches_the_trigger_off_and_says_so(app, cclient, gh
     assert on.status_code == 200 and on.json()["primed"] is False and on.json()["warnings"] == []
     fake.script = [page(None, [issue(5)])]
     assert await app.state.app_triggers.tick(T0 + timedelta(minutes=12)) == []
-    assert (await row(app, trig["id"])).state == {"cursor": issue(5)["created_at"], "primed": True}
+    assert (await row(app, trig["id"])).state == {"cursor": issue(5)["created_at"], "seen": ["5"], "primed": True}
 
 
 async def test_making_an_app_trigger_checks_the_connector_its_trigger_and_settings(app, cclient, gh):  # noqa: F811
@@ -352,7 +386,11 @@ async def test_poll_now_polls_at_once_or_fetches_a_sample_when_off(app, cclient,
     off = await cclient.post(f"/v1/triggers/{trig['id']}/poll-now")
     assert off.status_code == 200 and off.json()["polled"] is False and off.json()["found"] == 2
     assert (await cclient.get(f"/v1/triggers/{trig['id']}/sample")).json()["body"]["title"] == "Latest"
-    assert (await row(app, trig["id"])).state == {"cursor": issue(1)["created_at"], "primed": True}  # untouched
+    assert (await row(app, trig["id"])).state == {
+        "cursor": issue(1)["created_at"],
+        "seen": ["1"],
+        "primed": True,
+    }  # untouched
     hook = (await cclient.post(f"/v1/workflows/{wf}/triggers", json={"kind": "webhook"})).json()
     assert (await cclient.post(f"/v1/triggers/{hook['id']}/poll-now")).status_code == 422
 

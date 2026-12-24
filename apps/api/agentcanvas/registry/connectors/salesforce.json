@@ -86,6 +86,13 @@
           "q": "{{ args.soql }}"
         }
       },
+      "items_path": "records",
+      "paginate": {
+        "style": "next_url",
+        "cursor_path": "nextRecordsUrl",
+        "max_pages": 5,
+        "keep_body": true
+      },
       "output": {
         "fields": [
           "totalSize",
@@ -311,7 +318,7 @@
         "method": "GET",
         "url": "https://{{ connection.instance_host }}/services/data/v62.0/query",
         "query": {
-          "q": "SELECT FIELDS(ALL) FROM {{ args.object }} WHERE CreatedDate != null{% if args.where is defined %} AND ({{ args.where }}){% endif %}{% if cursor %} AND CreatedDate >= {{ cursor[:19] | replace(' ', '') | replace(\"'\", '') }}Z ORDER BY CreatedDate ASC{% else %} ORDER BY CreatedDate DESC{% endif %} LIMIT 100"
+          "q": "SELECT FIELDS(ALL) FROM {{ args.object }} WHERE CreatedDate != null{% if args.where is defined %} AND ({{ args.where }}){% endif %}{% if cursor %} AND CreatedDate >= {{ cursor[:19] | replace(' ', '') | replace(\"'\", '') }}Z ORDER BY CreatedDate ASC, Id ASC{% else %} ORDER BY CreatedDate DESC{% endif %} LIMIT 100{% if page %} OFFSET {{ page }}{% endif %}"
         }
       },
       "items_path": "records",
@@ -320,6 +327,13 @@
         "field": "CreatedDate",
         "param": "CreatedDate"
       },
+      "paginate": {
+        "style": "offset",
+        "page_size": 100,
+        "start": 0,
+        "max_pages": 10
+      },
+      "order": "oldest_first",
       "sample": {
         "attributes": {
           "type": "Lead",

@@ -34,8 +34,9 @@
       "description": "The teams of the workspace, with their ids (an issue is created in a team).",
       "effect": "read",
       "scopes": ["read"],
-      "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query { teams(first: 100) { nodes { id key name } } }"}},
-      "output": {"path": "data.teams.nodes"}
+      "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($after: String) { teams(first: 100, after: $after) { nodes { id key name } pageInfo { hasNextPage endCursor } } }"}},
+      "items_path": "data.teams.nodes",
+      "paginate": {"style": "cursor", "cursor_path": "data.teams.pageInfo.endCursor", "cursor_param": "after", "cursor_in": "variables", "more_path": "data.teams.pageInfo.hasNextPage", "max_pages": 5}
     },
     {
       "name": "list_states",
@@ -49,8 +50,9 @@
         "required": ["team_id"],
         "additionalProperties": false
       },
-      "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($team: String!) { team(id: $team) { states { nodes { id name type position } } } }", "variables": {"team": "{{ args.team_id }}"}}},
-      "output": {"path": "data.team.states.nodes"}
+      "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($team: String!, $after: String) { team(id: $team) { states(first: 100, after: $after) { nodes { id name type position } pageInfo { hasNextPage endCursor } } } }", "variables": {"team": "{{ args.team_id }}"}}},
+      "items_path": "data.team.states.nodes",
+      "paginate": {"style": "cursor", "cursor_path": "data.team.states.pageInfo.endCursor", "cursor_param": "after", "cursor_in": "variables", "more_path": "data.team.states.pageInfo.hasNextPage", "max_pages": 5}
     },
     {
       "name": "search_issues",
@@ -67,8 +69,9 @@
         "required": ["term"],
         "additionalProperties": false
       },
-      "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($term: String!, $first: Int) { searchIssues(term: $term, first: $first) { nodes { id identifier title url priority createdAt state { name } assignee { name } team { key } } } }", "variables": {"term": "{{ args.term }}", "first": "{{ args.limit }}"}}},
-      "output": {"path": "data.searchIssues.nodes"}
+      "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($term: String!, $first: Int, $after: String) { searchIssues(term: $term, first: $first, after: $after) { pageInfo { hasNextPage endCursor } nodes { id identifier title url priority createdAt state { name } assignee { name } team { key } } } }", "variables": {"term": "{{ args.term }}", "first": "{{ args.limit }}"}}},
+      "items_path": "data.searchIssues.nodes",
+      "paginate": {"style": "cursor", "cursor_path": "data.searchIssues.pageInfo.endCursor", "cursor_param": "after", "cursor_in": "variables", "more_path": "data.searchIssues.pageInfo.hasNextPage", "max_pages": 5, "limit_arg": "limit"}
     },
     {
       "name": "get_issue",
@@ -162,10 +165,12 @@
         "required": ["team_id"],
         "additionalProperties": false
       },
-      "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($team: ID!, $since: DateTimeOrDuration!) { issues(first: 50, orderBy: createdAt, filter: { team: { id: { eq: $team } }, createdAt: { gt: $since } }) { nodes { id identifier title description url priority createdAt state { name } creator { name } } } }", "variables": {"team": "{{ args.team_id }}", "since": "{{ cursor or '1970-01-01T00:00:00.000Z' }}"}}},
+      "request": {"method": "POST", "path": "/graphql", "graphql": {"query": "query($team: ID!, $since: DateTimeOrDuration!, $after: String) { issues(first: 50, after: $after, orderBy: createdAt, filter: { team: { id: { eq: $team } }, createdAt: { gte: $since } }) { pageInfo { hasNextPage endCursor } nodes { id identifier title description url priority createdAt state { name } creator { name } } } }", "variables": {"team": "{{ args.team_id }}", "since": "{{ cursor or '1970-01-01T00:00:00.000Z' }}"}}},
       "items_path": "data.issues.nodes",
       "id_path": "id",
       "cursor": {"field": "createdAt", "param": "since"},
+      "paginate": {"style": "cursor", "cursor_path": "data.issues.pageInfo.endCursor", "cursor_param": "after", "cursor_in": "variables", "more_path": "data.issues.pageInfo.hasNextPage", "max_pages": 10},
+      "order": "newest_first",
       "sample": {"id": "9cfb482a-81e3-4154-b5b9-2c805e70a02d", "identifier": "ENG-123", "title": "Checkout fails on Safari", "description": "Steps to reproduce...", "url": "https://linear.app/acme/issue/ENG-123", "priority": 2, "createdAt": "2026-12-24T09:00:00.000Z", "state": {"name": "Triage"}, "creator": {"name": "Ana"}}
     }
   ]
