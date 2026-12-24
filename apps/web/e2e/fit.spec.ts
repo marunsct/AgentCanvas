@@ -1,9 +1,9 @@
 import { expect, openPublish, test } from "./fixtures";
 
-// After the roadmap: the export writes a workflow for any installed framework, a non-LangGraph workflow's export
-// shows no deploy-kit error, and the editor's top bar fits a laptop window in Full mode.
+// After the roadmap: the export writes a workflow for any installed framework, every framework's export gets the
+// deploy kit (DEV-11), and the editor's top bar fits a laptop window in Full mode.
 
-test("export a workflow for another framework, and a CrewAI workflow without the deploy kit", async ({ page }) => {
+test("export a workflow for another framework, and a CrewAI workflow with the deploy kit", async ({ page }) => {
   const api = page.request;
   const wf = await (await api.post("/api/v1/projects/prj_default/workflows", {
     data: { name: `Any framework ${Date.now()}`, template: "classify_and_route" },
@@ -14,13 +14,14 @@ test("export a workflow for another framework, and a CrewAI workflow without the
   await expect(page.getByLabel("Where it will run")).toBeVisible();
 
   await page.locator("#export-framework").selectOption("fw:crewai");
-  await expect(page.getByLabel("Where it will run")).toHaveCount(0);
+  await expect(page.getByLabel("Where it will run")).toBeVisible();
   await expect(page.getByTestId("export-framework-note")).toContainText("A CrewAI project");
+  await expect(page.getByTestId("export-needs")).toBeVisible(); // what the CrewAI service needs on that target
   const download = page.waitForEvent("download");
   await page.getByTestId("export-download").click();
   expect((await download).suggestedFilename()).toMatch(/-crewai[-.]/); // the server names the file
 
-  // a workflow designed for CrewAI: its own project, and no "deploy kit builds LangGraph services" error
+  // a workflow designed for CrewAI: its own project, with the deploy kit and no error
   const crew = await (await api.post("/api/v1/projects/prj_default/workflows", {
     data: { name: `Crew ${Date.now()}`, template: "classify_and_route" },
   })).json();
@@ -28,7 +29,8 @@ test("export a workflow for another framework, and a CrewAI workflow without the
   await page.goto(`/workflows/${crew.id}`);
   await openPublish(page, "Export");
   await page.getByTestId("export-open").click();
-  await expect(page.getByTestId("export-framework-note")).toContainText("A CrewAI project");
+  await expect(page.getByLabel("Where it will run")).toBeVisible();
+  await expect(page.getByTestId("export-needs")).toBeVisible();
   await expect(page.getByTestId("export-box").getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("the deploy kit builds LangGraph services")).toHaveCount(0);
 });

@@ -31,7 +31,9 @@ export function ExportSection({ wfId, versions }: { wfId: string; versions: Vers
   const fits = wf ? portability(wf, frameworks, new Set(agents.filter((a) => !a.hosted).map((a) => a.id))) : [];
   const as = framework.startsWith("fw:") ? framework.slice(3) : framework ? null : own; // a framework project
   const bridgeId = as === null ? framework : "";
-  const service = as === "langchain"; // a LangGraph service: the deploy kit and "where it will run"
+  // a service with the deploy kit and "where it will run": every framework's project (DEV-11), not the Echo demo
+  // engine or an Agent Spec preview
+  const service = as !== null && as !== "echo";
   const label = (id: string) => frameworks.find((f) => f.id === id)?.label ?? id;
   const query = new URLSearchParams({
     target, ...(version ? { version } : {}), ...(as && as !== own ? { framework: as } : {}),
@@ -72,9 +74,9 @@ export function ExportSection({ wfId, versions }: { wfId: string; versions: Vers
         <button type="button" className="link small" onClick={() => setOpen(false)}>close</button>
       </div>
       <p className="small muted">
-        A project to run in your own environment: the workflow in the framework you pick, with its tests. A LangGraph
-        service also gets the same API as a deployment, deploy files for the place you choose, and step-by-step guides
-        with this workflow's keys and settings filled in.
+        A project to run in your own environment: the workflow in the framework you pick, with its tests, a service
+        with the same API as a deployment, deploy files for the place you choose, and step-by-step guides with this
+        workflow's keys and settings filled in.
       </p>
       <label htmlFor="export-version">Version</label>
       <select id="export-version" value={version} onChange={(e) => setVersion(e.target.value)}>
@@ -83,7 +85,7 @@ export function ExportSection({ wfId, versions }: { wfId: string; versions: Vers
       </select>
       <label htmlFor="export-framework">Framework</label>
       <select id="export-framework" value={framework} onChange={(e) => setFramework(e.target.value)}>
-        <option value="">{label(own)}{own === "langchain" ? " service, with the deploy kit" : " project"} (this workflow's framework)</option>
+        <option value="">{label(own)}{own === "echo" ? " project" : " service, with the deploy kit"} (this workflow's framework)</option>
         {fits.some((f) => f.id !== own) && (
           <optgroup label="Other workflow frameworks (the same workflow, written for it)">
             {fits.filter((f) => f.id !== own).map((f) => (
@@ -106,8 +108,13 @@ export function ExportSection({ wfId, versions }: { wfId: string; versions: Vers
       {as && !service && (
         <p className="small muted" data-testid="export-framework-note">
           A {label(as)} project: the workflow&apos;s code, a runner, pinned packages, a README and tests that need no
-          API key. Where it runs is up to you: the deploy kit&apos;s targets are for LangGraph services.
-          {as !== own && " The workflow itself stays as it is; this only writes it for another framework."}
+          API key. The Echo demo engine runs only inside AgentCanvas, so it has no deploy kit.
+        </p>
+      )}
+      {service && as !== own && (
+        <p className="small muted" data-testid="export-framework-note">
+          A {label(as ?? own)} project with its service and deploy kit. The workflow itself stays as it is; this only writes
+          it for another framework.
         </p>
       )}
       {service && (
