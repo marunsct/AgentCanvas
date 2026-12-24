@@ -7,6 +7,13 @@ mock_provider "google" {
       email_address = "service-123456789012@gs-project-accounts.iam.gserviceaccount.com"
     }
   }
+  # as Google names it: the provider checks its form when the Workload Identity binding names it
+  mock_resource "google_service_account" {
+    defaults = {
+      name  = "projects/acme-prod/serviceAccounts/test-agentcanvas-api@acme-prod.iam.gserviceaccount.com"
+      email = "test-agentcanvas-api@acme-prod.iam.gserviceaccount.com"
+    }
+  }
 }
 mock_provider "kubernetes" {}
 mock_provider "helm" {}
