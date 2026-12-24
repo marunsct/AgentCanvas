@@ -28,7 +28,7 @@ import hashlib
 import json
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -39,6 +39,7 @@ from agentcanvas.errors import WorkflowHasErrors
 from agentcanvas.ir.canonical import ir_hash
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.registry import ModelOverlay
 from agentcanvas.services import outbound
 from agentcanvas.validation import allow_lists
 from agentcanvas.validation.allow_lists import AllowLists
@@ -69,9 +70,10 @@ class Breach:
 
 @dataclass(frozen=True)
 class Rules:
-    revision: str  # changes whenever a policy or list does
+    revision: str  # changes whenever a policy, a list or the organisation's model registry does
     policies: list[Policy]
     lists: AllowLists
+    models: ModelOverlay | None = None  # the organisation's model registry (what policies read of a model)
 
     @property
     def empty(self) -> bool:
@@ -115,6 +117,9 @@ class PolicyGate:
     ):
         self.db, self.ttl = db, ttl
         self.registry = registry  # project id -> its registry (built-ins + workspace custom nodes)
+        # organisation id -> its model registry and lists (services/org_models.py): policies read a model's region
+        # and retention from it
+        self.models: Callable[[str], Awaitable[tuple[ModelOverlay, Any]]] | None = None
         self.revision = revision  # project id -> its workspace code revision
         self._rules: dict[str, tuple[float, Rules]] = {}
         self._environments: OrderedDict[str, str] = OrderedDict()
@@ -140,8 +145,12 @@ class PolicyGate:
             own = await s.scalar(select(Organization.settings).where(Organization.id == org_id))
         policies = [Policy.model_validate(r, from_attributes=True) for r in rows]
         lists = allow_lists.of(own)
-        dump = json.dumps([[p.model_dump() for p in policies], lists.model_dump()], sort_keys=True, default=str)
-        rules = Rules(hashlib.sha256(dump.encode()).hexdigest()[:16], policies, lists)
+        models = (await self.models(org_id))[0] if self.models is not None else None
+        dump = json.dumps(
+            [[p.model_dump() for p in policies], lists.model_dump(), models.revision if models else ""],
+            sort_keys=True, default=str,
+        )  # fmt: skip
+        rules = Rules(hashlib.sha256(dump.encode()).hexdigest()[:16], policies, lists, models)
         self._rules[org_id] = (now + self.ttl, rules)
         if len(self._rules) > 1000:
             self._rules = {k: v for k, v in self._rules.items() if v[0] >= now}
@@ -180,6 +189,8 @@ class PolicyGate:
         registry = None
         if self.registry is not None and project_id is not None:
             registry = await asyncio.to_thread(self.registry, project_id)
+        if rules.models is not None and rules.models.models:
+            registry = rules.models.registry(registry)
         found = evaluate(wf, rules, registry, environment)
         self._results[key] = found
         while len(self._results) > CACHE_SIZE:

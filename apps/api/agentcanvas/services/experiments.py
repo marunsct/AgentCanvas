@@ -48,6 +48,7 @@ from agentcanvas.evaluation import (
 from agentcanvas.ids import new_id
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
+from agentcanvas.registry import use_models
 from agentcanvas.runtime.runner import usage_cost
 from agentcanvas.services import simulation
 from agentcanvas.services.simulation import Simulation
@@ -122,13 +123,25 @@ def context_for(wf: Workflow, given: dict[str, Any], user_id: str | None, org_id
 def scorers(runner: Any, wf: Workflow, usage: dict[str, Any] | None = None) -> dict[str, Any]:
     """The model service's call (for judges) and the workflow adapter's workspace functions (for code evaluators,
     with the hash of the code they run), for `wf`'s project. `usage`, when given, collects the judge's tokens per
-    model: {model: {input_tokens, output_tokens}}."""
+    model: {model: {input_tokens, output_tokens}}. A judge's model must be one the organisation allows (its
+    approved models, AIQ-06a), and its calls are priced with the organisation's registry."""
     adapter, resources, models = runner.adapter, runner.resources("", wf), runner.models
 
     async def complete(system: str, prompt: str, model: str) -> str:
+        from agentcanvas.services.projects import PROJECT_OF
+
+        project_id = PROJECT_OF.get(wf.id)
+        registry = getattr(runner, "org_models", None)  # services/org_models.py, on the running app
+        overlay = None
+        if registry is not None:
+            overlay, lists = await registry.of_project(project_id)
+            if why := lists.refuses(model):
+                raise InvalidInput(f"{why}, so an AI judge cannot use it; pick an approved model for the judge")
+            await registry.refuse_unpriced(project_id, model, overlay)
         spent: dict[str, int] = {}
         try:
-            return await models.complete(resources, model, system, prompt, usage=spent)
+            with use_models(overlay):
+                return await models.complete(resources, model, system, prompt, usage=spent)
         finally:
             if usage is not None:
                 mine = usage.setdefault(model, {})
@@ -136,9 +149,7 @@ def scorers(runner: Any, wf: Workflow, usage: dict[str, Any] | None = None) -> d
                     mine[k] = mine.get(k, 0) + v
             caps = getattr(runner, "caps", None)
             if caps is not None and spent:  # a judge's calls count against the spending caps
-                from agentcanvas.services.projects import PROJECT_OF
-
-                await caps.record(PROJECT_OF.get(wf.id), "judge", usage_cost(model, spent),
+                await caps.record(project_id, "judge", usage_cost(model, spent, overlay),
                                   spent.get("input_tokens", 0), spent.get("output_tokens", 0))  # fmt: skip
 
     return {

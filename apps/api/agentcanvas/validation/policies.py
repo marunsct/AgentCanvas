@@ -16,7 +16,9 @@ violation (fail closed).
 Steps and resources inside subgraphs are checked too; their diagnostics point at the subgraph step and name the
 inner element ("research/writer"). A subgraph behind an approval counts as gated inside.
 
-CEL names: `node`, `resource` (per scope), `workflow` and `env` (the publish environment, "" in the editor).
+CEL names: `node`, `resource` (per scope), `workflow` and `env` (the publish environment, "" in the editor). A model
+block's `resource.model` says what the organisation's model registry knows of its model: `region`, `zero_retention`,
+`retires`, `priced`, `provider`, `known` (e.g. `resource.model.zero_retention` for prompts no provider keeps).
 """
 
 from __future__ import annotations
@@ -109,10 +111,13 @@ def _elements(
 
     def resource_view(r: Resource) -> dict[str, Any]:
         m = registry.get(r.type)
-        return {
+        view = {
             "id": r.id, "type": r.type, "name": r.name, "config": r.config,
             "category": m.category if m else "", "used_by": used_by.get(r.id, []),
         }  # fmt: skip
+        if r.type.startswith("model."):
+            view["model"] = model_view(registry, str(r.config.get("model", "")))
+        return view
 
     nodes = [_Element(anchor or n.id, path + n.name, node_view(n)) for n in wf.nodes if not registry.bypassed(n)]
     res = [_Element(anchor or r.id, path + r.name, resource_view(r)) for r in wf.resources]
@@ -129,6 +134,21 @@ def _elements(
         nodes += inner_nodes
         res += inner_res
     return nodes, res
+
+
+def model_view(registry: Registry, model: str) -> dict[str, Any]:
+    """`resource.model`: what the organisation's model registry (Settings > Models) says of a model block's model.
+    Unknown values are "" (region) and false, so `resource.model.zero_retention` holds only when it is said."""
+    info = registry.model(model)
+    return {
+        "id": model,
+        "provider": model.partition(":")[0],
+        "known": info is not None,
+        "region": (info.region or "") if info else "",
+        "zero_retention": bool(info and info.zero_retention),
+        "retires": info.retires.isoformat() if info and info.retires else "",
+        "priced": bool(info and info.price_in_per_mtok is not None and info.price_out_per_mtok is not None),
+    }
 
 
 def _workflow_view(wf: Workflow, nodes: list[_Element], res: list[_Element]) -> dict[str, Any]:

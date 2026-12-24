@@ -313,7 +313,8 @@ def cost_budget_prices(ctx: ValidationContext) -> Iterator[Diagnostic]:
                     "W015",
                     f"{which} has no catalog price, so the USD budget does not count its calls",
                     node_id=r.id,
-                    hint="an operator sets its price with AGENTCANVAS_MODEL_PRICES, or use a token budget",
+                    hint="an admin sets its price in Settings > Models (0 for a model on your own hardware), or use "
+                    "a token budget",
                 )
 
 
@@ -378,12 +379,17 @@ def retiring_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
                 continue
             when = info.retires.isoformat()
             said = f"was retired on {when}" if info.retires <= today else f"retires on {when}"
+            successor = (
+                f"switch to {info.replacement}, which your organisation names as its replacement (Settings > Models)"
+                if info.replacement
+                else "pick its successor from the list (the provider names one)"
+            )
             yield warning(
                 "W023",
                 f"'{r.name}': {info.label} {said}; calls to it fail from that day",
                 node_id=r.id,
                 path="config.model" if i == 0 else f"config.fallbacks[{i - 1}]",
-                hint="pick its successor from the list (the provider names one)",
+                hint=successor,
             )
 
 
@@ -432,7 +438,7 @@ def cheapest_of_models(ctx: ValidationContext) -> Iterator[Diagnostic]:
                 yield warning(
                     "W024",
                     f"{model} has no catalog price, so it is chosen only when no priced model in the list qualifies",
-                    hint="an operator sets its price with AGENTCANVAS_MODEL_PRICES",
+                    hint="an admin sets its price in Settings > Models",
                     **where,
                 )
             seen.add(model)

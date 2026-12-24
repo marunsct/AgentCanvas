@@ -23,6 +23,7 @@ from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import InvalidInput
 from agentcanvas.registry import ProviderInfo, default_registry, installed_providers
 from agentcanvas.security import outbound_errors
+from agentcanvas.services import org_models
 from agentcanvas.services.secrets import SecretService, redact
 
 router = APIRouter(prefix="/projects/{project_id}/setup", tags=["setup"])
@@ -142,9 +143,13 @@ async def put_setup(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> SetupOut:
-    """Save the default model (and its key as a project secret) and mark setup as done."""
+    """Save the default model (and its key as a project secret) and mark setup as done. A model the organisation
+    does not allow (Settings > Models) is refused."""
     project = await ProjectRepo(session).require(project_id)
     p = _provider(body.model)
+    _, lists = await org_models.load_for_project(session, project_id)
+    if why := lists.refuses(body.model):
+        raise InvalidInput(f"{why}; pick an approved model, or ask an admin (Settings > Models)")
     key = (body.api_key or "").strip()
     name = _key_secret(p)
     dm = _default_model(body, p, bool(key) or _key_set(request, project_id, name))
@@ -174,9 +179,16 @@ TESTS_PER_MINUTE = 10  # Test connection calls a person makes in a project (each
 PROJECT_TESTS_PER_MINUTE = 30  # and everyone in the project together
 
 
-async def before_test(request: Request, project_id: str, user_id: str) -> None:
+async def before_test(
+    request: Request, project_id: str, user_id: str, model: str | None = None, session: AsyncSession | None = None
+) -> None:
     """A Test button sends a real request to an address the caller typed: rate-limited (429) like the public API,
-    and refused (429) when the organisation or project reached a spending cap, like a run."""
+    refused (429) when the organisation or project reached a spending cap, like a run, and refused (422) for a
+    `model` the organisation does not allow (its approved models, Settings > Models)."""
+    if model and session is not None:
+        _, lists = await org_models.load_for_project(session, project_id)
+        if why := lists.refuses(model):
+            raise InvalidInput(f"{why}: Test connection does not call it; ask an admin (Settings > Models)")
     await request.app.state.ratelimit.hit(
         (f"connection test:{project_id}:{user_id}", TESTS_PER_MINUTE),
         (f"connection test:{project_id}", PROJECT_TESTS_PER_MINUTE),
@@ -195,7 +207,7 @@ async def test_model(
     """Send one short message to the model with these settings (nothing is saved). Errors say the error's class,
     the HTTP status and a hint, never the server's answer."""
     project = await ProjectRepo(session).require(project_id)
-    await before_test(request, project_id, user.id)
+    await before_test(request, project_id, user.id, body.model, session)
     p = _provider(body.model)
     projects = request.app.state.projects
     secrets = dict(projects.secrets.get(project_id, {}))

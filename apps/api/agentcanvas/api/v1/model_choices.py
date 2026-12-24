@@ -34,9 +34,10 @@ from agentcanvas.db.repositories import ProjectRepo
 from agentcanvas.errors import Conflict
 from agentcanvas.registry import ProviderInfo, Registry, default_registry, installed_providers
 from agentcanvas.security import outbound_errors
-from agentcanvas.services import model_defaults
+from agentcanvas.services import model_defaults, org_models
 from agentcanvas.services.secrets import redact
 from agentcanvas.services.workflows import WorkflowService
+from agentcanvas.validation.allow_lists import AllowLists
 
 router = APIRouter(tags=["catalog"])
 LOCAL_LIST_TIMEOUT_S = 3.0  # a local model server that does not answer this fast is left out
@@ -98,9 +99,11 @@ async def ready_chat_models(
     registry: Registry | None = None,
     configured: Iterable[str] = (),
     base_url_for: BaseUrlFor | None = None,
+    lists: AllowLists | None = None,
 ) -> list[ModelOption]:
-    """Chat models set up to answer: the catalogue's and the `configured` ones (the project's, the Copilot's, a
-    workflow's), and what local servers list."""
+    """Chat models set up to answer: the catalogue's (the organisation's own models among them, when `registry` has
+    them) and the `configured` ones (the project's, the Copilot's, a workflow's), and what local servers list. A
+    model the organisation's approved lists refuse (`lists`, mode block) is left out."""
     registry = registry or default_registry()
     base_url_for = base_url_for or project_base_url(project_settings)
     providers = _providers()
@@ -123,6 +126,8 @@ async def ready_chat_models(
         ready += [f"{p.id}:{m}" for p, m in served if not model_defaults.EMBEDDING_NAME.search(m)]
     options = []
     for model in dict.fromkeys(ready):
+        if lists is not None and lists.refuses(model):
+            continue
         info, p = registry.model(model), providers[model.partition(":")[0]]
         label = info.label if info else model.partition(":")[2]
         options.append(ModelOption(id=model, label=label, provider=p.label, local=p.local))
@@ -155,10 +160,15 @@ async def ready_embedding_models(
 async def chat_models(
     project_id: str, request: Request, session: AsyncSession = Depends(get_session)
 ) -> list[ModelOption]:
-    """The chat models set up to answer in this project (judges, simulated users, AI blocks)."""
+    """The chat models set up to answer in this project (judges, simulated users, AI blocks): the organisation's own
+    models among them, and none it does not allow (Settings > Models)."""
     settings = (await ProjectRepo(session).require(project_id)).settings or {}
     default = (settings.get("default_model") or {}).get("model")
-    return await ready_chat_models(request, project_id, settings, configured=[default] if default else [])
+    overlay, lists = await org_models.load_for_project(session, project_id)
+    registry = overlay.registry(None) if overlay.models else None
+    return await ready_chat_models(
+        request, project_id, settings, registry, configured=[default] if default else [], lists=lists
+    )
 
 
 @router.get("/projects/{project_id}/embedding-models", response_model=list[ModelOption])
@@ -284,7 +294,7 @@ async def test_model_block(
     secret it names), as a run would send it. Nothing is saved. A slow answer from a busy local server is reported
     as such, not as a failure."""
     await ProjectRepo(session).require(project_id)
-    await setup.before_test(request, project_id, user.id)
+    await setup.before_test(request, project_id, user.id, body.model, session)
     projects = request.app.state.projects
     secrets = projects.secrets.get(project_id, {})
     config: dict[str, Any] = {k: v for k, v in {"base_url": body.base_url, "api_key": body.api_key}.items() if v}

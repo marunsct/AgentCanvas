@@ -6,21 +6,24 @@ candidate that
 * is **ready**: its provider is installed and has a key here (a project secret or a server variable), or the block's
   own key or address is for that provider; a local model is never chosen (whether its server is up is only known when
   it is called: list it among the backup models instead); a retired model is not ready;
-* is **allowed**: swapping it into the block breaks no organisation policy that the block's own model does not
-  already break (policies that apply to every environment, as the editor reports them).
+* is **allowed**: the organisation approves it and does not block it (Settings > Models), and swapping it into the
+  block breaks no organisation policy that the block's own model does not already break (policies that apply to
+  every environment, as the editor reports them).
 
-and is the cheapest by catalog price (input plus output price per million tokens). A model without a price is chosen
-only when no priced candidate qualifies, since a USD budget cannot count its calls. The winner becomes the block's
-`model` for this run (a winner from another provider uses that provider's own key and address, as backup models
-do, never the block's); the block's own `model` stays the one used when no candidate qualifies, and when the block
-has `fallbacks` the winner is not tried a second time among them. Nothing is stored: the draft keeps both settings,
-and each run notes its choice (the `ac.route` event) so a run explains the model that answered.
+and is the cheapest by price (input plus output per million tokens; the organisation's own price first). A model
+without a price is chosen only when no priced candidate qualifies, since a USD budget cannot count its calls. The
+winner becomes the block's `model` for this run (a winner from another provider uses that provider's own key and
+address, as backup models do, never the block's); the block's own `model` stays the one used when no candidate
+qualifies, and when the block has `fallbacks` the winner is not tried a second time among them. Nothing is stored:
+the draft keeps both settings, and each run notes its choice (the `ac.route` event) so a run explains the model that
+answered.
 """
 
 from __future__ import annotations
 
 import copy
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -142,14 +145,16 @@ def route(
     *,
     demo: bool = False,
     hosted: bool = False,
+    refused: Callable[[str], str | None] | None = None,
 ) -> tuple[Workflow, list[dict[str, Any]]]:
     """The workflow with each routed block's model chosen, and one note per block: its name, the model chosen, and
-    every candidate with the reason it was not (ready, allowed, or dearer than the one chosen)."""
+    every candidate with the reason it was not (ready, allowed, or dearer than the one chosen). `refused`: why the
+    organisation does not allow a model (its approved lists), None when it does."""
     if not routed(wf):
         return wf, []
     data = wf.model_dump(mode="json")
     notes: list[dict[str, Any]] = []
-    _route(data, "", registry, secrets, policies, demo, notes, hosted)
+    _route(data, "", registry, secrets, policies, demo, notes, hosted, refused)
     return Workflow.model_validate(data), notes
 
 
@@ -162,6 +167,7 @@ def _route(
     demo: bool,
     notes: list[dict[str, Any]],
     hosted: bool = False,
+    refused: Callable[[str], str | None] | None = None,
 ) -> None:
     for r in data.get("resources") or []:
         config = r.get("config") or {}
@@ -175,6 +181,8 @@ def _route(
         viable: list[tuple[bool, float, int, str]] = []
         for i, model in enumerate(dict.fromkeys(candidates(config))):
             why = unready(model, config, registry, secrets, demo, hosted)
+            if why is None and refused is not None:
+                why = refused(model)
             if why is None and policies and _errors(_swapped(data, r["id"], model), policies, registry) - baseline:
                 why = "an organisation policy does not allow it"
             if why is not None:
@@ -199,7 +207,7 @@ def _route(
     for n in data.get("nodes") or []:
         inner = (n.get("config") or {}).get("workflow")
         if n.get("type") == "core.subgraph" and isinstance(inner, dict):
-            _route(inner, f"{path}{n.get('name')}/", registry, secrets, policies, demo, notes, hosted)
+            _route(inner, f"{path}{n.get('name')}/", registry, secrets, policies, demo, notes, hosted, refused)
 
 
 async def route_run(app: Any, session: Any, wf: Workflow, project_id: str) -> tuple[Workflow, list[dict[str, Any]]]:
@@ -212,8 +220,16 @@ async def route_run(app: Any, session: Any, wf: Workflow, project_id: str) -> tu
     if not routed(wf):
         return wf, []
     rows = await PolicyRepo(session).of_project(project_id)
+    registry = app.state.projects.registry(project_id)
+    org_models = getattr(app.state, "org_models", None)  # the organisation's prices and approved models (AIQ-06a)
+    refused = None
+    if org_models is not None:
+        overlay, lists = await org_models.of_project(project_id)
+        registry = overlay.registry(registry) if overlay.models else registry
+        refused = lists.model_refusal if lists.models or lists.blocked else None
     return route(
-        wf, app.state.projects.registry(project_id), app.state.projects.secrets.get(project_id, {}),
+        wf, registry, app.state.projects.secrets.get(project_id, {}),
         [Policy.model_validate(row, from_attributes=True) for row in rows],
         demo=bool(getattr(app.state, "demo_models", False)), hosted=app.state.settings.edition == "hosted",
+        refused=refused,
     )  # fmt: skip
