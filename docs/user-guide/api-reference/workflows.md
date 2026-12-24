@@ -38,7 +38,7 @@ The 28 endpoints of this area, as the server of this release describes them. Wha
 ## `GET /v1/agent-frameworks` { #list_agent_frameworks }
 
 Frameworks an Agent block can be designed for: generated in that framework's own code, and the agent
-platforms it can be exported to (G-12).
+platforms it can be exported to.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `list_agent_frameworks`, TypeScript `listAgentFrameworks`
@@ -273,7 +273,7 @@ Agent Code File
 ## `GET /v1/workflows/{wf_id}/agents/{node_id}/export.zip` { #agent_export }
 
 One Agent block as a native project for its framework: runner, pinned packages, README and tests; for Claude
-Managed Agents, the files `ant apply` reads with a session runner, `make doctor` and tests (G-12).
+Managed Agents, the files `ant apply` reads with a session runner, `make doctor` and tests.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `agent_export`, TypeScript `agentExport`

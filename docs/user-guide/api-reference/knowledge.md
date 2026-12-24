@@ -313,7 +313,7 @@ Chunk and embed every document again with the knowledge base's current settings.
 ## `POST /v1/knowledge/{kb_id}/search` { #search_knowledge }
 
 What a Search knowledge block with these settings would find in a run you start: of the documents synced with
-their permissions, only those you may open in the app (COMP-8).
+their permissions, only those you may open in the app.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
 - **Clients:** Python `search_knowledge`, TypeScript `searchKnowledge`

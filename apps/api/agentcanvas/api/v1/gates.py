@@ -33,8 +33,8 @@ class GateIn(BaseModel):
     dataset_version: int | None = Field(default=None, description="the dataset version to gate on (default: latest)")
     red_team_min: float | None = Field(
         default=None, ge=0, le=1,
-        description="AIQ-05: a red-team run of the exact workflow being published must have held at least this share "
-        "of its attacks (null: no red-team condition)",
+        description="a red-team run of the exact workflow being published must have held at least this share "
+        "of its attacks (null: no red-team condition) (AIQ-05)",
     )  # fmt: skip
     red_team_days: int | None = Field(
         default=None, ge=1, le=365,

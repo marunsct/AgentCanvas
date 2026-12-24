@@ -117,7 +117,9 @@ class DeploymentKeyOut(BaseModel):
     id: str
     name: str
     prefix: str = Field(description="the key's first characters, to tell it from the others")
-    created_by: str | None = Field(description="who made it (none: the key the deployment had before E-8)")
+    created_by: str | None = Field(  # E-8 gave deployments several keys
+        description="who made it (none: the single key the deployment had before it could have several)"
+    )
     created_at: datetime
     expires_at: datetime | None = Field(description="none: never expires")
     last_used_at: datetime | None = Field(description="the last call made with it, to the minute")

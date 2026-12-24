@@ -139,10 +139,11 @@ def kms_hint(settings: Settings) -> str | None:
     return None
 
 
-# the plan's work-item ids ("(S17)", "(M7-T3)", "(FR-X-13)") keep the code traceable; the API's readers do not need them
 # dependencies /readyz reports as `degraded`, not unready: only one part of the app needs them
 DEGRADED_ONLY = ("sandbox", "blobs")
-_REF = r"(?:S\d+|M\d+-T\d+|T\d+|FR-[A-Z]+-\d+|SP-\d+|TS\d+)"
+# the plans' work-item ids ("(S17)", "(M7-T3)", "(FR-X-13)", the hardening and enterprise plans' "(G-13)", "(SEC-4)")
+# keep the code traceable; the API's readers do not need them
+_REF = r"(?:S\d+|M\d+-T\d+|T\d+|FR-[A-Z]+-\d+|SP-\d+|TS\d+|[EFGNO]-\d+|(?:AIQ|COMP|DEV|FIX|HELP|OPS|SEC)-\d+)"
 _REFS = re.compile(rf"\s*\({_REF}(?:[ ,;/]+{_REF})*\)")
 
 

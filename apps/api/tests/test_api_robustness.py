@@ -108,10 +108,9 @@ async def _call(
     return await asyncio.wait_for(client.request(method, url, **kwargs), TIMEOUT_S)
 
 
-async def test_no_route_answers_hostile_input_with_a_server_error(api_client, app, monkeypatch):
-    """Hostile bodies and ids against every operation; a 5xx, an escaped exception or a hang names the call."""
-    # the registry browser reaches the public MCP registry, which the tests refuse (a 502, rightly): here it answers
-    # an empty page, so its routes are swept for what they do with hostile input, not for the network
+def empty_mcp_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry browser reaches the public MCP registry, which the tests refuse (a 502, rightly): the sweeps give
+    it an empty page, so its routes are swept for what they do with hostile input, not for the network."""
     from agentcanvas.services import mcp_registry
 
     def empty(request: httpx.Request) -> httpx.Response:
@@ -122,6 +121,11 @@ async def test_no_route_answers_hostile_input_with_a_server_error(api_client, ap
         "client_factory",
         lambda public_only=False: httpx.AsyncClient(transport=httpx.MockTransport(empty)),
     )
+
+
+async def test_no_route_answers_hostile_input_with_a_server_error(api_client, app, monkeypatch):
+    """Hostile bodies and ids against every operation; a 5xx, an escaped exception or a hang names the call."""
+    empty_mcp_registry(monkeypatch)
     spec = app.openapi()
     operations = _operations(spec)
     assert len(operations) > 150  # the sweep really covers the API
@@ -168,9 +172,10 @@ QUERY_JUNK = [
 ]  # fmt: skip
 
 
-async def test_no_query_parameter_breaks_a_route(api_client, app):
+async def test_no_query_parameter_breaks_a_route(api_client, app, monkeypatch):
     """Every declared query parameter of every GET route gets values of the wrong type, size and kind: a 5xx, an
     escaped exception or a hang names the call. (Limits, cursors, versions and flags are where paging breaks.)"""
+    empty_mcp_registry(monkeypatch)
     spec = app.openapi()
     wf = (await api_client.post("/v1/projects/prj_default/workflows", json={"name": "Query sweep"})).json()
     real = {"project_id": "prj_default", "wf_id": wf["id"]}
@@ -202,11 +207,13 @@ def test_the_api_docs_carry_no_planning_ids(app):
     import re
 
     found: list[str] = []
+    # the first plan's "(S16)", "(M6-T2)"; the hardening plan's "G-13", "E-8"; the enterprise plan's "SEC-4", "AIQ-05"
+    ids = re.compile(r"\((?:S\d+|M\d+-T\d+)|\b(?:[EFGNO]|AIQ|COMP|DEV|FIX|HELP|OPS|SEC)-\d+\b")
 
     def walk(node: object) -> None:
         if isinstance(node, dict):
             for k, v in node.items():
-                if k in ("description", "summary") and isinstance(v, str) and re.search(r"\((?:S\d+|M\d+-T\d+)", v):
+                if k in ("description", "summary") and isinstance(v, str) and ids.search(v):
                     found.append(v[:80])
                 walk(v)
         elif isinstance(node, list):

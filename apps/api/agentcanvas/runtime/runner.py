@@ -737,31 +737,14 @@ class Runner:
             async with self.db.sessionmaker() as s:
                 thread = await s.get(Thread, thread_id)
                 fresh = thread is None
-                if thread is None:
-                    s.add(
-                        Thread(
-                            id=thread_id,
-                            workflow_id=wf.id,
-                            deployment_id=deployment_id,
-                            status="running",
-                            created_by=user_id,
-                            title=_title(input),
-                            end_user=end_user,
-                        )
-                    )
-                elif thread.workflow_id != wf.id:
+                if thread is not None and thread.workflow_id != wf.id:
                     raise Conflict(f"thread '{thread_id}' belongs to workflow '{thread.workflow_id}'")
-                elif thread.deployment_id != deployment_id:  # published and draft conversations never mix
+                if thread is not None and thread.deployment_id != deployment_id:  # published and draft never mix
                     raise Conflict(
                         f"thread '{thread_id}' belongs to {'a deployment' if thread.deployment_id else 'the draft'}"
                     )
-                else:
-                    # claimed in the database, not only in this process: two replicas cannot run one conversation at
-                    # once (an orphaned run's thread is released by the hand-over sweep)
-                    free = (Thread.id == thread_id, Thread.status != "running")
-                    claimed = await s.execute(update(Thread).where(*free).values(status="running"))
-                    if claimed.rowcount == 0:  # type: ignore[attr-defined]
-                        raise Conflict(f"thread '{thread_id}' already has an active run")
+                if thread is not None and thread.status == "running":  # claimed after the checks; refused now
+                    raise Conflict(f"thread '{thread_id}' already has an active run")
                 if context is None:
                     context = await self._last_context(s, context_from or thread_id)
                 org_id = await ScopeRepo(s).org_of("workflow", wf.id)  # None for workflows outside the database
@@ -779,6 +762,11 @@ class Runner:
                         routed, routing = await self.router(s, routed, project_id)
                     except Exception:
                         log.exception("run.routing_failed", run_id=run_id)
+                # Only reads so far: end the transaction, so the connection goes back to the pool while the start
+                # checks below open sessions of their own. Holding it meanwhile starved the pool when many runs
+                # started at once (each waited for a second connection), and on SQLite the Thread row, flushed by
+                # the first query, also held the one write lock: 25 starts together deadlocked until the busy timeout.
+                await s.commit()
                 check = StartCheck(
                     workflow=routed, run_id=run_id, org_id=org_id, project_id=project_id, deployment_id=deployment_id,
                     origin=origin, handed_over=handed_over, resume=resume is not None, input=input,
@@ -788,6 +776,25 @@ class Runner:
                 notes = [*prompted, *notes]
                 own_connectors = await own.load(s, org_id, routed)
                 own.refuse(own_connectors, routed)  # one may be switched off or removed since it was published
+                if fresh:
+                    s.add(
+                        Thread(
+                            id=thread_id,
+                            workflow_id=wf.id,
+                            deployment_id=deployment_id,
+                            status="running",
+                            created_by=user_id,
+                            title=_title(input),
+                            end_user=end_user,
+                        )
+                    )
+                else:
+                    # claimed in the database, not only in this process: two replicas cannot run one conversation at
+                    # once (an orphaned run's thread is released by the hand-over sweep)
+                    free = (Thread.id == thread_id, Thread.status != "running")
+                    claimed = await s.execute(update(Thread).where(*free).values(status="running"))
+                    if claimed.rowcount == 0:  # type: ignore[attr-defined]
+                        raise Conflict(f"thread '{thread_id}' already has an active run")
                 input = check.changes.get("input", input)  # the organisation's input guards hid what they found
                 if input and project_id is not None:  # G-5: files as the project keeps them, bytes stored first
                     schemas = {c.name: c.type for c in wf.state.channels}

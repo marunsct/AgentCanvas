@@ -1444,7 +1444,7 @@ Debug-run aids; never part of the workflow or its exported code.
 |---|---|---|---|
 | `active` | boolean | yes | works now: neither revoked nor expired |
 | `created_at` | string (date-time) | yes |  |
-| `created_by` | string or null | yes | who made it (none: the key the deployment had before E-8) |
+| `created_by` | string or null | yes | who made it (none: the single key the deployment had before it could have several) |
 | `expires_at` | string (date-time) or null | yes | none: never expires |
 | `id` | string | yes |  |
 | `last_used_at` | string (date-time) or null | yes | the last call made with it, to the minute |
@@ -1717,7 +1717,7 @@ Each end user's limits on one deployment; null: no limit.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `account_erased` | boolean | yes | their email and name were removed; false when they still belong to another organisation |
-| `batches` | integer |  | bulk runs of apps they started, deleted with each row's input (HELP-7) Default `0`. |
+| `batches` | integer |  | bulk runs of apps they started, deleted with each row's input Default `0`. |
 | `connections` | integer | yes | app-connector sign-ins removed |
 | `conversations` | integer |  | conversations deleted (with `conversations: true`) Default `0`. |
 | `copilot_conversations` | integer | yes |  |
@@ -1869,7 +1869,7 @@ What the approvers decide on, as it was when the release was asked for.
 
 ## ExampleRun { #examplerun }
 
-How an example's run goes, like a test case's (AIQ-05): scripted model replies and tool results, pinned step
+How an example's run goes, like a test case's: scripted model replies and tool results, pinned step
 outputs, and a dry run (tools that change things only record what they would have done). A red-team attack
 plants its text this way.
 
@@ -2367,7 +2367,7 @@ One pack in the gallery: the organisation's own (source organisation) or the pub
 | `max_regression` | number or null |  | largest allowed drop in pass rate against the live version |
 | `min_scores` | object of number |  | evaluator name -&gt; minimum mean score (none: each evaluator's threshold) |
 | `red_team_days` | integer or null |  | how recent that red-team run must be, in days (default 30) |
-| `red_team_min` | number or null |  | AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) |
+| `red_team_min` | number or null |  | a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) |
 
 ## GateOut { #gateout }
 
@@ -2382,7 +2382,7 @@ One pack in the gallery: the organisation's own (source organisation) or the pub
 | `max_regression` | number or null |  | largest allowed drop in pass rate against the live version |
 | `min_scores` | object of number |  | evaluator name -&gt; minimum mean score (none: each evaluator's threshold) |
 | `red_team_days` | integer or null |  | how recent that red-team run must be, in days (default 30) |
-| `red_team_min` | number or null |  | AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) |
+| `red_team_min` | number or null |  | a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) |
 | `updated_at` | string (date-time) | yes |  |
 | `workflow_id` | string | yes |  |
 
@@ -2464,7 +2464,7 @@ One pack in the gallery: the organisation's own (source organisation) or the pub
 | `folder` | string |  | where the export goes in the repository ('' = the root) Default `""`. |
 | `host` | string |  | a self-managed server's https address ('' = the cloud) Default `""`. |
 | `message` | string or null |  | the commit message |
-| `provider` | one of `"github"`, `"gitlab"`, `"bitbucket"`, `"azure"` |  | the Git host (DEV-8) Default `"github"`. |
+| `provider` | one of `"github"`, `"gitlab"`, `"bitbucket"`, `"azure"` |  | the Git host Default `"github"`. |
 | `repo` | string | yes | owner/name of the repository |
 | `target` | one of `"local"`, `"server"`, `"kubernetes"`, `"cloudrun"`, `"aws"`, `"azure"` |  | Default `"local"`. |
 | `token_secret` | string or null |  | project secret (default: GITHUB_TOKEN, GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN) |
@@ -2957,7 +2957,7 @@ What changes; fields left out stay.
 | `active` | boolean | yes | works now: neither revoked nor expired |
 | `api_key` | string | yes | the key itself: shown this once |
 | `created_at` | string (date-time) | yes |  |
-| `created_by` | string or null | yes | who made it (none: the key the deployment had before E-8) |
+| `created_by` | string or null | yes | who made it (none: the single key the deployment had before it could have several) |
 | `expires_at` | string (date-time) or null | yes | none: never expires |
 | `id` | string | yes |  |
 | `last_used_at` | string (date-time) or null | yes | the last call made with it, to the minute |
@@ -3018,7 +3018,7 @@ What creating the workflow added beside it.
 | `name` | string | yes |  |
 | `project_id` | string | yes |  |
 | `recrawl` | [`RecrawlOut`](#recrawlout) | yes |  |
-| `rerank` | [`RerankSpec`](#rerankspec) or null |  | the reranker its searches use (AIQ-07) |
+| `rerank` | [`RerankSpec`](#rerankspec) or null |  | the reranker its searches use |
 | `stale` | boolean | yes | settings changed since the documents were indexed: reindex |
 | `updated_at` | string (date-time) | yes |  |
 | `version` | integer | yes |  |
@@ -3412,8 +3412,8 @@ Limits of a local (stdio) app connector's sandbox: it lives for a run, or a conv
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `accepted` | boolean |  | false: belongs to another organisation and has not accepted yet Default `true`. |
-| `custom_role` | string or null |  | a custom or ready-made role on top of `role` (SEC-4) |
-| `deactivated` | boolean |  | suspended by the identity provider over SCIM (G-13) Default `false`. |
+| `custom_role` | string or null |  | a custom or ready-made role on top of `role` |
+| `deactivated` | boolean |  | suspended by the identity provider over SCIM Default `false`. |
 | `display_name` | string or null | yes |  |
 | `email` | string | yes |  |
 | `invited` | boolean | yes | has not signed in yet |
@@ -3442,7 +3442,7 @@ Limits of a local (stdio) app connector's sandbox: it lives for a run, or a conv
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `custom_role` | string or null |  | a custom or ready-made role on top of `role` (SEC-4) |
+| `custom_role` | string or null |  | a custom or ready-made role on top of `role` |
 | `email` | string | yes |  |
 | `environments` | array of string or null |  | where the token may release, at most |
 | `id` | string | yes |  |
@@ -4482,7 +4482,7 @@ One person (by the email they are a member of the organisation with) or one SCIM
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `created_at` | string (date-time) | yes |  |
-| `custom_role` | string or null |  | a custom or ready-made role on top of `role` (SEC-4) |
+| `custom_role` | string or null |  | a custom or ready-made role on top of `role` |
 | `display_name` | string or null | yes |  |
 | `email` | string or null | yes |  |
 | `group` | string or null | yes | the SCIM group's display name |
@@ -4585,7 +4585,7 @@ One person (by the email they are a member of the organisation with) or one SCIM
 
 ## PromptRef { #promptref }
 
-A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+A prompt setting that comes from the project's saved prompts: `name` with the version `label` points
 at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
 copies that text into the block's own setting and notes its `version`, so a published version never changes
 when the prompt does. The block's own text is also what runs when the prompt cannot be found.
@@ -4708,7 +4708,7 @@ A model provider: the `provider:` prefix of a model id, its integration and wher
 | `api_key` | string or null |  | shown once: when the deployment is created, or published again after an unpublish |
 | `checklist` | array of [`Check`](#check) | yes |  |
 | `deployment` | [`DeploymentOut`](#deploymentout) | yes |  |
-| `git` | [`GitSyncOut`](#gitsyncout) or null |  | the pull request opened or updated for this version (G-14) |
+| `git` | [`GitSyncOut`](#gitsyncout) or null |  | the pull request opened or updated for this version |
 
 ## PullIn { #pullin }
 
@@ -5037,7 +5037,7 @@ Commands the editor dispatches like its own edits (optimistic, autosaved, undoab
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `action` | one of `"publish"`, `"promote"`, `"rollout"` | yes | rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it |
+| `action` | one of `"publish"`, `"promote"`, `"rollout"` | yes | rollout: approving starts a staged rollout of the version rather than releasing it |
 | `allow_self` | boolean | yes |  |
 | `approvals` | array of [`ApprovalOut`](#approvalout) | yes |  |
 | `approver_roles` | array of string | yes | project roles that may approve besides admins |
@@ -5378,7 +5378,7 @@ An answer to one interrupt, sent on the run that continues from it.
 
 ## RolloutPlan { #rolloutplan }
 
-What approving a rollout request starts (AIQ-03), for its approvers.
+What approving a rollout request starts, for its approvers.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -5685,7 +5685,7 @@ The organisation's approved models and connectors; a field left out keeps its va
 | `expires_at` | string (date-time) | yes |  |
 | `hidden` | integer | yes | how many fields the page leaves out |
 | `input` | array of [`SummaryField`](#summaryfield) | yes |  |
-| `locale` | string |  | the page's language (HELP-12) Default `"en"`. |
+| `locale` | string |  | the page's language Default `"en"`. |
 | `result` | array of [`ResultItem`](#resultitem) | yes |  |
 | `started_at` | string (date-time) | yes |  |
 | `status` | string | yes | running, success, interrupted (waiting), error or cancelled |
@@ -6118,13 +6118,13 @@ Fields left out keep their value; `null` for a limit removes it.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ai_notice` | string |  | always shown: tells visitors they are chatting with an AI Default `"You are chatting with an AI assistant. Answers can be wrong."`. |
-| `attachments` | [`AttachShape`](#attachshape) or null |  | the file input visitors may attach files to (G-5); none: the workflow takes no files |
+| `attachments` | [`AttachShape`](#attachshape) or null |  | the file input visitors may attach files to; none: the workflow takes no files |
 | `form` | [`FormShape`](#formshape) or null |  | a form page: the fields visitors fill in |
 | `frame_origins` | array of string |  | sites allowed to frame the page; the page's postMessage API answers only these (none: any) |
 | `greeting` | string | yes |  |
 | `input` | [`InputShape`](#inputshape) | yes |  |
 | `locale` | string |  | the page's language: the organisation's default, or the visitor's browser's when it is auto Default `"en"`. |
-| `mode` | one of `"chat"`, `"form"` |  | form: the deployment's app is a form (HELP-6), so the page shows its form and result Default `"chat"`. |
+| `mode` | one of `"chat"`, `"form"` |  | form: the deployment's app is a form, so the page shows its form and result Default `"chat"`. |
 | `submit_label` | string |  | a form page: its button's wording ('' = Run) Default `""`. |
 | `suggestions` | array of string | yes |  |
 | `title` | string | yes |  |

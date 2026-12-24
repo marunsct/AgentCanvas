@@ -52,7 +52,7 @@ against people's labels at least that well (POST /evaluators/{id}/calibrate).
 | `max_regression` | number or null |  | largest allowed drop in pass rate against the live version |
 | `min_scores` | object of number |  | evaluator name -&gt; minimum mean score (none: each evaluator's threshold) |
 | `red_team_days` | integer or null |  | how recent that red-team run must be, in days (default 30) |
-| `red_team_min` | number or null |  | AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) |
+| `red_team_min` | number or null |  | a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) |
 
 | Answer | Meaning | Body |
 |---|---|---|

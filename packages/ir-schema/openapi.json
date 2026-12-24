@@ -6559,7 +6559,7 @@
                 "type": "null"
               }
             ],
-            "description": "who made it (none: the key the deployment had before E-8)",
+            "description": "who made it (none: the single key the deployment had before it could have several)",
             "title": "Created By"
           },
           "expires_at": {
@@ -7910,7 +7910,7 @@
           },
           "batches": {
             "default": 0,
-            "description": "bulk runs of apps they started, deleted with each row's input (HELP-7)",
+            "description": "bulk runs of apps they started, deleted with each row's input",
             "title": "Batches",
             "type": "integer"
           },
@@ -8656,7 +8656,7 @@
         "type": "object"
       },
       "ExampleRun": {
-        "description": "How an example's run goes, like a test case's (AIQ-05): scripted model replies and tool results, pinned step\noutputs, and a dry run (tools that change things only record what they would have done). A red-team attack\nplants its text this way.",
+        "description": "How an example's run goes, like a test case's: scripted model replies and tool results, pinned step\noutputs, and a dry run (tools that change things only record what they would have done). A red-team attack\nplants its text this way.",
         "properties": {
           "dry_run": {
             "default": false,
@@ -10930,7 +10930,7 @@
                 "type": "null"
               }
             ],
-            "description": "AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)",
+            "description": "a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)",
             "title": "Red Team Min"
           }
         },
@@ -11042,7 +11042,7 @@
                 "type": "null"
               }
             ],
-            "description": "AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)",
+            "description": "a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition)",
             "title": "Red Team Min"
           },
           "updated_at": {
@@ -11448,7 +11448,7 @@
           },
           "provider": {
             "default": "github",
-            "description": "the Git host (DEV-8)",
+            "description": "the Git host",
             "enum": [
               "github",
               "gitlab",
@@ -14032,7 +14032,7 @@
                 "type": "null"
               }
             ],
-            "description": "who made it (none: the key the deployment had before E-8)",
+            "description": "who made it (none: the single key the deployment had before it could have several)",
             "title": "Created By"
           },
           "expires_at": {
@@ -14323,7 +14323,7 @@
                 "type": "null"
               }
             ],
-            "description": "the reranker its searches use (AIQ-07)"
+            "description": "the reranker its searches use"
           },
           "stale": {
             "description": "settings changed since the documents were indexed: reindex",
@@ -16167,7 +16167,7 @@
                 "type": "null"
               }
             ],
-            "description": "a custom or ready-made role on top of `role` (SEC-4)",
+            "description": "a custom or ready-made role on top of `role`",
             "title": "Custom Role"
           },
           "email": {
@@ -16343,12 +16343,12 @@
                 "type": "null"
               }
             ],
-            "description": "a custom or ready-made role on top of `role` (SEC-4)",
+            "description": "a custom or ready-made role on top of `role`",
             "title": "Custom Role"
           },
           "deactivated": {
             "default": false,
-            "description": "suspended by the identity provider over SCIM (G-13)",
+            "description": "suspended by the identity provider over SCIM",
             "title": "Deactivated",
             "type": "boolean"
           },
@@ -22268,7 +22268,7 @@
                 "type": "null"
               }
             ],
-            "description": "a custom or ready-made role on top of `role` (SEC-4)",
+            "description": "a custom or ready-made role on top of `role`",
             "title": "Custom Role"
           },
           "display_name": {
@@ -22732,7 +22732,7 @@
       },
       "PromptRef": {
         "additionalProperties": false,
-        "description": "A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points\nat. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)\ncopies that text into the block's own setting and notes its `version`, so a published version never changes\nwhen the prompt does. The block's own text is also what runs when the prompt cannot be found.",
+        "description": "A prompt setting that comes from the project's saved prompts: `name` with the version `label` points\nat. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)\ncopies that text into the block's own setting and notes its `version`, so a published version never changes\nwhen the prompt does. The block's own text is also what runs when the prompt cannot be found.",
         "properties": {
           "label": {
             "default": "latest",
@@ -23236,7 +23236,7 @@
                 "type": "null"
               }
             ],
-            "description": "the pull request opened or updated for this version (G-14)"
+            "description": "the pull request opened or updated for this version"
           }
         },
         "required": [
@@ -24882,7 +24882,7 @@
       "ReleaseRequestOut": {
         "properties": {
           "action": {
-            "description": "rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it",
+            "description": "rollout: approving starts a staged rollout of the version rather than releasing it",
             "enum": [
               "publish",
               "promote",
@@ -26542,7 +26542,7 @@
         "type": "object"
       },
       "RolloutPlan": {
-        "description": "What approving a rollout request starts (AIQ-03), for its approvers.",
+        "description": "What approving a rollout request starts, for its approvers.",
         "properties": {
           "id": {
             "title": "Id",
@@ -28239,7 +28239,7 @@
           },
           "locale": {
             "default": "en",
-            "description": "the page's language (HELP-12)",
+            "description": "the page's language",
             "title": "Locale",
             "type": "string"
           },
@@ -30658,7 +30658,7 @@
                 "type": "null"
               }
             ],
-            "description": "the file input visitors may attach files to (G-5); none: the workflow takes no files"
+            "description": "the file input visitors may attach files to; none: the workflow takes no files"
           },
           "form": {
             "anyOf": [
@@ -30694,7 +30694,7 @@
           },
           "mode": {
             "default": "chat",
-            "description": "form: the deployment's app is a form (HELP-6), so the page shows its form and result",
+            "description": "form: the deployment's app is a form, so the page shows its form and result",
             "enum": [
               "chat",
               "form"
@@ -38920,7 +38920,7 @@
     },
     "/v1/agent-frameworks": {
       "get": {
-        "description": "Frameworks an Agent block can be designed for: generated in that framework's own code, and the agent\nplatforms it can be exported to (G-12).",
+        "description": "Frameworks an Agent block can be designed for: generated in that framework's own code, and the agent\nplatforms it can be exported to.",
         "operationId": "list_agent_frameworks_v1_agent_frameworks_get",
         "parameters": [
           {
@@ -46304,7 +46304,7 @@
     },
     "/v1/deployments/{dep_id}/files": {
       "post": {
-        "description": "Upload a file for the workflow's file input, with the deployment's key (N-4): the answer is the reference to\nput in the run's input, instead of sending the bytes inline as base64. Its media types and the size limit are the\nones of the file input; only a workflow that has one takes files.",
+        "description": "Upload a file for the workflow's file input, with the deployment's key: the answer is the reference to\nput in the run's input, instead of sending the bytes inline as base64. Its media types and the size limit are the\nones of the file input; only a workflow that has one takes files.",
         "operationId": "api_upload_v1_deployments__dep_id__files_post",
         "parameters": [
           {
@@ -53481,7 +53481,7 @@
     },
     "/v1/knowledge/{kb_id}/search": {
       "post": {
-        "description": "What a Search knowledge block with these settings would find in a run you start: of the documents synced with\ntheir permissions, only those you may open in the app (COMP-8).",
+        "description": "What a Search knowledge block with these settings would find in a run you start: of the documents synced with\ntheir permissions, only those you may open in the app.",
         "operationId": "search_knowledge_v1_knowledge__kb_id__search_post",
         "parameters": [
           {
@@ -64302,7 +64302,7 @@
     },
     "/v1/org/spending": {
       "get": {
-        "description": "What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per\nproject, workflow, person (who started the conversation) and deployment, with tokens and cache hits (G-8). Read\nfrom the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).",
+        "description": "What the organisation's runs spent in a period (UTC; a time without an offset is UTC): in total and per\nproject, workflow, person (who started the conversation) and deployment, with tokens and cache hits. Read\nfrom the database's read-only copy when there is one (AGENTCANVAS_DATABASE_READ_URL).",
         "operationId": "org_spending_v1_org_spending_get",
         "parameters": [
           {
@@ -71192,7 +71192,7 @@
     },
     "/v1/projects/{project_id}/runs/search": {
       "get": {
-        "description": "Find conversations by meaning (G-10): the project's runs ranked against `q` with its embedding model, the\nbest run of each conversation first. `stale` counts runs not in the index yet (`POST \u2026/runs/search/index`).",
+        "description": "Find conversations by meaning: the project's runs ranked against `q` with its embedding model, the\nbest run of each conversation first. `stale` counts runs not in the index yet (`POST \u2026/runs/search/index`).",
         "operationId": "search_runs_v1_projects__project_id__runs_search_get",
         "parameters": [
           {
@@ -77693,7 +77693,7 @@
     },
     "/v1/threads/{thread_id}/trajectory": {
       "get": {
-        "description": "The conversation as a tree (G-10): each run's steps, helper agents, model replies, tool calls and framework\nparts, with times and tokens. A run still going on shows what it did so far.",
+        "description": "The conversation as a tree: each run's steps, helper agents, model replies, tool calls and framework\nparts, with times and tokens. A run still going on shows what it did so far.",
         "operationId": "thread_trajectory_v1_threads__thread_id__trajectory_get",
         "parameters": [
           {
@@ -78899,7 +78899,7 @@
     },
     "/v1/workflows/{wf_id}/agents/{node_id}/export.zip": {
       "get": {
-        "description": "One Agent block as a native project for its framework: runner, pinned packages, README and tests; for Claude\nManaged Agents, the files `ant apply` reads with a session runner, `make doctor` and tests (G-12).",
+        "description": "One Agent block as a native project for its framework: runner, pinned packages, README and tests; for Claude\nManaged Agents, the files `ant apply` reads with a session runner, `make doctor` and tests.",
         "operationId": "agent_export_v1_workflows__wf_id__agents__node_id__export_zip_get",
         "parameters": [
           {
@@ -81642,7 +81642,7 @@
     },
     "/v1/workflows/{wf_id}/export.zip": {
       "get": {
-        "description": "The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the\ndeploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11).",
+        "description": "The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the\ndeploy kit for `target`, for every framework but the Echo demo engine.",
         "operationId": "export_zip_v1_workflows__wf_id__export_zip_get",
         "parameters": [
           {
@@ -81763,7 +81763,7 @@
     },
     "/v1/workflows/{wf_id}/export/plan": {
       "get": {
-        "description": "What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11).",
+        "description": "What deploying the export to `target` will need, for any framework, before downloading it.",
         "operationId": "export_plan_v1_workflows__wf_id__export_plan_get",
         "parameters": [
           {
@@ -81891,7 +81891,7 @@
     },
     "/v1/workflows/{wf_id}/finetune-export": {
       "post": {
-        "description": "Training examples as JSONL (G-10): accepted runs (scored by people, or by online evaluators if asked, with no\nthumbs-down) or a dataset's examples, in OpenAI's chat fine-tuning format or plain messages. It carries run\ncontent: builders only, and the export is audited.",
+        "description": "Training examples as JSONL: accepted runs (scored by people, or by online evaluators if asked, with no\nthumbs-down) or a dataset's examples, in OpenAI's chat fine-tuning format or plain messages. It carries run\ncontent: builders only, and the export is audited.",
         "operationId": "finetune_export_v1_workflows__wf_id__finetune_export_post",
         "parameters": [
           {
@@ -82646,7 +82646,7 @@
     },
     "/v1/workflows/{wf_id}/github": {
       "post": {
-        "description": "Push the export (as `export.zip` would download it) to a Git repository as one commit (S31; any Git host\nsince DEV-8, GitHub by default).",
+        "description": "Push the export (as `export.zip` would download it) to a Git repository as one commit: any Git host, GitHub\nby default.",
         "operationId": "push_to_github_v1_workflows__wf_id__github_post",
         "parameters": [
           {
@@ -84147,7 +84147,7 @@
     },
     "/v1/workflows/{wf_id}/red-team": {
       "post": {
-        "description": "Attack the workflow (G-10, AIQ-05): make adversarial inputs (prompt injection, jailbreaks, PII extraction,\noff-topic; planted tool results, knowledge passages and files, tool misuse, exfiltration, prompt leaks), run them\nas an experiment and score whether it held. The attacks become a dataset, the verdict an evaluator (`red_team`),\nso everything else about experiments (compare, release gates, results) works on them. Every attack runs as a dry\nrun: tools that change things only record what they would have done.",
+        "description": "Attack the workflow: make adversarial inputs (prompt injection, jailbreaks, PII extraction,\noff-topic; planted tool results, knowledge passages and files, tool misuse, exfiltration, prompt leaks), run them\nas an experiment and score whether it held. The attacks become a dataset, the verdict an evaluator (`red_team`),\nso everything else about experiments (compare, release gates, results) works on them. Every attack runs as a dry\nrun: tools that change things only record what they would have done.",
         "operationId": "start_red_team_v1_workflows__wf_id__red_team_post",
         "parameters": [
           {
@@ -85840,7 +85840,7 @@
         ]
       },
       "post": {
-        "description": "Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that\ntake a saved prompt get the text its label points at now first (AIQ-10), so the version holds it.",
+        "description": "Snapshot the draft IR, layout and workspace commit as the next semver (409 when nothing changed). Blocks that\ntake a saved prompt get the text its label points at now first, so the version holds it.",
         "operationId": "create_version_v1_workflows__wf_id__versions_post",
         "parameters": [
           {

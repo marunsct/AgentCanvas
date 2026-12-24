@@ -1396,7 +1396,7 @@ export interface DeploymentKeyOut {
   /** works now: neither revoked nor expired */
   active: boolean;
   created_at: string;
-  /** who made it (none: the key the deployment had before E-8) */
+  /** who made it (none: the single key the deployment had before it could have several) */
   created_by: string | null;
   /** none: never expires */
   expires_at: string | null;
@@ -1669,7 +1669,7 @@ export interface ErasedEndUserOut {
 export interface ErasedMemberOut {
   /** their email and name were removed; false when they still belong to another organisation */
   account_erased: boolean;
-  /** bulk runs of apps they started, deleted with each row's input (HELP-7) */
+  /** bulk runs of apps they started, deleted with each row's input */
   batches?: number;
   /** app-connector sign-ins removed */
   connections: number;
@@ -1812,7 +1812,7 @@ export interface ExamplePatch {
 }
 
 /**
- * How an example's run goes, like a test case's (AIQ-05): scripted model replies and tool results, pinned step
+ * How an example's run goes, like a test case's: scripted model replies and tool results, pinned step
  * outputs, and a dry run (tools that change things only record what they would have done). A red-team attack
  * plants its text this way.
  */
@@ -2294,7 +2294,7 @@ export interface GateIn {
   min_scores?: { [key: string]: number };
   /** how recent that red-team run must be, in days (default 30) */
   red_team_days?: number | null;
-  /** AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) */
+  /** a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) */
   red_team_min?: number | null;
 }
 
@@ -2314,7 +2314,7 @@ export interface GateOut {
   min_scores?: { [key: string]: number };
   /** how recent that red-team run must be, in days (default 30) */
   red_team_days?: number | null;
-  /** AIQ-05: a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) */
+  /** a red-team run of the exact workflow being published must have held at least this share of its attacks (null: no red-team condition) */
   red_team_min?: number | null;
   updated_at: string;
   workflow_id: string;
@@ -2407,7 +2407,7 @@ export interface GitHubPushIn {
   host?: string;
   /** the commit message */
   message?: string | null;
-  /** the Git host (DEV-8) */
+  /** the Git host */
   provider?: "github" | "gitlab" | "bitbucket" | "azure";
   /** owner/name of the repository */
   repo: string;
@@ -2887,7 +2887,7 @@ export interface KeyCreated {
   /** the key itself: shown this once */
   api_key: string;
   created_at: string;
-  /** who made it (none: the key the deployment had before E-8) */
+  /** who made it (none: the single key the deployment had before it could have several) */
   created_by: string | null;
   /** none: never expires */
   expires_at: string | null;
@@ -2949,7 +2949,7 @@ export interface KnowledgeBaseOut {
   name: string;
   project_id: string;
   recrawl: RecrawlOut;
-  /** the reranker its searches use (AIQ-07) */
+  /** the reranker its searches use */
   rerank?: RerankSpec | null;
   /** settings changed since the documents were indexed: reindex */
   stale: boolean;
@@ -3349,7 +3349,7 @@ export interface McpToolInfo {
 }
 
 export interface MeOut {
-  /** a custom or ready-made role on top of `role` (SEC-4) */
+  /** a custom or ready-made role on top of `role` */
   custom_role?: string | null;
   email: string;
   /** where the token may release, at most */
@@ -3384,9 +3384,9 @@ export interface MemberIn {
 export interface MemberOut {
   /** false: belongs to another organisation and has not accepted yet */
   accepted?: boolean;
-  /** a custom or ready-made role on top of `role` (SEC-4) */
+  /** a custom or ready-made role on top of `role` */
   custom_role?: string | null;
-  /** suspended by the identity provider over SCIM (G-13) */
+  /** suspended by the identity provider over SCIM */
   deactivated?: boolean;
   display_name: string | null;
   email: string;
@@ -4521,7 +4521,7 @@ export interface ProjectMemberIn {
 
 export interface ProjectMemberOut {
   created_at: string;
-  /** a custom or ready-made role on top of `role` (SEC-4) */
+  /** a custom or ready-made role on top of `role` */
   custom_role?: string | null;
   display_name: string | null;
   email: string | null;
@@ -4621,7 +4621,7 @@ export interface PromptPatch {
 }
 
 /**
- * A prompt setting that comes from the project's saved prompts (AIQ-10): `name` with the version `label` points
+ * A prompt setting that comes from the project's saved prompts: `name` with the version `label` points
  * at. A test run of the draft uses the text the label points at when it starts; publishing (and saving a version)
  * copies that text into the block's own setting and notes its `version`, so a published version never changes
  * when the prompt does. The block's own text is also what runs when the prompt cannot be found.
@@ -4733,7 +4733,7 @@ export interface PublishOut {
   api_key?: string | null;
   checklist: Check[];
   deployment: DeploymentOut;
-  /** the pull request opened or updated for this version (G-14) */
+  /** the pull request opened or updated for this version */
   git?: GitSyncOut | null;
 }
 
@@ -5075,7 +5075,7 @@ export interface ReleasePendingOut {
 }
 
 export interface ReleaseRequestOut {
-  /** rollout: approving starts a staged rollout of the version (AIQ-03) rather than releasing it */
+  /** rollout: approving starts a staged rollout of the version rather than releasing it */
   action: "publish" | "promote" | "rollout";
   allow_self: boolean;
   approvals: ApprovalOut[];
@@ -5408,7 +5408,7 @@ export interface RolloutPage {
   next_cursor: string | null;
 }
 
-/** What approving a rollout request starts (AIQ-03), for its approvers. */
+/** What approving a rollout request starts, for its approvers. */
 export interface RolloutPlan {
   id: string;
   mode: "canary" | "shadow";
@@ -5731,7 +5731,7 @@ export interface RunSummaryOut {
   /** how many fields the page leaves out */
   hidden: number;
   input: SummaryField[];
-  /** the page's language (HELP-12) */
+  /** the page's language */
   locale?: string;
   result: ResultItem[];
   started_at: string;
@@ -6167,7 +6167,7 @@ export interface ShareFeedbackIn {
 export interface ShareInfo {
   /** always shown: tells visitors they are chatting with an AI */
   ai_notice?: string;
-  /** the file input visitors may attach files to (G-5); none: the workflow takes no files */
+  /** the file input visitors may attach files to; none: the workflow takes no files */
   attachments?: AttachShape | null;
   /** a form page: the fields visitors fill in */
   form?: FormShape | null;
@@ -6177,7 +6177,7 @@ export interface ShareInfo {
   input: InputShape;
   /** the page's language: the organisation's default, or the visitor's browser's when it is auto */
   locale?: string;
-  /** form: the deployment's app is a form (HELP-6), so the page shows its form and result */
+  /** form: the deployment's app is a form, so the page shows its form and result */
   mode?: "chat" | "form";
   /** a form page: its button's wording ('' = Run) */
   submit_label?: string;

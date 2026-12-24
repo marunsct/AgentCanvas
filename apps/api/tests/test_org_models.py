@@ -235,6 +235,9 @@ PRICED = {
     ("agentcanvas/services/online.py", "unpriced", "price"): "COST_KEY first, the catalogue otherwise",
     ("agentcanvas/services/online.py", "_evaluate", "judge_cost"): "COST_KEY recorded inside use_models",
     ("agentcanvas/services/routing.py", "_route", "price"): "route_run's registry with the organisation's models",
+    ("agentcanvas/api/v1/evaluators.py", "calibrate_evaluator", "judge_cost"): "COST_KEY recorded inside use_models",
+    ("agentcanvas/services/dataset_gen.py", "complete", "usage_cost"): "the Generator's overlay (of_project)",
+    ("agentcanvas/services/knowledge_rerank.py", "project_model.complete", "usage_cost"): "of_project's overlay",
 }
 
 

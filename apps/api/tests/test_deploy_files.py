@@ -549,10 +549,15 @@ printf 'OK=%s|BAD=%s' "${OK[*]}" "${BAD[*]}"
 def test_ci_runs_actions_by_commit_and_the_docs_build_with_pinned_versions():
     import re
 
-    for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+    files = [*(ROOT / ".github" / "workflows").glob("*.yml"), *(ROOT / ".github" / "actions").glob("*/action.yml")]
+    for workflow in files:
         for line in workflow.read_text().splitlines():
-            if "uses:" in line:  # a tag can be moved to other code; a commit cannot
-                assert re.search(r"@[0-9a-f]{40}  # v\d+\.\d+\.\d+", line), (workflow.name, line)
+            if line.lstrip().startswith("#") or "uses:" not in line:
+                continue
+            if re.search(r"uses:\s+\./\.github/actions/[\w-]+(\s|$)", line):
+                continue  # this repository's own action, run from the same checkout: no tag to move
+            # a tag can be moved to other code; a commit cannot
+            assert re.search(r"@[0-9a-f]{40}  # v\d+\.\d+\.\d+", line), (workflow.name, line)
     for path in [".github/workflows/ci.yml", ".github/workflows/docs-site.yml", "scripts/ci-local.sh", "Makefile"]:
         text = (ROOT / path).read_text()
         assert "mkdocs-material" in text and "--with mkdocs-material " not in text, path

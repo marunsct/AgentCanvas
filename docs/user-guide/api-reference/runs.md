@@ -194,7 +194,7 @@ This week so far (since Monday 00:00 UTC), computed now and not kept.
 
 ## `GET /v1/projects/{project_id}/runs/search` { #search_runs }
 
-Find conversations by meaning (G-10): the project's runs ranked against `q` with its embedding model, the
+Find conversations by meaning: the project's runs ranked against `q` with its embedding model, the
 best run of each conversation first. `stale` counts runs not in the index yet (`POST …/runs/search/index`).
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
@@ -608,7 +608,7 @@ Inbox item is withdrawn (`withdrawn` lists them), and Continue runs the step aga
 
 ## `GET /v1/threads/{thread_id}/trajectory` { #thread_trajectory }
 
-The conversation as a tree (G-10): each run's steps, helper agents, model replies, tool calls and framework
+The conversation as a tree: each run's steps, helper agents, model replies, tool calls and framework
 parts, with times and tokens. A run still going on shows what it did so far.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)

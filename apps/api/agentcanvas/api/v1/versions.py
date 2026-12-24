@@ -191,7 +191,7 @@ async def export_plan(
     session: AsyncSession = Depends(get_session),
     svc: WorkflowService = Depends(service),
 ) -> ExportPlanOut:
-    """What deploying the export to `target` will need, before downloading it (S16; every framework's, DEV-11)."""
+    """What deploying the export to `target` will need, for any framework, before downloading it (S16, DEV-11)."""
     from agentcanvas.adapters import deploykit
 
     view, wf, semver = await _export_source(session, svc, wf_id, version)
@@ -229,7 +229,7 @@ async def export_zip(
     svc: WorkflowService = Depends(service),
 ) -> Response:
     """The workflow (draft, or `?version=`) as a deployable project of its framework (or `?framework=`), with the
-    deploy kit for `target` (every framework but the Echo demo engine; M6-T2/T3, S16, DEV-11)."""
+    deploy kit for `target`, for every framework but the Echo demo engine (M6-T2/T3, S16, DEV-11)."""
     _, name, data = await _export(request, session, svc, wf_id, version, target, framework)
     return Response(data, media_type="application/zip", headers=attachment(name))
 
@@ -300,8 +300,8 @@ async def push_to_github(
     session: AsyncSession = Depends(get_session),
     svc: WorkflowService = Depends(service),
 ) -> GitHubPushOut:
-    """Push the export (as `export.zip` would download it) to a Git repository as one commit (S31; any Git host
-    since DEV-8, GitHub by default)."""
+    """Push the export (as `export.zip` would download it) to a Git repository as one commit: any Git host, GitHub
+    by default (S31, DEV-8)."""
     from agentcanvas.services import git_hosts
 
     public_only = request.app.state.settings.edition == "hosted"
