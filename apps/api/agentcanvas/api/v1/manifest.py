@@ -29,6 +29,7 @@ from agentcanvas.api.v1.workspace import _off_loop
 from agentcanvas.db.models import Evaluator, Project, Thread
 from agentcanvas.db.repositories import ProjectMemberRepo, ProjectRepo
 from agentcanvas.errors import Conflict, InvalidInput
+from agentcanvas.security import permissions
 from agentcanvas.services import gates, manifest
 from agentcanvas.services.gitsync import slug
 from agentcanvas.services.workflows import WorkflowService
@@ -132,7 +133,7 @@ async def _ctx(
         org_id=user.org_id,
         project_id=project_id,
         user_id=user.id,
-        role=user.org_role if in_org else user.role,
+        role=permissions.within(user.org_role, user.scopes) if in_org else user.role,
         can=(lambda p: p in org_perms) if in_org else user.can,
         org_can=org_can,
         hooks=hooks,
@@ -248,7 +249,8 @@ async def import_project(
         await session.rollback()
         await session.execute(delete(Project).where(Project.id == project.id))
         await session.commit()
-        await request.app.state.projects.forget(project.id)
+        if (projects := getattr(request.app.state, "projects", None)) is not None:
+            await projects.forget(project.id)
         await asyncio.to_thread(shutil.rmtree, Path(settings.workspaces_dir) / project.id, ignore_errors=True)
         raise
     note(request, target=f"project_id={project.id}", applied=len(done))

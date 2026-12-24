@@ -70,6 +70,7 @@ from agentcanvas.ir.diff import diff_workflows
 from agentcanvas.ir.models import SECRET_NAME, Workflow
 from agentcanvas.services import gates
 from agentcanvas.services.gitsync import ir_bytes, parse_ir, safe_relative, slug
+from agentcanvas.services.variables import SECRET_LIKE
 
 FORMAT = 1
 ROOT = "agentcanvas.yaml"
@@ -266,6 +267,7 @@ class Kind:
     permission = "workflow.edit"  # what applying a change needs
     order = 50  # applied in this order (deletes the other way round)
     in_workflow = True  # its items are a workflow's ("<workflow>/<name>")
+    paths: tuple[str, ...] = ()  # the files it reads besides the built-in kinds' (regular expressions)
 
     def managed(self, files: Files) -> bool:
         """Whether the files speak for this kind at all (a kind they leave out is not compared)."""
@@ -332,6 +334,8 @@ class VariableKind(Kind):
         for name, given in _mapping(root.get("variables") or {}, ROOT, "variables: NAME: value").items():
             if not SECRET_NAME.match(str(name)):
                 raise InvalidInput(f"{ROOT}: variable '{name}' is not an UPPER_SNAKE_CASE name", file=ROOT)
+            if SECRET_LIKE.search(str(name)):
+                raise InvalidInput(f"{ROOT}: '{name}' sounds like a key or password: list it under secrets", file=ROOT)
             values = {EVERY: given} if not isinstance(given, dict) else given
             for env, value in values.items():
                 if env != EVERY and not ENV.match(str(env)):
@@ -938,17 +942,17 @@ class TriggerKind(Kind):
             del shown  # shown once to whoever asks for it in the trigger's settings, never in a manifest's answer
             note = _secret_note(row)
         else:
-            changed = {k for k in {*config, *_public(row.config)} if key_of(config.get(k)) != key_of(row.config.get(k))}
+            b, a = _trigger_normal(item.before)["config"], _trigger_normal(spec)["config"]
+            changed = {k for k in {*a, *b} if key_of(a.get(k)) != key_of(b.get(k))}
             if spec["kind"] == "form" and changed:
                 row, _ = await svc.update(row.id, TriggerPatch(config=config))
-            elif spec["kind"] == "email" and changed:
+            elif spec["kind"] == "email" and changed - {"input_mapping"}:
                 given = {k: v for k, v in config.items() if k not in ("source", "connection_id", "input_mapping")}
-                patch = TriggerPatch(config=given)
-                if "input_mapping" in changed:
-                    patch.input_mapping = config.get("input_mapping")
-                row, _ = await svc.update(row.id, patch)
-            elif spec["kind"] == "webhook" and changed:
+                row, _ = await svc.update(row.id, TriggerPatch(config=given))
+            if spec["kind"] in ("email", "webhook") and "input_mapping" in changed:
                 row, _ = await svc.update(row.id, TriggerPatch(input_mapping=config.get("input_mapping")))
+            if spec["kind"] == "webhook" and "keep_types" in changed:  # not a setting of its own anywhere else
+                row.config = {**row.config, "keep_types": bool(a.get("keep_types", True))}
         row.config = {**row.config, TRIGGER_NAME: name}
         await svc.set_enabled(row.id, spec["enabled"], commit=False)
         await ctx.session.commit()
@@ -1375,8 +1379,11 @@ def _unzip(raw: bytes) -> Files:
     out: Files = {}
     left = MAX_BYTES
     for i in infos:
-        with zf.open(i) as fh:
-            data = fh.read(left + 1)  # what the header says is not trusted
+        try:
+            with zf.open(i) as fh:
+                data = fh.read(left + 1)  # what the header says is not trusted
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError) as exc:  # encrypted, damaged
+            raise InvalidInput(f"{i.filename[:200]} cannot be read from the zip: {exc}") from None
         left -= len(data)
         if left < 0:
             raise InvalidInput(f"a manifest holds at most {MAX_BYTES // (1024 * 1024)} MB")
@@ -1434,8 +1441,9 @@ KNOWN = (
 async def plan(ctx: Ctx, files: Files, prune: bool = False) -> Plan:
     """What apply would do to bring the project to `files`. Reads only."""
     root = _root(files)
+    known = [*KNOWN, *(re.compile(p) for k in KINDS for p in k.paths)]
     warnings = [f"{p}: not a file this server reads; left alone" for p in sorted(files)
-                if not any(k.search(p) for k in KNOWN)]  # fmt: skip
+                if not any(k.search(p) for k in known)]  # fmt: skip
     given_envs = root.get("environments")
     if isinstance(given_envs, list) and ctx.environments is not None:
         if missing := sorted(set(map(str, given_envs)) - set(ctx.environments)):

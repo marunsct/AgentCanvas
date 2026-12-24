@@ -294,3 +294,83 @@ async def test_a_manifest_is_checked(api_client):
     assert changed(p) == []
     unknown = await ok(await api_client.post(f"{P}/manifest/plan", json={"files": {**files, "notes.txt": "hi"}}))
     assert unknown["warnings"] == ["notes.txt: not a file this server reads; left alone"]
+
+
+async def test_triggers_change_in_place_when_they_can_and_say_so_when_replaced(api_client):
+    wf, _ = await rich_project(api_client)
+    hook_id = next(t["id"] for t in await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))
+                   if t["kind"] == "webhook")  # fmt: skip
+    files = await export(api_client)
+    triggers = yaml.safe_load(files["workflows/greeter/triggers.yaml"])
+    triggers[1]["config"]["input_mapping"] = {"who": "{{ body.name }}"}
+    triggers[0]["enabled"] = False
+    triggers.append({"name": "contact", "kind": "form", "config": {"title": "Say hello", "fields": ["who"]}})
+    files["workflows/greeter/triggers.yaml"] = yaml.safe_dump(triggers)
+    done = await apply(api_client, files)
+    assert [(i["name"], i["action"], i["note"]) for i in done["applied"]] == [
+        ("greeter/contact", "create", None),
+        ("greeter/cron", "update", None),
+        ("greeter/webhook", "update", None),
+    ]
+    listed = {t["kind"]: t for t in await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))}
+    assert listed["webhook"]["id"] == hook_id  # changed in place: its address and secret stay
+    assert listed["webhook"]["config"]["input_mapping"] == {"who": "{{ body.name }}"}
+    assert listed["cron"]["enabled"] is False
+    again = await export(api_client)
+    assert changed(await plan(api_client, again)) == []
+    assert "fm_" not in again["workflows/greeter/triggers.yaml"]  # a form's link is not in the files either
+
+    triggers = yaml.safe_load(again["workflows/greeter/triggers.yaml"])
+    hook = next(t for t in triggers if t["name"] == "webhook")
+    hook["config"] = {"auth": "token"}  # another way of signing in: a new trigger
+    again["workflows/greeter/triggers.yaml"] = yaml.safe_dump(triggers)
+    p = await plan(api_client, again)
+    [item] = [i for i in p["items"] if i["action"] != "none"]
+    assert item["name"] == "greeter/webhook" and item["note"] == "replaced: a new address and secret"
+    done = await apply(api_client, again)
+    assert "needs secret" in done["applied"][0]["note"] and "hk_" not in json.dumps(done)
+    listed = {t["kind"]: t for t in await ok(await api_client.get(f"/v1/workflows/{wf}/triggers"))}
+    assert listed["webhook"]["id"] != hook_id and listed["webhook"]["config"]["auth"] == "token"
+
+
+async def test_a_variable_that_sounds_like_a_secret_is_refused_when_planning(api_client):
+    files = await export(api_client)
+    files["agentcanvas.yaml"] += "variables:\n  STRIPE_API_KEY: sk_live_123\n"
+    refused = await api_client.post(f"{P}/manifest/plan", json={"files": files})
+    assert refused.status_code == 422 and "list it under secrets" in refused.text
+
+
+async def test_another_kind_registers_and_takes_part(api_client):
+    store: dict[str, dict] = {"seen": {"colour": "blue"}}
+
+    class Labels(manifest.Kind):
+        key, order, in_workflow, paths = "label", 15, False, (r"^labels\.yaml$",)
+
+        async def current(self, ctx):
+            return dict(store)
+
+        def read(self, files, root):
+            return manifest.load_yaml(files, "labels.yaml", {})
+
+        def write(self, specs, files, root):
+            files["labels.yaml"] = manifest.dump_yaml(specs)
+
+        async def apply(self, ctx, item):
+            if item.after is None:
+                store.pop(item.name)
+            else:
+                store[item.name] = item.after
+            return None
+
+    before = list(manifest.KINDS)
+    manifest.register(Labels())
+    try:
+        files = await export(api_client)
+        assert yaml.safe_load(files["labels.yaml"]) == {"seen": {"colour": "blue"}}
+        files["labels.yaml"] = "seen: {colour: green}\nnew: {colour: red}\n"
+        p = await plan(api_client, files)
+        assert changed(p) == [("label", "new", "create"), ("label", "seen", "update")] and p["warnings"] == []
+        await apply(api_client, files)
+        assert store == {"seen": {"colour": "green"}, "new": {"colour": "red"}}
+    finally:
+        manifest.KINDS[:] = before
