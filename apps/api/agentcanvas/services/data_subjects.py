@@ -1,10 +1,11 @@
 """Data-subject rights (E-7, GDPR Art. 15, 17 and 20): erase or export one person's data in an organisation.
 
 Two kinds of people leave data behind. A **member** signs in: their account (`app_user`), API tokens, app-connector
-sign-ins, Copilot chats, long-term memories (namespaces that carry their user id) and the conversations they
-started. An **end user** of a deployment never signs in: the caller of the deployment API names them with
-`user_id`, and their conversations, memories (namespace label `api:<deployment>:<user_id>`) and uploaded files are
-theirs.
+sign-ins, Copilot chats, long-term memories (namespaces that carry their user id), bulk runs of apps (each row's
+input, HELP-7) and the conversations they started. An **end user** of a deployment never signs in: the caller of
+the deployment API names them with `user_id`, and their conversations, memories (namespace label
+`api:<deployment>:<user_id>`) and uploaded files are theirs. End users start no bulk runs: only members do, on an
+app's page.
 
 Erasing keeps ids, never content: audit entries and decisions keep the member's id, which no longer leads to a name
 or an email once the account is pseudonymised. A member who still belongs to another organisation keeps their
@@ -30,7 +31,10 @@ from agentcanvas.adapters.spi import MemoryAbility, supports
 from agentcanvas.db.models import (
     AppUser,
     AuditLog,
+    BatchItem,
+    BatchRun,
     CopilotConversation,
+    Deployment,
     InterruptTask,
     Membership,
     OAuthConnection,
@@ -110,6 +114,30 @@ async def is_or_was_member(session: AsyncSession, org_id: str, user_id: str) -> 
     return acted is not None or started is not None
 
 
+async def erase_batches(session: AsyncSession, held: legal_holds.Held, org_id: str, user_id: str) -> tuple[int, int]:
+    """Delete a member's bulk runs in the organisation (HELP-7: each row's input is kept beside it, maybe sealed, so
+    the rows go with the batch, not just its runs), except those of a deployment a hold covers (its deployment, its
+    workflow or its project held). A running batch starts no more rows once its row is gone. Returns (deleted,
+    kept). The caller refuses a held member or organisation first."""
+    q = (
+        select(BatchRun.id, BatchRun.deployment_id, Deployment.workflow_id, WorkflowRow.project_id)
+        .join(Deployment, Deployment.id == BatchRun.deployment_id)
+        .join(WorkflowRow, WorkflowRow.id == Deployment.workflow_id)
+        .where(BatchRun.org_id == org_id, BatchRun.created_by == user_id)
+    )
+    free, kept = [], 0
+    for batch_id, dep_id, wf_id, project_id in (await session.execute(q)).all():
+        if dep_id in held.deployments or wf_id in held.workflows or project_id in held.projects:
+            kept += 1
+        else:
+            free.append(batch_id)
+    for i in range(0, len(free), 500):
+        page = free[i : i + 500]
+        await session.execute(delete(BatchItem).where(BatchItem.batch_id.in_(page)))  # not left to the cascade
+        await session.execute(delete(BatchRun).where(BatchRun.id.in_(page)))
+    return len(free), kept
+
+
 async def erase_member(
     session: AsyncSession, runner: Any, org_id: str, user_id: str, *, conversations: bool
 ) -> dict[str, Any]:
@@ -147,6 +175,9 @@ async def erase_member(
         elif kept:
             counts["held"] = len(kept)
         counts["files"] = await delete_files(session, *mine, *free)
+    counts["batches"], kept_batches = await erase_batches(session, held, org_id, user_id)
+    if kept_batches:
+        counts["held"] = counts.get("held", 0) + kept_batches
     await session.commit()  # no write held while the run store (maybe the same SQLite file) is written
     await forget_deleted_blobs(session)  # erased now, not at the next sweep
     counts["memories"] = await erase_memories(runner, org_id, user_id)

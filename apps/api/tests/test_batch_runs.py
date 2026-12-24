@@ -341,3 +341,28 @@ async def test_a_legal_hold_keeps_its_bulk_runs_from_retention(app, api_client, 
             await s.execute(update(LegalHold).where(LegalHold.id == f"lgh_{scope}").values(released_at=later))
             await s.commit()
     assert await app.state.retention.expire_batches(later, [("org_default", 30)]) == 1  # released: it goes
+
+
+async def test_erasing_a_member_deletes_their_batches_rows_and_all_unless_held(app, api_client, member_app):
+    """FIX-1 (HELP-7 follow-up): a bulk run's rows keep their inputs; erasing the member who started it deletes them,
+    except in a deployment a legal hold covers."""
+    r = await upload(api_client, member_app)
+    assert r.status_code == 201, r.text
+    batch = r.json()["id"]
+    app.dependency_overrides.pop(current_user, None)  # the admin erases
+    held = await api_client.post("/v1/org/legal-holds", json={"scope": "deployment", "target_id": member_app,
+                                                              "reason": "Matter 7"})  # fmt: skip
+    assert held.status_code == 201, held.text
+    r = await api_client.post("/v1/org/members/usr_u/erase", json={"reason": "DSAR"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["batches"], r.json()["held"]) == (0, 1)  # kept with what the hold covers
+    async with app.state.db.sessionmaker() as s:
+        assert await s.get(BatchRun, batch) is not None
+    r = await api_client.post(f"/v1/org/legal-holds/{held.json()['id']}/release", json={"reason": "closed"})
+    assert r.status_code == 200, r.text
+    r = await api_client.post("/v1/org/members/usr_u/erase", json={"reason": "DSAR"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["batches"], r.json()["held"]) == (1, 0)
+    async with app.state.db.sessionmaker() as s:
+        assert await s.get(BatchRun, batch) is None
+        assert (await s.scalars(select(BatchItem).where(BatchItem.batch_id == batch))).all() == []
