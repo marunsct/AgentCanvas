@@ -11,11 +11,12 @@ from __future__ import annotations
 import asyncio
 import re
 
-from test_api_robustness import QUERY_JUNK, TIMEOUT_S
+from test_api_robustness import QUERY_JUNK, TIMEOUT_S, empty_mcp_registry
 from test_cross_org_every_route import PROJECT, SKIP, _crawl, _seed
 
 
-async def test_query_parameters_on_real_data_never_break_a_route(app, api_client):
+async def test_query_parameters_on_real_data_never_break_a_route(app, api_client, monkeypatch):
+    empty_mcp_registry(monkeypatch)
     own = await _seed(app, api_client)
     found = await _crawl(api_client, app, own)
     spec = app.openapi()
