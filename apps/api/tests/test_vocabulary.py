@@ -73,3 +73,16 @@ def test_the_validator_says_data_field():
     said = [d.message for d in validate(wf) if d.code in ("E021", "E023")]
     assert said and all("which is not a data field of this workflow" in m for m in said), said
     assert not [m for m in said if "channel" in m]
+
+
+def test_every_problem_has_one_help_entry():
+    """W028 was given to two problems (a browser agent acting without approval, a cloud model without credentials):
+    help.json kept both keys, JSON loading kept the last, and the browser warning showed the cloud model's help."""
+    keys: list[str] = []
+
+    def pairs(items: list[tuple[str, object]]) -> dict[str, object]:
+        keys.extend(k for k, _ in items if re.fullmatch(r"[EW]\d{3}", k))
+        return dict(items)
+
+    json.loads(HELP.read_text(), object_pairs_hook=pairs)
+    assert not sorted({k for k in keys if keys.count(k) > 1})

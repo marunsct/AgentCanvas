@@ -377,7 +377,7 @@
       "what": "The provider stops serving this model on the day shown; after it, every call to it fails.",
       "fix": "Pick a newer model from the list before that day: the hint names the replacement your organisation chose, or the provider's successor."
     },
-    "W028": {
+    "W030": {
       "what": "This AI model runs in your own cloud account, but no credentials for it were found: neither project secrets nor an identity of the server's.",
       "fix": "Add the project secrets the message names (Settings \u203a Secrets), or ask whoever runs the server to give it a cloud identity (an IAM role on AWS, Workload Identity on Google Cloud)."
     },

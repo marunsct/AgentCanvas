@@ -134,7 +134,7 @@ def model_blocks(doc: Any) -> list[dict[str, Any]]:
 
 def missing_keys(doc: Any, secrets: dict[str, str]) -> list[tuple[dict[str, Any], str, str, bool]]:
     """Model blocks whose provider needs a key that is nowhere (W033): (block, model, key, is a backup model). A
-    model in your own cloud account is W028's; a `$secret` the block names is the publish checklist's."""
+    model in your own cloud account is W030's; a `$secret` the block names is the publish checklist's."""
     from agentcanvas.adapters.langchain.nodes import PROVIDER_KEYS, has_provider_key
 
     out = []
@@ -360,7 +360,7 @@ class WorkflowService:
     async def _cloud_credentials(
         self, wf: Workflow, project_id: str | None, *, hosted: bool, environment: str | None = None
     ) -> list[Diagnostic]:
-        """W028: a model in your own cloud account with no credentials in sight (the project's secrets, or the
+        """W030: a model in your own cloud account with no credentials in sight (the project's secrets, or the
         server's identity, which the hosted edition does not lend)."""
         from agentcanvas.services import projects
 
@@ -374,7 +374,7 @@ class WorkflowService:
             # the server's identity is looked for in files: off the event loop
             problem = await asyncio.to_thread(cloudmodels.credentials_problem, model, secrets, hosted=hosted)
             if problem:
-                out.append(warning("W028", f"'{r.name}': {problem}", node_id=r.id, path="config.model"))
+                out.append(warning("W030", f"'{r.name}': {problem}", node_id=r.id, path="config.model"))
         return out
 
     async def use_project_model(self, wf_id: str, expected_version: int | None = None) -> tuple[WorkflowView, int]:

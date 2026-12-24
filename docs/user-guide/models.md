@@ -228,7 +228,7 @@ Open it from **Choose a model** on Home (until setup is done) or **Settings › 
 | `W011` | The provider's integration is not installed on this server. Install the package named in the message. |
 | `E017` | An OpenAI-compatible model has no Base URL. |
 | `E024` | An AWS Bedrock or Google Vertex AI model has no region (neither the block's nor a server default), a region that is not one, or a Base URL. |
-| `W028` | An AWS Bedrock or Google Vertex AI model has no credentials in sight: no project secrets for it, and the server shows no cloud identity (in the hosted edition, only the project secrets count). On AWS an instance role is seen from the machine itself; if your server has one the editor does not see, runs still use it. |
+| `W030` | An AWS Bedrock or Google Vertex AI model has no credentials in sight: no project secrets for it, and the server shows no cloud identity (in the hosted edition, only the project secrets count). On AWS an instance role is seen from the machine itself; if your server has one the editor does not see, runs still use it. |
 | `W029` | A Region or Google Cloud project is set on a model of another provider: it is not used. |
 
 Under the Model field, a hint names the provider, where its key comes from, and its default address.

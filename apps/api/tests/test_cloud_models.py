@@ -435,7 +435,7 @@ async def test_the_editor_says_when_a_cloud_model_has_no_credentials(api_client,
 
     async def w028() -> list[str]:
         found = (await api_client.post(f"/v1/workflows/{wf['id']}/validate")).json()
-        return [d["message"] for d in found if d["code"] == "W028"]
+        return [d["message"] for d in found if d["code"] == "W030"]
 
     (message,) = await w028()
     assert "found no AWS Bedrock credentials: add the project secret(s) AWS_ACCESS_KEY_ID" in message
