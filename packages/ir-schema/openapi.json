@@ -86,6 +86,19 @@
             "title": "Config",
             "type": "object"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the environment this is the connection of (e.g. prod), replacing every environment's of the same name there; null: every environment's",
+            "title": "Environment"
+          },
           "kind": {
             "description": "smtp: an e-mail server; http_auth: how to sign in to a web API; slack_webhook: a Slack incoming webhook; slack_bot: a Slack app's bot token; teams_webhook: a Teams workflow webhook; webhook: any address that takes messages and rows as JSON (Zapier, Make, Power Automate\u2026)",
             "enum": [
@@ -134,6 +147,18 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: every environment's; else that environment's own",
+            "title": "Environment"
           },
           "id": {
             "title": "Id",
@@ -205,6 +230,7 @@
         "required": [
           "id",
           "name",
+          "environment",
           "kind",
           "kind_label",
           "config",
@@ -17970,6 +17996,19 @@
             ],
             "title": "Durability"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "run the draft with this environment's secrets, variables and connections (people who may publish, in an environment that takes the draft without approval); left out: every environment's values",
+            "title": "Environment"
+          },
           "input": {
             "additionalProperties": true,
             "title": "Input",
@@ -18837,6 +18876,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: every environment's value; else that environment's own",
+            "title": "Environment"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -18844,6 +18895,7 @@
         },
         "required": [
           "name",
+          "environment",
           "created_at"
         ],
         "title": "SecretOut",
@@ -23471,6 +23523,58 @@
           "content"
         ],
         "title": "UserMessage",
+        "type": "object"
+      },
+      "VariableIn": {
+        "properties": {
+          "value": {
+            "description": "shown to everyone in the project: no keys or passwords",
+            "maxLength": 4000,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "VariableIn",
+        "type": "object"
+      },
+      "VariableOut": {
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: every environment's value; else that environment's own",
+            "title": "Environment"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "environment",
+          "value",
+          "updated_at"
+        ],
+        "title": "VariableOut",
         "type": "object"
       },
       "VersionDetail": {
@@ -44659,6 +44763,25 @@
             }
           },
           {
+            "description": "the environment whose own value this is (e.g. prod); left out: the value for every environment",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the environment whose own value this is (e.g. prod); left out: the value for every environment",
+              "title": "Environment"
+            }
+          },
+          {
             "description": "organisation to act in (default: last used)",
             "in": "header",
             "name": "X-Org-Id",
@@ -44734,6 +44857,25 @@
               "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$",
               "title": "Name",
               "type": "string"
+            }
+          },
+          {
+            "description": "the environment whose own value this is (e.g. prod); left out: the value for every environment",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the environment whose own value this is (e.g. prod); left out: the value for every environment",
+              "title": "Environment"
             }
           },
           {
@@ -46620,6 +46762,301 @@
         "summary": "Project Uses Project Model",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/variables": {
+      "get": {
+        "description": "The project's variables: each value for every environment and each environment's own, by name.",
+        "operationId": "list_variables_v1_projects__project_id__variables_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VariableOut"
+                  },
+                  "title": "Response List Variables V1 Projects  Project Id  Variables Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Variables",
+        "tags": [
+          "variables"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/variables/{name}": {
+      "delete": {
+        "description": "Delete a variable's value for every environment, or (with `environment`) that environment's own.",
+        "operationId": "delete_variable_v1_projects__project_id__variables__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "an UPPER_SNAKE_CASE name, e.g. CRM_URL",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "an UPPER_SNAKE_CASE name, e.g. CRM_URL",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the environment whose own value this is (e.g. prod); left out: the value for every environment",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the environment whose own value this is (e.g. prod); left out: the value for every environment",
+              "title": "Environment"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Variable",
+        "tags": [
+          "variables"
+        ]
+      },
+      "put": {
+        "description": "Set a variable's value for every environment, or (with `environment`) that environment's own.",
+        "operationId": "put_variable_v1_projects__project_id__variables__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "an UPPER_SNAKE_CASE name, e.g. CRM_URL",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "an UPPER_SNAKE_CASE name, e.g. CRM_URL",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the environment whose own value this is (e.g. prod); left out: the value for every environment",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9-]{0,30}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the environment whose own value this is (e.g. prod); left out: the value for every environment",
+              "title": "Environment"
+            }
+          },
+          {
+            "description": "organisation to act in (default: last used)",
+            "in": "header",
+            "name": "X-Org-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "organisation to act in (default: last used)",
+              "title": "X-Org-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariableIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariableOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error (a problem document)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Variable",
+        "tags": [
+          "variables"
         ]
       }
     },

@@ -44,7 +44,8 @@ Publishing first runs a checklist, and refuses on a failure:
 |---|---|
 | validation | the workflow has no errors; every app connector's tools were browsed, so they can be [pinned](agents-and-connectors.md#published-tools-are-pinned) |
 | policies | every organisation policy holds |
-| secrets | every `{"$secret": …}` reference exists |
+| secrets | every `{"$secret": …}` reference has a value in the environment published to (its own, or the value for every environment) |
+| variables | every `{"$var": …}` reference has a value in that environment (only when the workflow uses variables) |
 | tests | the saved test cases pass |
 | contract | no breaking change against the live version (or it is the first publish) |
 | release gate | the evaluation meets the environment's gate, if one is set |
@@ -58,6 +59,11 @@ on that tab.
 The deployment's first **API key** is shown **once**, when the deployment is created. Store it safely. Beside it is a
 `curl` command for a first call, with the workflow's sample input.
 **Unpublish** removes the deployment and revokes its keys; publishing it again makes a new key.
+
+A deployment's runs use its environment's [secrets](workspace.md#a-value-per-environment),
+[variables](workspace.md#variables) and [connections](actions.md#connections): an environment's own value where it
+has one, the value for every environment otherwise. Promoting a version from staging to prod therefore runs it with
+prod's keys and addresses, and the checklist checks prod's.
 
 ### Environments and promotion
 

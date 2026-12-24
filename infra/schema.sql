@@ -335,7 +335,8 @@ CREATE TABLE public.connection (
     status_detail text,
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    environment text
 );
 
 ALTER TABLE ONLY public.connection FORCE ROW LEVEL SECURITY;
@@ -1340,6 +1341,23 @@ CREATE TABLE public.project_member (
 ALTER TABLE ONLY public.project_member FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: project_variable; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.project_variable (
+    id character varying NOT NULL,
+    project_id character varying NOT NULL,
+    environment text,
+    name text NOT NULL,
+    value text NOT NULL,
+    created_by character varying,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE ONLY public.project_variable FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: rate_window; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1628,7 +1646,8 @@ CREATE TABLE public.secret (
     ciphertext bytea NOT NULL,
     created_by character varying,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    org_key boolean DEFAULT false NOT NULL
+    org_key boolean DEFAULT false NOT NULL,
+    environment text
 );
 
 ALTER TABLE ONLY public.secret FORCE ROW LEVEL SECURITY;
@@ -1810,7 +1829,6 @@ CREATE TABLE public.workflow_version (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     copilot_changes jsonb DEFAULT '[]'::jsonb NOT NULL
 );
-
 ALTER TABLE ONLY public.workflow_version FORCE ROW LEVEL SECURITY;
 
 --
@@ -1956,13 +1974,6 @@ ALTER TABLE ONLY public.auth_session
 
 ALTER TABLE ONLY public.connection
     ADD CONSTRAINT connection_pkey PRIMARY KEY (id);
-
---
--- Name: connection connection_project_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.connection
-    ADD CONSTRAINT connection_project_id_name_key UNIQUE (project_id, name);
 
 --
 -- Name: copilot_conversation copilot_conversation_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2490,6 +2501,13 @@ ALTER TABLE ONLY public.project
     ADD CONSTRAINT project_pkey PRIMARY KEY (id);
 
 --
+-- Name: project_variable project_variable_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_variable
+    ADD CONSTRAINT project_variable_pkey PRIMARY KEY (id);
+
+--
 -- Name: rate_window rate_window_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2614,13 +2632,6 @@ ALTER TABLE ONLY public.scim_group
 
 ALTER TABLE ONLY public.secret
     ADD CONSTRAINT secret_pkey PRIMARY KEY (id);
-
---
--- Name: secret secret_project_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.secret
-    ADD CONSTRAINT secret_project_id_name_key UNIQUE (project_id, name);
 
 --
 -- Name: share_thread share_thread_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -2782,6 +2793,24 @@ CREATE INDEX auth_session_idp_sid_idx ON public.auth_session USING btree (idp_si
 --
 
 CREATE INDEX auth_session_user_idx ON public.auth_session USING btree (user_id);
+
+--
+-- Name: connection_name_default; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX connection_name_default ON public.connection USING btree (project_id, name) WHERE (environment IS NULL);
+
+--
+-- Name: connection_name_env; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX connection_name_env ON public.connection USING btree (project_id, environment, name) WHERE (environment IS NOT NULL);
+
+--
+-- Name: connection_project_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX connection_project_idx ON public.connection USING btree (project_id);
 
 --
 -- Name: copilot_conversation_by_person; Type: INDEX; Schema: public; Owner: -
@@ -3198,6 +3227,24 @@ CREATE INDEX project_member_group_idx ON public.project_member USING btree (grou
 CREATE INDEX project_member_user_idx ON public.project_member USING btree (user_id);
 
 --
+-- Name: project_variable_name_default; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX project_variable_name_default ON public.project_variable USING btree (project_id, name) WHERE (environment IS NULL);
+
+--
+-- Name: project_variable_name_env; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX project_variable_name_env ON public.project_variable USING btree (project_id, environment, name) WHERE (environment IS NOT NULL);
+
+--
+-- Name: project_variable_project_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX project_variable_project_idx ON public.project_variable USING btree (project_id);
+
+--
 -- Name: project_workspace_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3316,6 +3363,24 @@ CREATE INDEX run_thread_idx ON public.run USING btree (thread_id, started_at);
 --
 
 CREATE INDEX run_version_idx ON public.run USING btree (workflow_version_id);
+
+--
+-- Name: secret_name_default; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX secret_name_default ON public.secret USING btree (project_id, name) WHERE (environment IS NULL);
+
+--
+-- Name: secret_name_env; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX secret_name_env ON public.secret USING btree (project_id, environment, name) WHERE (environment IS NOT NULL);
+
+--
+-- Name: secret_project_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX secret_project_idx ON public.secret USING btree (project_id);
 
 --
 -- Name: spend_archive_hour_idx; Type: INDEX; Schema: public; Owner: -
@@ -4019,6 +4084,20 @@ ALTER TABLE ONLY public.project_member
 
 ALTER TABLE ONLY public.project
     ADD CONSTRAINT project_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.organization(id) ON DELETE CASCADE;
+
+--
+-- Name: project_variable project_variable_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_variable
+    ADD CONSTRAINT project_variable_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id) ON DELETE SET NULL;
+
+--
+-- Name: project_variable project_variable_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_variable
+    ADD CONSTRAINT project_variable_project_id_fkey FOREIGN KEY (project_id) REFERENCES public.project(id) ON DELETE CASCADE;
 
 --
 -- Name: release_gate release_gate_dataset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -4726,6 +4805,14 @@ CREATE POLICY agentcanvas_tenant ON public.project_member USING (((current_setti
   WHERE ((p.id)::text = (project_member.project_id)::text)))));
 
 --
+-- Name: project_variable agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY agentcanvas_tenant ON public.project_variable USING (((current_setting('agentcanvas.all_tenants'::text, true) = 'on'::text) OR (EXISTS ( SELECT 1
+   FROM public.project p
+  WHERE ((p.id)::text = (project_variable.project_id)::text)))));
+
+--
 -- Name: release_gate agentcanvas_tenant; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5192,6 +5279,12 @@ ALTER TABLE public.project ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.project_member ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: project_variable; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.project_variable ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: release_gate; Type: ROW SECURITY; Schema: public; Owner: -
