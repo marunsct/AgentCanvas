@@ -2,7 +2,7 @@
 
 # API reference
 
-Every endpoint of the AgentCanvas API, release 0.32.3: 576 endpoints in 57 areas, and the [schemas](schemas.md) of their bodies. These pages are made from the server's OpenAPI document (`packages/ir-schema/openapi.json`, or `GET /v1/openapi.json` on your server), so they describe the release they come with.
+Every endpoint of the AgentCanvas API, release 0.32.3: 577 endpoints in 57 areas, and the [schemas](schemas.md) of their bodies. These pages are made from the server's OpenAPI document (`packages/ir-schema/openapi.json`, or `GET /v1/openapi.json` on your server), so they describe the release they come with.
 
 - **Before you start:** [API conventions](../api.md) (addresses, sign-in, errors, pages, retries, rate limits and the deprecation policy), [client libraries](../clients.md) and the [cookbook](../cookbook.md).
 - **Sign-in.** Each endpoint says what signs in to it. Most take `Authorization: Bearer <token>` (a personal API token `act_…`, a service account's `acs_…`, or the identity provider's access token) and need a permission; a token limited to some permissions only reaches endpoints whose permission it holds. Those calls may also send `X-Org-Id` to act in another of your organisations (by default, the one you used last). The roles are in [Organisations, roles and policies](../accounts.md#roles).
@@ -21,7 +21,7 @@ Every endpoint of the AgentCanvas API, release 0.32.3: 576 endpoints in 57 areas
 | [catalog](catalog.md) | 16 |
 | [channels](channels.md) | 10 |
 | [connections](connections.md) | 8 |
-| [connectors](connectors.md) | 11 |
+| [connectors](connectors.md) | 12 |
 | [copilot](copilot.md) | 16 |
 | [datasets](datasets.md) | 17 |
 | [deployments](deployments.md) | 26 |

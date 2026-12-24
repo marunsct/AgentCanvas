@@ -18,6 +18,8 @@ class AcceptIn(TypedDict):
     notes: NotRequired[bool]
     #: the indices of the tests to save; null = all
     tests: NotRequired[list[int] | None]
+    #: the indices of the triggers to make, switched off; null = all
+    triggers: NotRequired[list[int] | None]
 
 
 class AcceptOut(TypedDict):
@@ -360,7 +362,7 @@ class AppliedTrigger(TypedDict):
 
 
 class ApplyIn(TypedDict):
-    #: question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM) or a time zone
+    #: question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM), a time zone, or a channel or folder of an app (its id, or an object with the question's `fields`)
     answers: NotRequired[dict[str, Any]]
     #: the workflow's name (default: the wizard's)
     name: NotRequired[str | None]
@@ -1017,6 +1019,8 @@ class ConnectionOut(TypedDict):
 
 
 class ConnectorCatalogueOut(TypedDict):
+    #: admins of the organisation: who switches an app on and connects it
+    ask: NotRequired[list[str]]
     connectors: 'list[ConnectorSummary]'
     #: false: business connectors are switched off on this server
     enabled: bool
@@ -1047,7 +1051,7 @@ class ConnectorCredentialsIn(TypedDict):
 
 
 class ConnectorDetail(TypedDict):
-    #: each action with its description and input schema
+    #: each action: description, input schema, and how its fields that take an id are chosen (`picking`: field -> title, or why it is typed)
     action_details: list[dict[str, Any]]
     #: name, title, effect (read or write)
     actions: list[dict[str, Any]]
@@ -2500,7 +2504,7 @@ class GoLiveCheck(TypedDict):
 
 
 class GoLiveFix(TypedDict):
-    #: edit: the editor command to apply
+    #: edit: the editor command to apply, or {commands: [...]}, undone together
     edit: NotRequired[dict[str, Any] | None]
     kind: Literal["action", "edit", "open"]
     #: the button's words
@@ -3905,6 +3909,57 @@ class OperatorQuotas(TypedDict):
     session_max_hours: NotRequired[int | None]
 
 
+class OptionNeed(TypedDict):
+    field: str
+    title: str
+
+
+class OptionOut(TypedDict):
+    detail: NotRequired[str | None]
+    #: it can be opened, by asking again with `folder`
+    folder: NotRequired[bool]
+    #: what goes into the field
+    id: str
+    label: str
+    #: false: only there to be opened
+    pickable: NotRequired[bool]
+    #: other fields choosing it fills in
+    sets: NotRequired[dict[str, str]]
+
+
+class OptionProblem(TypedDict):
+    detail: str
+    #: off: an admin has not switched the app on; connect: there is no working connection; refused: the app does not let this connection list them (connect again, or give the key the right)
+    kind: Literal["off", "connect", "refused"]
+
+
+class OptionsIn(TypedDict):
+    #: the next page, from the answer before
+    cursor: NotRequired[str | None]
+    #: the field to fill in, e.g. channel
+    field: str
+    #: look inside this folder (an option with `folder`)
+    folder: NotRequired[str | None]
+    #: the connection the step will use (its *Acts as*); the service connection is admins'
+    identity: NotRequired[Literal["starter", "service", "auto"]]
+    #: only options with these words
+    search: NotRequired[str | None]
+    #: the other fields as filled in so far (the team of a channel)
+    values: NotRequired[dict[str, Any]]
+
+
+class OptionsOut(TypedDict):
+    #: whose connection the options were read with
+    account: Literal["you", "service"]
+    #: there is more: ask again with it
+    cursor: NotRequired[str | None]
+    #: fields to fill in first
+    needs: NotRequired['list[OptionNeed]']
+    options: 'list[OptionOut]'
+    #: why there is nothing to choose: the id can still be typed
+    problem: NotRequired['OptionProblem | None']
+
+
 class OrgConnectorIn(TypedDict):
     #: OAuth: the client id of the provider's app
     client_id: NotRequired[str | None]
@@ -4724,6 +4779,8 @@ class ProposalDecision(TypedDict):
     status: Literal["accepted", "rejected"]
     #: accepted: the indices of the tests to save; null = all
     tests: NotRequired[list[int] | None]
+    #: accepted: the indices of the triggers to make; null = all
+    triggers: NotRequired[list[int] | None]
 
 
 class ProviderInfo(TypedDict):
@@ -4786,6 +4843,35 @@ class PushOut(TypedDict):
     pr_url: NotRequired[str | None]
 
 
+class QuestionOut(TypedDict):
+    #: connection: the kinds that fit
+    connection_kinds: NotRequired[list[str]]
+    #: item: the app it is in
+    connector: NotRequired[str | None]
+    default: NotRequired[str | None]
+    #: item: that action's field, chosen with its picker
+    field: NotRequired[str | None]
+    #: item: every field the answer gives
+    fields: NotRequired[list[str]]
+    help: NotRequired[str]
+    id: str
+    kind: Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone", "item", "example"]
+    label: str
+    #: text: several lines
+    long: NotRequired[bool]
+    max_length: NotRequired[int]
+    #: choice: the choices
+    options: NotRequired['list[RecipeOption]']
+    #: item: the action or trigger that will take it
+    owner: NotRequired[str | None]
+    #: item: its picker, as for a step's field
+    picking: NotRequired[dict[str, Any] | None]
+    placeholder: NotRequired[str]
+    required: NotRequired[bool]
+    #: asked only when these earlier answers are given (one of the values)
+    when: NotRequired[dict[str, str | list[str]]]
+
+
 class QueueIn(TypedDict):
     instructions: NotRequired[str]
     name: str
@@ -4835,6 +4921,8 @@ class ReasoningMessage(TypedDict):
 
 
 class RecipeApplied(TypedDict):
+    #: admins of the organisation who can, when one must
+    ask: NotRequired[list[str]]
     #: what was made, in plain words
     made: list[str]
     name: str
@@ -4844,10 +4932,14 @@ class RecipeApplied(TypedDict):
     #: the saved sample test the wizard runs
     test_id: NotRequired[str | None]
     trigger: NotRequired['AppliedTrigger | None']
+    #: the apps it uses that an admin has yet to set up: the job waits for them
+    waiting: NotRequired['list[WaitingApp]']
     workflow_id: str
 
 
 class RecipeOption(TypedDict):
+    #: the app this choice works through: its connection is shown, and who sets it up
+    connector: NotRequired[str | None]
     help: NotRequired[str]
     label: str
     value: str
@@ -4856,36 +4948,17 @@ class RecipeOption(TypedDict):
 class RecipeOut(TypedDict):
     r"""A wizard as the gallery shows it: what it does, its questions, and what applying it makes."""
 
+    #: the apps it always works through
+    apps: NotRequired[list[str]]
     icon: str
     key: str
     #: what applying it makes, in plain words
     makes: list[str]
     notes: list[str]
     outcome: str
-    questions: 'list[RecipeQuestion]'
+    questions: 'list[QuestionOut]'
     share: str | None
     title: str
-
-
-class RecipeQuestion(TypedDict):
-    r"""One question of a wizard, asked with a picker where there is one."""
-
-    #: connection: the kinds that fit
-    connection_kinds: NotRequired[list[str]]
-    default: NotRequired[str | None]
-    help: NotRequired[str]
-    id: str
-    kind: Literal["choice", "text", "emails", "connection", "knowledge_base", "members", "time", "timezone"]
-    label: str
-    #: text: several lines
-    long: NotRequired[bool]
-    max_length: NotRequired[int]
-    #: choice: the choices
-    options: NotRequired['list[RecipeOption]']
-    placeholder: NotRequired[str]
-    required: NotRequired[bool]
-    #: asked only when these earlier answers are given (one of the values)
-    when: NotRequired[dict[str, str | list[str]]]
 
 
 class Recipient(TypedDict):
@@ -7231,14 +7304,19 @@ class TriggerCreated(TypedDict):
 class TriggerFormField(TypedDict):
     #: file fields: the kinds of file it takes, e.g. image/*
     accept: NotRequired[str | None]
+    #: a line under the field, for the person who fills it in
     description: NotRequired[str | None]
     file: NotRequired[bool]
+    #: text fields: line, email or text (a longer text, also when none is set)
+    input: NotRequired[str | None]
     #: what people see; the field's name when none is set
     label: NotRequired[str | None]
     multiple: NotRequired[bool]
     name: str
     #: add_messages: a conversation's field, sent as one message
     reducer: NotRequired[str]
+    #: it must be filled in: a form sent without it is refused
+    required: NotRequired[bool]
     #: the field's JSON Schema (`title`: its label)
     type: dict[str, Any]
 
@@ -7307,6 +7385,8 @@ class TriggerSampleOut(TypedDict):
     description: str
     #: the trigger's settings (an app trigger's `params`)
     input_schema: dict[str, Any]
+    #: the settings that take an id: with a picker (`title`), or why typed
+    picking: NotRequired[dict[str, dict[str, Any]]]
     #: one item as the app sends it: what an app trigger's mapping reads as `body`
     sample: dict[str, Any]
     title: str
@@ -7480,6 +7560,14 @@ class VideoPart(TypedDict):
     metadata: NotRequired[Any]
     source: 'DataSource | UrlSource | FileSource'
     type: NotRequired[Literal["video"]]
+
+
+class WaitingApp(TypedDict):
+    connector: str
+    detail: str
+    #: off (not switched on), missing (not connected), reconnect or gone
+    problem: str
+    title: str
 
 
 class WebhookDeliveryOut(TypedDict):
@@ -7996,6 +8084,11 @@ __all__ = [
     "OperatorMember",
     "OperatorProject",
     "OperatorQuotas",
+    "OptionNeed",
+    "OptionOut",
+    "OptionProblem",
+    "OptionsIn",
+    "OptionsOut",
     "OrgConnectorIn",
     "OrgDetail",
     "OrgGuardIn",
@@ -8066,6 +8159,7 @@ __all__ = [
     "PullIn",
     "PullOut",
     "PushOut",
+    "QuestionOut",
     "QueueIn",
     "QueueOut",
     "QueuePatch",
@@ -8074,7 +8168,6 @@ __all__ = [
     "RecipeApplied",
     "RecipeOption",
     "RecipeOut",
-    "RecipeQuestion",
     "Recipient",
     "RecordFields",
     "RecordOut",
@@ -8298,6 +8391,7 @@ __all__ = [
     "VersionOut",
     "VersionRef",
     "VideoPart",
+    "WaitingApp",
     "WebhookDeliveryOut",
     "WebhookEventTypeOut",
     "WebhookIn",

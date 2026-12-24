@@ -84,6 +84,7 @@ where it is done.
 |---|---|---|
 | The AI model answers | the workflow's model answers now (checked live) | set up or fix the model |
 | Its connections work | every connection its steps use was tested and worked | open Connections, or the step |
+| Its apps work without you | each app a step, an agent's tools or an app trigger uses is switched on and connected for the organisation, and no step acts as "whoever starts the run" where nobody does; it says whose account each uses. Shown when the workflow uses an app | open Connectors (or see whom to ask), or **Use the organisation's account on its own** (an editor change) |
 | A sample run worked | a recent run, or a test case, ended well | open the Run tab |
 | It has a saved test | at least one test case is saved | **Save the last good run as a test** |
 | A person approves what the AI writes before it goes out | every step that sends AI-written text out has an approval before it | open the step |
@@ -727,8 +728,10 @@ Under **Publish › Triggers & schedules**:
   Automatic mail (out-of-office replies, bounces, mailing lists and newsletters) never starts a run, and an e-mail
   seen before (the same `Message-ID`, within 30 days) runs once, however many servers read it.
 - **Form** makes a public page, behind a link, that asks for the input fields you tick, by the labels you give
-  them, with a title, a text above the fields, the button's text and what people see once it is sent. Each time it
-  is sent a run starts. The link (`/f/…`) is shown to builders, with **Copy** and **Open**; **New link** stops the
+  them, with a title, a text above the fields, the button's text and what people see once it is sent. Under a field
+  you can put a line for the person who fills it in (a data field's own description is your note, and stays out of
+  the page), and say what a text field takes: a short answer (one line), an e-mail address (checked) or a longer
+  text. Tick **Needed** for what must be filled in: a form sent without it is refused, saying which field. Each time it is sent a run starts. The link (`/f/…`) is shown to builders, with **Copy** and **Open**; **New link** stops the
   old one; **Edit the form** changes the page without changing the link. What is sent is read strictly: only the
   form's fields, each of its type; files are sent with the form. Each visitor may send it a few times a minute
   (the operator's `AGENTCANVAS_RATE_LIMIT_PER_FORM_CLIENT`); a form whose workflow's new runs are on hold says it
@@ -740,7 +743,7 @@ Under **Publish › Triggers & schedules**:
   Zendesk, a new message in a Slack channel. An admin first switches the app on and connects it
   for the organisation under **Settings › Connectors** ([Connectors](connectors/index.md)): the trigger always reads
   the app with that service connection, since no person starts its runs. Pick the app, the event, and the event's
-  settings (the repository, the sheet, the channel…). **Choose what fills each field** shows an item as the app
+  settings (the repository, the sheet, the channel…: **Choose…** lists what is in the app). **Choose what fills each field** shows an item as the app
   sends it: pick an input field and click the value that should fill it, as for webhooks; without a choice the item
   itself is the input.
   - The app is read about once a minute (the operator's `AGENTCANVAS_APP_TRIGGER_INTERVAL_S`), by one server at a

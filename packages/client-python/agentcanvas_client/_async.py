@@ -61,10 +61,10 @@ class AsyncOperations(AsyncBase):
         r"""Accept Proposal (`POST /v1/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept`).
 
         Accept a proposal, or the ticked part of it, all or nothing: the kept changes are applied to the draft the
-        editor has (`If-Match`), its tests and notes saved, its workspace files written and the proposal marked
-        accepted, or none of it happens. Refused (409) when the draft or a file changed since in a way the proposal no
-        longer fits; refused (422) when leaving changes out would break the workflow (a step without the field it
-        writes, a wire without its step).
+        editor has (`If-Match`), its tests and notes saved, its triggers made (switched off), its workspace files
+        written and the proposal marked accepted, or none of it happens. Refused (409) when the draft or a file changed
+        since in a way the proposal no longer fits; refused (422) when leaving changes out would break the
+        workflow (a step without the field it writes, a wire without its step).
         """
         return await self._request("POST", "/v1/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept", path={"wf_id": wf_id, "proposal_id": proposal_id}, headers={"If-Match": if_match}, json=body)
 
@@ -579,6 +579,13 @@ class AsyncOperations(AsyncBase):
         then switch it on as any connector (`PUT /org/connectors/{id}`).
         """
         return await self._request("POST", "/v1/org/connectors/from-openapi", json=body)
+
+    async def connector_options(self, connector_id: str, action: str, body: m.OptionsIn) -> m.OptionsOut:
+        r"""Connector Options (`POST /v1/connectors/{connector_id}/options/{action}`).
+
+        What a field of an action or trigger (`action`: its name) may be, a page at a time, from the app itself.
+        """
+        return await self._request("POST", "/v1/connectors/{connector_id}/options/{action}", path={"connector_id": connector_id, "action": action}, json=body)
 
     async def connector_trigger_sample(self, connector_id: str, trigger_name: str) -> m.TriggerSampleOut:
         r"""Connector Trigger Sample (`GET /v1/connectors/{connector_id}/triggers/{trigger_name}/sample`).

@@ -30,7 +30,7 @@ on), who hears when it fails, who gets its results, and a saved test with a samp
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `answers` | object |  | question id -&gt; answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM) or a time zone |
+| `answers` | object |  | question id -&gt; answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM), a time zone, or a channel or folder of an app (its id, or an object with the question's `fields`) |
 | `name` | string or null |  | the workflow's name (default: the wizard's) |
 
 | Answer | Meaning | Body |

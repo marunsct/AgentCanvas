@@ -14,6 +14,8 @@ export interface AcceptIn {
   notes?: boolean;
   /** the indices of the tests to save; null = all */
   tests?: number[] | null;
+  /** the indices of the triggers to make, switched off; null = all */
+  triggers?: number[] | null;
 }
 
 export interface AcceptOut {
@@ -358,7 +360,7 @@ export interface AppliedTrigger {
 }
 
 export interface ApplyIn {
-  /** question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM) or a time zone */
+  /** question id -> answer: a choice's value, text, e-mail addresses, a connection's id, a knowledge base's name, a time (HH:MM), a time zone, or a channel or folder of an app (its id, or an object with the question's `fields`) */
   answers?: { [key: string]: unknown };
   /** the workflow's name (default: the wizard's) */
   name?: string | null;
@@ -1014,6 +1016,8 @@ export interface ConnectionOut {
 }
 
 export interface ConnectorCatalogueOut {
+  /** admins of the organisation: who switches an app on and connects it */
+  ask?: string[];
   connectors: ConnectorSummary[];
   /** false: business connectors are switched off on this server */
   enabled: boolean;
@@ -1044,7 +1048,7 @@ export interface ConnectorCredentialsIn {
 }
 
 export interface ConnectorDetail {
-  /** each action with its description and input schema */
+  /** each action: description, input schema, and how its fields that take an id are chosen (`picking`: field -> title, or why it is typed) */
   action_details: { [key: string]: unknown }[];
   /** name, title, effect (read or write) */
   actions: { [key: string]: unknown }[];
@@ -2491,7 +2495,7 @@ export interface GoLiveCheck {
 }
 
 export interface GoLiveFix {
-  /** edit: the editor command to apply */
+  /** edit: the editor command to apply, or {commands: [...]}, undone together */
   edit?: { [key: string]: unknown } | null;
   kind: "action" | "edit" | "open";
   /** the button's words */
@@ -3886,6 +3890,57 @@ export interface OperatorQuotas {
   session_max_hours?: number | null;
 }
 
+export interface OptionNeed {
+  field: string;
+  title: string;
+}
+
+export interface OptionOut {
+  detail?: string | null;
+  /** it can be opened, by asking again with `folder` */
+  folder?: boolean;
+  /** what goes into the field */
+  id: string;
+  label: string;
+  /** false: only there to be opened */
+  pickable?: boolean;
+  /** other fields choosing it fills in */
+  sets?: { [key: string]: string };
+}
+
+export interface OptionProblem {
+  detail: string;
+  /** off: an admin has not switched the app on; connect: there is no working connection; refused: the app does not let this connection list them (connect again, or give the key the right) */
+  kind: "off" | "connect" | "refused";
+}
+
+export interface OptionsIn {
+  /** the next page, from the answer before */
+  cursor?: string | null;
+  /** the field to fill in, e.g. channel */
+  field: string;
+  /** look inside this folder (an option with `folder`) */
+  folder?: string | null;
+  /** the connection the step will use (its *Acts as*); the service connection is admins' */
+  identity?: "starter" | "service" | "auto";
+  /** only options with these words */
+  search?: string | null;
+  /** the other fields as filled in so far (the team of a channel) */
+  values?: { [key: string]: unknown };
+}
+
+export interface OptionsOut {
+  /** whose connection the options were read with */
+  account: "you" | "service";
+  /** there is more: ask again with it */
+  cursor?: string | null;
+  /** fields to fill in first */
+  needs?: OptionNeed[];
+  options: OptionOut[];
+  /** why there is nothing to choose: the id can still be typed */
+  problem?: OptionProblem | null;
+}
+
 export interface OrgConnectorIn {
   /** OAuth: the client id of the provider's app */
   client_id?: string | null;
@@ -4703,6 +4758,8 @@ export interface ProposalDecision {
   status: "accepted" | "rejected";
   /** accepted: the indices of the tests to save; null = all */
   tests?: number[] | null;
+  /** accepted: the indices of the triggers to make; null = all */
+  triggers?: number[] | null;
 }
 
 /** A model provider: the `provider:` prefix of a model id, its integration and where its API key comes from. */
@@ -4764,6 +4821,35 @@ export interface PushOut {
   pr_url?: string | null;
 }
 
+export interface QuestionOut {
+  /** connection: the kinds that fit */
+  connection_kinds?: string[];
+  /** item: the app it is in */
+  connector?: string | null;
+  default?: string | null;
+  /** item: that action's field, chosen with its picker */
+  field?: string | null;
+  /** item: every field the answer gives */
+  fields?: string[];
+  help?: string;
+  id: string;
+  kind: "choice" | "text" | "emails" | "connection" | "knowledge_base" | "members" | "time" | "timezone" | "item" | "example";
+  label: string;
+  /** text: several lines */
+  long?: boolean;
+  max_length?: number;
+  /** choice: the choices */
+  options?: RecipeOption[];
+  /** item: the action or trigger that will take it */
+  owner?: string | null;
+  /** item: its picker, as for a step's field */
+  picking?: { [key: string]: unknown } | null;
+  placeholder?: string;
+  required?: boolean;
+  /** asked only when these earlier answers are given (one of the values) */
+  when?: { [key: string]: string | string[] };
+}
+
 export interface QueueIn {
   instructions?: string;
   name: string;
@@ -4814,6 +4900,8 @@ export interface ReasoningMessage {
 }
 
 export interface RecipeApplied {
+  /** admins of the organisation who can, when one must */
+  ask?: string[];
   /** what was made, in plain words */
   made: string[];
   name: string;
@@ -4823,10 +4911,14 @@ export interface RecipeApplied {
   /** the saved sample test the wizard runs */
   test_id?: string | null;
   trigger?: AppliedTrigger | null;
+  /** the apps it uses that an admin has yet to set up: the job waits for them */
+  waiting?: WaitingApp[];
   workflow_id: string;
 }
 
 export interface RecipeOption {
+  /** the app this choice works through: its connection is shown, and who sets it up */
+  connector?: string | null;
   help?: string;
   label: string;
   value: string;
@@ -4834,35 +4926,17 @@ export interface RecipeOption {
 
 /** A wizard as the gallery shows it: what it does, its questions, and what applying it makes. */
 export interface RecipeOut {
+  /** the apps it always works through */
+  apps?: string[];
   icon: string;
   key: string;
   /** what applying it makes, in plain words */
   makes: string[];
   notes: string[];
   outcome: string;
-  questions: RecipeQuestion[];
+  questions: QuestionOut[];
   share: string | null;
   title: string;
-}
-
-/** One question of a wizard, asked with a picker where there is one. */
-export interface RecipeQuestion {
-  /** connection: the kinds that fit */
-  connection_kinds?: string[];
-  default?: string | null;
-  help?: string;
-  id: string;
-  kind: "choice" | "text" | "emails" | "connection" | "knowledge_base" | "members" | "time" | "timezone";
-  label: string;
-  /** text: several lines */
-  long?: boolean;
-  max_length?: number;
-  /** choice: the choices */
-  options?: RecipeOption[];
-  placeholder?: string;
-  required?: boolean;
-  /** asked only when these earlier answers are given (one of the values) */
-  when?: { [key: string]: string | string[] };
 }
 
 /** A service its runs, or the scoring of its runs, send data to. */
@@ -7197,14 +7271,19 @@ export interface TriggerCreated {
 export interface TriggerFormField {
   /** file fields: the kinds of file it takes, e.g. image/* */
   accept?: string | null;
+  /** a line under the field, for the person who fills it in */
   description?: string | null;
   file?: boolean;
+  /** text fields: line, email or text (a longer text, also when none is set) */
+  input?: string | null;
   /** what people see; the field's name when none is set */
   label?: string | null;
   multiple?: boolean;
   name: string;
   /** add_messages: a conversation's field, sent as one message */
   reducer?: string;
+  /** it must be filled in: a form sent without it is refused */
+  required?: boolean;
   /** the field's JSON Schema (`title`: its label) */
   type: { [key: string]: unknown };
 }
@@ -7273,6 +7352,8 @@ export interface TriggerSampleOut {
   description: string;
   /** the trigger's settings (an app trigger's `params`) */
   input_schema: { [key: string]: unknown };
+  /** the settings that take an id: with a picker (`title`), or why typed */
+  picking?: { [key: string]: { [key: string]: unknown } };
   /** one item as the app sends it: what an app trigger's mapping reads as `body` */
   sample: { [key: string]: unknown };
   title: string;
@@ -7444,6 +7525,14 @@ export interface VideoPart {
   source: DataSource | UrlSource | FileSource;
   type?: "video";
   [key: string]: unknown;
+}
+
+export interface WaitingApp {
+  connector: string;
+  detail: string;
+  /** off (not switched on), missing (not connected), reconnect or gone */
+  problem: string;
+  title: string;
 }
 
 export interface WebhookDeliveryOut {

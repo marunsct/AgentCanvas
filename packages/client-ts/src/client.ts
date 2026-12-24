@@ -62,10 +62,10 @@ export class AgentCanvasClient extends BaseClient {
    * Accept Proposal (`POST /v1/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept`).
    *
    * Accept a proposal, or the ticked part of it, all or nothing: the kept changes are applied to the draft the
-   * editor has (`If-Match`), its tests and notes saved, its workspace files written and the proposal marked
-   * accepted, or none of it happens. Refused (409) when the draft or a file changed since in a way the proposal no
-   * longer fits; refused (422) when leaving changes out would break the workflow (a step without the field it
-   * writes, a wire without its step).
+   * editor has (`If-Match`), its tests and notes saved, its triggers made (switched off), its workspace files
+   * written and the proposal marked accepted, or none of it happens. Refused (409) when the draft or a file changed
+   * since in a way the proposal no longer fits; refused (422) when leaving changes out would break the
+   * workflow (a step without the field it writes, a wire without its step).
    */
   acceptProposal(wfId: string, proposalId: string, body: S.AcceptIn, options: CallOptions & { ifMatch?: string | null } = {}): Promise<S.AcceptOut> {
     return this.request("POST", "/v1/workflows/{wf_id}/copilot/proposals/{proposal_id}/accept", { ...options, path: { wf_id: wfId, proposal_id: proposalId }, headers: { ...options.headers, "If-Match": options.ifMatch }, body, bodyKind: "json" });
@@ -704,6 +704,15 @@ export class AgentCanvasClient extends BaseClient {
    */
   connectorFromOpenapi(body: S.FromOpenAPIIn, options: CallOptions = {}): Promise<S.FromOpenAPIOut> {
     return this.request("POST", "/v1/org/connectors/from-openapi", { ...options, body, bodyKind: "json" });
+  }
+
+  /**
+   * Connector Options (`POST /v1/connectors/{connector_id}/options/{action}`).
+   *
+   * What a field of an action or trigger (`action`: its name) may be, a page at a time, from the app itself.
+   */
+  connectorOptions(connectorId: string, action: string, body: S.OptionsIn, options: CallOptions = {}): Promise<S.OptionsOut> {
+    return this.request("POST", "/v1/connectors/{connector_id}/options/{action}", { ...options, path: { connector_id: connectorId, action: action }, body, bodyKind: "json" });
   }
 
   /**

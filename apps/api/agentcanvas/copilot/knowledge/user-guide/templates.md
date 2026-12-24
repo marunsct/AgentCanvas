@@ -1,6 +1,6 @@
 # Template gallery
 
-On **Home**, under **…or start from a template**, the gallery holds 39 ready-to-run workflows for common jobs, at
+On **Home**, under **…or start from a template**, the gallery holds 41 ready-to-run workflows for common jobs, at
 three levels: **beginner**, **intermediate** and **advanced**. Search by name, description or tag (for example
 `email`, `sql` or `approval`), pick a level, or click a category chip to narrow the list. Each card shows the
 category, a short description, tags, how many blocks the workflow has, its level and what else it adds to your
@@ -45,6 +45,8 @@ text goes out.
 | **Lead scoring with research** | Sends the approved first e-mail to a hot lead and saves every lead in your CRM. |
 | **Support inbox from email events** | Sends each approved reply in the customer's thread and logs it in the *Support log* table. |
 | **GitHub issues digest to Slack** | Posts the digest to a Slack channel through the Slack business app. |
+| **Shared folder digest** | Posts the approved digest to a Slack channel through the Slack business app. |
+| **Draft a reply on each ticket** | Adds the draft to the Zendesk ticket as an internal note. |
 
 Steps that act run on LangGraph flows (the default). A workflow switched to another framework lists them as blocks
 it cannot run there.
@@ -114,6 +116,7 @@ the file format is in the developer documentation (`docs/developer/gallery-forma
 | **Support triage** | Classify a ticket's urgency; urgent tickets are escalated and wait for a manager, the rest get a drafted reply. | intermediate |
 | **Memory concierge** | Remembers each guest's preferences from one conversation to the next, uses them when it answers, and deletes them all when the guest says "forget me". | intermediate |
 | **Support inbox from email events** | Each email that reaches your support address starts a run: it is checked for prompt injection, personal data is hidden, your workspace code tidies it, and an AI sorts it and drafts a reply. A person adds a missing order number; every reply is approved (urgent ones by a manager) before it is sent in the customer's thread, and each is logged in the Support log table. Adds an event handler, a script, a dataset, evaluators and tests. | advanced |
+| **Draft a reply on each ticket** | Each new Zendesk ticket gets a drafted reply as an internal note: only your agents see it, and they send, change or ignore it. Personal data is hidden from the AI, and a ticket that tries to give the AI instructions gets no draft. An admin switches Zendesk on in Settings › Connectors. | beginner |
 
 ## Content
 
@@ -164,7 +167,7 @@ the file format is in the developer documentation (`docs/developer/gallery-forma
 | Template | What it does | Level |
 |---|---|---|
 | **Code review assistant** | Reviews a diff from two angles (bugs and security, then readability and tests) and writes one review comment. | intermediate |
-| **GitHub issues digest to Slack** | An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. An admin switches GitHub and Slack on in Settings › Connectors, and you connect your own accounts there. | beginner |
+| **GitHub issues digest to Slack** | An agent reads a repository's open issues in GitHub and writes a short digest, the most urgent first; then the digest is posted to a Slack channel. An admin switches GitHub and Slack on in Settings › Connectors and connects the organisation's accounts there; to try it, connect your own. | beginner |
 | **Incident summary** | Turns raw incident notes (alerts, chat, timeline) into a timeline and a blameless summary; the incident lead approves it, then it is posted to your status channel in Slack or Teams. | beginner |
 | **SQL query helper** | Drafts a SQL query that answers a question about your tables and explains it in plain English. It never connects to a database: you review and run the query yourself. | beginner |
 | **Parallel code review panel** | Security, performance and readability reviewers look at a pull request at the same time (a group of steps with parallel branches and a Wait for all), and a lead reviewer writes one verdict. | advanced |
@@ -178,6 +181,7 @@ the file format is in the developer documentation (`docs/developer/gallery-forma
 | **Travel itinerary planner** | Plans a day-by-day itinerary within your budget from a short trip description, then writes a packing list for it. | beginner |
 | **Content safety gate** | Checks a review or forum post for harmful content, turns it into a structured summary and checks the summary's format before it is ready to publish; anything that fails is held for a moderator. | intermediate |
 | **Daily metrics report** | Every weekday morning your Python code gathers yesterday's numbers, an AI writes a short report as structured data and its format is checked; once someone approves it in the Inbox, it is posted to your team's Slack or Teams channel. Adds the script and a schedule (switched off). | intermediate |
+| **Shared folder digest** | Each week (or day) an agent looks at a shared Google Drive folder, reads the files that changed and writes a short digest: what is new, what was decided, what needs someone. A person approves it, then it is posted to a Slack channel. An admin switches Google Drive and Slack on in Settings › Connectors. | advanced |
 
 ## Good to know
 
