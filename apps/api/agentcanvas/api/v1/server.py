@@ -124,6 +124,18 @@ async def server_settings(request: Request) -> list[ServerSetting]:
             "AGENTCANVAS_ADAPTERS",
         ),
         (
+            "Git",
+            "GitHub App",
+            (
+                f"App {s.github_app_id} on {s.github_app_host or 'github.com'}"
+                + (" (not offered in the hosted edition)" if s.edition == "hosted" else "")
+                + (f", for {len(s.github_app_orgs)} organisation(s)" if s.github_app_orgs else "")
+            )
+            if s.github_app_id and s.github_app_private_key
+            else "none (links use tokens)",
+            "AGENTCANVAS_GITHUB_APP_ID",
+        ),
+        (
             "Limits",
             "Calls per deployment",
             f"{s.rate_limit_per_deployment} a minute",

@@ -1,9 +1,10 @@
-"""Git round trip (G-14): connect a workflow to a GitHub branch, open pull requests from it, import it back."""
+"""Git round trip (G-14): connect a workflow to a branch on a Git host (DEV-8: GitHub, GitLab, Bitbucket, Azure
+DevOps, cloud or self-managed; a token or the server's GitHub App), open pull requests from it, import it back."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
@@ -12,22 +13,39 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.versions import _export, _export_source
 from agentcanvas.api.v1.workflows import service
-from agentcanvas.db.models import GitLink, WorkflowVersion
+from agentcanvas.db.models import GitLink, Project, WorkflowVersion
 from agentcanvas.errors import Conflict, DomainError, InvalidInput
 from agentcanvas.ir.diff import diff_workflows
-from agentcanvas.services import github, gitsync
+from agentcanvas.services import git_hosts, gitsync
+from agentcanvas.services.git_hosts import github_app
 from agentcanvas.services.versions import VersionService
 from agentcanvas.services.workflows import WorkflowService
 
 router = APIRouter(tags=["git"])
 Auto = Literal["off", "publish", "version"]
+GitProvider = Literal["github", "gitlab", "bitbucket", "azure"]
+Auth = Literal["pat", "app"]
 
 
 class GitLinkIn(BaseModel):
-    repo: str = Field(max_length=200, description="owner/name of the repository")
+    provider: GitProvider = Field("github", description="the Git host")
+    host: str = Field(
+        "", max_length=300,
+        description="a self-managed server's https address (GitHub Enterprise Server, GitLab, Azure DevOps Server); "
+        "'' = the provider's cloud",
+    )  # fmt: skip
+    repo: str = Field(
+        max_length=300,
+        description="owner/name (GitLab: group/…/project; Azure DevOps: organisation/project/repository)",
+    )
     branch: str = Field(min_length=1, max_length=200, description="the branch the pull requests come from")
     folder: str = Field("", max_length=200, description="where the workflow goes in the repository ('' = the root)")
-    token_secret: str = Field("GITHUB_TOKEN", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", description="project secret")
+    auth: Auth = Field("pat", description="pat: a token in a project secret; app: the server's GitHub App (GitHub)")
+    token_secret: str | None = Field(
+        None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$",
+        description="project secret holding the token (default: GITHUB_TOKEN, GITLAB_TOKEN, BITBUCKET_TOKEN or "
+        "AZURE_DEVOPS_TOKEN)",
+    )  # fmt: skip
     target: Literal["local", "server", "kubernetes", "cloudrun", "aws", "azure"] = "local"
     auto: Auto = Field(
         "publish", description="open or update the pull request on every publish, every version, or never"
@@ -35,9 +53,13 @@ class GitLinkIn(BaseModel):
 
 
 class GitLinkOut(BaseModel):
+    provider: GitProvider = "github"
+    host: str = ""
     repo: str
     branch: str
     folder: str
+    auth: Auth = "pat"
+    installation_id: int | None = Field(None, description="auth app: the GitHub App's installation on the repository")
     token_secret: str
     target: str
     auto: Auto
@@ -85,8 +107,32 @@ class GitSyncOut(BaseModel):
     error: str | None = None
 
 
+class GitHostOut(BaseModel):
+    id: GitProvider
+    label: str
+    self_managed: bool = Field(description="a self-managed server's address may be given")
+    token_secret: str = Field(description="the project secret a link uses by default")
+    repo_hint: str
+
+
+class GitHostsOut(BaseModel):
+    hosts: list[GitHostOut]
+    github_app: bool = Field(description="the server's GitHub App can be used by this organisation")
+    github_app_host: str = Field("", description="where the App is registered ('' = github.com)")
+
+
 def _out(link: GitLink) -> GitLinkOut:
     return GitLinkOut.model_validate(link, from_attributes=True)
+
+
+def _transport(request: Request) -> Any:
+    """A test's mock transport (never a real host), or None."""
+    state = request.app.state
+    return getattr(state, "git_transport", None) or getattr(state, "github_transport", None)
+
+
+def _public_only(request: Request) -> bool:
+    return request.app.state.settings.edition == "hosted"
 
 
 async def _require(session: AsyncSession, wf_id: str) -> GitLink:
@@ -96,14 +142,50 @@ async def _require(session: AsyncSession, wf_id: str) -> GitLink:
     return link
 
 
-def _token(request: Request, project_id: str, link: GitLink) -> str:
+NEEDS = {
+    "github": "Contents and Pull requests: read and write, and Workflows for the CI file",
+    "gitlab": "the api scope, with at least the Developer role",
+    "bitbucket": "Repositories: write and Pull requests: write",
+    "azure": "Code: Read & write",
+}
+
+
+async def _token(request: Request, session: AsyncSession, project_id: str, link: GitLink) -> str:
+    """The token a push or an import uses: the project secret, or an installation token of the server's GitHub App
+    (its installation on the repository is found once and kept on the link)."""
+    provider = gitsync.provider_of(link)
+    if link.auth == "app":
+        project = await session.get(Project, project_id)
+        settings = request.app.state.settings
+        app = github_app.allowed(settings, project.org_id if project else "", gitsync.remote_of(link))
+        client = github_app.GitHubApp(app, _transport(request), _public_only(request))
+        if link.installation_id is None:
+            link.installation_id = await client.installation(link.repo)
+        return await client.token(link.installation_id, link.repo)
     token = request.app.state.projects.secrets.get(project_id, {}).get(link.token_secret)
     if not token:
         raise InvalidInput(
-            f"add a project secret named {link.token_secret} holding a GitHub token that can write to {link.repo} "
-            "(Contents and Pull requests: read and write, and Workflows for the CI file)"
+            f"add a project secret named {link.token_secret} holding a token for {git_hosts.LABEL[provider]} that "
+            f"can write to {link.repo} ({NEEDS[provider]})"
         )
     return token
+
+
+@router.get("/git/hosts", response_model=GitHostsOut)
+async def hosts(request: Request, user: CurrentUser = Depends(current_user)) -> GitHostsOut:
+    """The Git hosts a workflow can be connected to, and whether this organisation can use the server's GitHub App."""
+    settings = request.app.state.settings
+    try:
+        remote = git_hosts.Remote("github", "x/y", github_app.normalised_host(settings))
+        app = github_app.allowed(settings, user.org_id, remote)
+    except InvalidInput:
+        app = None
+    return GitHostsOut(
+        hosts=[GitHostOut(id=p, label=git_hosts.LABEL[p], self_managed=git_hosts.SELF_MANAGED[p],
+                          token_secret=git_hosts.DEFAULT_SECRET[p], repo_hint=git_hosts.REPO_HINT[p])
+               for p in git_hosts.PROVIDERS],
+        github_app=app is not None, github_app_host=app.host if app else "",
+    )  # fmt: skip
 
 
 @router.get("/workflows/{wf_id}/git", response_model=GitLinkOut | None)
@@ -118,15 +200,24 @@ async def get_link(wf_id: str, session: AsyncSession = Depends(get_session), svc
 async def connect(
     wf_id: str,
     body: GitLinkIn,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     svc: WorkflowService = Depends(service),
     user: CurrentUser = Depends(current_user),
 ) -> GitLinkOut:
-    """Connect the workflow to a branch of a GitHub repository (or change where it is connected to)."""
-    await svc.get(wf_id)
+    """Connect the workflow to a branch of a Git repository (or change where it is connected to). With `auth: app`
+    the server's GitHub App must be offered to the organisation and registered on the link's host."""
+    view = await svc.get(wf_id)
+    if body.auth == "app":
+        project = await session.get(Project, view.row.project_id)
+        host = git_hosts.normalise_host(body.provider, body.host, public_only=_public_only(request))
+        remote = git_hosts.Remote(body.provider, body.repo.strip().strip("/"), host)
+        github_app.allowed(request.app.state.settings, project.org_id if project else user.org_id, remote)
     link = await gitsync.GitLinks(session).save(
-        wf_id, repo=body.repo.strip(), branch=body.branch.strip(), folder=body.folder.strip().strip("/"),
-        token_secret=body.token_secret, target=body.target, auto=body.auto, user_id=user.id,
+        wf_id, repo=body.repo.strip().strip("/"), branch=body.branch.strip(), folder=body.folder.strip().strip("/"),
+        token_secret=body.token_secret or git_hosts.DEFAULT_SECRET[body.provider], target=body.target,
+        auto=body.auto, user_id=user.id, provider=body.provider, host=body.host, auth=body.auth,
+        public_only=_public_only(request),
     )  # fmt: skip
     return _out(link)
 
@@ -135,7 +226,7 @@ async def connect(
 async def disconnect(
     wf_id: str, session: AsyncSession = Depends(get_session), svc: WorkflowService = Depends(service)
 ) -> Response:
-    """Forget the connection (the branch and its pull requests stay on GitHub)."""
+    """Forget the connection (the branch and its pull requests stay on the Git host)."""
     await svc.get(wf_id)
     await gitsync.GitLinks(session).delete(wf_id)
     return Response(status_code=204)
@@ -147,15 +238,15 @@ async def push_link(
 ) -> PushOut:  # fmt: skip
     """Export `version` (the draft when None) to the link's branch and open or update its pull request."""
     view, wf, semver = await _export_source(session, svc, wf_id, version)
-    token = _token(request, view.row.project_id, link)
+    token = await _token(request, session, view.row.project_id, link)
     _, _, data = await _export(request, session, svc, wf_id, version, link.target)
     saved = await VersionService(session).get(wf_id, version) if version else None
     label = f"v{semver}" if version else "the draft"
     note = message or (saved.message if saved else "") or ""
     pushed = await gitsync.push(
-        link, wf, github.files_of(data), name=view.row.name, label=label, token=token, overwrite=overwrite,
+        link, wf, git_hosts.files_of(data), name=view.row.name, label=label, token=token, overwrite=overwrite,
         message=message or f"{view.row.name}: export of {label} from AgentCanvas",
-        transport=getattr(request.app.state, "github_transport", None), note=note,
+        transport=_transport(request), note=note, public_only=_public_only(request),
     )  # fmt: skip
     await session.commit()
     return PushOut(**vars(pushed), label=label)
@@ -201,8 +292,8 @@ async def pull(
     since the last sync, unless `overwrite`; save a version first to keep the draft."""
     link = await _require(session, wf_id)
     view = await svc.get(wf_id)
-    token = _token(request, view.row.project_id, link)
-    remote = await gitsync.fetch(link, token, getattr(request.app.state, "github_transport", None))
+    token = await _token(request, session, view.row.project_id, link)
+    remote = await gitsync.fetch(link, token, _transport(request), _public_only(request))
     draft_hash, remote_hash = gitsync.hash_of(view.workflow, wf_id), gitsync.hash_of(remote, wf_id)
     decision = gitsync.pull_decision(draft_hash, remote_hash, link.repo_hash)
     changes = diff_workflows(view.workflow, remote)

@@ -9,7 +9,7 @@ import httpx
 from langchain_core.messages import AIMessage
 
 from agentcanvas.adapters.langchain.testing import DemoResources, scripted
-from agentcanvas.services.github import files_of
+from agentcanvas.services.git_hosts import files_of
 
 P = "/v1/projects/prj_default"
 TOKEN = "ghp_test_token_value_123"
