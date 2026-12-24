@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qsl
@@ -58,12 +60,13 @@ from agentcanvas.services import (
     org_settings,
     project_access,
     roles,
+    teams,
 )
 from agentcanvas.services import channels as ch
 from agentcanvas.services.apps import pinned
 from agentcanvas.services.deployments import DeploymentService
 from agentcanvas.services.run_hold import RunsHeld
-from agentcanvas.services.share import input_shape, run_input
+from agentcanvas.services.share import input_shape, question_of, run_input
 from agentcanvas.services.webhook_auth import Refused
 from agentcanvas.settings import Settings
 
@@ -77,6 +80,10 @@ SLACK_ID = re.compile(r"^[A-Z0-9]{2,30}$")
 NOT_MEMBER = (
     "You cannot decide this: Slack's e-mail address for you is not a member of this organisation in AgentCanvas. "
     "Ask a reviewer, or decide in the AgentCanvas Inbox."
+)
+NOT_MEMBER_TEAMS = (
+    "You cannot decide this: the e-mail address Teams has for you is not a member of this organisation in "
+    "AgentCanvas. Ask a reviewer, or decide in the AgentCanvas Inbox."
 )
 ASKED_ELSEWHERE = "This question is answered in AgentCanvas by the people its workflow names."
 SPENT = "This assistant reached its spending limit for now: tell the people who built it."
@@ -296,20 +303,44 @@ async def _say(s: AsyncSession, b: ch.Bound, api: ch.SlackApi, reply: ch.Reply) 
         return None
 
 
-async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.SlackApi, msg: ch.Incoming) -> None:
-    def reply(text: str, ts: str | None = None) -> ch.Reply:
-        return ch.Reply(msg.channel, msg.thread_ts, text, ts=ts)
+@dataclass
+class Talk:
+    """A person's message to a deployment from a chat app (Slack, Teams), and how to answer in its thread."""
 
+    b: ch.Bound
+    key: str  # the chat app's thread (channel_thread.external_key)
+    user: str  # the person, as the chat app names them (channel_thread.started_by)
+    text: str
+    me: str  # the run's end user
+    channel: str  # channel_thread.channel and .thread_ts: where the replies go
+    thread_ts: str
+    say: Callable[[str, str | None], Awaitable[str | None]]  # (text, the message it replaces) -> the posted one
+    labels: Callable[[str | None, bool], dict[str, str]]  # (the "Working on it…" message, AI notice) -> run labels
+
+
+async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.SlackApi, msg: ch.Incoming) -> None:
+    async def say(text: str, ts: str | None) -> str | None:
+        return await _say(s, b, api, ch.Reply(msg.channel, msg.thread_ts, text, ts=ts))
+
+    def labels(progress: str | None, notice: bool) -> dict[str, str]:
+        return ch.labels(b.row.id, msg.channel, msg.thread_ts, progress, notice)
+
+    me = ch.end_user(b.dep.id, msg.team, msg.user)
+    await _talk(request, s, Talk(b, msg.key, msg.user, msg.text, me, msg.channel, msg.thread_ts, say, labels))
+
+
+async def _talk(request: Request, s: AsyncSession, talk: Talk) -> None:
+    """Start the run of a person's message (or resume it with their answer), saying so in their thread."""
+    b, me = talk.b, talk.me
     if not b.dep.active:
-        await _say(s, b, api, reply(ch.OFF))
+        await talk.say(ch.OFF, None)
         return
     wf = await pinned(s, b.dep)
     if input_shape(wf, None).field is None:
-        await _say(s, b, api, reply(ch.NO_TEXT_INPUT))
+        await talk.say(ch.NO_TEXT_INPUT, None)
         return
-    me = ch.end_user(b.dep.id, msg.team, msg.user)
     ct = await s.scalar(
-        select(ChannelThread).where(ChannelThread.binding_id == b.row.id, ChannelThread.external_key == msg.key)
+        select(ChannelThread).where(ChannelThread.binding_id == b.row.id, ChannelThread.external_key == talk.key)
     )
     thread = await s.get(Thread, ct.thread_id) if ct is not None else None
     asked: InterruptTask | None = None
@@ -322,22 +353,22 @@ async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.Slac
             )
         )
         if any(t.kind in approval_links.KINDS for t in pending):
-            await _say(s, b, api, reply(ch.WAITS_APPROVAL))
+            await talk.say(ch.WAITS_APPROVAL, None)
             return
         if thread.status == "running" or thread.id in request.app.state.runner.active_by_thread:
-            await _say(s, b, api, reply(ch.BUSY))
+            await talk.say(ch.BUSY, None)
             return
         asked = next((t for t in pending if (t.kind or "input") == "input"), None)
     try:
         await count_call(request, s, b.dep, wf)  # the deployment's and the project's rate limits
         await enduser_limits.check(request, s, b.dep, me)  # and each Slack person's (AIQ-09)
     except TooManyRequests:
-        await _say(s, b, api, reply(ch.TOO_MANY))
+        await talk.say(ch.TOO_MANY, None)
         return
-    progress = await _say(s, b, api, reply(ch.WORKING))
+    progress = await talk.say(ch.WORKING, None)
     new = thread is None
     thread_id = thread.id if thread is not None else new_id("th")
-    labels = ch.labels(b.row.id, msg.channel, msg.thread_ts, progress, notice=new)
+    labels = talk.labels(progress, new)
     version_id = b.dep.version_id
     if not new:
         wf, version_id = await _continue_on(s, b.dep, wf, thread_id)
@@ -345,7 +376,7 @@ async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.Slac
     try:
         if asked is not None:
             iid = await approvers.check_pending(s, thread_id, asked.id, approvers.CALLER)
-            value = answer_value({"kind": asked.kind, "payload": asked.payload}, None, msg.text, None)
+            value = answer_value({"kind": asked.kind, "payload": asked.payload}, None, talk.text, None)
             await runner.start(
                 wf, thread_id=thread_id, resume=ResumeSpec(value, iid), deployment_id=b.dep.id, version_id=version_id,
                 labels=labels, decided_by=None,
@@ -353,7 +384,7 @@ async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.Slac
         else:
             context = _context(wf, {}, CurrentUser(id=me, org_id=b.org_id, role="api"))
             await runner.start(
-                wf, thread_id=thread_id, input=run_input(input_shape(wf, None), msg.text), context=context,
+                wf, thread_id=thread_id, input=run_input(input_shape(wf, None), talk.text), context=context,
                 deployment_id=b.dep.id, version_id=version_id, labels=labels, end_user=me,
             )  # fmt: skip
     except Exception as exc:
@@ -364,17 +395,17 @@ async def _converse(request: Request, s: AsyncSession, b: ch.Bound, api: ch.Slac
             else ch.SORRY
         )  # fmt: skip
         if not isinstance(exc, DomainError):
-            log.exception("slack.start_failed", binding=b.row.id)
-        await _say(s, b, api, reply(text, progress))
+            log.exception(f"{b.row.kind}.start_failed", binding=b.row.id)
+        await talk.say(text, progress)
         return
     if new:
         s.add(ChannelThread(
-            id=new_id("cht"), binding_id=b.row.id, external_key=msg.key, thread_id=thread_id, channel=msg.channel,
-            thread_ts=msg.thread_ts, started_by=msg.user,
+            id=new_id("cht"), binding_id=b.row.id, external_key=talk.key, thread_id=thread_id, channel=talk.channel,
+            thread_ts=talk.thread_ts, started_by=talk.user,
         ))  # fmt: skip
         try:
             await s.commit()
-        except IntegrityError:  # the same Slack thread started twice at once: this run still replies by its labels
+        except IntegrityError:  # the same chat thread started twice at once: this run still replies by its labels
             await s.rollback()
 
 
@@ -417,8 +448,15 @@ async def slack_interaction(
     if not SLACK_ID.match(who) or not channel or (b.row.config or {}).get("team_id") not in (None, team):
         return Response(status_code=200)
     api = ch.SlackApi(b.token)
+
+    async def identify(ct: ChannelThread) -> str:
+        return await _slack_email(api, ct, who)
+
+    def labels(ct: ChannelThread) -> dict[str, str]:
+        return ch.labels(b.row.id, ct.channel, ct.thread_ts, None, False)
+
     try:
-        await _decide(request, session, settings, b, api, str(action.get("value") or ""), pressed, who)
+        await _decide(request, session, settings, b, str(action.get("value") or ""), pressed, who, identify, labels)
     except Refusal as why:
         background.add_task(_say_later, request, b.row.id, ch.Reply(channel, thread_ts, str(why), user=who))
         return Response(status_code=200)
@@ -436,11 +474,25 @@ async def slack_interaction(
     return Response(status_code=200)
 
 
+async def _slack_email(api: ch.SlackApi, ct: ChannelThread, who: str) -> str:
+    """The e-mail address Slack has for its person `who`, when it can be trusted; else `Refusal`."""
+    try:
+        found = (await api.call("users.info", user=who)).get("user") or {}
+    except ch.SlackError:
+        raise Refusal("Slack could not say who you are just now: try again, or decide in the Inbox.") from None
+    email = str((found.get("profile") or {}).get("email") or "").strip().lower()
+    # a person of another workspace (Slack Connect) has an address that workspace's admins set: never trusted
+    if not email or found.get("is_bot") or found.get("deleted") or found.get("team_id") not in (None, ct_team(ct)):
+        raise Refusal(NOT_MEMBER)
+    return email
+
+
 async def _decide(
-    request: Request, s: AsyncSession, settings: Settings, b: ch.Bound, api: ch.SlackApi, iid: str, pressed: str,
-    who: str,
-) -> None:  # fmt: skip
-    """Decide `iid` as the member Slack's person `who` is, or raise `Refusal` saying why not."""
+    request: Request, s: AsyncSession, settings: Settings, b: ch.Bound, iid: str, pressed: str, who: str,
+    identify: Callable[[ChannelThread], Awaitable[str]], labels: Callable[[ChannelThread], dict[str, str]],
+) -> InterruptTask:  # fmt: skip
+    """Decide `iid` as the member the chat app's person `who` is (`identify` gives their e-mail address, or raises
+    `Refusal`), or raise `Refusal` saying why not. `labels`: where the resumed run replies."""
     task = await s.get(InterruptTask, iid) if iid else None
     ct = (
         await s.scalar(
@@ -464,14 +516,7 @@ async def _decide(
     strong = settings.auth_mode == "matura" or settings.oidc_required_acr or settings.oidc_required_amr
     if strong or mfa.org_requires(own):
         raise Refusal(f"Your organisation decides approvals after a multi-factor sign-in: {inbox}")
-    try:
-        found = (await api.call("users.info", user=who)).get("user") or {}
-    except ch.SlackError:
-        raise Refusal("Slack could not say who you are just now: try again, or decide in the Inbox.") from None
-    email = str((found.get("profile") or {}).get("email") or "").strip().lower()
-    # a person of another workspace (Slack Connect) has an address that workspace's admins set: never trusted
-    if not email or found.get("is_bot") or found.get("deleted") or found.get("team_id") not in (None, ct_team(ct)):
-        raise Refusal(NOT_MEMBER)
+    email = await identify(ct)
     uid = await s.scalar(select(AppUser.id).where(func.lower(AppUser.email) == email).limit(1))
     member = (
         await s.execute(
@@ -482,7 +527,7 @@ async def _decide(
         )
     ).first() if uid else None  # fmt: skip
     if uid is None or member is None:
-        raise Refusal(NOT_MEMBER)
+        raise Refusal(NOT_MEMBER if b.row.kind == "slack" else NOT_MEMBER_TEAMS)
     if (closed := await offboarding.closed(s, b.org_id)) is not None:
         raise Refusal(offboarding.refusal(closed).detail)
     member_role, custom_role = member
@@ -502,19 +547,313 @@ async def _decide(
         raise Refusal(exc.detail[:1].upper() + exc.detail[1:] + ".") from None
     value = approval_links.decision(task.kind, task.payload, pressed, None)
     request.state.user = user  # the audit log's actor: the member who pressed the button
-    note(request, target=f"interrupt_id={task.id}", kind=task.kind, action=pressed, via="slack",
+    note(request, target=f"interrupt_id={task.id}", kind=task.kind, action=pressed, via=b.row.kind,
          payload_sha256=payload_hash(value))  # fmt: skip
     wf, target_kw = await _thread_target(s, settings, t)
     try:
         await request.app.state.runner.start(
-            wf, thread_id=t.id, resume=ResumeSpec(value, task.id), user_id=uid, decided_by=uid,
-            labels=ch.labels(b.row.id, ct.channel, ct.thread_ts, None, False), **target_kw,
+            wf, thread_id=t.id, resume=ResumeSpec(value, task.id), user_id=uid, decided_by=uid, labels=labels(ct),
+            **target_kw,
         )  # fmt: skip
     except DomainError as exc:
         request.state.user = None  # nothing was decided
+        request.state.audit = {}
         raise Refusal(ch.HELD if isinstance(exc, RunsHeld) else f"This could not be decided: {exc.detail}") from None
+    return task
 
 
 def ct_team(ct: ChannelThread) -> str:
-    """The Slack workspace of a binding's thread (its key starts with it)."""
+    """The Slack workspace (or Teams tenant) of a binding's thread (its key starts with it)."""
     return ct.external_key.split(":", 1)[0]
+
+
+# =========================================================================================== Teams (HELP-5b) ===
+SECRET = re.compile(r"^[\x21-\x7e]{10,200}$")  # a client secret: printable, no spaces
+
+
+class TeamsIn(BaseModel):
+    app_id: str | None = Field(
+        default=None, max_length=36, description="the Azure Bot's Microsoft App ID (Configuration), a GUID"
+    )
+    tenant_id: str | None = Field(
+        default=None, max_length=36, description="the Directory (tenant) ID the bot's app registration is in"
+    )
+    app_password: str | None = Field(
+        default=None, max_length=200, description="a client secret of the app registration (Certificates & secrets)"
+    )
+    enabled: bool | None = Field(default=None, description="off: Teams messages are not answered")
+    approvals: bool | None = Field(default=None, description="approvals may be decided with the cards' buttons")
+
+
+class TeamsOut(BaseModel):
+    deployment_id: str
+    connected: bool = Field(description="a Teams bot is set up for this deployment (false: nothing saved yet)")
+    id: str | None = None
+    enabled: bool = False
+    status: str = Field(default="new", description="new: waits for its App ID, tenant and secret; ready; error")
+    last_error: str | None = None
+    app_id: str | None = None
+    tenant_id: str | None = None
+    secret_set: bool = False
+    approvals: bool = True
+    messaging_url: str | None = Field(default=None, description="the Azure Bot's Configuration > Messaging endpoint")
+    updated_at: datetime | None = None
+
+
+async def _teams_binding(session: AsyncSession, dep_id: str) -> ChannelBinding | None:
+    q = select(ChannelBinding).where(ChannelBinding.deployment_id == dep_id, ChannelBinding.kind == "teams")
+    return await session.scalar(q)
+
+
+async def _teams_out(request: Request, session: AsyncSession, dep: Any, row: ChannelBinding | None) -> TeamsOut:
+    if row is None:
+        return TeamsOut(deployment_id=dep.id, connected=False)
+    secret = await ch.secret_of(session, request.app.state.keyring, await _org(session, dep.id), row)
+    cfg = row.config or {}
+    return TeamsOut(
+        deployment_id=dep.id, connected=True, id=row.id, enabled=row.enabled, status=row.status,
+        last_error=row.last_error, app_id=cfg.get("app_id"), tenant_id=cfg.get("tenant_id"),
+        secret_set=bool(secret.get("app_password")), approvals=cfg.get("approvals", True) is not False,
+        messaging_url=f"{api_base(request)}/v1/channels/teams/{row.id}/messages", updated_at=row.updated_at,
+    )  # fmt: skip
+
+
+@router.get("/deployments/{dep_id}/channels/teams", response_model=TeamsOut)
+async def get_teams_channel(dep_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> TeamsOut:
+    """The deployment's Teams bot: whether it is set up and working, and the messaging endpoint for its Azure Bot.
+    Never its client secret. Reading it creates nothing."""
+    dep = await DeploymentService(session).require(dep_id)
+    return await _teams_out(request, session, dep, await _teams_binding(session, dep_id))
+
+
+@router.put("/deployments/{dep_id}/channels/teams", response_model=TeamsOut)
+async def put_teams_channel(
+    dep_id: str,
+    body: TeamsIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+) -> TeamsOut:
+    """Set up the deployment's Teams bot (the first call makes its messaging endpoint), save its App ID, tenant ID
+    and client secret (checked with Microsoft's sign-in once all three are known), switch it on or off, or say
+    whether approvals are decided in Teams."""
+    dep = await DeploymentService(session).require(dep_id)
+    keyring = request.app.state.keyring
+    org_id = await _org(session, dep_id)
+    row = await _teams_binding(session, dep_id)
+    if row is None:
+        row = ChannelBinding(id=new_id("chb"), deployment_id=dep_id, kind="teams", config={}, created_by=user.id)
+        session.add(row)
+    secret = await ch.secret_of(session, keyring, org_id, row)
+    cfg = dict(row.config or {})
+    changed = False
+    for name in ("app_id", "tenant_id"):
+        value = getattr(body, name)
+        if value is None:
+            continue
+        value = value.strip().lower()
+        if not teams.GUID.match(value):
+            what = "App ID" if name == "app_id" else "tenant ID"
+            raise InvalidInput(f"the {what} is a GUID like 00000000-0000-0000-0000-000000000000: copy it again")
+        if name == "tenant_id" and cfg.get("tenant_id") not in (None, value) and row.status == "ready":
+            raise InvalidInput("this bot answers another tenant already: remove Teams here first")
+        changed |= cfg.get(name) != value
+        cfg[name] = value
+    if body.app_password is not None:
+        password = body.app_password.strip()
+        if not SECRET.match(password):
+            raise InvalidInput("that is not a client secret: copy its Value (not its ID) from Certificates & secrets")
+        secret["app_password"] = password
+        changed = True
+    if changed and cfg.get("app_id") and cfg.get("tenant_id") and secret.get("app_password"):
+        try:
+            await teams.TeamsApi(cfg["app_id"], cfg["tenant_id"], secret["app_password"]).token(fresh=True)
+        except teams.TeamsError as exc:
+            raise InvalidInput(f"Microsoft did not sign the bot in: {exc.plain}") from None
+    if body.approvals is not None:
+        cfg["approvals"] = body.approvals
+    if body.enabled is not None:
+        row.enabled = body.enabled
+    row.config = cfg
+    if changed:
+        row.secret_enc = await ch.seal(session, keyring, org_id, secret)
+        row.status = "ready" if cfg.get("app_id") and cfg.get("tenant_id") and secret.get("app_password") else "new"
+        row.last_error = None
+    note(request, enabled=body.enabled, approvals=body.approvals, app_id=cfg.get("app_id"),
+         tenant_id=cfg.get("tenant_id"), secret_changed=body.app_password is not None)  # fmt: skip
+    await session.commit()
+    await session.refresh(row)
+    return await _teams_out(request, session, dep, row)
+
+
+@router.delete("/deployments/{dep_id}/channels/teams", status_code=204)
+async def delete_teams_channel(dep_id: str, session: AsyncSession = Depends(get_session)) -> Response:
+    """Remove the deployment's Teams bot here: its client secret is deleted and Teams' calls are refused (the
+    conversations stay). Remove the app in Teams and the Azure Bot too."""
+    await DeploymentService(session).require(dep_id)
+    row = await _teams_binding(session, dep_id)
+    if row is not None:
+        await session.delete(row)
+        await session.commit()
+    return Response(status_code=204)
+
+
+@router.get(
+    "/deployments/{dep_id}/channels/teams/package",
+    responses={200: {"content": {"application/zip": {}}, "description": "the Teams app package"}},
+)
+async def get_teams_package(dep_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> Response:
+    """The Teams app package (manifest.json and two icons, in a zip) to upload in Teams (Apps > Manage your apps >
+    Upload an app) or the Teams admin centre. Needs the bot's App ID; it holds no secret."""
+    dep = await DeploymentService(session).require(dep_id)
+    row = await _teams_binding(session, dep_id)
+    app_id = (row.config or {}).get("app_id") if row is not None else None
+    if not app_id:
+        raise InvalidInput("save the bot's App ID first")
+    wf = await pinned(session, dep)
+    website = (request.app.state.settings.public_url or "").rstrip("/") or api_base(request)
+    data = teams.package(teams.manifest(wf.name, app_id, website))
+    name = re.sub(r"[^A-Za-z0-9_-]+", "-", wf.name).strip("-")[:40] or "assistant"
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}-teams.zip"'})  # fmt: skip
+
+
+async def _teams_say(s: AsyncSession, b: ch.Bound, api: teams.TeamsApi, reply: teams.Reply) -> str | None:
+    try:
+        return await teams.post(api, reply)
+    except teams.TeamsError as exc:
+        log.warning("teams.post_failed", binding=b.row.id, error=exc.code)
+        if exc.code in teams.FINAL and exc.code != "not_found":  # the builder sees why nothing is answered
+            row = await s.get(ChannelBinding, b.row.id)
+            if row is not None:
+                row.status, row.last_error = "error", exc.plain
+                await s.commit()
+        return None
+
+
+async def _teams_later(request: Request, binding_id: str, reply: teams.Reply) -> None:
+    """Post `reply` after Teams had its answer (the request's own session is closed by then)."""
+    try:
+        async with request.app.state.db.sessionmaker() as s:
+            b = await ch.load(s, request.app.state.keyring, binding_id, kind="teams")
+            if b is not None:
+                await _teams_say(s, b, teams.api_for(b), reply)
+    except Exception:
+        log.exception("teams.post_crashed", binding=binding_id)
+
+
+async def _teams_answer(request: Request, binding_id: str, msg: teams.Incoming) -> None:
+    """After Teams had its answer: start the run (or resume it with the person's answer), saying so in the chat."""
+    app = request.app
+    try:
+        async with app.state.db.sessionmaker() as s:
+            b = await ch.load(s, app.state.keyring, binding_id, kind="teams")
+            if b is None:
+                return
+            api = teams.api_for(b)
+
+            async def say(text: str, replace: str | None) -> str | None:
+                return await _teams_say(s, b, api, teams.Reply(msg.conversation, text, replace=replace))
+
+            def labels(progress: str | None, notice: bool) -> dict[str, str]:
+                return teams.labels(b.row.id, msg.conversation, progress, notice)
+
+            me = teams.end_user(b.dep.id, msg.tenant, msg.aad, msg.user)
+            talk = Talk(b, msg.key, msg.user, msg.text, me, msg.conversation, msg.conversation, say, labels)
+            await _talk(request, s, talk)
+    except Exception:  # Teams has its answer: what failed is logged, and said in the chat when it can be
+        log.exception("teams.answer_failed", binding=binding_id)
+
+
+async def _teams_email(api: teams.TeamsApi, ct: ChannelThread, msg: teams.Incoming) -> str:
+    """The e-mail address Teams has for the person who pressed a button, when it can be trusted; else `Refusal`."""
+    try:
+        found = await api.member(msg.conversation, msg.user)
+    except teams.TeamsError:
+        raise Refusal("Teams could not say who you are just now: try again, or decide in the Inbox.") from None
+    email = str(found.get("email") or "").strip().lower()
+    tenant = str(found.get("tenantId") or msg.tenant).lower()
+    # a guest, or a person of another tenant, has an address another directory vouches for: never trusted
+    if (
+        not email
+        or found.get("userRole") == "guest"
+        or tenant != ct_team(ct).lower()
+        or (msg.aad and found.get("aadObjectId") not in (None, msg.aad))
+    ):
+        raise Refusal(NOT_MEMBER_TEAMS)
+    return email
+
+
+@public_router.post("/channels/teams/{binding_id}/messages")
+async def teams_messages(
+    binding_id: str,
+    request: Request,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings_dep),
+) -> Any:
+    """Teams' Bot Connector: a person's message to the bot (a personal chat, or a mention in a channel or a group
+    chat) starts or continues a conversation with the deployment, answered in the same place; a card's Approve or
+    Deny decides as the matching member, after the Inbox's checks. Every request carries Microsoft's signed token,
+    checked before anything else. Answered at once; a message seen before starts nothing."""
+    raw = await request.body()
+    try:
+        activity = json.loads(raw or b"{}")
+    except ValueError:
+        activity = None
+    act: dict[str, Any] = activity if isinstance(activity, dict) else {}
+    b = await ch.load(session, request.app.state.keyring, binding_id, kind="teams")
+    try:
+        await teams.verify(b, request.headers.get("authorization", ""), act)
+    except Refused as exc:
+        log.info("teams.refused", binding=binding_id[:40], reason=str(exc)[:100])
+        raise Unauthorized("the request is not signed by Microsoft for this bot") from None
+    assert b is not None
+    msg = teams.incoming(b, act)
+    if msg is None or not b.row.enabled:
+        return Response(status_code=200)
+    if not teams.service_ok(msg.service_url):  # signed, yet not Microsoft's Bot Connector: the token never goes there
+        log.warning("teams.service_refused", binding=b.row.id)
+        return Response(status_code=200)
+    cfg = b.row.config or {}
+    if cfg.get("service_url") != msg.service_url:  # where this tenant's Bot Connector is (it may move)
+        b.row.config = {**cfg, "service_url": msg.service_url}
+        await session.commit()
+    own = await request.app.state.org_settings.for_project(request.app.state.settings, b.project_id)
+    await request.app.state.ratelimit.hit((f"teams:{b.row.id}", own.rate_limit_per_webhook))
+    if not await ch.claim(session, b, f"{msg.conversation}:{msg.activity_id}"):  # sent again: nothing runs
+        return Response(status_code=200)
+    if msg.value is not None:
+        await _teams_press(request, session, settings, background, b, msg)
+        return Response(status_code=200)
+    background.add_task(_teams_answer, request, b.row.id, msg)
+    return Response(status_code=200)
+
+
+async def _teams_press(
+    request: Request, s: AsyncSession, settings: Settings, background: BackgroundTasks, b: ch.Bound,
+    msg: teams.Incoming,
+) -> None:  # fmt: skip
+    """A card's Approve or Deny: decided as the member Teams' person is, or they are told why not."""
+    value = msg.value or {}
+    pressed, iid = str(value.get("decision") or ""), str(value.get("interrupt") or "")[:100]
+    if pressed not in ("approve", "deny") or not iid:
+        return
+    api = teams.api_for(b)
+
+    async def identify(ct: ChannelThread) -> str:
+        return await _teams_email(api, ct, msg)
+
+    def labels(ct: ChannelThread) -> dict[str, str]:
+        return teams.labels(b.row.id, ct.channel, None, False)
+
+    try:
+        task = await _decide(request, s, settings, b, iid, pressed, msg.user, identify, labels)
+    except Refusal as why:  # Teams cannot show a bot's message to one person in a channel: it names them
+        who = msg.name or "Sorry"
+        background.add_task(_teams_later, request, b.row.id, teams.Reply(msg.conversation, f"{who}: {why}"))
+        return
+    if msg.reply_to:
+        done = teams.decided(question_of({"kind": task.kind, "payload": task.payload}), pressed, msg.name)
+        done.conversation, done.replace = msg.conversation, msg.reply_to
+        background.add_task(_teams_later, request, b.row.id, done)

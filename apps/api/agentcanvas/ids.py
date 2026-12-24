@@ -73,9 +73,9 @@ PREFIXES = {
     "omd",  # an organisation's entry in its model registry: a model of its own, or its prices and dates (AIQ-06a)
     "gev",  # one guard decision, without the text it checked (AIQ-02)
     "idk",  # an Idempotency-Key a caller sent, and the answer kept for its retries (DEV-3)
-    "chb",  # a deployment's Slack app (HELP-5a): in the addresses Slack calls
-    "cht",  # a Slack thread as one of a deployment's conversations (HELP-5a)
-    "chr",  # one reply to post to Slack (HELP-5a)
+    "chb",  # a deployment's Slack app or Teams bot (HELP-5a/5b): in the addresses they call
+    "cht",  # a Slack thread or Teams conversation as one of a deployment's conversations (HELP-5a/5b)
+    "chr",  # one reply to post to Slack or Teams (HELP-5a/5b)
 }
 
 

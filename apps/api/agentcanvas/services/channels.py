@@ -228,15 +228,15 @@ async def seal(session: AsyncSession, keyring: Keyring, org_id: str, secret: dic
     return (await keyring.cipher(session, org_id)).encrypt(json.dumps(secret).encode())
 
 
-async def load(session: AsyncSession, keyring: Keyring, binding_id: str) -> Bound | None:
-    """The binding, its deployment and organisation; the session is narrowed to that organisation (F3)."""
+async def load(session: AsyncSession, keyring: Keyring, binding_id: str, kind: str = "slack") -> Bound | None:
+    """The binding (of `kind`), its deployment and organisation; the session is narrowed to that organisation (F3)."""
     found = (
         await session.execute(
             select(ChannelBinding, Deployment, Project.org_id, Project.id)
             .join(Deployment, Deployment.id == ChannelBinding.deployment_id)
             .join(WorkflowRow, WorkflowRow.id == Deployment.workflow_id)
             .join(Project, Project.id == WorkflowRow.project_id)
-            .where(ChannelBinding.id == binding_id, ChannelBinding.kind == "slack")
+            .where(ChannelBinding.id == binding_id, ChannelBinding.kind == kind)
         )
     ).first()
     if found is None:
@@ -262,9 +262,9 @@ def verify(b: Bound | None, body: bytes, headers: dict[str, str], now: float | N
 
 
 async def claim(session: AsyncSession, b: Bound, event_id: str) -> bool:
-    """Whether this event is new (it is remembered, in the table every replica shares, for a day): Slack sends an
-    event again when it did not get our 200 in time."""
-    handler = f"slack:{b.row.id}"
+    """Whether this event is new (it is remembered, in the table every replica shares, for a day): Slack (and Teams)
+    send an event again when they did not get our 200 in time."""
+    handler = f"{b.row.kind}:{b.row.id}"
     cutoff = datetime.now(UTC) - timedelta(seconds=DEDUP_S)
     await session.execute(
         delete(EventDedup).where(
@@ -447,7 +447,8 @@ def labels(binding_id: str, msg_channel: str, thread_ts: str, progress: str | No
 
 
 class SlackReplies(OutboxJob):
-    """Renders a run's reply when it ends on this server and posts due replies, on every server."""
+    """Renders a run's reply when it ends on this server and posts due replies, on every server: to Slack, and to
+    Teams (HELP-5b, services/teams.py) for a Teams binding."""
 
     kind = "channel_replies"
     max_attempts = 6
@@ -464,6 +465,10 @@ class SlackReplies(OutboxJob):
                 got["slack_binding"], got.get("slack_channel", ""), got.get("slack_thread", ""),
                 got.get("slack_progress"), got.get("slack_notice") == "1",
             )  # fmt: skip
+        if got.get("channel") == "teams" and got.get("teams_binding"):
+            conversation = got.get("teams_conversation", "")
+            return Route(got["teams_binding"], conversation, conversation, got.get("teams_progress"),
+                         got.get("teams_notice") == "1")  # fmt: skip
         if not getattr(h, "deployment_id", None):
             return None
         # a run of a Slack conversation started elsewhere (approved in the Inbox, a Wait step that came due)
@@ -495,18 +500,25 @@ class SlackReplies(OutboxJob):
             binding, dep, org_id = found
             ver = await s.get(WorkflowVersion, h.version_id) if h.version_id else None
             wf = Workflow.model_validate(ver.ir) if ver is not None else None
-            text, blocks = render(res, wf, res.interrupts or interrupts, code,
-                                  default_ai_notice(dep) if where.notice else None)  # fmt: skip
-            reply = Reply(where.channel, where.thread_ts, text, blocks, ts=where.progress)
+            notice = default_ai_notice(dep) if where.notice else None
+            if binding.kind == "teams":
+                from agentcanvas.services import teams
+
+                said, card = teams.render(res, wf, res.interrupts or interrupts, code, notice)
+                message: bytes = teams.Reply(where.channel, said, card, replace=where.progress).dump()
+            else:
+                text, blocks = render(res, wf, res.interrupts or interrupts, code, notice)
+                message = Reply(where.channel, where.thread_ts, text, blocks, ts=where.progress).dump()
             s.add(ChannelReply(
                 id=new_id("chr"), org_id=org_id, binding_id=binding.id, run_id=h.run_id,
-                message=await seal(s, self.keyring, org_id, json.loads(reply.dump())),
+                message=await seal(s, self.keyring, org_id, json.loads(message)),
             ))  # fmt: skip
             await s.commit()
         self.wake()
 
-    async def queue(self, s: AsyncSession, b: Bound, reply: Reply) -> None:
-        """Post `reply` from the outbox (a message to say when posting it now failed)."""
+    async def queue(self, s: AsyncSession, b: Bound, reply: Any) -> None:
+        """Post `reply` (a Slack or a Teams one, as the binding is) from the outbox (a message to say when posting it
+        now failed)."""
         s.add(ChannelReply(id=new_id("chr"), org_id=b.org_id, binding_id=b.row.id,
                            message=await seal(s, self.keyring, b.org_id, json.loads(reply.dump()))))  # fmt: skip
         await s.commit()
@@ -517,16 +529,34 @@ class SlackReplies(OutboxJob):
             row = await s.get(ChannelReply, key)
             binding = await s.get(ChannelBinding, row.binding_id) if row is not None else None
             if row is None or binding is None:
-                return Outcome(error="the Slack connection was removed", final=True)
+                return Outcome(error="the connection was removed", final=True)
             if not binding.enabled:
-                return Outcome(error="the Slack connection is switched off", final=True)
+                return Outcome(error="the connection is switched off", final=True)
             cipher = await self.keyring.cipher(s, row.org_id)
-            reply = Reply(**json.loads(cipher.decrypt(row.message)))
-            token = str((await secret_of(s, self.keyring, row.org_id, binding)).get("bot_token") or "")
+            raw = cipher.decrypt(row.message)
+            secret = await secret_of(s, self.keyring, row.org_id, binding)
+            if binding.kind == "teams":
+                return await self._send_teams(binding, secret, raw)
+            reply = Reply.load(raw)
+            token = str(secret.get("bot_token") or "")
         if not token:
             return Outcome(error="the Slack connection has no bot token", final=True)
         try:
             await post(SlackApi(token), reply)
         except SlackError as exc:
             return Outcome(error=exc.plain, final=exc.code in FINAL)
+        return Outcome()
+
+    async def _send_teams(self, binding: ChannelBinding, secret: dict[str, Any], raw: bytes) -> Outcome:
+        from agentcanvas.services import teams
+
+        cfg = binding.config or {}
+        if not secret.get("app_password"):
+            return Outcome(error="the Teams connection has no client secret", final=True)
+        api = teams.TeamsApi(str(cfg.get("app_id") or ""), str(cfg.get("tenant_id") or ""),
+                             str(secret["app_password"]), cfg.get("service_url"))  # fmt: skip
+        try:
+            await teams.post(api, teams.Reply.load(raw))
+        except teams.TeamsError as exc:
+            return Outcome(status=exc.status, error=exc.plain, final=exc.code in teams.FINAL)
         return Outcome()

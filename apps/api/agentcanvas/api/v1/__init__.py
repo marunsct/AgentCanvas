@@ -128,7 +128,7 @@ signed_in.include_router(deployments.router)
 signed_in.include_router(releases.router)
 signed_in.include_router(share.router)
 signed_in.include_router(apps.router)  # apps for the organisation's own people (HELP-6)
-signed_in.include_router(channels.router)  # a deployment's Slack app (HELP-5a)
+signed_in.include_router(channels.router)  # a deployment's Slack app and Teams bot (HELP-5a/5b)
 signed_in.include_router(system_record.router)
 signed_in.include_router(triggers.router)
 signed_in.include_router(run_notify.router)
@@ -150,7 +150,7 @@ router.include_router(agui.router)  # AG-UI, deployment keys
 router.include_router(triggers.public_router, responses=RATE_LIMITED)
 # form triggers' pages (HELP-4): the token is the capability
 router.include_router(forms.public_router, responses=RATE_LIMITED)
-router.include_router(channels.public_router)  # Slack's calls (HELP-5a): Slack's signature is the check
+router.include_router(channels.public_router)  # Slack's and Teams' calls (HELP-5a/5b): their signatures are the check
 router.include_router(share.public_router)  # share links (S23): the token is the capability
 router.include_router(approval_links.public_router)  # approval notifications' links (F-9): the token
 router.include_router(org.exports_router)  # an organisation export's download link (E-7): the token is the capability
