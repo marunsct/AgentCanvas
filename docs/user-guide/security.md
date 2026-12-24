@@ -145,6 +145,12 @@ that allows just the hosts the project lists. It never reaches cloud metadata ad
 only when the operator allows it. A staging or production server refuses to run workspace code as the API's own
 user unless the operator explicitly allows it ([Sandbox](workspace.md#sandbox)).
 
+Each sandbox runs one call at a time. After it, the sandbox ends every process the call left and removes what it
+wrote, in its temporary folder and in shared memory and message queues, so the next call (perhaps another
+project's) finds nothing of it. The code cannot read the sandbox's token, attach to it or stop it with a signal.
+Operators can add a kernel of the sandbox's own (gVisor, Kata), a stricter seccomp profile and a user namespace
+([Hardening the sandbox pods](deploy.md#hardening-the-sandbox-pods)).
+
 ## Audit log
 
 Every successful change is recorded: who made it (a person, a token, a deployment key or SCIM), what it touched,

@@ -206,7 +206,7 @@ Every setting, with its default, is listed in [Server settings](server-settings.
 | `AGENTCANVAS_SCRIPT_EXECUTION` | Where workspace code runs: `remote` (default in the production compose file and Helm chart: the sandbox service, below), `subprocess` (limits only, not isolation), `docker`, `langsmith`, `inprocess`. A staging or production server refuses `inprocess` and `subprocess`, which run the code as the API's own user |
 | `AGENTCANVAS_ALLOW_UNISOLATED_SCRIPTS` | `true` lets a staging or production server run workspace code in `inprocess` or `subprocess` mode anyway, when only people you trust edit workspaces. With `inprocess` it also allows the **Agent from another framework** block, which runs workspace code inside the API itself; every other server refuses it (E041) |
 | `AGENTCANVAS_SANDBOX_URL`, `AGENTCANVAS_SANDBOX_TOKEN` | With `remote`: where the sandbox service is, and the secret (32+ random characters) the API presents to it. The compose file and chart set the URL; you provide the token |
-| `SANDBOX_REPLICAS` (compose), `sandbox.replicas` (Helm) | How many sandbox containers run (4 by default). Each runs one call at a time and, after it, stops anything the code left running and removes what it wrote (`AGENTCANVAS_SANDBOX_SWEEP=1`), so code of different projects never shares a container at the same moment; more replicas, more calls at once |
+| `SANDBOX_REPLICAS` (compose), `sandbox.replicas` (Helm) | How many sandbox containers run (4 by default). Each runs one call at a time and, after it, stops anything the code left running and removes what it wrote (`AGENTCANVAS_SANDBOX_SWEEP=1`), so code of different projects never shares a container at the same moment; more replicas, more calls at once. In Kubernetes, `sandbox.autoscaling` scales them ([below](#scaling-the-sandbox-in-kubernetes)) |
 | `AGENTCANVAS_EGRESS_PROXY`, `AGENTCANVAS_EGRESS_SECRET` | The egress proxy the sandbox reaches the hosts of a project's `sandbox.json` through (`egress:3128` in the compose files, the `-egress` Service in the chart), and the secret (32+ random characters) it checks each call's list with. You provide the secret; with `docker` and no proxy set, the API starts an `agentcanvas-egress` container itself. `AGENTCANVAS_EGRESS_PROXY_RESOLVE=true` (set by the chart) hands the sandbox the proxy's address instead of its name, so the sandbox pods need no DNS |
 | `AGENTCANVAS_ALLOW_LOCAL_MCP`, `AGENTCANVAS_SANDBOX_MCP` | Local (stdio) app connectors: `ALLOW_LOCAL_MCP=true` lets builders use them, and `SANDBOX_MCP=true` runs them in the sandbox instead of on the API server ([below](#local-app-connectors-in-the-sandbox)). Both default to `false`. The hosted edition runs them only in the sandbox |
 | `AGENTCANVAS_CORS_ORIGINS` | The web app's origin, as a JSON list |
@@ -686,7 +686,57 @@ the schema stays where it is: the migration step of the older image sees a datab
   `up -d`; `api.replicas` in Helm). Each replica adds up to 50 database connections: check `max_connections` (see
   Database connections above). Replicas share the workspaces volume (in Kubernetes a ReadWriteMany one).
 - **Sandbox:** each sandbox container runs one call at a time; add `SANDBOX_REPLICAS` / `sandbox.replicas` when
-  workspace code waits for a free sandbox ("every sandbox was busy").
+  workspace code waits for a free sandbox ("every sandbox was busy"), or let Kubernetes do it (below). A busy
+  sandbox answers a new call at once with "busy" instead of making it wait behind the running one, and the API
+  tries again with a growing pause (a tenth of a second, doubling to 2 s) on a new connection, which may reach a free
+  one, for up to 60 s. In Kubernetes a busy pod is also not ready (`/readyz`; `/healthz` is the liveness check), so
+  the Service sends new calls only to free pods; with every pod busy there is none to connect to, and the API keeps
+  trying until one is free.
+
+### Scaling the sandbox in Kubernetes
+
+`sandbox.autoscaling.enabled: true` makes a HorizontalPodAutoscaler that follows what the sandbox is asked for:
+the slots in use (`agentcanvas_sandbox_slots_busy`, one per pod) and the calls waiting for a free one
+(`agentcanvas_sandbox_waiting`, from the API and worker pods), aiming at `targetBusy` (0.7: seven pods busy out of
+ten) between `minReplicas` (2) and `maxReplicas` (20). Kubernetes reads those metrics from an adapter such as
+prometheus-adapter: serve `agentcanvas_sandbox_slots_busy` as a pods metric and `agentcanvas_sandbox_waiting` (summed)
+as an external one. With KEDA installed, `sandbox.keda.enabled: true` and `sandbox.keda.serverAddress` (your
+Prometheus) make a ScaledObject that reads Prometheus itself, with no adapter. Both need `observability.metrics.enabled`
+(on by default): each sandbox pod serves its metrics on port 8091 (`AGENTCANVAS_SANDBOX_METRICS_PORT`), the only port
+its NetworkPolicy opens to the scraper's namespace, through the pod annotations or a PodMonitor
+(`observability.serviceMonitor.enabled`).
+
+Good to know:
+
+- A pod that leaves (scaled down, replaced in an upgrade) finishes the call it runs first:
+  `sandbox.terminationGracePeriodSeconds` is 660, a call's longest time limit (600 s) and a minute. Kubernetes
+  removes pods that are not ready first, and a busy pod is one, so scaling down is slow on purpose (one pod a minute,
+  after five quiet minutes). A local app connector's session in a pod that leaves ends with it, and starts again in
+  another pod at its next use.
+- While every sandbox pod is busy, none is ready: the API's `/readyz` then lists the sandbox in `degraded` (it does
+  not make the API unready), `helm test` reports the sandbox unreachable, and a node drain waits for one to be free
+  (the PodDisruptionBudget).
+- The alert `AgentCanvasSandboxSaturated` fires when calls wait more than 10 s for a sandbox (p95) or give up
+  ([runbooks](operations.md#runbooks)).
+
+### Hardening the sandbox pods
+
+The sandbox pods run as a user without privileges, with no capabilities, a read-only root file system, the
+container runtime's seccomp profile, and no host process or IPC namespace (`hostPID` and `hostIPC` false). After each
+call the service ends every process the call left and empties `/tmp`, `/dev/shm` (a memory volume of
+`sandbox.shmSize`, 64Mi; raise it for a browser), `/dev/mqueue` and System V shared memory, semaphores and queues.
+The code it runs cannot stop it with a signal: the service acts only on signals from outside its container (the
+kubelet), so it must stay its container's PID 1 (no `init` before it). Stronger isolation, when your cluster offers it:
+
+| Value | What it does |
+|---|---|
+| `sandbox.runtimeClassName` | A RuntimeClass such as `gvisor` (runsc) or `kata`: a kernel of the sandbox's own between workspace code and the node's. The cluster must offer it (GKE Sandbox, a containerd runtime handler) |
+| `sandbox.seccompProfile` | `type: Localhost` with `localhostProfile: agentcanvas/sandbox-seccomp.json` uses the profile the chart ships in `files/sandbox-seccomp.json`: the runtime's default, less `ptrace`, reading or writing other processes' memory, `io_uring`, `personality` and new namespaces. Copy it to `/var/lib/kubelet/seccomp/agentcanvas/` on each sandbox node first (a node image, a DaemonSet of your own, or the Security Profiles Operator); a pod whose profile is missing does not start. Default `RuntimeDefault` |
+| `sandbox.hostUsers: false` | A user namespace per pod (Kubernetes 1.30 or later with user namespaces on, and a runtime that supports them): a process that escaped the container is nobody on the node |
+
+With `AGENTCANVAS_SCRIPT_EXECUTION=docker`, each call's container gets its own IPC namespace (`--ipc private`);
+`AGENTCANVAS_SANDBOX_DOCKER_RUNTIME=runsc` runs it with gVisor (registered as a runtime of the Docker daemon) and
+`AGENTCANVAS_SANDBOX_DOCKER_SECCOMP=agentcanvas` with the same seccomp profile (or a profile file's path).
 - **Web:** nginx only; two replicas are plenty for most teams (`web.replicas`).
 
 ### Postgres major versions
