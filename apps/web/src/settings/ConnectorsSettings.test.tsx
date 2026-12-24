@@ -46,7 +46,7 @@ describe("Settings › Connectors", () => {
   it("lets an admin switch an app on and enter its OAuth client, never showing the secret", async () => {
     enabled = false;
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "open Slack" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Set up: Slack" }));
     expect(await screen.findByText("https://canvas.test/v1/connections/callback")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Slack switched on"));
     await waitFor(() => expect(calls.find((c) => c.init?.method === "PUT")?.init?.json).toEqual({ enabled: true }));
@@ -59,7 +59,7 @@ describe("Settings › Connectors", () => {
 
   it("saves an app's settings", async () => {
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "open Airtable" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect and test: Airtable" }));
     fireEvent.change(await screen.findByLabelText("Base"), { target: { value: " app9 " } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.find((c) => c.path === "/org/connectors/airtable")?.init?.json).toEqual({ params: { base: "app9" } }));
@@ -71,7 +71,7 @@ describe("Settings › Connectors", () => {
     vi.stubGlobal("location", { ...window.location, assign, pathname: "/settings/connectors", search: "" });
     show();
     expect((await screen.findByTestId("connector-slack")).textContent).toContain("You: not connected");
-    fireEvent.click(screen.getByRole("button", { name: "open Slack" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect and test: Slack" }));
     expect(screen.queryByLabelText("Slack switched on")).toBeNull(); // members cannot switch it on
     fireEvent.click(await screen.findByRole("button", { name: "Connect your Slack account" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://slack.test/oauth?state=s"));
@@ -102,7 +102,7 @@ describe("Settings › Connectors", () => {
   it("does not offer members the import or removal", async () => {
     admin = false;
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "open Petstore" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect and test: Petstore" }));
     await screen.findByText(/has not switched Petstore on|What it can do/);
     expect(screen.queryByLabelText("connector id")).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove Petstore" })).toBeNull();
@@ -110,7 +110,7 @@ describe("Settings › Connectors", () => {
 
   it("takes an API key, and a test says what went wrong", async () => {
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "open Airtable" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect and test: Airtable" }));
     fireEvent.change(await screen.findByLabelText("your Airtable account API key"), { target: { value: " pat_1 " } });
     fireEvent.click(screen.getAllByRole("button", { name: "Replace" })[0]);
     await waitFor(() => expect(calls.find((c) => c.path === "/connectors/airtable/credentials")?.init?.json).toEqual({ service: false, api_key: "pat_1" }));

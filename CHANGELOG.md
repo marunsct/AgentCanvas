@@ -388,6 +388,8 @@ known limits, are in [owner-items-2026-12-24.md](docs/developer/owner-items-2026
   file diffs are fast. Code help and Ask about runs give up on a model that does not answer, and the Deep Agents engine
   gets the loop's time limits. The Agent Spec export, designed agents' code and the Copilot's export plan use the
   project's model for blocks that follow it.
+- Connected apps: each app's button is announced to screen readers with the words it shows ("Set up: Slack"), not as
+  "open Slack".
 - Release gates can ask for red-team categories, a least number of attacks, a judge and an age, and show the interval of
   every score (pass on its lower bound if you choose). A judge's calibration needs at least 40 labels, ages after 180
   days, and goes stale when its model or instructions change.

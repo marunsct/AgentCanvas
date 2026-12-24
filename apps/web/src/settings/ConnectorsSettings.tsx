@@ -49,6 +49,7 @@ function Badge({ status }: { status: Status }) {
 
 function ConnectorRow({ c, admin, open, onToggle }: { c: ConnectorSummary; admin: boolean; open: boolean; onToggle: () => void }) {
   const writes = actionsOf(c).filter((a) => a.effect === "write").length;
+  const label = open ? "Close" : c.org.enabled ? "Connect and test" : admin ? "Set up" : "Details";
   return (
     <div className="connector-row" data-testid={`connector-${c.id}`}>
       <div className="row gap wrap">
@@ -57,8 +58,8 @@ function ConnectorRow({ c, admin, open, onToggle }: { c: ConnectorSummary; admin
         <span className={`badge ${c.org.enabled ? "ok" : ""}`}>{c.org.enabled ? "on" : "off"}</span>
         {c.org.enabled && <span className="small">You: <Badge status={c.connection.you as Status} /></span>}
         {c.org.enabled && <span className="small">Service: <Badge status={c.connection.service as Status} /></span>}
-        <button type="button" className="link small" aria-expanded={open} aria-label={`${open ? "close" : "open"} ${c.title}`} onClick={onToggle}>
-          {open ? "Close" : c.org.enabled ? "Connect and test" : admin ? "Set up" : "Details"}
+        <button type="button" className="link small" aria-expanded={open} aria-label={`${label}: ${c.title}`} onClick={onToggle}>
+          {label}
         </button>
       </div>
       <p className="muted small">
