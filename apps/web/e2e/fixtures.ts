@@ -47,6 +47,11 @@ export async function openPublish(
 /** Every section of the Settings page (settings/SettingsPage.tsx), for sweeps that visit every page. */
 export const SETTINGS = ["general", "models", "copilot", "secrets", "sandbox", "observability", "organisation", "members", "policies", "audit", "server", "appearance", "shortcuts"].map((s) => `/settings/${s}`);
 
+/** The pages a business user works in, for the accessibility scans: the wizards, apps, what is live, and the settings
+ * that connect to something or say who is told. */
+export const BUSINESS = ["/wizards", "/wizards/approve_requests", "/wizards/support_inbox", "/apps", "/live",
+  ...["action-connections", "connectors", "connections", "notifications", "your-notices"].map((s) => `/settings/${s}`)];
+
 /** The Run tab's input as JSON (the "run input" box): the tab shows a form by default, JSON one click away. */
 export async function runInput(page: import("@playwright/test").Page): Promise<import("@playwright/test").Locator> {
   await page.getByRole("radiogroup", { name: "input mode" }).getByRole("radio", { name: "JSON" }).click();
