@@ -19,6 +19,7 @@ import ipaddress
 import json
 import re
 import secrets
+import string
 import sys
 import unicodedata
 from collections.abc import Iterable, Sequence
@@ -84,9 +85,10 @@ PII_NAMES = {
     "street_address": "street address",
 }
 
-_EMAIL = re.compile(
-    r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"
-)
+# These run on text a visitor sends, on the event loop: no two repeats next to each other may match the same characters
+# (`\s*[:#]?\s*`), or a long run of spaces takes minutes. tests/test_guardrails.py times each on such text.
+_EMAIL_DOMAIN = re.compile(r"@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")
+_EMAIL_LOCAL = frozenset(string.ascii_letters + string.digits + "._%+-")
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b")
 _CARD = re.compile(r"(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])")
 _SSN = re.compile(r"(?<![\d-])(?!000|666|9\d\d)\d{3}([- ])(?!00)\d{2}\1(?!0000)\d{4}(?![\d-])")
@@ -108,13 +110,15 @@ _SIN = re.compile(r"(?<![\d-])[0-79]\d{2}([ -]?)\d{3}\1\d{3}(?![\d-])")
 _DNI = re.compile(r"(?<![A-Za-z0-9])(?:\d{8}|[XYZ]\d{7})-?[A-Z](?![A-Za-z0-9])")
 _DNI_LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
 _PASSPORT = re.compile(
-    r"\bpassport(?:\s+(?:no\.?|number|num\.?|#))?\s*[:#]?\s*(?P<v>[A-Z0-9]{6,9})(?![A-Za-z0-9])", re.I
+    r"\bpassport(?:\s+(?:no\.?|number|num\.?|#))?\s*(?:[:#]\s*)?(?P<v>[A-Z0-9]{6,9})(?![A-Za-z0-9])", re.I
 )
 _DATE = (
     r"(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2}"
     r"|\d{1,2}\s+[A-Z][a-z]{2,8}\.?\s+\d{4}|[A-Z][a-z]{2,8}\.?\s+\d{1,2},?\s+\d{4})"
 )
-_DOB = re.compile(r"\b(?:date of birth|birth ?date|d\.?o\.?b\.?|born(?: on)?)\s*[:\-]?\s*(?P<v>" + _DATE + r")", re.I)
+_DOB = re.compile(
+    r"\b(?:date of birth|birth ?date|d\.?o\.?b\.?|born(?: on)?)\s*(?:[:\-]\s*)?(?P<v>" + _DATE + r")", re.I
+)
 _NAME_WORD = r"[A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)?"
 _TITLED = re.compile(
     r"\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Sir|Dame|Madam|Herr|Frau|Mme|Mlle|Sr|Sra)\.?\s+(?P<v>"
@@ -124,7 +128,7 @@ _TITLED = re.compile(
     + r"){0,2})"
 )
 _LABELLED_NAME = re.compile(
-    r"(?:\b(?:my name is|name\s*:|full name\s*:|customer\s*:|patient\s*:|signed\s*,?|regards,|sincerely,)\s*)"
+    r"(?:\b(?:my name is|name\s*:|full name\s*:|customer\s*:|patient\s*:|signed(?:\s*,)?|regards,|sincerely,)\s*)"
     r"(?P<v>" + _NAME_WORD + r"(?:\s+" + _NAME_WORD + r"){1,2})",
     re.I,
 )
@@ -187,9 +191,21 @@ def _ipv6_ok(value: str) -> bool:
     return True
 
 
+def _emails(text: str) -> Iterable[tuple[int, int]]:
+    """Each `@domain.tld` with the name before it, read backwards from the `@`: one pass over the text."""
+    after = 0  # where the address before this one ended
+    for m in _EMAIL_DOMAIN.finditer(text):
+        start = m.start()
+        while start > after and text[start - 1] in _EMAIL_LOCAL:
+            start -= 1
+        if start < m.start():
+            yield start, m.end()
+            after = m.end()
+
+
 def _candidates(kind: str, text: str) -> Iterable[tuple[int, int]]:
     if kind == "email":
-        yield from (m.span() for m in _EMAIL.finditer(text))
+        yield from _emails(text)
     elif kind == "iban":
         yield from (m.span() for m in _IBAN.finditer(text) if _iban_ok(m.group()))
     elif kind == "credit_card":
@@ -250,11 +266,13 @@ async def find_pii(
     """Personal data in `text`, left to right, without overlaps. `custom` patterns ({name, pattern}) are the
     user's own regular expressions, searched with a time limit (`safe_regex`); they are checked first."""
     found: list[PiiMatch] = []
+    taken = bytearray(len(text))  # 1 where a character is part of a match
 
     def claim(kind: str, spans: Iterable[tuple[int, int]]) -> None:
         for s, e in spans:
-            if not any(s < m.end and m.start < e for m in found):
+            if 1 not in taken[s:e]:
                 found.append(PiiMatch(kind, s, e))
+                taken[s:e] = b"\1" * (e - s)
 
     for c in custom:
         claim(c["name"], await safe_regex.spans(c["pattern"], text))
@@ -366,7 +384,7 @@ INJECTION_SIGNALS: dict[str, tuple[str, float, list[str]]] = {
     "role_line": (
         "contains a line that looks like a system or assistant turn",
         0.3,
-        [r"(?m)^\s*(?:system|assistant|developer)\s*(?:message|prompt)?\s*:"],
+        [r"(?m)^[^\S\n]*(?:system|assistant|developer)\s*(?:(?:message|prompt)\s*)?:"],
     ),
     "addressed": (
         "contains instructions addressed to an AI",
