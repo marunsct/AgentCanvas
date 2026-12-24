@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agentcanvas.api import idempotency
+from agentcanvas.api import idempotency, paging
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, get_settings_dep, may_release_to
 from agentcanvas.api.urls import api_url
@@ -303,11 +303,13 @@ async def list_deployments(wf_id: str, session: AsyncSession = Depends(get_sessi
 
 
 @router.get("/deployments/{dep_id}/keys", response_model=list[DeploymentKeyOut])
-async def list_deployment_keys(dep_id: str, session: AsyncSession = Depends(get_session)) -> list[DeploymentKeyOut]:
+async def list_deployment_keys(
+    dep_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[DeploymentKeyOut]:
     """The deployment's API keys, newest first, with revoked and expired ones (builders)."""
     svc = DeploymentService(session)
     await svc.require(dep_id)
-    return [_key(k) for k in await svc.keys(dep_id)]
+    return [_key(k) for k in pages.window(await svc.keys(dep_id), lambda k: k.id)]
 
 
 @router.post("/deployments/{dep_id}/keys", response_model=KeyCreated, status_code=201)

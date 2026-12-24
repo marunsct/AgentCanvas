@@ -4362,7 +4362,7 @@ export type Action6 = "create" | "update" | "delete" | "none";
 export type Path8 = string;
 export type Diff = ManifestDiffOut[];
 /**
- * variable, secret, prompt, library, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
+ * variable, secret, connection, prompt, library, knowledge_base, knowledge_source, workflow, code, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
  */
 export type Kind23 = string;
 /**

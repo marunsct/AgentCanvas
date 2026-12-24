@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.api.v1.workflows import service
 from agentcanvas.connectors import own
@@ -135,9 +136,11 @@ async def _schedule(session: AsyncSession, wf_id: str, schedule_id: str) -> RedT
 
 
 @router.get("/workflows/{wf_id}/red-team/schedules", response_model=list[ScheduleOut])
-async def list_red_team_schedules(wf_id: str, session: AsyncSession = Depends(get_session)) -> list[ScheduleOut]:
+async def list_red_team_schedules(
+    wf_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[ScheduleOut]:
     q = select(RedTeamSchedule).where(RedTeamSchedule.workflow_id == wf_id).order_by(RedTeamSchedule.created_at)
-    return [_out(r) for r in (await session.scalars(q)).all()]
+    return [_out(r) for r in pages.window((await session.scalars(q)).all(), lambda r: r.id)]
 
 
 @router.post("/workflows/{wf_id}/red-team/schedules", response_model=ScheduleOut, status_code=201)

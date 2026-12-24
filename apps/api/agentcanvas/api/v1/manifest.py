@@ -46,8 +46,9 @@ class ManifestDiffOut(BaseModel):
 
 
 class ManifestItemOut(BaseModel):
-    kind: str = Field(description="variable, secret, prompt, library, workflow, evaluator, dataset, test_case, "
-                      "trigger, gate, online_evaluator, deployment or policy")  # fmt: skip
+    kind: str = Field(description="variable, secret, connection, prompt, library, knowledge_base, knowledge_source, "
+                      "workflow, code, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or "
+                      "policy")  # fmt: skip
     name: str = Field(description="its name: a workflow's folder, then the item's own (support-bot/exact-answer)")
     action: Literal["create", "update", "delete", "none"]
     diff: list[ManifestDiffOut] = Field(default_factory=list)
@@ -129,6 +130,20 @@ async def _ctx(
 
         await pin_version(session, user.org_id, ws, tag)
 
+    def knowledge() -> tuple[Any, Any]:
+        from agentcanvas.api.v1.knowledge import svc, sync_svc
+
+        service = svc(request, session)
+        return service, sync_svc(request, service)
+
+    async def write_code(files: dict[str, str | None], workflows: list[str]) -> None:
+        def write() -> None:
+            for wf_id in workflows:
+                ws.ensure_workflow(wf_id)
+            ws.write_many(files, f"apply the project's manifest: {len(files)} file{'s' * (len(files) != 1)}")
+
+        await _off_loop(ws, write)
+
     hooks = manifest.Hooks(
         workflows=lambda: WorkflowService(session, settings, request.app.state.projects.registry),
         keyring=request.app.state.keyring,
@@ -137,6 +152,8 @@ async def _ctx(
         secrets_changed=secrets_changed,
         rules_changed=rules_changed,
         pin_library=pin_library,
+        knowledge=knowledge,
+        write_code=write_code,
     )
     ctx = manifest.Ctx(
         session=session,
@@ -148,6 +165,7 @@ async def _ctx(
         org_can=org_can,
         hooks=hooks,
         workspace=ws,
+        org_admin=user.org_role == "admin",
     )
     return await manifest.load(ctx)
 
@@ -177,10 +195,11 @@ async def get_manifest(
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
 ) -> Any:
-    """The project as files: agentcanvas.yaml (variables, secret names, deployment pins, the organisation library
-    version it pins), and per workflow its
-    draft, layout, tests, triggers, gates, datasets, evaluators and online evaluators; the organisation's policies
-    for those who manage them. Never a secret's value, a trigger's secret, token or address."""
+    """The project as files: agentcanvas.yaml (variables, secret names, connections, deployment pins, the organisation
+    library version it pins), per workflow its draft, layout, tests, triggers, gates, datasets, evaluators and online
+    evaluators, its prompts, knowledge bases (settings and sources, not documents) and workspace code; the
+    organisation's policies for those who manage them. Never a secret's value, a connection's or a trigger's secret,
+    token or address."""
     project = await ProjectRepo(session).require(project_id)
     files = await manifest.export(await _ctx(request, session, user, project_id))
     if format == "json":

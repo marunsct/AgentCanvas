@@ -343,7 +343,10 @@ async def test_a_manifest_carries_the_library_pin_and_push_pins_it(api_client):
     files = await manifest_files(api_client)
     assert yaml.safe_load(files["agentcanvas.yaml"])["library"] == "v1"
     assert not [p for p in files if p.startswith("org/") and p != "org/policies.yaml"]  # only the tag
-    assert all("def mark" not in text for text in files.values())
+    # the library's copy stays out; the project's own scripts it was published from are the project's code
+    assert not [p for p in files if p.startswith("workspace/org/")]
+    assert [p for p, text in files.items() if "def mark" in text] == ["workspace/scripts/fmt.py"]
+    files = {p: text for p, text in files.items() if not p.startswith("workspace/")}  # the pin alone, from here on
     same = (await api_client.post(f"{P}/manifest/plan", json={"files": files})).json()
     assert same["summary"]["create"] + same["summary"]["update"] + same["summary"]["delete"] == 0, same
 

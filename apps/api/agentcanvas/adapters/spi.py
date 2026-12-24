@@ -79,8 +79,11 @@ class ThreadStateAbility(Protocol):
         ...
 
     async def history(
-        self, wf: Workflow, thread_id: str, resources: Any, limit: int, include_values: bool = False
-    ) -> list[CheckpointInfo]: ...
+        self, wf: Workflow, thread_id: str, resources: Any, limit: int, include_values: bool = False,
+        before: str | None = None,
+    ) -> list[CheckpointInfo]:  # fmt: skip
+        """The thread's checkpoints, newest first; those older than the checkpoint `before`, when it is given."""
+        ...
 
     async def update_state(
         self,

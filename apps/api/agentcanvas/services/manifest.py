@@ -4,7 +4,8 @@ The manifest is a set of text files (a zip when downloaded):
 
     agentcanvas.yaml                        format, project name, the organisation's environments, variables,
                                             secret names (never their values), deployment pins, the
-                                            organisation library version it pins (the tag, never its files)
+                                            organisation library version it pins (the tag, never its files),
+                                            the project's connections (their settings, never a secret)
     workflows/<slug>/workflow.ir.json       the draft, as the Git round trip writes it (`gitsync.ir_bytes`)
     workflows/<slug>/layout.json            where its steps sit on the canvas
     workflows/<slug>/tests.json             saved test cases
@@ -16,6 +17,8 @@ The manifest is a set of text files (a zip when downloaded):
     workflows/<slug>/evaluators/<file>.yaml evaluators
     workflows/<slug>/online/<env>.yaml      online evaluators of the deployment in an environment
     prompts/<name>.yaml                     saved prompts (AIQ-10): every version, its labels
+    knowledge/<name>.yaml                   knowledge bases: settings and the sources they follow, no documents
+    workspace/<path>                        the workspace's code, as text
     org/policies.yaml                       the organisation's policies: only for those who manage them
 
 Everything is named, never by id: a workflow by its folder (`gitsync.slug` of its name), the rest by name inside it,
@@ -30,7 +33,7 @@ organisation's policies when `org/policies.yaml` is not in the files. A new webh
 plan, an export or apply's answer: apply says where to see it.
 
 Each kind of thing is a `Kind` in `KINDS`; `register` adds another (an organisation's guards, say), which then takes
-part in export, plan and apply.
+part in export, plan and apply. Connections, knowledge bases and code are in `services/manifest_project.py`.
 """
 
 from __future__ import annotations
@@ -74,6 +77,7 @@ from agentcanvas.ir.models import SECRET_NAME, Workflow
 from agentcanvas.services import gates
 from agentcanvas.services.gitsync import ir_bytes, parse_ir, safe_relative, slug
 from agentcanvas.services.variables import SECRET_LIKE
+from agentcanvas.workspace.store import workflow_key
 
 FORMAT = 1
 ROOT = "agentcanvas.yaml"
@@ -204,6 +208,9 @@ class Hooks:
     secrets_changed: Callable[[], Awaitable[None]]
     rules_changed: Callable[[], None]
     pin_library: Callable[[str | None], Awaitable[None]] | None = None  # pin a library version (None: none)
+    knowledge: Callable[[], tuple[Any, Any]] | None = None  # a KnowledgeService and a KnowledgeSync
+    # write (or, with None, delete) workspace files as one commit, after making these workflows' code folders
+    write_code: Callable[[dict[str, str | None], list[str]], Awaitable[None]] | None = None
 
 
 @dataclass
@@ -219,11 +226,19 @@ class Ctx:
     rows: dict[str, WorkflowRow] = field(default_factory=dict)  # slug -> the project's workflow
     environments: list[str] | None = None  # the organisation's, when it keeps a list
     new_ids: dict[str, str] = field(default_factory=dict)  # apply: new workflows' ids, made in the files' order
-    workspace: Any = None  # the project's Workspace: its org/block.yaml says which library version it pins
+    workspace: Any = None  # the project's Workspace: its code, and which library version its org/block.yaml pins
+    org_admin: bool = False  # an admin of the organisation: may follow an app's folder with its service connection
+    wanted: set[str] = field(default_factory=set)  # planning: the workflows the files hold
+    ready: set[str] = field(default_factory=set)  # planning: the knowledge bases apply will have made
+    code: dict[str, list[Item]] = field(default_factory=dict)  # apply: the code to "write" and to "delete"
 
     def wf_id(self, wf: str) -> str | None:
         row = self.rows.get(wf)
         return row.id if row else None
+
+    def workflow_ids(self) -> dict[str, str]:
+        """Every workflow's id by its folder, with those apply is about to make."""
+        return {**{wf: row.id for wf, row in self.rows.items()}, **self.new_ids}
 
 
 async def load(ctx: Ctx) -> Ctx:
@@ -235,6 +250,32 @@ async def load(ctx: Ctx) -> Ctx:
     org = await ctx.session.get(Organization, ctx.org_id)
     ctx.environments = list(org.environments) if org is not None and org.environments else None
     return ctx
+
+
+# ---- a workflow's own code is `flows/<its id>/` in the workspace; a manifest names it by the workflow's folder
+def code_folder(wf: str) -> str:
+    """The name a manifest gives a workflow's code folder: fit for a Python package (`flows.wf_support_bot`)."""
+    return "wf_" + wf.replace("-", "_")
+
+
+def _renamed(value: Any, names: dict[str, str]) -> Any:
+    """`value` (text, or a JSON document) with the code folders renamed, in paths and in import paths."""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    if "flows" not in text:
+        return value
+    for old, new in names.items():
+        text = text.replace(f"flows.{old}.", f"flows.{new}.").replace(f"flows/{old}/", f"flows/{new}/")
+    return text if isinstance(value, str) else json.loads(text)
+
+
+def portable(ctx: Ctx, value: Any) -> Any:
+    """`value` naming code folders as a manifest does (one that names them by this project's ids is brought in line)."""
+    return _renamed(value, {workflow_key(wf_id): code_folder(wf) for wf, wf_id in ctx.workflow_ids().items()})
+
+
+def local(ctx: Ctx, value: Any) -> Any:
+    """`value` naming code folders as this project's workspace does."""
+    return _renamed(value, {code_folder(wf): workflow_key(wf_id) for wf, wf_id in ctx.workflow_ids().items()})
 
 
 def workflow_folders(files: Files) -> list[str]:
@@ -273,6 +314,7 @@ class Kind:
     order = 50  # applied in this order (deletes the other way round)
     in_workflow = True  # its items are a workflow's ("<workflow>/<name>")
     paths: tuple[str, ...] = ()  # the files it reads besides the built-in kinds' (regular expressions)
+    names_code = False  # its specs name workspace code (`flows.<workflow>.scripts.x:run`): see `portable`
 
     def managed(self, files: Files) -> bool:
         """Whether the files speak for this kind at all (a kind they leave out is not compared)."""
@@ -289,6 +331,10 @@ class Kind:
 
     def write(self, specs: dict[str, Any], files: Files, root: dict[str, Any]) -> None:
         raise NotImplementedError
+
+    async def settled(self, ctx: Ctx, specs: dict[str, Any]) -> dict[str, Any]:
+        """The project's or the files' specs in the form they are compared and written in."""
+        return {name: portable(ctx, spec) for name, spec in specs.items()} if self.names_code else specs
 
     def same(self, before: Any, after: Any) -> bool:
         return key_of(before) == key_of(after)
@@ -621,7 +667,7 @@ class LibraryKind(Kind):
 
 # ---- workflows
 class WorkflowKind(Kind):
-    key, order, in_workflow = "workflow", 20, False
+    key, order, in_workflow, names_code = "workflow", 20, False, True
 
     async def current(self, ctx: Ctx) -> dict[str, Any]:
         out = {}
@@ -703,7 +749,7 @@ async def _evaluators(ctx: Ctx, wf_id: str) -> list[Evaluator]:
 
 
 class EvaluatorKind(Kind):
-    key, permission, order = "evaluator", "eval.manage", 30
+    key, permission, order, names_code = "evaluator", "eval.manage", 30, True
 
     async def current(self, ctx: Ctx) -> dict[str, Any]:
         out = {}
@@ -1518,6 +1564,9 @@ def register(kind: Kind) -> None:
     KINDS[:] = [k for k in KINDS if k.key != kind.key] + [kind]
 
 
+from agentcanvas.services import manifest_project as _project_kinds  # noqa: E402, F401  (registers its kinds above)
+
+
 # ------------------------------------------------------------------------------------------------- export ----
 async def export(ctx: Ctx) -> Files:
     """The project as files (what `plan` against the same project calls all "none")."""
@@ -1529,7 +1578,7 @@ async def export(ctx: Ctx) -> Files:
     files: Files = {}
     for kind in KINDS:
         if kind.exported(ctx):
-            kind.write(await kind.current(ctx), files, root)
+            kind.write(await kind.settled(ctx, await kind.current(ctx)), files, root)
     files[ROOT] = dump_yaml(root)
     return dict(sorted(files.items()))
 
@@ -1655,12 +1704,13 @@ async def plan(ctx: Ctx, files: Files, prune: bool = False) -> Plan:
         if missing := sorted(set(map(str, given_envs)) - set(ctx.environments)):
             warnings.append(f"environment '{missing[0]}' is not one of the organisation's: an admin adds it in "
                             "Settings > Organisation")  # fmt: skip
-    desired_workflows = set(workflow_folders(files))
+    desired_workflows = ctx.wanted = set(workflow_folders(files))
     items: list[Item] = []
     for kind in KINDS:
         if not kind.managed(files):
             continue
-        before, after = await kind.current(ctx), kind.read(files, root)
+        before = await kind.settled(ctx, await kind.current(ctx))
+        after = await kind.settled(ctx, kind.read(files, root))
         for name in sorted({*before, *after}):
             b, a = before.get(name), after.get(name)
             action: Action = (
@@ -1714,10 +1764,14 @@ async def apply(ctx: Ctx, plan_: Plan) -> list[Item]:
     todo = _order(plan_)
     new = [i.name for i in todo if i.kind == "workflow" and i.action == "create"]
     ctx.new_ids = dict(zip(new, sorted(new_id("wf") for _ in new), strict=True))  # oldest first, as exported
+    code = [i for i in todo if i.kind == "code"]
+    ctx.code = {"delete": [i for i in code if i.action == "delete"], "write": [i for i in code if i.action != "delete"]}
     done: list[Item] = []
     try:
         for item in todo:
             try:
+                if by_key[item.kind].names_code and item.after is not None:
+                    item.after = local(ctx, item.after)
                 note = await by_key[item.kind].apply(ctx, item)
             except DomainError as exc:
                 await ctx.session.rollback()

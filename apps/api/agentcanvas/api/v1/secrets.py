@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.repositories import ProjectRepo
@@ -70,13 +71,13 @@ def service(request: Request, session: AsyncSession = Depends(get_session)) -> S
 @router.get("", response_model=list[SecretOut])
 async def list_secrets(
     project_id: str, request: Request, svc: SecretService = Depends(service),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager(),
 ) -> list[SecretOut]:  # fmt: skip
     project = await ProjectRepo(session).require(project_id)
     days = await rotation.days_of_project(session, request.app.state.settings, project_id)
     refs, now = svc.refs, datetime.now(UTC)
     out = []
-    for s in await svc.names(project_id):
+    for s in pages.window(await svc.names(project_id), lambda s: s.id):
         due_at = rotation.secret_due_at(s, days)
         error = refs.error(project.org_id, s.reference) if refs is not None and s.reference else None
         out.append(

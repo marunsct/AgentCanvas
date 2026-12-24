@@ -105,17 +105,19 @@ What waits for a person (or was decided, expired, or withdrawn because the conve
 the projects the caller sees, with whether they may decide each: by their role in its project.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `inbox`, TypeScript `inbox`
+- **Clients:** Python `inbox` (every page: `iter_inbox`), TypeScript `inbox`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `status` | query | one of `"pending"`, `"decided"`, `"expired"`, `"withdrawn"` |  |  |
 | `workflow_id` | query | string or null |  |  |
-| `limit` | query | integer |  |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`InterruptOut`](schemas.md#interruptout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`InterruptOut`](schemas.md#interruptout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/inbox/{interrupt_id}/decision` { #decide }
@@ -164,16 +166,18 @@ The project's weekly run digests, newest first. One is made each Monday for the 
 project had runs in it.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_digests`, TypeScript `listDigests`
+- **Clients:** Python `list_digests` (every page: `iter_list_digests`), TypeScript `listDigests`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
-| `limit` | query | integer |  |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`RunDigestOut`](schemas.md#rundigestout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`RunDigestOut`](schemas.md#rundigestout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/projects/{project_id}/run-digests/current` { #current_digest }
@@ -523,20 +527,22 @@ Time travel: continue from a past checkpoint, optionally after editing it.
 
 ## `GET /v1/threads/{thread_id}/history` { #thread_history }
 
-Thread History
+The states the conversation went through, newest first. The cursor is a checkpoint's id.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `thread_history`, TypeScript `threadHistory`
+- **Clients:** Python `thread_history` (every page: `iter_thread_history`), TypeScript `threadHistory`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `thread_id` | path | string | yes |  |
-| `limit` | query | integer |  |  |
 | `include_values` | query | boolean |  |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of object |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of object |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/threads/{thread_id}/resume` { #resume_thread }
@@ -572,15 +578,18 @@ Resume Thread
 Thread Runs
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `thread_runs`, TypeScript `threadRuns`
+- **Clients:** Python `thread_runs` (every page: `iter_thread_runs`), TypeScript `threadRuns`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `thread_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`RunOut`](schemas.md#runout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`RunOut`](schemas.md#runout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/threads/{thread_id}/state` { #edit_state }

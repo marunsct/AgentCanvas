@@ -16,10 +16,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas import i18n
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session, project_access
 from agentcanvas.api.v1.deployments import _continue_on, count_call, own_run, own_thread
@@ -169,12 +170,15 @@ def _card(app: DeploymentApp, dep: Any, name: str) -> dict[str, Any]:
 
 @router.get("/apps", response_model=list[AppCard])
 async def list_apps(
-    request: Request, session: AsyncSession = Depends(get_session), user: CurrentUser = Depends(current_user)
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(),
 ) -> list[AppCard]:
     """The apps shared with you: those of your organisation for everyone, and those of the projects you see."""
     access = await project_access(request, session, user)
     found = await AppService(session).gallery(user.org_id, access, user.token_projects)
-    return [AppCard(**_card(app, dep, name)) for app, dep, _, name in found]
+    return [AppCard(**_card(app, dep, name)) for app, dep, _, name in pages.window(found, lambda f: f[1].id)]
 
 
 @router.get("/apps/{app_id}", response_model=AppInfo)
@@ -403,8 +407,9 @@ async def list_app_runs(
     request: Request,
     session: AsyncSession = Depends(get_session),
     user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(50, 100),
 ) -> list[AppRunOut]:
-    """Your own runs of this app, newest first (the last 50): nobody else's."""
+    """Your own runs of this app, newest first: nobody else's."""
     f = await _open(request, session, user, app_id)
     last = (
         select(Run.thread_id, func.max(Run.started_at).label("at"))
@@ -417,13 +422,17 @@ async def list_app_runs(
         select(Run.id, Run.thread_id, Thread.title, Run.status, Run.started_at, Run.ended_at)
         .join(last, (last.c.thread_id == Run.thread_id) & (last.c.at == Run.started_at))
         .join(Thread, Thread.id == Run.thread_id)
-        .order_by(desc(Run.started_at))
-        .limit(50)
+    )
+    # a run that is no longer its conversation's last is still a place in the list
+    known = (
+        select(Run.id)
+        .join(Thread, Thread.id == Run.thread_id)
+        .where(Thread.deployment_id == f.dep.id, Thread.end_user == end_user(f.dep.id, user.id))
     )
     return [
         AppRunOut(run_id=r.id, thread_id=r.thread_id, title=r.title, status=r.status, started_at=r.started_at,
                   ended_at=r.ended_at)
-        for r in (await session.execute(q)).all()
+        for r in await pages.read(session, q, Run.id, Run.started_at, newest=True, known=known)
     ]  # fmt: skip
 
 

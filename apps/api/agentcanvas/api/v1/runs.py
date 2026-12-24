@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from agentcanvas.adapters.spi import ThreadStateAbility, require, supports
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note, payload_hash
 from agentcanvas.api.deps import (
     CurrentUser,
@@ -728,17 +729,20 @@ def _secrets(resources: Any) -> dict[str, str]:
 @router.get("/threads/{thread_id}/history")
 async def thread_history(
     thread_id: str,
-    limit: int = Query(100, ge=1, le=1000),
     include_values: bool = False,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
     r: Runner = Depends(runner),
+    pages: paging.Pager = paging.pager(100, 1000),
 ) -> list[dict[str, Any]]:
+    """The states the conversation went through, newest first. The cursor is a checkpoint's id."""
+    limit = pages.limit or 100
     t = await _thread(session, thread_id)
     wf, _ = await _thread_target(session, settings, t, runnable=False)
     res = r.resources(thread_id, wf)
     with own.using(await own.of_workflow(session, wf)):
-        items = await _travel(r, wf).history(wf, thread_id, res, limit, include_values)
+        found = await _travel(r, wf).history(wf, thread_id, res, limit + 1, include_values, before=pages.cursor)
+    items = pages.page(found, lambda c: c.checkpoint_id)
     out = [{k: v for k, v in c.__dict__.items() if include_values or k != "values"} for c in items]
     return hide_secrets(out, _secrets(res))
 
@@ -781,11 +785,12 @@ async def explain_thread(
 
 
 @router.get("/threads/{thread_id}/runs", response_model=list[RunOut])
-async def thread_runs(thread_id: str, session: AsyncSession = Depends(get_session)) -> list[RunOut]:
+async def thread_runs(
+    thread_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[RunOut]:
     await _thread(session, thread_id)
-    q = select(Run).options(*LIGHT_RUN).where(Run.thread_id == thread_id).order_by(Run.id)
-    rows = (await session.scalars(q)).all()
-    return [_run_out(x) for x in rows]
+    q = select(Run).options(*LIGHT_RUN).where(Run.thread_id == thread_id)
+    return [_run_out(x) for x, _ in await pages.read(session, q, Run.id, Run.id)]
 
 
 @router.get("/threads/{thread_id}/trajectory", response_model=ThreadTrajectory)
@@ -1039,10 +1044,10 @@ async def inbox(
     request: Request,
     status: Literal["pending", "decided", "expired", "withdrawn"] = "pending",
     workflow_id: str | None = None,
-    limit: int = Query(100, ge=1, le=500),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_settings_dep),
     user: CurrentUser = Depends(current_user),
+    pages: paging.Pager = paging.pager(100),
 ) -> list[InterruptOut]:
     """What waits for a person (or was decided, expired, or withdrawn because the conversation moved past it), of
     the projects the caller sees, with whether they may decide each: by their role in its project."""
@@ -1052,12 +1057,16 @@ async def inbox(
         .join(Thread, Thread.id == InterruptTask.thread_id)
         .join(WorkflowRow, WorkflowRow.id == Thread.workflow_id)
         .join(Project, Project.id == WorkflowRow.project_id)
-        .where(InterruptTask.status == status, Project.org_id == user.org_id, access.project_filter())
+        .where(Project.org_id == user.org_id, access.project_filter())
     )
+    known = q.with_only_columns(InterruptTask.id)
+    q = q.where(InterruptTask.status == status)
     if workflow_id:
         q = q.where(Thread.workflow_id == workflow_id)
     # newest first: a long backlog must not hide what is waiting right now
-    rows = (await session.execute(q.order_by(InterruptTask.created_at.desc()).limit(limit))).all()
+    # a pause decided since the last page is still a place in the list (`known`)
+    found = await pages.read(session, q, InterruptTask.id, InterruptTask.created_at, newest=True, known=known)
+    rows = [(x, wid, name, p, by) for x, wid, name, p, by, _ in found]
     # each workflow's document once, for its steps' labels: not once per waiting item (F-2)
     wids = {row[1] for row in rows}
     irs = dict(

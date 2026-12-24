@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentcanvas.adapters.langchain.actions import ActionError, Connection
+from agentcanvas.api import paging
 from agentcanvas.api.audit import note
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import AppUser, Project
@@ -126,7 +127,10 @@ def _out(row: ConnectionRow, secret: dict[str, Any]) -> ActionConnectionOut:
 
 @router.get("", response_model=list[ActionConnectionOut])
 async def list_action_connections(
-    project_id: str, request: Request, session: AsyncSession = Depends(get_session)
+    project_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    pages: paging.Pager = paging.pager(),
 ) -> list[ActionConnectionOut]:
     """The project's action connections, by name (secrets are never returned: only which are set)."""
     org_id = await _org(session, project_id)
@@ -138,7 +142,7 @@ async def list_action_connections(
         )
     ).all()
     keyring = request.app.state.keyring
-    return [_out(r, await actions.decrypt(session, keyring, org_id, r)) for r in rows]
+    return [_out(r, await actions.decrypt(session, keyring, org_id, r)) for r in pages.window(rows, lambda r: r.id)]
 
 
 @router.post("", response_model=ActionConnectionOut, status_code=201)

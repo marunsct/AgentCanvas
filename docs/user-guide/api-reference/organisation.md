@@ -270,14 +270,20 @@ and sizes). Admins; audited (the log names them by a hash).
 
 ## `GET /v1/org/export` { #list_org_exports }
 
-The organisation's exports, newest first (the last 20).
+The organisation's exports, newest first.
 
 - **Sign-in:** permission `data.export` (built-in roles from admin up)
-- **Clients:** Python `list_org_exports`, TypeScript `listOrgExports`
+- **Clients:** Python `list_org_exports` (every page: `iter_list_org_exports`), TypeScript `listOrgExports`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ExportOut`](schemas.md#exportout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`ExportOut`](schemas.md#exportout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/export` { #create_org_export }
@@ -574,11 +580,17 @@ Every permission a role may have, weakest level first.
 The organisation's workflow policies, checked by the validator and when publishing.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_policies`, TypeScript `listPolicies`
+- **Clients:** Python `list_policies` (every page: `iter_list_policies`), TypeScript `listPolicies`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`PolicyOut`](schemas.md#policyout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`PolicyOut`](schemas.md#policyout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/policies` { #create_policy }
@@ -785,11 +797,17 @@ The holds on new runs in force now: while one is on, the runs it covers are refu
 `runs-held`), and schedules and webhooks skip.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `run_holds`, TypeScript `runHolds`
+- **Clients:** Python `run_holds` (every page: `iter_run_holds`), TypeScript `runHolds`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`RunHoldOut`](schemas.md#runholdout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`RunHoldOut`](schemas.md#runholdout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/org/runs/holds` { #hold_runs }

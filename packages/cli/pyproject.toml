@@ -1,7 +1,7 @@
 [project]
 name = "agentcanvas-cli"
 version = "0.32.3"
-description = "agentcanvas: the AgentCanvas command line, for CI and terminals (pull, push, validate, test, eval, publish, promote, rollback)"
+description = "agentcanvas: the AgentCanvas command line, for CI and terminals (pull, push, validate, test, eval, publish, promote, rollback, run, import, secrets, deployments)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["agentcanvas-client==0.32.3"]

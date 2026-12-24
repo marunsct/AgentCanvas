@@ -9,6 +9,12 @@
  *   a request with an `Idempotency-Key`);
  * - idempotency keys: every request that starts or releases something carries one (the caller's or a new UUID), the
  *   same on each retry, so the server does it once;
+ * - keys in use: a retry that finds the first request still being done waits for that one's answer (as long as the
+ *   operation may take, at least 11 minutes; `retry.maxInUseMs` changes it);
+ * - timeouts: none unless asked for (`timeoutMs`, the client's or the call's). The client's is stretched for an
+ *   operation the server holds while it works (a run waited for, test cases, a publish); the call's is taken as given.
+ *   It covers the wait for the answer to start, never a stream's events. Node.js itself gives up on an answer that has
+ *   not started after 5 minutes: a keyed request then waits for its first answer as above;
  * - rate limits: `client.rateLimit` is the last answer's `RateLimit-*` headers;
  * - errors: an error answer is an RFC 9457 problem document, thrown as `ApiError`;
  * - pages: `iter…` methods walk a list by `X-Next-Cursor` or `next_cursor`;
@@ -42,6 +48,9 @@ export interface RetryOptions {
   maxBackoffMs: number;
   /** the longest Retry-After waited for, in milliseconds; a longer one throws the error instead */
   maxWaitMs: number;
+  /** how long a retry waits for the first request with its Idempotency-Key, in milliseconds; the 409 is thrown after
+   * that (default: as long as the operation may take, at least 11 minutes) */
+  maxInUseMs?: number;
 }
 
 export interface ClientOptions {
@@ -52,6 +61,9 @@ export interface ClientOptions {
   /** the organisation to act in (`X-Org-Id`) */
   orgId?: string;
   retry?: Partial<RetryOptions>;
+  /** how long to wait for an answer to start, in milliseconds (default: no limit); longer for an operation the server
+   * holds while it works */
+  timeoutMs?: number;
   /** headers sent with every request */
   headers?: Record<string, string>;
   /** a fetch to use instead of the global one (a proxy, tests) */
@@ -64,6 +76,8 @@ export interface ClientOptions {
 export interface CallOptions {
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** how long one try of this call waits for its answer to start, in milliseconds */
+  timeoutMs?: number;
 }
 
 /** The options of an operation that takes an `Idempotency-Key` (made for you when left out). */
@@ -82,6 +96,9 @@ interface Spec {
   keyed?: boolean;
   idempotencyKey?: string;
   signal?: AbortSignal;
+  timeoutMs?: number;
+  /** how long the server may hold the request while it works */
+  holdMs?: number;
 }
 
 export class ApiError extends Error {
@@ -265,6 +282,8 @@ function env(name: string): string | undefined {
 
 const IDEMPOTENT = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE"]);
 const SAFE_TO_REPEAT = new Set([502, 503, 504]);
+const IN_USE_WAIT_MS = 660_000; // a request lost with its server frees its key after 10 minutes: a retry then does it
+const IN_USE_POLL_MS = 5000;
 const DEFAULT_RETRY: RetryOptions = { attempts: 3, backoffMs: 500, maxBackoffMs: 8000, maxWaitMs: 60000 };
 
 export class BaseClient {
@@ -272,6 +291,7 @@ export class BaseClient {
   token: string | (() => string | Promise<string>) | undefined;
   orgId: string | undefined;
   readonly retry: RetryOptions;
+  timeoutMs: number | undefined;
   /** the last answer's rate-limit headers */
   rateLimit: RateLimit | null = null;
   private readonly fetchImpl: typeof fetch;
@@ -285,6 +305,7 @@ export class BaseClient {
     this.token = options.token ?? env("AGENTCANVAS_TOKEN");
     this.orgId = options.orgId;
     this.retry = { ...DEFAULT_RETRY, ...options.retry };
+    this.timeoutMs = options.timeoutMs;
     this.fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.headers = { Accept: "application/json", ...options.headers };
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -352,7 +373,6 @@ export class BaseClient {
     if (error instanceof ApiError) {
       const again =
         error.status === 429 ||
-        (error.status === 409 && error.code === "idempotency-key-in-use") ||
         (SAFE_TO_REPEAT.has(error.status) && repeatable);
       if (!again) return null;
       if (error.retryAfter !== null) {
@@ -366,18 +386,55 @@ export class BaseClient {
     return backoff * (0.5 + Math.random() / 2);
   }
 
+  /** Milliseconds until the next look at whether the first request with this key is done; null to give up. */
+  private inUseWait(waited: number, polls: number, error: ApiError, holdMs: number): number | null {
+    if (this.retry.attempts <= 0) return null;
+    const longest = this.retry.maxInUseMs ?? Math.max(IN_USE_WAIT_MS, holdMs);
+    const backoff = Math.min(IN_USE_POLL_MS, this.retry.backoffMs * 2 ** Math.min(polls, 10));
+    const wait = Math.max((error.retryAfter ?? 0) * 1000, backoff);
+    return waited + wait <= longest ? wait : null;
+  }
+
+  /** One try: `fetch`, given up when its answer has not started in time. */
+  private async attempt(url: string, init: RequestInit, spec: Spec): Promise<Response> {
+    const timeoutMs = spec.timeoutMs ?? (this.timeoutMs && Math.max(this.timeoutMs, spec.holdMs ?? 0));
+    if (!timeoutMs) return this.fetchImpl(url, init);
+    const late = new AbortController();
+    const timer = setTimeout(
+      () => late.abort(new DOMException(`no answer within ${timeoutMs} ms`, "TimeoutError")),
+      timeoutMs,
+    );
+    try {
+      const signal = init.signal ? AbortSignal.any([init.signal, late.signal]) : late.signal;
+      return await this.fetchImpl(url, { ...init, signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async send(method: string, template: string, spec: Spec): Promise<Response> {
     // the key is made once, so every retry carries the same one
     const keyed = spec.keyed ? { ...spec, idempotencyKey: spec.idempotencyKey ?? crypto.randomUUID() } : spec;
     const repeatable = IDEMPOTENT.has(method) || Boolean(spec.keyed);
-    for (let attempt = 0; ; attempt++) {
+    let attempt = 0;
+    let polls = 0;
+    let inUse = 0;
+    for (;;) {
       const [url, init] = await this.prepare(method, template, keyed);
       let wait: number | null;
       try {
-        const response = await this.fetchImpl(url, init);
+        const response = await this.attempt(url, init, spec);
         this.rateLimit = rateLimitOf(response.headers) ?? this.rateLimit;
         if (response.status < 400) return response;
         const error = await ApiError.from(response);
+        if (error.status === 409 && error.code === "idempotency-key-in-use") {
+          wait = this.inUseWait(inUse, polls, error, spec.holdMs ?? 0); // the first request still works: wait for it
+          if (wait === null) throw error;
+          inUse += wait;
+          polls += 1;
+          await this.sleep(wait);
+          continue;
+        }
         wait = this.wait(attempt, error, repeatable);
         if (wait === null) throw error;
       } catch (e) {
@@ -386,6 +443,7 @@ export class BaseClient {
         if (wait === null) throw e;
       }
       await this.sleep(wait);
+      attempt += 1;
     }
   }
 }

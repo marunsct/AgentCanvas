@@ -447,11 +447,13 @@ class LangChainAdapter:
         return await self._state(await self._read_graph(wf, resources), cfg, node_index(wf))
 
     async def history(
-        self, wf: Workflow, thread_id: str, resources: ac.Resources, limit: int = 100, include_values: bool = False
-    ) -> list[CheckpointInfo]:
+        self, wf: Workflow, thread_id: str, resources: ac.Resources, limit: int = 100, include_values: bool = False,
+        before: str | None = None,
+    ) -> list[CheckpointInfo]:  # fmt: skip
         graph, names = await self._read_graph(wf, resources), node_index(wf)
         out = []
-        async for snap in graph.aget_state_history(self._config(wf, thread_id), limit=limit):
+        older = self._config(wf, thread_id, before) if before else None
+        async for snap in graph.aget_state_history(self._config(wf, thread_id), before=older, limit=limit):
             meta = snap.metadata or {}
             writes = {names.get(t.name) or t.name: jsonable(t.result) for t in snap.tasks if t.result is not None}
             out.append(

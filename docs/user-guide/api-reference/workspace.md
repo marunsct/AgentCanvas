@@ -22,15 +22,18 @@ The 10 endpoints of this area, as the server of this release describes them. Wha
 List Files
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_files`, TypeScript `listFiles`
+- **Clients:** Python `list_files` (every page: `iter_list_files`), TypeScript `listFiles`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`WorkspaceFileOut`](schemas.md#workspacefileout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`WorkspaceFileOut`](schemas.md#workspacefileout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/projects/{project_id}/files-move` { #move_file }

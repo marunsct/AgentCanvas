@@ -4,10 +4,12 @@ A Python client for the AgentCanvas API: one method per endpoint, with the types
 It is generated from `packages/ir-schema/openapi.json` by `apps/api/scripts/gen_clients.py` (`make clients`, which
 `make schema` runs), so each release's client matches that release's API. It needs Python 3.11+ and httpx.
 
-Not on PyPI yet: install it from a checkout of the release your server runs.
+Not on PyPI: install it from the commit your server was built from (Settings › You › About shows it), or from a release
+tag once that release has one.
 
 ```bash
-pip install ./packages/client-python
+pip install "agentcanvas-client @ git+https://github.com/marunsct/AgentCanvas.git@<commit>#subdirectory=packages/client-python"
+pip install ./packages/client-python        # the same, from a checkout
 ```
 
 ## Use
@@ -39,6 +41,10 @@ with Client("https://agentcanvas.example.com/api", token="act_…") as api:
   after sending is sent again only when that is safe: a GET, PUT or DELETE, or a request with an `Idempotency-Key`.
   `Retry(attempts=3, backoff=0.5, max_backoff=8, max_wait=60)` changes it (`retry=Retry(attempts=0)`: never); a
   `Retry-After` longer than `max_wait` raises at once.
+- **Timeouts.** `Client(timeout=30)` is how long an answer is waited for; calls the server holds while it works
+  (`api_run_wait`, `run_test_cases`, `publish`, `apply_manifest`…) are waited for as long as they may take, and
+  `timeout=` on any call replaces both. A retry that finds the first request still being done waits for that one's
+  answer (`Retry(max_in_use=…)`).
 - **Idempotency keys.** Every request that starts or releases something (`api_run_start`, `api_run_wait`,
   `publish`, `promote`, `rollback`, `send_event`, `apply_manifest`…) sends an `Idempotency-Key`: yours
   (`idempotency_key="…"`) or a new UUID, and the same one on each retry, so the server does it once.

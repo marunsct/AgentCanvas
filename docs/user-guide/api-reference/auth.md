@@ -299,11 +299,17 @@ Your web sessions (cookie sessions): where and when you signed in and last used 
 those that ended in the last 30 days. Empty when the web app keeps its tokens itself (token sessions).
 
 - **Sign-in:** any signed-in person or token, for themselves
-- **Clients:** Python `my_sessions`, TypeScript `mySessions`
+- **Clients:** Python `my_sessions` (every page: `iter_my_sessions`), TypeScript `mySessions`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`SessionOut`](schemas.md#sessionout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`SessionOut`](schemas.md#sessionout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `DELETE /v1/me/sessions` { #sign_out_everywhere }

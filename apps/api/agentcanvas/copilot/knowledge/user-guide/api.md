@@ -114,8 +114,10 @@ Link: <https://<your AgentCanvas>/api/v1/workflows/wf_1/versions?limit=50&cursor
 X-Next-Cursor: ver_9
 ```
 
-Follow `Link` as it is, or send `X-Next-Cursor` as `cursor`. Some of these lists answer every item when you send no
-`limit` (an organisation's members, a workflow's test cases), as before. The older page parameters (`before`,
+Follow `Link` as it is, or send `X-Next-Cursor` as `cursor`. Many of these lists answer every item when you send no
+`limit` (an organisation's members, a knowledge base's documents), as before; the others answer their usual number and
+say where the next page starts (the Inbox: 100). A few lists have no pages: catalogues, lists with one item per
+environment, and lists the server keeps short. The older page parameters (`before`,
 `offset`) still work; the OpenAPI document marks them deprecated, and `cursor` wins when both are sent.
 
 ```bash

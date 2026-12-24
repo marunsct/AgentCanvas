@@ -21,15 +21,18 @@ The 9 endpoints of this area, as the server of this release describes them. What
 List Online
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_online`, TypeScript `listOnline`
+- **Clients:** Python `list_online` (every page: `iter_list_online`), TypeScript `listOnline`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `dep_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`OnlineOut`](schemas.md#onlineout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`OnlineOut`](schemas.md#onlineout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/deployments/{dep_id}/online-evaluators` { #add_online }
@@ -172,15 +175,18 @@ Delete Online
 Every score given to the thread's runs (online evaluators, feedback, reviewers), oldest first.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `thread_scores`, TypeScript `threadScores`
+- **Clients:** Python `thread_scores` (every page: `iter_thread_scores`), TypeScript `threadScores`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `thread_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ScoreOut`](schemas.md#scoreout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`ScoreOut`](schemas.md#scoreout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/workflows/{wf_id}/alerts` { #list_alerts }
@@ -188,14 +194,17 @@ Every score given to the thread's runs (online evaluators, feedback, reviewers),
 List Alerts
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_alerts`, TypeScript `listAlerts`
+- **Clients:** Python `list_alerts` (every page: `iter_list_alerts`), TypeScript `listAlerts`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `wf_id` | path | string | yes |  |
 | `state` | query | one of `"open"`, `"all"` |  |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`AlertOut`](schemas.md#alertout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`AlertOut`](schemas.md#alertout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |

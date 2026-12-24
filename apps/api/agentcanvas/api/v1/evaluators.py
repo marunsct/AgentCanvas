@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, current_user, get_session
 from agentcanvas.db.models import Evaluator, ReleaseGate, WorkflowRow
 from agentcanvas.db.repositories import ProjectRepo, WorkflowRepo
@@ -198,9 +199,11 @@ async def evaluator_kinds() -> list[EvaluatorKindOut]:
 
 
 @router.get("/workflows/{wf_id}/evaluators", response_model=list[EvaluatorOut])
-async def list_evaluators(wf_id: str, session: AsyncSession = Depends(get_session)) -> list[EvaluatorOut]:
+async def list_evaluators(
+    wf_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[EvaluatorOut]:
     found = await siblings(session, wf_id)
-    return [_out(e, found) for e in found]
+    return [_out(e, found) for e in pages.window(found, lambda e: e.id)]
 
 
 @router.post("/workflows/{wf_id}/evaluators", response_model=EvaluatorOut, status_code=201)

@@ -108,15 +108,18 @@ Every workflow of the project, newest change first, with its deployments (versio
 triggers (next and last run of a schedule, a webhook's address) and last run. Reads no workflow definitions.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `project_live`, TypeScript `projectLive`
+- **Clients:** Python `project_live` (every page: `iter_project_live`), TypeScript `projectLive`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`WorkflowLiveOut`](schemas.md#workflowliveout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`WorkflowLiveOut`](schemas.md#workflowliveout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/projects/{project_id}/members` { #list_project_members }
@@ -125,15 +128,18 @@ The people and SCIM groups bound to the project, with their role there. Organisa
 project without being listed.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_project_members`, TypeScript `listProjectMembers`
+- **Clients:** Python `list_project_members` (every page: `iter_list_project_members`), TypeScript `listProjectMembers`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ProjectMemberOut`](schemas.md#projectmemberout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`ProjectMemberOut`](schemas.md#projectmemberout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `PUT /v1/projects/{project_id}/members` { #put_project_member }

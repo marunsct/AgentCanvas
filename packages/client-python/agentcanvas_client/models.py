@@ -3281,7 +3281,7 @@ class ManifestImportOut(TypedDict):
 class ManifestItemOut(TypedDict):
     action: Literal["create", "update", "delete", "none"]
     diff: NotRequired['list[ManifestDiffOut]']
-    #: variable, secret, prompt, library, workflow, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
+    #: variable, secret, connection, prompt, library, knowledge_base, knowledge_source, workflow, code, evaluator, dataset, test_case, trigger, gate, online_evaluator, deployment or policy
     kind: str
     #: its name: a workflow's folder, then the item's own (support-bot/exact-answer)
     name: str

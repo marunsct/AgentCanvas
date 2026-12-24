@@ -96,15 +96,18 @@ Delete Knowledge Base
 List Documents
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_documents`, TypeScript `listDocuments`
+- **Clients:** Python `list_documents` (every page: `iter_list_documents`), TypeScript `listDocuments`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `kb_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`DocumentOut`](schemas.md#documentout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`DocumentOut`](schemas.md#documentout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/knowledge/{kb_id}/documents` { #upload_documents }
@@ -241,19 +244,22 @@ Delete Document
 
 ## `GET /v1/knowledge/{kb_id}/documents/{doc_id}/chunks` { #list_chunks }
 
-How the document was split (the first 200 chunks).
+How the document was split (200 chunks at a time).
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_chunks`, TypeScript `listChunks`
+- **Clients:** Python `list_chunks` (every page: `iter_list_chunks`), TypeScript `listChunks`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `kb_id` | path | string | yes |  |
 | `doc_id` | path | string | yes |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`ChunkOut`](schemas.md#chunkout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`ChunkOut`](schemas.md#chunkout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/knowledge/{kb_id}/recrawl` { #recrawl_now }
@@ -343,15 +349,18 @@ their permissions, only those you may open in the app.
 The folders and buckets the knowledge base keeps in step with.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_knowledge_sources`, TypeScript `listKnowledgeSources`
+- **Clients:** Python `list_knowledge_sources` (every page: `iter_list_knowledge_sources`), TypeScript `listKnowledgeSources`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `kb_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`SourceOut`](schemas.md#sourceout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`SourceOut`](schemas.md#sourceout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/knowledge/{kb_id}/sources` { #create_knowledge_source }
@@ -485,15 +494,18 @@ Forget the unanswered questions (for example after adding the documents they ask
 List Knowledge Bases
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_knowledge_bases`, TypeScript `listKnowledgeBases`
+- **Clients:** Python `list_knowledge_bases` (every page: `iter_list_knowledge_bases`), TypeScript `listKnowledgeBases`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`KnowledgeBaseOut`](schemas.md#knowledgebaseout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`KnowledgeBaseOut`](schemas.md#knowledgebaseout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/projects/{project_id}/knowledge` { #create_knowledge_base }

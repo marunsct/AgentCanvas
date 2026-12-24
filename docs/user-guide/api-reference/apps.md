@@ -33,11 +33,17 @@ The 21 endpoints of this area, as the server of this release describes them. Wha
 The apps shared with you: those of your organisation for everyone, and those of the projects you see.
 
 - **Sign-in:** permission `apps.use` (built-in roles from user up)
-- **Clients:** Python `list_apps`, TypeScript `listApps`
+- **Clients:** Python `list_apps` (every page: `iter_list_apps`), TypeScript `listApps`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`AppCard`](schemas.md#appcard) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`AppCard`](schemas.md#appcard) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `GET /v1/apps/{app_id}` { #get_app_info }
@@ -226,18 +232,21 @@ size limit are the input's).
 
 ## `GET /v1/apps/{app_id}/runs` { #list_app_runs }
 
-Your own runs of this app, newest first (the last 50): nobody else's.
+Your own runs of this app, newest first: nobody else's.
 
 - **Sign-in:** permission `apps.use` (built-in roles from user up)
-- **Clients:** Python `list_app_runs`, TypeScript `listAppRuns`
+- **Clients:** Python `list_app_runs` (every page: `iter_list_app_runs`), TypeScript `listAppRuns`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `app_id` | path | string | yes |  |
+| `limit` | query | integer |  | at most this many |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`AppRunOut`](schemas.md#apprunout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`AppRunOut`](schemas.md#apprunout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/apps/{app_id}/runs/stream` { #app_run_stream }

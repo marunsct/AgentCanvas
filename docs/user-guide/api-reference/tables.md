@@ -20,15 +20,18 @@ The 8 endpoints of this area, as the server of this release describes them. What
 The project's tables, by name, with how many rows each has.
 
 - **Sign-in:** permission `workspace.read` (built-in roles from viewer up)
-- **Clients:** Python `list_tables`, TypeScript `listTables`
+- **Clients:** Python `list_tables` (every page: `iter_list_tables`), TypeScript `listTables`
+- **Pages:** `limit` and `cursor`; the next page's cursor is in `X-Next-Cursor` and `Link` headers
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `project_id` | path | string | yes |  |
+| `limit` | query | integer or null |  | at most this many (default: all of them) |
+| `cursor` | query | string or null |  | where the page starts: the previous page's next cursor (opaque) |
 
 | Answer | Meaning | Body |
 |---|---|---|
-| `200` | Successful Response | array of [`TableOut`](schemas.md#tableout) |
+| `200` | Successful Response Headers: `Link`, `X-Next-Cursor`. | array of [`TableOut`](schemas.md#tableout) |
 | `422` | Invalid request | [`Problem`](schemas.md#problem) (`application/problem+json`) |
 
 ## `POST /v1/projects/{project_id}/tables` { #create_table }

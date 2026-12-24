@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agentcanvas.api import paging
 from agentcanvas.api.deps import CurrentUser, attachment, current_user, get_session
 from agentcanvas.db.models import AppUser, DataRow, DataTable, Project
 from agentcanvas.errors import Conflict, NotFound
@@ -75,7 +76,9 @@ async def _out(session: AsyncSession, t: DataTable) -> TableOut:
 
 
 @router.get("", response_model=list[TableOut])
-async def list_tables(project_id: str, session: AsyncSession = Depends(get_session)) -> list[TableOut]:
+async def list_tables(
+    project_id: str, session: AsyncSession = Depends(get_session), pages: paging.Pager = paging.pager()
+) -> list[TableOut]:
     """The project's tables, by name, with how many rows each has."""
     await _project(session, project_id)
     counts = (
@@ -96,7 +99,7 @@ async def list_tables(project_id: str, session: AsyncSession = Depends(get_sessi
             created_at=t.created_at,
             updated_at=t.updated_at,
         )
-        for t, n in found.all()
+        for t, n in pages.window(found.all(), lambda f: f[0].id)
     ]
 
 
