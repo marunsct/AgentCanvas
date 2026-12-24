@@ -49,7 +49,8 @@ from agentcanvas.ir.files import is_file_schema
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
 from agentcanvas.registry import Registry, default_registry
-from agentcanvas.services import stats
+from agentcanvas.services import stats, version_model
+from agentcanvas.services.workflows import project_default_model
 
 log = get_logger(__name__)
 
@@ -509,7 +510,9 @@ class RedTeamScheduler:
             if dep is None or version is None or row is None or not dep.active:
                 raise InvalidInput("the deployment is not live")
             PROJECT_OF[r.workflow_id] = row.project_id
-            wf = Workflow.model_validate(version.ir)
+            wf = version_model.resolved(  # a version from before it was kept: the model its runs use now
+                Workflow.model_validate(version.ir), await project_default_model(s, row.project_id)
+            )
             registry = self.registry(row.project_id) if self.registry is not None else None
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
             title = f"Red team {dep.environment} v{version.semver} {stamp}"
@@ -518,7 +521,7 @@ class RedTeamScheduler:
                 scorers(self.runner, wf)["complete"], registry=registry, skip_missing=True, name=title,
             )  # fmt: skip
             target = {"label": f"v{version.semver} ({dep.environment})", "version": version.semver,
-                      "version_id": version.id, "overrides": {}, "framework": None, "ir": version.ir,
+                      "version_id": version.id, "overrides": {}, "framework": None, "ir": wf.model_dump(mode="json"),
                       "commit": version.workspace_commit if version.code_pinned else None}  # fmt: skip
             exp = await ExperimentService(s).create(
                 r.workflow_id, name=title, dataset_id=made.dataset_id, dataset_version=made.dataset_version,

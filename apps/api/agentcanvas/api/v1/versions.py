@@ -24,7 +24,7 @@ from agentcanvas.ir.contract import Contract, ContractChange, breaking_changes, 
 from agentcanvas.ir.diff import WorkflowDiff
 from agentcanvas.ir.models import Workflow
 from agentcanvas.runtime.types import REPLAYABLE
-from agentcanvas.services import knowledge, run_archive, version_code
+from agentcanvas.services import knowledge, run_archive, version_code, version_model
 from agentcanvas.services.projects import PROJECT_OF
 from agentcanvas.services.testcases import CaseResult, Expect, TestCaseService
 from agentcanvas.services.versions import Bump, VersionService
@@ -61,6 +61,15 @@ class VersionOut(BaseModel):
         description="its runs load the workspace code it was made with (`workspace_commit`); false for versions saved "
         "before that existed: they run the project's code as it is now, until the workflow is published again",
     )
+    model_pinned: bool = Field(
+        False,
+        description="its blocks that follow the project's model keep the one it had when the version was saved; false "
+        "for versions saved before that existed: such blocks use the project's model as it is now, until the workflow "
+        "is published again",
+    )
+    project_model: str | None = Field(
+        None, description="the model those blocks kept; none: no block of it followed the project's model"
+    )
     created_by: str | None
     created_at: datetime
     copilot_changes: list[CopilotChange] = Field(
@@ -84,7 +93,13 @@ class DiffOut(WorkflowDiff):
 
 
 def _version(v: WorkflowVersion) -> VersionOut:
-    return VersionOut.model_validate(v, from_attributes=True)
+    return VersionOut.model_validate(_fields(v, VersionOut))
+
+
+def _fields(v: WorkflowVersion, out: type[VersionOut]) -> dict[str, Any]:
+    """The version's columns, its kept model by name (the column also holds the blocks as the draft had them)."""
+    row = {k: getattr(v, k) for k in out.model_fields}
+    return {**row, "project_model": version_model.model_kept(v.project_model)}
 
 
 async def workspace_commit(request: Request, session: AsyncSession, wf_id: str) -> str | None:
@@ -150,7 +165,7 @@ async def list_versions(
 
 @router.get("/workflows/{wf_id}/versions/{ref}", response_model=VersionDetail)
 async def get_version(wf_id: str, ref: str, session: AsyncSession = Depends(get_session)) -> VersionDetail:
-    return VersionDetail.model_validate(await VersionService(session).get(wf_id, ref), from_attributes=True)
+    return VersionDetail.model_validate(_fields(await VersionService(session).get(wf_id, ref), VersionDetail))
 
 
 @router.get("/workflows/{wf_id}/versions/{a}/diff/{b}", response_model=DiffOut)
@@ -193,9 +208,11 @@ async def restore_version(
     session: AsyncSession = Depends(get_session),
     svc: WorkflowService = Depends(service),
 ) -> WorkflowOut:
-    """Replace the draft by a version (an ordinary edit: the version itself never changes)."""
+    """Replace the draft by a version (an ordinary edit: the version itself never changes). Blocks that followed the
+    project's model in the draft it was saved from follow it again."""
     v = await VersionService(session).get(wf_id, ref)
-    await svc.replace(wf_id, {**v.ir, "id": wf_id}, version, layout=v.layout or {})  # one write: both or neither
+    draft = {**version_model.as_draft(v), "id": wf_id}
+    await svc.replace(wf_id, draft, version, layout=v.layout or {})  # one write: both or neither
     return _out(await svc.get(wf_id), response)
 
 
@@ -209,7 +226,8 @@ async def _export_source(
     if version is None:
         return view, await svc.for_export(view.workflow, view.row.project_id), "0.0.0"
     v = await VersionService(session).get(wf_id, version)
-    # a block that follows the project's model exports the project's model as it is now
+    # a block that follows the project's model names the model the version kept (one saved before versions kept it: the
+    # project's as it is now)
     return view, await svc.for_export(Workflow.model_validate(v.ir), view.row.project_id), v.semver
 
 

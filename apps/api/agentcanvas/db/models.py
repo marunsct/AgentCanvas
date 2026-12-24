@@ -244,6 +244,13 @@ class WorkflowVersion(Base):
     # its runs load the workspace's files of `workspace_commit` (workspace/versions.py). False for versions saved
     # before that existed: they run the project's code as it is now, until published again. Never inferred
     code_pinned: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    # its blocks that followed the project's model name the one it had when the version was saved
+    # (services/version_model.py). False for versions saved before that existed: such blocks go on following the
+    # project's model as it is now, until published again. Never inferred
+    model_pinned: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
+    # what they kept: {model, base_url?, api_key? (a secret's name), blocks: {path: its config in the draft}}; none:
+    # no block followed it
+    project_model: Mapped[dict[str, Any] | None] = mapped_column(Json)
     message: Mapped[str] = mapped_column(Text, server_default=text("''"), default="")
     # the Copilot proposals accepted since the version before: [{summary, accepted_by, accepted_at, changes}]
     copilot_changes: Mapped[list[Any]] = mapped_column(Json, server_default=text("'[]'"), default=list)

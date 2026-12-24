@@ -92,6 +92,7 @@ SECURITY_ACTIONS = frozenset({
     "set_member", "remove_member", "accept_invitation",  # members and roles (dev and oidc modes)
     "put_project_member", "delete_project_member",  # who works in a project, with what role
     "put_org_settings", "create_policy", "replace_policy", "delete_policy",  # organisation settings and policies
+    "put_setup",  # the project's model: what every draft that follows it calls (and what is published next)
     "put_run_policy",  # the approved models and connectors every run start checks
     # the organisation's model registry: approved and blocked models, the prices budgets and caps count, the regions
     # and retention policies read, and whether a run may call a model without a price

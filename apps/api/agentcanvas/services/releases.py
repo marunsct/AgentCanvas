@@ -70,12 +70,13 @@ from agentcanvas.ids import new_id
 from agentcanvas.ir.contract import breaking_changes, contract
 from agentcanvas.ir.models import Workflow
 from agentcanvas.log import get_logger
-from agentcanvas.services import incidents, outbound, system_record
+from agentcanvas.services import incidents, outbound, system_record, version_model
 from agentcanvas.services.deployments import Check, DeploymentService
 from agentcanvas.services.rollout import RolloutRules
 from agentcanvas.services.system_record import ExperimentEvidence
 from agentcanvas.services.triggers import sign
 from agentcanvas.services.versions import VersionService
+from agentcanvas.services.workflows import project_default_model
 from agentcanvas.validation.policies import CODES as POLICY_CODES
 from agentcanvas.workspace.changes import CodeChanges
 
@@ -254,7 +255,9 @@ async def check(
     version_id: str | None = None,
 ) -> Checked:
     """`checklist` with the workspace files the release will run: those of the version `version_id`, or, for a version
-    about to be saved, those of `commit`."""
+    about to be saved, those of `commit`. A version from before versions kept the project's model is checked with the
+    model its runs use now."""
+    wf = version_model.resolved(wf, await project_default_model(s, project_id))
     code = checker.code(wf, version_id, None if version_id else commit) if checker.code else contextlib.nullcontext()
     async with code:
         out = await checklist(
@@ -307,9 +310,11 @@ async def checklist(
     )
     if gate is not None and out.ok:
         _, live_version = await live_of(s, wf_id, environment)
-        live = (
-            (Workflow.model_validate(live_version.ir), live_version.id, live_version.semver) if live_version else None
-        )
+        live = None
+        if live_version is not None:
+            served = Workflow.model_validate(live_version.ir)
+            served = version_model.resolved(served, await project_default_model(s, project_id))
+            live = (served, live_version.id, live_version.semver)
         await s.commit()  # an evaluation can take minutes: hold no connection meanwhile
         evaluation = await checker.evaluate(gate, wf, live, commit)
         if not evaluation.ok and override_reason:

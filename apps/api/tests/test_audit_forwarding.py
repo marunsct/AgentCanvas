@@ -40,7 +40,7 @@ ROUTINE = {
     "finetune_export",
     # projects and their files, defaults and first-run setup
     "create_project", "rename_project", "save_file", "delete_file", "move_file", "new_script", "upload_file",
-    "put_copilot_settings", "put_knowledge_defaults", "put_model_defaults", "put_setup", "skip_setup", "test_model",
+    "put_copilot_settings", "put_knowledge_defaults", "put_model_defaults", "skip_setup", "test_model",
     "test_model_block", "workflow_uses_project_model", "project_uses_project_model", "server_models",
     "replace_retiring_model",  # a retiring model replaced in workflows' drafts, as edits (AIQ-06b)
     "test_trace_export", "test_notifications", "test_action_connection", "test_guard_connection", "try_org_guard",

@@ -59,9 +59,10 @@ from agentcanvas.ir.models import Node, Resource, Workflow
 from agentcanvas.registry import Registry, default_registry
 from agentcanvas.security.profile import conversation_days
 from agentcanvas.services import incidents as incidents_svc
-from agentcanvas.services import model_defaults, org_settings, trace_export
+from agentcanvas.services import model_defaults, org_settings, trace_export, version_model
 from agentcanvas.services.approvers import Approvers
 from agentcanvas.services.experiments import ExperimentService
+from agentcanvas.services.workflows import project_default_model
 from agentcanvas.settings import Settings
 
 RiskClass = Literal["minimal", "limited", "high"]
@@ -822,7 +823,9 @@ async def build(session: AsyncSession, server: Settings, dep: Deployment, org_id
                        updated_by_email=emails.get(str(raw.get("updated_by"))), updated_at=updated_at)  # fmt: skip
 
     settings = await org_settings.of_project(session, server, row.project_id)
-    models = models_of(wf, project.settings if project else None, registry)
+    # a version saved before versions kept the project's model: the one its runs use now, not its older copy
+    runs = version_model.resolved(wf, await project_default_model(session, row.project_id))
+    models = models_of(runs, project.settings if project else None, registry)
     with own.using(await own.load(session, org_id, wf)):  # its own connectors' hosts, actions and approvals
         tools, approvals, ungated = tools_of(wf, dep, registry), approvals_of(wf, registry), ungated_of(wf, registry)
     evaluation, judges = await _evaluation(session, dep, now)
