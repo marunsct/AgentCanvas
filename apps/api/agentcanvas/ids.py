@@ -85,6 +85,7 @@ PREFIXES = {
     "bat",  # a bulk run: a CSV of inputs run through an app, a run a row (HELP-7)
     "rsl",  # a link to one run's summary page (HELP-7)
     "gal",  # a pack in an organisation's own gallery (COMP-10)
+    "lib",  # a version of an organisation's block library (DEV-9b)
 }
 
 

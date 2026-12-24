@@ -100,6 +100,8 @@ SECURITY_ACTIONS = frozenset({
     "put_notifications",  # where approval notifications (and what they say) go
     # outside code and workflows coming in (a pack's import), and the packs the whole organisation is offered
     "import_pack", "add_gallery_item", "delete_gallery_item",
+    # the organisation's block library (DEV-9b): code every project may pin, and code coming into a project by a pin
+    "publish_library_version", "delete_library_version", "pin_library",
     "delete_project", "delete_workflow", "erase",  # deletions that cannot be undone (memory erasure)
     "connect", "disconnect", "push", "push_to_github",  # workflow code sent to a git remote
     "set_gate", "delete_gate",  # release gates

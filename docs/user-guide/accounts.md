@@ -57,10 +57,10 @@ Buttons for actions your role can't take are hidden.
 ### Permissions and custom roles
 
 Each role is a set of **permissions** (Settings › Organisation › Roles lists them all): Read, Decide inbox items,
-Approve releases, Build, Run, Publish, Manage deployments, Manage secrets, Edit code, Manage connections, Manage
-knowledge, Manage evaluation, Manage members, Read the audit log, Read spending, Manage spending caps, Manage policies,
-Stop all runs, Export data, Manage projects, Manage API and SCIM tokens, Organisation settings, and Delete the
-organisation. The five roles above have exactly the permissions they always had.
+Approve releases, Build, Run, Publish, Manage deployments, Manage secrets, Edit code, Publish to the library,
+Manage connections, Manage knowledge, Manage evaluation, Manage members, Read the audit log, Read spending, Manage
+spending caps, Manage policies, Stop all runs, Export data, Manage projects, Manage API and SCIM tokens, Organisation
+settings, and Delete the organisation. The five roles above have exactly the permissions they always had.
 
 Two ready-made roles are there in every organisation:
 

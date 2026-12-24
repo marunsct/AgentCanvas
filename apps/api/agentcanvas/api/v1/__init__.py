@@ -40,6 +40,7 @@ from agentcanvas.api.v1 import (
     incidents,
     knowledge,
     legal_holds,
+    library,
     live,
     manifest,
     matura,
@@ -97,6 +98,7 @@ signed_in.include_router(notifications.router)
 signed_in.include_router(org_webhooks.router)
 signed_in.include_router(org_encryption.router)
 signed_in.include_router(legal_holds.router)  # data kept for a legal matter (SEC-6a)
+signed_in.include_router(library.router)  # the organisation's block library (DEV-9b)
 signed_in.include_router(org_guards.router)
 signed_in.include_router(org_models.router)
 signed_in.include_router(incidents.router)
