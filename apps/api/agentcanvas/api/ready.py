@@ -1,6 +1,7 @@
-"""What GET /readyz checks besides the database and the run store: the workspaces folder takes a file, and the sandbox
-service answers (when workspace code runs there). Each result is kept for a few seconds, so a probe every second (or
-anyone calling the public endpoint in a loop) costs one file and one request per interval."""
+"""What GET /readyz checks besides the database and the run store: the workspaces folder takes a file, the sandbox
+service answers (when workspace code runs there), and the blob store answers (when there is one). Each result is
+kept for a few seconds, so a probe every second (or anyone calling the public endpoint in a loop) costs one file and
+one request per interval."""
 
 from __future__ import annotations
 
@@ -65,3 +66,12 @@ class ReadyChecks:
             return "ok"
 
         return await self._kept("sandbox", get)
+
+    async def blobs(self) -> str:
+        """The blob store (AGENTCANVAS_BLOB_STORE fs or s3) answers: a folder takes a file, a bucket can be listed."""
+        from agentcanvas.storage import blob
+
+        store = blob.current()
+        if store is None:
+            return "skipped"
+        return await self._kept("blobs", store.check)

@@ -1,5 +1,6 @@
 """GET /readyz: besides the database and the run store, the workspaces folder (a full or read-only volume fails every
-save) and the sandbox service (reported, but not a reason to take the replica out of the load balancer)."""
+save), the sandbox service and the blob store (reported, but not a reason to take the replica out of the load
+balancer; the blob store's own tests are in test_blob_store.py)."""
 
 import httpx
 
@@ -11,7 +12,7 @@ async def test_verbose_lists_every_check(api_client):
     assert r.status_code == 200
     assert r.json() == {
         "status": "ready",
-        "checks": {"database": "ok", "store": "ok", "workspaces": "ok", "sandbox": "skipped"},
+        "checks": {"database": "ok", "store": "ok", "workspaces": "ok", "sandbox": "skipped", "blobs": "skipped"},
     }
     assert (await api_client.get("/readyz")).json() == {"status": "ready"}  # the short answer is unchanged
 
@@ -41,7 +42,13 @@ async def test_a_sandbox_that_does_not_answer_is_reported_but_the_server_stays_r
     assert r.json() == {
         "status": "ready",
         "degraded": ["sandbox"],
-        "checks": {"database": "ok", "store": "ok", "workspaces": "ok", "sandbox": "failed: ConnectError"},
+        "checks": {
+            "database": "ok",
+            "store": "ok",
+            "workspaces": "ok",
+            "sandbox": "failed: ConnectError",
+            "blobs": "skipped",
+        },
     }
     assert (await api_client.get("/readyz")).json() == {"status": "ready", "degraded": ["sandbox"]}
     assert calls == ["http://sandbox:8090/healthz"]  # the second probe used the answer kept for a few seconds

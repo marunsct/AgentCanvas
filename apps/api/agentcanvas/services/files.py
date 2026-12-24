@@ -4,11 +4,13 @@ Uploads are untrusted. A file is at most `AGENTCANVAS_MAX_UPLOAD_MB` (10 MB by d
 first bytes, never taken from the upload's `Content-Type` or the name alone; only images (PNG, JPEG, GIF, WebP),
 PDF, Word (.docx) and UTF-8 text are kept, and a name keeps no folder. The bytes are stored per project (a row of
 `stored_file`, which has the tenant policy of every project table); runs and checkpoints hold a reference
-(`agentcanvas/ir/files.py`). Files are served back only as downloads (`Content-Disposition: attachment`) with a
-policy that runs nothing, so a file can never become a page of the app.
+(`agentcanvas/ir/files.py`). With a blob store (`AGENTCANVAS_BLOB_STORE` fs or s3, `agentcanvas/storage/blob.py`) the
+bytes go there under `files/<project>/<file>` and the row keeps the key. Files are served back only as downloads
+(`Content-Disposition: attachment`) with a policy that runs nothing, so a file can never become a page of the app.
 
 Retention follows conversations: a file no run has used for as long as the organisation keeps conversations
-(`retention_days`) is deleted by the retention job, and every file goes with its project.
+(`retention_days`) is deleted by the retention job, and every file goes with its project (its blob, if any, with
+the retention job's sweep).
 """
 
 from __future__ import annotations
@@ -31,6 +33,8 @@ from agentcanvas.db.models import Project, StoredFile
 from agentcanvas.errors import InvalidInput, NotFound
 from agentcanvas.ids import new_id
 from agentcanvas.ir.files import PDF_TYPE, accepts, file_refs, is_file_ref, is_file_schema, type_matches
+from agentcanvas.storage import blob
+from agentcanvas.storage.rows import file_key
 
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024
 MAX_NAME = 200
@@ -133,10 +137,15 @@ class FileService:
         media_type = sniff(clean, data)
         if not type_matches(media_type, accept):
             raise InvalidInput(f"'{clean}' is {media_type}; this takes {accept}")
+        file_id = new_id("fil")
+        store, key = blob.current(), None
+        if store is not None:  # the bytes first: a row never names a blob that is not there (a lone blob is swept)
+            key = file_key(project_id, file_id)
+            await store.put(key, data)
         row = StoredFile(
-            id=new_id("fil"), project_id=project_id, name=clean, media_type=media_type, size=len(data),
-            sha256=hashlib.sha256(data).hexdigest(), data=data, source=source, created_by=created_by,
-            deployment_id=deployment_id, visitor_hash=visitor_hash,
+            id=file_id, project_id=project_id, name=clean, media_type=media_type, size=len(data),
+            sha256=hashlib.sha256(data).hexdigest(), data=None if key else data, blob_key=key, source=source,
+            created_by=created_by, deployment_id=deployment_id, visitor_hash=visitor_hash,
         )  # fmt: skip
         self.s.add(row)
         if commit:
@@ -155,6 +164,10 @@ class FileService:
         if row is None:
             raise NotFound(f"file '{file_id}' not found")
         return row
+
+    async def read(self, row: StoredFile) -> bytes:
+        """The file's bytes (the row read `with_data`), from the blob store or the row."""
+        return await file_bytes(row)
 
     async def of_visitor(self, deployment_id: str, visitor_hash: str, file_ids: list[str]) -> list[StoredFile]:
         """Files a share link's visitor uploaded on that link, in the order asked (404 for any other)."""
@@ -241,13 +254,39 @@ class FileService:
         raise InvalidInput(f"'{key}': a file reference needs the `id` of an uploaded file, or `data`")
 
 
-async def expire_files(session: AsyncSession, org_id: str, before: datetime) -> int:
-    """Delete the organisation's files no run has used since `before` (the retention job)."""
-    projects = select(Project.id).where(Project.org_id == org_id)
-    res = await session.execute(
-        delete(StoredFile).where(StoredFile.project_id.in_(projects), StoredFile.last_used_at < before)
-    )
+async def file_bytes(row: StoredFile) -> bytes:
+    """A stored file's bytes: from the blob store when the row names a key, else the row's own (read `with_data`)."""
+    try:
+        return await blob.read(blob.current(), row.blob_key, row.data, f"file '{row.id}'")
+    except blob.BlobMissing:
+        raise NotFound(f"file '{row.id}' not found") from None
+
+
+async def delete_files(session: AsyncSession, *where: Any) -> int:
+    """Delete the files `where` selects and then their blobs (after the caller's commit, a failed blob delete is
+    the sweep's). Does not commit; returns how many rows went."""
+    keys = list(await session.scalars(select(StoredFile.blob_key).where(*where, StoredFile.blob_key.is_not(None))))
+    res = await session.execute(delete(StoredFile).where(*where))
+    if keys:
+        pending = session.info.setdefault(DELETED_BLOBS, [])
+        pending.extend(k for k in keys if k)
     return res.rowcount or 0  # type: ignore[attr-defined]
+
+
+DELETED_BLOBS = "deleted_blobs"  # session.info: blobs whose rows this session deleted, removed after it commits
+
+
+async def forget_deleted_blobs(session: AsyncSession) -> None:
+    """After the commit: delete the blobs of the files the session deleted (`delete_files`)."""
+    keys = session.info.pop(DELETED_BLOBS, [])
+    await blob.delete_quietly(blob.current(), keys)
+
+
+async def expire_files(session: AsyncSession, org_id: str, before: datetime) -> int:
+    """Delete the organisation's files no run has used since `before` (the retention job). Does not commit; their
+    blobs go with `forget_deleted_blobs` after the commit."""
+    projects = select(Project.id).where(Project.org_id == org_id)
+    return await delete_files(session, StoredFile.project_id.in_(projects), StoredFile.last_used_at < before)
 
 
 class FileStore:
@@ -264,11 +303,11 @@ class FileStore:
             async with self.db.sessionmaker() as s:
                 try:
                     row = await FileService(s).get(project_id, file_id, with_data=True)
+                    return await file_bytes(row), row.media_type, row.name
                 except NotFound:
                     raise ValueError(
                         f"the file '{ref.get('name', file_id)}' is no longer kept (files go when no conversation "
                         "has used them for the organisation's retention time); attach it again"
                     ) from None
-                return bytes(row.data), row.media_type, row.name
 
         return read

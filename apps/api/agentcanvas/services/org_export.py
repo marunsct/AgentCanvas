@@ -9,7 +9,8 @@ sign-ins, share-link tokens, webhook signing secrets and the data key are left o
 
 An admin asks for one; the background job (`OffboardingJob`) builds it on whichever replica claims it first and
 stores it in the database in parts, so any replica can serve it. It can be downloaded once, through a link that
-works for `LINK_TTL`, and it is deleted `AGENTCANVAS_ORG_EXPORT_KEEP_HOURS` after it was built.
+works for `LINK_TTL`, and it is deleted `AGENTCANVAS_ORG_EXPORT_KEEP_HOURS` after it was built. With a blob store
+(`agentcanvas/storage/blob.py`) the parts' bytes are kept there (`exports/<export>/<part>`), the rows only name them.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from typing import Any, cast
 
 from sqlalchemy import LargeBinary, Table, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from agentcanvas.adapters.spi import MemoryAbility, supports
 from agentcanvas.db import rls
@@ -46,6 +48,9 @@ from agentcanvas.ids import new_id
 from agentcanvas.log import get_logger
 from agentcanvas.security import token_hash
 from agentcanvas.services.data_subjects import memories_in
+from agentcanvas.services.files import file_bytes
+from agentcanvas.storage import blob
+from agentcanvas.storage.rows import part_key
 
 log = get_logger(__name__)
 
@@ -169,16 +174,30 @@ async def stream_parts(db: Any, export_id: str) -> AsyncIterator[bytes]:
     seq = 0
     while True:
         async with db.sessionmaker() as s:
-            data = await s.scalar(
-                select(OrgExportPart.data).where(OrgExportPart.export_id == export_id, OrgExportPart.seq == seq)
-            )
-        if data is None:
+            part = (
+                await s.execute(
+                    select(OrgExportPart.data, OrgExportPart.blob_key).where(
+                        OrgExportPart.export_id == export_id, OrgExportPart.seq == seq
+                    )
+                )
+            ).first()
+        if part is None:
             break
-        yield data
+        yield await blob.read(blob.current(), part.blob_key, part.data, f"export part {export_id}/{seq}")
         seq += 1
+    await delete_parts(db, [export_id])
+
+
+async def delete_parts(db: Any, export_ids: list[str]) -> None:
+    """Delete exports' parts, then their blobs (one that fails to go is left to the retention job's sweep)."""
+    if not export_ids:
+        return
+    where = OrgExportPart.export_id.in_(export_ids)
     async with db.sessionmaker() as s:
-        await s.execute(delete(OrgExportPart).where(OrgExportPart.export_id == export_id))
+        keys = [k for k in (await s.scalars(select(OrgExportPart.blob_key).where(where))).all() if k]
+        await s.execute(delete(OrgExportPart).where(where))
         await s.commit()
+    await blob.delete_quietly(blob.current(), keys)
 
 
 class ExportBuilder:
@@ -245,9 +264,9 @@ class ExportBuilder:
                 ).all()
             )
             if ids:
-                await s.execute(delete(OrgExportPart).where(OrgExportPart.export_id.in_(ids)))
                 await s.execute(update(OrgExport).where(OrgExport.id.in_(ids)).values(status="expired", link_hash=None))
                 await s.commit()
+            await delete_parts(self.db, ids)
         return len(ids)
 
     async def build(self, export_id: str) -> None:
@@ -262,8 +281,8 @@ class ExportBuilder:
             log.info("org_export.built", export_id=export_id, org_id=org_id)
         except Exception as exc:
             log.exception("org_export.failed", export_id=export_id, org_id=org_id)
+            await delete_parts(self.db, [export_id])
             async with self.db.sessionmaker() as s:
-                await s.execute(delete(OrgExportPart).where(OrgExportPart.export_id == export_id))
                 await s.execute(
                     update(OrgExport)
                     .where(OrgExport.id == export_id)
@@ -356,20 +375,24 @@ class ExportBuilder:
         while True:
             async with self.db.sessionmaker() as s:
                 rows = (
-                    await s.execute(
-                        select(StoredFile.id, StoredFile.name, StoredFile.data)
+                    await s.scalars(
+                        select(StoredFile).options(undefer(StoredFile.data))
                         .where(owned("stored_file", org_id), StoredFile.id > after)
                         .order_by(StoredFile.id)
                         .limit(20)
                     )
-                ).all()
-            for file_id, name, data in rows:
-                safe = os.path.basename(name.replace("\\", "/")) or "file"
-                await asyncio.to_thread(zf.writestr, f"files/{file_id}/{safe}", data)
+                ).all()  # fmt: skip
+            for row in rows:
+                safe = os.path.basename(row.name.replace("\\", "/")) or "file"
+                try:
+                    data = await file_bytes(row)
+                except NotFound:  # its blob is gone (a deletion half-way): the archive says so instead of failing
+                    data = b"(this file's bytes were no longer kept)"
+                await asyncio.to_thread(zf.writestr, f"files/{row.id}/{safe}", data)
                 n += 1
             if len(rows) < 20:
                 return n
-            after = rows[-1][0]
+            after = rows[-1].id
 
     def _workspaces(self, zf: zipfile.ZipFile, project_ids: list[str]) -> int:
         """Each project's workspace files (not its git history); runs in a worker thread."""
@@ -389,14 +412,17 @@ class ExportBuilder:
         """Copy the archive into the database in parts, then mark the export ready."""
         tmp.seek(0)
         digest, size, seq = hashlib.sha256(), 0, 0
-        async with self.db.sessionmaker() as s:
-            await s.execute(delete(OrgExportPart).where(OrgExportPart.export_id == export_id))  # a cut-short try's
-            await s.commit()
+        await delete_parts(self.db, [export_id])  # a cut-short try's
+        store = blob.current()
         while chunk := await asyncio.to_thread(tmp.read, PART_BYTES):
             digest.update(chunk)
             size += len(chunk)
+            key = None
+            if store is not None:
+                key = part_key(export_id, seq)
+                await store.put(key, chunk)
             async with self.db.sessionmaker() as s:
-                s.add(OrgExportPart(export_id=export_id, seq=seq, data=chunk))
+                s.add(OrgExportPart(export_id=export_id, seq=seq, data=None if key else chunk, blob_key=key))
                 await s.commit()
             seq += 1
             await self._renew(export_id)

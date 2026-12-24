@@ -5,10 +5,12 @@
 
 Reads the same settings the API reads (environment variables, `.env`) and checks, each within a few seconds: the
 settings themselves (refused combinations, misspelt AGENTCANVAS_* names, SMTP without a sender), the database
-(reachable, migrated), the workspaces folder (writable), the sandbox service and its token, the egress proxy, the
-identity provider's discovery document and signing keys (oidc and matura sign-in), the mail server, and the default
-model of every project (a local server answers; a hosted provider's key is in the server's environment). It changes
-nothing and sends no credentials except the sandbox token, to the sandbox service it belongs to.
+(reachable, migrated), the workspaces folder (writable), the blob store (a probe written, read back and deleted), the
+sandbox service and its token, the egress proxy, the identity provider's discovery document and signing keys (oidc
+and matura sign-in), the mail server, and the default model of every project (a local server answers; a hosted
+provider's key is in the server's environment). It changes nothing (but for the blob store's probe, deleted at once)
+and sends no credentials except the sandbox token, to the sandbox service it belongs to, and the blob store's
+signature, to the blob store.
 
 Prints a table; exits 1 when a check failed ("error"), 0 otherwise ("warn" is worth reading, not fatal).
 """
@@ -19,6 +21,7 @@ import argparse
 import asyncio
 import json
 import os
+import secrets
 import smtplib
 import sys
 import tempfile
@@ -112,6 +115,32 @@ def check_workspaces(settings: Settings) -> Check:
     except OSError as exc:
         return Check("workspaces", "error", f"{root} is not writable: {_short(exc)}")
     return Check("workspaces", "ok", f"{root} is writable")
+
+
+async def check_blobs(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> Check:
+    """The blob store takes a probe, gives it back and deletes it (AGENTCANVAS_BLOB_STORE fs or s3)."""
+    from agentcanvas.storage import blob
+
+    if settings.blob_store == "db":
+        return Check("blobs", "skip", "attached files and exports are kept in the database (AGENTCANVAS_BLOB_STORE)")
+    try:
+        store = blob.from_settings(settings, transport=transport)
+    except ValueError as exc:
+        return Check("blobs", "error", str(exc))
+    assert store is not None
+    probe, key = secrets.token_bytes(16), f"{blob.PROBE}/doctor-{secrets.token_hex(4)}"
+    try:
+        async with asyncio.timeout(TIMEOUT_S * 2):
+            await store.put(key, probe)
+            same = await store.get(key) == probe
+            await store.delete(key)
+    except Exception as exc:  # noqa: BLE001 - refused, unreachable, no credentials: all the answer
+        return Check("blobs", "error", f"{store.describe()}: {_short(exc)}")
+    finally:
+        await store.aclose()
+    if not same:
+        return Check("blobs", "error", f"{store.describe()} gave back other bytes than it was given")
+    return Check("blobs", "ok", f"{store.describe()} takes, gives back and deletes a blob")
 
 
 async def check_sandbox(settings: Settings, client: httpx.AsyncClient) -> Check:
@@ -261,6 +290,7 @@ async def run_checks(
 ) -> list[Check]:
     checks = [*check_settings(settings, environ), database := await check_database(settings)]
     checks.append(check_workspaces(settings))
+    checks.append(await check_blobs(settings, transport))
     async with httpx.AsyncClient(timeout=TIMEOUT_S, follow_redirects=False, transport=transport) as client:
         services = [check_sandbox(settings, client), check_egress(settings), check_sign_in(settings, client),
                     check_mail(settings)]  # fmt: skip

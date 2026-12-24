@@ -85,6 +85,7 @@ from agentcanvas.services.timers import TimerJob
 from agentcanvas.services.trace_export import Exporter, TraceExportHook
 from agentcanvas.services.triggers import CronScheduler
 from agentcanvas.settings import Settings, get_settings, setting_warnings
+from agentcanvas.storage import blob
 
 log = get_logger(__name__)
 
@@ -112,6 +113,8 @@ def kms_hint(settings: Settings) -> str | None:
 
 
 # the plan's work-item ids ("(S17)", "(M7-T3)", "(FR-X-13)") keep the code traceable; the API's readers do not need them
+# dependencies /readyz reports as `degraded`, not unready: only one part of the app needs them
+DEGRADED_ONLY = ("sandbox", "blobs")
 _REF = r"(?:S\d+|M\d+-T\d+|T\d+|FR-[A-Z]+-\d+|SP-\d+|TS\d+)"
 _REFS = re.compile(rf"\s*\({_REF}(?:[ ,;/]+{_REF})*\)")
 
@@ -183,6 +186,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise RuntimeError(f"the database role bypasses row-level security: {hint}")
             log.warning("rls.bypassed", hint=hint)
         app.state.db = db
+        # where attached files and export archives keep their bytes (OPS-5a); None: in the database
+        app.state.blobs = blob.from_settings(settings)
+        blob.install(app.state.blobs)
         paused_runs.install(DatabasePaused(db))  # paused runs of every replica, kept across restarts
         interop.install_replies(DatabaseReplies(db))  # and what remote A2A agents answered paused steps (G-9)
         if hint := sandbox_hint(settings):
@@ -474,6 +480,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await app.state.projects.aclose()
                 await app.state.audit_forward.aclose()
                 audit_sink.install(audit_sink.Forwarding())
+                if app.state.blobs is not None:
+                    await app.state.blobs.aclose()
+                if blob.current() is app.state.blobs:
+                    blob.install(None)
                 await db.dispose()
                 paused_runs.install(MemoryPaused())  # this database is gone
                 interop.install_replies(interop.MemoryReplies())
@@ -551,9 +561,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/readyz", tags=["ops"], responses={503: {"description": "a dependency does not answer"}})
     async def readyz(request: Request, verbose: bool = False) -> JSONResponse:
         """Readiness probe: the control database and the run store (checkpoints, memory) answer within 2 s, and the
-        workspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) is checked too but
-        does not make the server unready: everything but workspace code still works, and taking every replica out of
-        the load balancer for it would stop all of that as well; it is listed in `degraded`. `?verbose=1` lists each
+        workspaces folder takes a file. The sandbox service (AGENTCANVAS_SCRIPT_EXECUTION=remote) and the blob store
+        (AGENTCANVAS_BLOB_STORE fs or s3) are checked too but do not make the server unready: everything but
+        workspace code (or attached files and exports) still works, and taking every replica out of the load
+        balancer for it would stop all of that as well; they are listed in `degraded`. `?verbose=1` lists each
         check's result."""
 
         async def database() -> None:
@@ -568,14 +579,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         results: dict[str, str] = {}
         more = request.app.state.ready_checks
         for name, check in (("database", database), ("store", store), ("workspaces", more.workspaces),
-                            ("sandbox", more.sandbox)):  # fmt: skip
+                            ("sandbox", more.sandbox), ("blobs", more.blobs)):  # fmt: skip
             try:
                 results[name] = await asyncio.wait_for(check(), 2) or "ok"
             except Exception as exc:  # noqa: BLE001 - any failure means not ready
                 log.warning("readyz.failed", dependency=name, error=repr(exc))
                 results[name] = f"failed: {type(exc).__name__}"  # the class only: this answers anyone who asks
-        failed = [n for n, r in results.items() if r.startswith("failed") and n != "sandbox"]
-        degraded = [n for n, r in results.items() if r.startswith("failed") and n == "sandbox"]
+        failed = [n for n, r in results.items() if r.startswith("failed") and n not in DEGRADED_ONLY]
+        degraded = [n for n, r in results.items() if r.startswith("failed") and n in DEGRADED_ONLY]
         body: dict[str, Any] = {"status": "unavailable", "failed": failed} if failed else {"status": "ready"}
         if degraded:
             body["degraded"] = degraded

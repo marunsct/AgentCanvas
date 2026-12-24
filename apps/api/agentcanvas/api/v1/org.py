@@ -65,6 +65,10 @@ class MemberOut(BaseModel):
     invited: bool = Field(description="has not signed in yet")
     accepted: bool = Field(True, description="false: belongs to another organisation and has not accepted yet")
     deactivated: bool = Field(False, description="suspended by the identity provider over SCIM (G-13)")
+    support_until: datetime | None = Field(
+        None, description="the service operator's support access (a viewer seat): it ends by itself at this time"
+    )
+    support_reason: str | None = Field(None, description="why the operator asked for support access")
 
 
 class MemberIn(BaseModel):
@@ -87,7 +91,9 @@ async def list_members(
 ) -> list[MemberOut]:
     defs = await org_roles(request, session, user.org_id)
     return [
-        _out(u, m.role, m.accepted, m.suspended, roles.current(m.role, m.custom_role, defs).key)
+        _out(u, m.role, m.accepted, m.suspended, roles.current(m.role, m.custom_role, defs).key).model_copy(
+            update={"support_until": m.support_until, "support_reason": m.support_reason}
+        )
         for u, m in await MemberRepo(session).list(user.org_id)
     ]
 
@@ -832,6 +838,10 @@ class OrgLimitsOut(BaseModel):
         description="the server's values: the default and, mostly, the ceiling"
     )
     effective: dict[str, int | float | bool | list[str]] = Field(description="what applies now")
+    operator: dict[str, float] = Field(
+        default_factory=dict,
+        description="ceilings the service's operator set for this organisation, below the server's",
+    )
 
 
 class OrgSettingsOut(BaseModel):
@@ -865,6 +875,7 @@ async def _settings_out(session: AsyncSession, request: Request, user: CurrentUs
             own=OrgLimits.model_validate(org_settings.stored(org.settings)),
             server={k: getattr(server, k) for k in org_settings.FIELDS},
             effective=org_settings.effective(server, org.settings),
+            operator=org_settings.operator_ceilings(org.settings),
         ),
         sso_groups=GroupMapping.model_validate(org.sso_groups) if org.sso_groups else None,
         sso_groups_editable=server.auth_mode == "oidc",
@@ -915,7 +926,7 @@ async def put_org_settings(
         org.environments = names or None
     if body.limits is not None:
         changes = body.limits.model_dump(include=body.limits.model_fields_set)
-        org_settings.check(request.app.state.settings, changes)
+        org_settings.check(request.app.state.settings, changes, org.settings)
         kept = {k: v for k, v in (org.settings or {}).items() if k not in org_settings.FIELDS}  # the security ones
         merged = {**kept, **org_settings.stored(org.settings), **changes}
         org.settings = {k: v for k, v in merged.items() if v is not None} or None

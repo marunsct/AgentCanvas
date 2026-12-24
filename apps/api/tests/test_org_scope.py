@@ -178,7 +178,8 @@ CHILD_PARAMS = {
     "group_id": "/scim/v2: ScimService looks groups up within the organisation of the SCIM token",
     "key_id": "DeploymentService.revoke_key looks the key up within {dep_id}",
     "token_id": "TokenService.revoke compares the token's organisation (and, for /me, its owner) with the caller's",
-    "org_id": "/me/invitations: the caller's own invitations only",
+    "org_id": "/me/invitations: the caller's own invitations only; /operator: any organisation, for the service's "
+    "operators only (api/v1/operator.py checks on every route, OPS-7a)",
     "target": "a framework name, not a stored object (S22 bridge export)",
     "node_id": "an Agent block inside {wf_id}'s workflow (S21)",
     "proposal_id": "a Copilot proposal looked up within the caller's conversation about {wf_id}",

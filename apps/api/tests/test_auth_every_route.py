@@ -21,6 +21,7 @@ PUBLIC = {
     ("GET", "/livez"): "liveness answered on the event loop (tells a blocked loop from a full thread pool)",
     ("GET", "/readyz"): "load balancer readiness",
     ("GET", "/v1/auth/config"): "the sign-in page needs the issuer and client id before anyone has a token",
+    ("GET", "/v1/status"): "the service's status for a status page or a monitor: one word, no detail (OPS-7a)",
     (
         "GET",
         "/v1/oauth/client-metadata.json",

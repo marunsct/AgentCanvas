@@ -107,6 +107,8 @@ class TokenService:
         member = await self.s.get(Membership, (row.org_id, row.user_id))
         if member is None or not member.accepted or member.suspended:
             raise Unauthorized("the person this API token belongs to is no longer an active member of its organisation")
+        if member.support_until is not None:  # the operator's support seat (OPS-7a): signed in only, never a token
+            raise Unauthorized("support access works with a sign-in, not an API token")
         user = await self.s.get(AppUser, row.user_id)
         role = min(row.role, member.role, key=RANK.__getitem__)
         caller = TokenCaller(

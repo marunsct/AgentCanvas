@@ -132,7 +132,8 @@ async def current_user(
         await _session_in_org(request, own)
     if state is not None:
         route = getattr(request.scope.get("route"), "path", request.url.path).removeprefix("/v1")
-        deleting = state.deleted_at is None and state.by_matura is None  # what an admin may still do is only then
+        # what an admin may still do is only while it is being deleted, not when Matura or the operator closed it
+        deleting = state.deleted_at is None and state.by_matura is None and state.by_operator is None
         if not deleting or user.role != "admin" or (request.method, route) not in WHILE_DELETING:
             raise offboarding.refusal(state)
     return user
@@ -482,6 +483,7 @@ ROLE_EXCEPTIONS = {
     ("DELETE", "/workflows/{wf_id}/presence/{session_id}"): "viewer",
     ("POST", "/knowledge/{kb_id}/search"): "viewer",
     ("DELETE", "/org"): "admin",  # deleting the organisation (E-7)
+    ("GET", "/status"): "user",  # public: the service's status for a status page (OPS-7a)
     ("PATCH", "/projects/{project_id}"): "admin",  # a project's name and existence are the organisation's
     ("DELETE", "/projects/{project_id}"): "admin",  # a read: what a Search knowledge block would find (S24)
     ("PUT", "/projects/{project_id}/workspace"): "admin",  # which Matura workspace a project lives in
@@ -508,6 +510,8 @@ def required_role(method: str, path: str) -> str:
     if path.startswith("/org/") and path.endswith("/export"):  # someone else's data (E-7)
         return "admin"
     if path in ("/me", "/apps") or path.startswith(("/me/", "/apps/")):  # your own account, the apps shared with you
+        return "user"
+    if path.startswith("/operator/"):  # the service's operators, whatever their role (api/v1/operator.py checks)
         return "user"
     if path.startswith("/org/"):
         return "viewer" if method == "GET" else "admin"
@@ -542,7 +546,7 @@ async def role_policy(
     needed = permissions.required(request.method, path)
     org_level = (
         path in ("/org", "/me")
-        or path.startswith(("/org/", "/server/", "/me/"))
+        or path.startswith(("/org/", "/server/", "/me/", "/operator/"))
         or (request.method, path) in ORG_ROLE_ROUTES
     )
     in_project = not org_level and user.project_permissions is not None

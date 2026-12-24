@@ -18,6 +18,10 @@ project bindings, SCIM groups and the identity provider's groups) still compares
 counts as more than its base there. A custom role is valid only with the base it was given: a membership whose role
 was changed elsewhere (SCIM, the identity provider's groups) falls back to the built-in role it now has.
 
+The service operator's routes (`/v1/operator/...`, OPS-7a) need no permission of an organisation: whether the caller
+is one of the server's operators (`AGENTCANVAS_OPERATOR_EMAILS`, signed in) is not something an organisation's role
+can give or take away, so `api/v1/operator.py` checks it on every one of them.
+
 Some permissions are never granted to a role below admin (`ADMIN_ONLY`): they reach every member's access at once
 (everyone's API tokens and the SCIM token, the organisation's security settings and which groups give which roles,
 deleting the organisation).
@@ -285,6 +289,7 @@ ROUTES: dict[tuple[str, str], str | None] = {
     ("PUT", "/projects/{project_id}/members"): "members.manage",
     ("DELETE", "/projects/{project_id}/members/{member_id}"): "members.manage",
     ("DELETE", "/org"): "org.delete",
+    ("GET", "/status"): None,  # public: the service's status in one word (api/v1/operator.py), no sign-in at all
     ("GET", "/org/members/{user_id}/export"): "data.export",
 }
 # changes outside the organisation's pages that need something narrower than `workflow.edit`, by path pattern
@@ -321,6 +326,8 @@ def required(method: str, path: str) -> str | None:
     path = path.removeprefix("/v1")
     if (method, path) in ROUTES:
         return ROUTES[(method, path)]
+    if path.startswith("/operator/"):  # the service's operators: no organisation's role, api/v1/operator.py checks
+        return None
     for prefix, perm in _AREAS:
         if path.startswith(prefix):
             return perm

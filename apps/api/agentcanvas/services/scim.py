@@ -78,6 +78,8 @@ async def organisation_of(session: AsyncSession, token: str) -> Organization:
         raise ScimError(401, "a valid SCIM token is required (Authorization: Bearer scim_...)")
     if org.suspended_at is not None or org.deleted_at is not None:  # E-7: being deleted
         raise ScimError(403, "this organisation is being deleted")
+    if org.operator_suspended_at is not None:  # OPS-7a: suspended by the service's operator
+        raise ScimError(403, "this organisation is suspended by the operator of this service")
     return org
 
 

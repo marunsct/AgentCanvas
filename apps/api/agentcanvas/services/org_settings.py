@@ -15,6 +15,11 @@ server later tightens every organisation too):
 - `memory_retention_days`: any number of days (0, forever, included): deleting sooner is the privacy-friendly way.
 
 Conversation retention (`Organization.retention_days`) was already an organisation setting and has no ceiling.
+
+The service's operator may also set a ceiling of its own for one organisation (OPS-7a, `PUT
+/v1/operator/orgs/{org_id}/quotas`, kept under `settings["operator"]`, which the organisation's own saves keep but
+never change): any of the ceilings above, below the server's. The lower of the two applies, to the server's default
+too, so an operator's ceiling limits an organisation that set nothing itself.
 """
 
 from __future__ import annotations
@@ -49,6 +54,7 @@ SWITCHES = ("allow_local_mcp", "approve_own_runs")  # the organisation may switc
 CHOICES = ("cost_warn_percent",)  # any value: the server's is only the default
 NARROWED = ("action_email_domains",)  # lists: the organisation may keep some of the server's, never add
 FIELDS = (*SWITCHES, *CEILINGS, *RETENTIONS, *CHOICES, *NARROWED)
+OPERATOR = "operator"  # Organization.settings: the service operator's own values (services/operator.py)
 UNITS = {"max_concurrent_runs": " runs at once", "max_run_seconds": " seconds a run", "max_token_days": " days",
          "max_cost_usd_day": " USD a day", "max_cost_usd_month": " USD a month",
          "max_actions_per_run": " actions a run",
@@ -111,17 +117,36 @@ def stored(org_settings: dict[str, Any] | None) -> dict[str, Any]:
     return {k: raw[k] for k in FIELDS if raw.get(k) is not None}
 
 
+def operator_ceilings(org_settings: dict[str, Any] | None) -> dict[str, float]:
+    """The ceilings the service's operator set for this organisation (positive numbers only)."""
+    raw = ((org_settings or {}).get(OPERATOR) or {}).get("ceilings") or {}
+    return {k: raw[k] for k in CEILINGS if isinstance(raw.get(k), int | float) and not isinstance(raw[k], bool)
+            and raw[k] > 0}  # fmt: skip
+
+
+def ceiling(server: Settings, key: str, org_settings: dict[str, Any] | None) -> float:
+    """The most `key` may be for this organisation: the lower of the server's and the operator's (0: no limit)."""
+    mine, theirs = getattr(server, key), operator_ceilings(org_settings).get(key)
+    if theirs is None:
+        return mine
+    return theirs if mine <= 0 else min(mine, theirs)
+
+
 def effective(server: Settings, org_settings: dict[str, Any] | None) -> dict[str, Any]:
-    """What applies to the organisation: its own value within the server's ceilings, else the server's."""
+    """What applies to the organisation: its own value within the server's (and the operator's) ceilings, else the
+    server's, lowered to the operator's ceiling."""
     own = stored(org_settings)
     out: dict[str, Any] = {k: getattr(server, k) for k in FIELDS}
     for key in SWITCHES:
         if own.get(key) is False:
             out[key] = False
+    operator = operator_ceilings(org_settings)
     for key in CEILINGS:
+        top = ceiling(server, key, org_settings)
         if key in own:
-            ceiling = getattr(server, key)
-            out[key] = own[key] if ceiling <= 0 else min(own[key], ceiling)
+            out[key] = own[key] if top <= 0 else min(own[key], top)
+        elif key in operator:
+            out[key] = top
     if "audit_retention_days" in own:
         floor, days = server.audit_retention_days, own["audit_retention_days"]
         if floor > 0:  # the server deletes at some age: the organisation may keep longer (0 is forever)
@@ -145,8 +170,9 @@ def within(domain: str, domains: list[str]) -> bool:
     return any(d == w.lower().strip() or d.endswith("." + w.lower().strip()) for w in domains)
 
 
-def check(server: Settings, changes: dict[str, Any]) -> None:
-    """Refuse a new value the server's ceiling would not let apply (the save says why instead of ignoring it)."""
+def check(server: Settings, changes: dict[str, Any], org_settings: dict[str, Any] | None = None) -> None:
+    """Refuse a new value the server's ceiling (or the operator's for this organisation, in `org_settings`) would not
+    let apply: the save says why instead of ignoring it."""
     if changes.get("allow_local_mcp") is True and not server.allow_local_mcp:
         raise InvalidInput(
             "local MCP servers are off on this server (AGENTCANVAS_ALLOW_LOCAL_MCP): an organisation cannot switch "
@@ -157,12 +183,18 @@ def check(server: Settings, changes: dict[str, Any]) -> None:
             "approving your own runs is off on this server (AGENTCANVAS_APPROVE_OWN_RUNS): an organisation cannot "
             "switch it on, only the operator can"
         )
+    operator = operator_ceilings(org_settings)
     for key in CEILINGS:
-        value, ceiling = changes.get(key), getattr(server, key)
-        if value is not None and ceiling > 0 and value > ceiling:
+        value, top = changes.get(key), ceiling(server, key, org_settings)
+        if value is not None and top > 0 and value > top:
             unit = UNITS.get(key, " a minute")
+            if key in operator and top == operator[key]:
+                raise InvalidInput(
+                    f"the operator of this service limits this to {top:g}{unit} for your organisation: lower it, "
+                    "not higher"
+                )
             raise InvalidInput(
-                f"the server limits this to {ceiling:g}{unit} (AGENTCANVAS_{key.upper()}): lower it, not higher"
+                f"the server limits this to {top:g}{unit} (AGENTCANVAS_{key.upper()}): lower it, not higher"
             )
     domains, wider = changes.get("action_email_domains"), server.action_email_domains
     if domains is not None and wider and (outside := [d for d in domains if not within(d, wider)]):

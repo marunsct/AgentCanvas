@@ -39,6 +39,7 @@ from agentcanvas.api.v1 import (
     model_choices,
     notifications,
     online,
+    operator,
     org,
     org_encryption,
     org_guards,
@@ -118,10 +119,12 @@ signed_in.include_router(triggers.router)
 signed_in.include_router(run_notify.router)
 signed_in.include_router(server.router)
 signed_in.include_router(guide.router)
+signed_in.include_router(operator.router)  # the service's operators only (OPS-7a)
 
 router = APIRouter(prefix="/v1")
 router.include_router(signed_in)
 router.include_router(auth.public_router)
+router.include_router(operator.public_router)  # GET /v1/status
 router.include_router(connections.public_router)  # our OAuth client metadata document: fetched by servers
 router.include_router(deployments.public_router)
 router.include_router(protocols.router)  # MCP and A2A, deployment keys

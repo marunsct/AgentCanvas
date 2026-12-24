@@ -70,12 +70,32 @@ The settings to decide first are in [Deploy and operate](deploy.md#essential-set
   deploy/<release>-api -- python -m agentcanvas.doctor`; from source: `cd apps/api && uv run python -m
   agentcanvas.doctor`). It changes nothing and prints one line per check: the settings (a combination the API refuses,
   an `AGENTCANVAS_*` name nothing reads with the setting it is closest to, SMTP without a sender), the database
-  (reachable, at this release's migration), the workspaces folder (writable), the sandbox service and its token, the
-  egress proxy, the identity provider's discovery document and signing keys (oidc and matura sign-in), the mail server,
+  (reachable, at this release's migration), the workspaces folder (writable), the blob store (a probe written, read
+  back and deleted), the sandbox service and its token, the egress proxy, the identity provider's discovery document and signing keys (oidc and matura sign-in), the mail server,
   and every project's default model (a local server answers; a hosted provider's key is in the server's environment).
   `ERROR` lines make it exit 1, so it can gate a deploy; `WARN` lines are worth reading; `--json` prints one object
   per check. The API logs the settings warnings itself when it starts (`settings.unknown`,
   `settings.smtp_without_sender`).
+- **Blob store (attached files and export archives).** By default the bytes of files people attach to runs and of
+  organisation export archives are kept in the database, as before. `AGENTCANVAS_BLOB_STORE=fs` keeps them as files
+  under `AGENTCANVAS_BLOB_FS_DIR` (every replica must see the same folder); `s3` keeps them in an S3-compatible bucket:
+  `AGENTCANVAS_BLOB_S3_ENDPOINT` (e.g. `https://s3.eu-west-1.amazonaws.com`, `http://minio:9000`,
+  `https://storage.googleapis.com`), `AGENTCANVAS_BLOB_S3_BUCKET`, `AGENTCANVAS_BLOB_S3_REGION` (Google Cloud Storage:
+  `auto`) and, optionally, a folder in the bucket (`AGENTCANVAS_BLOB_S3_PREFIX`). The API signs its requests itself
+  (Signature Version 4, no SDK), with the first credentials it finds: `AGENTCANVAS_BLOB_S3_ACCESS_KEY_ID` and
+  `AGENTCANVAS_BLOB_S3_SECRET_ACCESS_KEY`; `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN`);
+  or the pod's web identity (`AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`, which EKS sets for a service account
+  with an IAM role), exchanged at AWS STS for keys that last an hour. Google Cloud Storage takes HMAC keys (Cloud
+  Storage > Settings > Interoperability). The bucket needs `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and
+  `s3:ListBucket` on the prefix; keep it private and turn on its own encryption and versioning as you would for a
+  backup. Files kept before a change stay readable where they are: `python -m agentcanvas.storage.migrate --status`
+  counts them, `python -m agentcanvas.storage.migrate` moves them to the store (each written, read back and checked
+  against its SHA-256 first; safe to run while the API serves, and to repeat), and `--to-db` brings them back before
+  going back to `db`. A file deleted with its project, deployment or organisation leaves its blob behind; the
+  retention job deletes blobs no row names once a day, six hours after they were written at the earliest. Files that
+  expire, or that a person's or end user's erasure deletes, go at once. `/readyz?verbose=1` lists the store as
+  `blobs`; a store that does not answer is reported in `degraded` but does not take the replica out of the load
+  balancer (only uploads, reading attached files and exports fail).
 - **Log level.** `AGENTCANVAS_LOG_LEVEL` (`debug`, `info`, `warning` or `error`; default `info`) leaves out the API's
   own log lines below it.
 
